@@ -503,6 +503,62 @@ describe("a proposal which changes nothing is not a step", () => {
     });
   });
 
+  /**
+   * The comparison as it is today on cases whose rule is a question put to
+   * Daniel. Pinned so that a change of rule shows: change the expectation
+   * with the rule, not before.
+   */
+  describe("pinned, the rule being asked to Daniel", () => {
+    type Odd = { o: Record<string, unknown>; n: number; re: RegExp; error: Error };
+    function createOdd() {
+      const container = createContainer<Odd>()
+        .addAcceptor("live", { mutator: (data, write: (data: Odd) => void) => write(data) })
+        .addActions({ live: "live" })
+        .create({ o: { a: 1, b: 2 }, n: 0, re: /a/, error: new Error("one") });
+      return container;
+    }
+
+    test("an object recreated with its keys in another order: a step today", () => {
+      const container = createOdd();
+      container.actions.live((data) => {
+        data.o = { b: 2, a: 1 };
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("a key added with undefined: a step today", () => {
+      const container = createOdd();
+      container.actions.live((data) => {
+        data.o.z = undefined;
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("-0 in place of 0: a step today", () => {
+      const container = createOdd();
+      container.actions.live((data) => {
+        data.n = -0;
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("a RegExp replaced by another: not seen today, no step", () => {
+      const container = createOdd();
+      container.actions.live((data) => {
+        data.re = /b/;
+      });
+      expect(container.stepId).toBe(0);
+    });
+
+    test("the message of an Error changed: not seen today, no step", () => {
+      const container = createOdd();
+      container.actions.live((data) => {
+        data.error.message = "two";
+      });
+      expect(container.stepId).toBe(0);
+    });
+  });
+
   test("a NAP whose proposal changes nothing ends the chain", () => {
     const log: number[] = [];
     const container = createContainer<{ n: number }>()
