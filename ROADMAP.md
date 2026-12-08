@@ -9,7 +9,7 @@ nothing interleaves with it inside a container.
 - **A proposal which changes nothing is not a step** (decided by Daniel on 2026-12-08). Accepting
   depends on the guards only, stepping on the change only; three outcomes, as in TLA+: refused (no
   guard passed, no step), accepted with a change (a step, `⟨A⟩_v`), accepted without effect (no
-  step: a stutter). "Changed" is one strategy, always the same, correctness before speed: the deep
+  step). "Changed" is one strategy, always the same, correctness before speed: the deep
   structural difference between the model before and after the acceptors, item by item at every
   level, in the order a reader finds it, with no shortcut by reference (a new reference to the
   same content is no change). An empty difference: the step id does not tick, no step reaction
@@ -17,7 +17,8 @@ nothing interleaves with it inside a container.
   representation is not derived again, a cancelable action which waits is not made stale, the
   author of an `attempt` is told at once. A node a copy of the same content took the place of is
   put back. `src/lib/sameState.ts`, tests in `src/api/tests/unchangedStep.spec.ts`.
-  - **What is returned** (decided by Daniel on 2026-12-08): `{ status: "accepted", changed: false }`,
+  - **What is returned** (the three outcomes decided by Daniel on 2026-12-08; the name `changed`
+    chosen by the author, to be validated): `{ status: "accepted", changed: false }`,
     and `changed: true` on an accepted attempt which made a step; a refusal stays `rejected`.
     Chosen over a dedicated status: whoever tests `status === "accepted"` still reads "the guards
     passed", which is what accepted means, and the union `Attempt` keeps its three members; a

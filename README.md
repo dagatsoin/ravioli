@@ -186,7 +186,7 @@ Accepting and stepping are two questions. A proposal is **accepted** when its gu
 |---|---|---|---|---|
 | refused | none passed | untouched | no | `status: 'rejected'` |
 | accepted with a change | passed | changed | yes: `stepId` ticks, control states, reactions, representation | `status: 'accepted', changed: true` |
-| accepted without effect | passed | holds what it held | no (a stutter) | `status: 'accepted', changed: false` |
+| accepted without effect | passed | holds what it held | no | `status: 'accepted', changed: false` |
 
 "Changed" is the deep, structural difference between the model before and after the acceptors: arrays, objects, maps, sets and dates compared item by item, at every level, in the order a reader finds them (the keys of an object, the entries of a map, the members of a set included). There is no shortcut by reference: `data.list = [...data.list]`, `data.n = 1; data.n = 0`, a `push` then a `pop`, are no change. A node replaced by a copy of the same content is put back, so whoever held it holds it still.
 
@@ -592,7 +592,7 @@ A step reaction receives what the step did to the model data, as JSON patches ([
 - A patch holds copies, not live references: it can be stored as it is
 - They tell the model data only. The `stepId` and the control states are in the delta, where they were
 - They are written from the record the step is undone from when the save fails
-- They are written when they are first read: a step whose patches nobody reads copies nothing, and a container without any reaction is not even listened to
+- They are written when they are first read: a step whose patches nobody reads writes none, and a container without any reaction is not listened to. The model itself is still read whole, before and after the acceptors, to tell whether the proposal changed it (see "A proposal which changes nothing is not a step")
 - They are not listed in the delta: `JSON.stringify(delta)`, `{ ...delta }` and a comparison of two deltas see the delta as it was in 1.7. Read them by name
 - The delta a step reaction is given is a `StepDelta`: the `Delta` of 1.7, which the `Step` given to `restore` still holds, plus `patches` and `inversePatches`. A test which calls the `do` of a reaction with a delta built by hand gives it `patches: []` and `inversePatches: []`
 - A 1.7 program which writes its own `delta.patches` for the reaction which follows still can: what it wrote is what is read from then on, and it is listed in the delta as any field it adds
