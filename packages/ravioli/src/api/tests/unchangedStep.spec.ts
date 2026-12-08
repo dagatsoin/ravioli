@@ -1,0 +1,527 @@
+import { autorun, observe, reaction, toJS } from "mobx";
+import { createContainer } from "../..";
+import { Write, asAccepted, asRejected, persist, settle } from "./helpers";
+
+/**
+ * A proposal the model accepts but which changes nothing is not a step: the
+ * step id does not tick, no step reaction runs, the control states are not
+ * computed again and nothing is published. "Nothing changed" is the deep,
+ * structural difference between the model before and after the acceptors:
+ * arrays and objects compared item by item, at every level. A new reference
+ * to the same content is not a change.
+ */
+
+type Model = {
+  n: number;
+  seen: number;
+  o: { a: number };
+  list: number[];
+  deep: { one: { two: { three: number } } };
+  table: Map<string, { v: number }>;
+};
+
+const SECRET = Symbol("secret");
+
+function toModel(): Model {
+  return {
+    n: 0,
+    seen: 0,
+    o: { a: 1 },
+    list: [1, 2],
+    deep: { one: { two: { three: 3 } } },
+    table: new Map([["k", { v: 1 }]]),
+  };
+}
+
+function createMachine({ withReactions = true, withRepresentation = false } = {}) {
+  const log: Array<{ stepId: number; accepted: string[]; patches: number }> = [];
+  const nap: string[] = [];
+  const predicateCalls = { count: 0 };
+  let factory = createContainer<Model>()
+    .addAcceptor("refresh", { mutator: (data) => { data.n = data.n; } })
+    .addAcceptor("recreateObject", { mutator: (data) => { data.o = { a: data.o.a }; } })
+    .addAcceptor("recreateList", { mutator: (data) => { data.list = [...data.list]; } })
+    .addAcceptor("pushPop", { mutator: (data) => { data.list.push(3); data.list.pop(); } })
+    .addAcceptor("thereAndBack", { mutator: (data) => { data.n = 1; data.n = 0; } })
+    .addAcceptor("recreateDeep", { mutator: (data) => { data.deep.one = { two: { three: data.deep.one.two.three } }; } })
+    .addAcceptor("recreateMapValue", { mutator: (data) => { data.table.set("k", { v: data.table.get("k")!.v }); } })
+    .addAcceptor("changeDeep", { mutator: (data, three: number) => { data.deep.one.two.three = three; } })
+    .addAcceptor("advance", { condition: (data) => data.n === 1, mutator: (data) => { data.n = 2; } })
+    .addAcceptor("mark", { mutator: (data) => { data.seen = data.seen + 1; } })
+    .addControlStatePredicate("OPEN", ({ data }) => {
+      predicateCalls.count++;
+      return data.n === 0;
+    })
+    .addControlStatePredicate("JUST_REFRESHED", ({ acceptedMutations }) =>
+      acceptedMutations.some((m) => m.type === "refresh")
+    )
+    .addActions({
+      refresh: "refresh",
+      recreateObject: "recreateObject",
+      recreateList: "recreateList",
+      pushPop: "pushPop",
+      thereAndBack: "thereAndBack",
+      recreateDeep: "recreateDeep",
+      recreateMapValue: "recreateMapValue",
+      changeDeep: "changeDeep",
+      advance: "advance",
+      mark: "mark",
+      slow: {
+        isAsync: true,
+        isCancelable: true,
+        action: () =>
+          new Promise<Array<{ type: "mark"; payload: undefined }>>((resolve) =>
+            setTimeout(() => resolve([{ type: "mark", payload: undefined }]), 5)
+          ),
+      },
+    });
+  if (withReactions) {
+    factory = factory
+      .addStepReaction({
+        runOnInit: false,
+        do: ({ delta }) => {
+          log.push({
+            stepId: container.stepId,
+            accepted: delta.acceptedMutations.map((m) => m.type),
+            patches: delta.patches.length,
+          });
+        },
+      })
+      .addStepReaction({
+        runOnInit: false,
+        // A NAP: after a refresh, it marks the model.
+        when: ({ delta }) => delta.acceptedMutations.some((m) => m.type === "refresh"),
+        do: ({ actions }) => {
+          nap.push("mark");
+          actions.mark();
+        },
+      });
+  }
+  if (withRepresentation) {
+    factory = factory.setRepresentation(({ data, controlStates }) => ({
+      view: `n=${data.n}`,
+      states: controlStates.join(","),
+    })) as any;
+  }
+  const container = factory.create(toModel());
+  return { container, log, nap, predicateCalls };
+}
+
+/**
+ * What the observers of the container see while the work is done.
+ */
+function watchObservers(container: { representation: any; controlStates: any; lastAttempt: any }, work: () => void) {
+  const seen = { representation: 0, identity: 0, controlStates: 0, lastAttempt: 0 };
+  const stops = [
+    reaction(() => JSON.stringify(toJS(container.representation)), () => seen.representation++),
+    // Whoever holds a node of the model sees it is the same node.
+    reaction(() => [container.representation.o, container.representation.list, container.representation.deep?.one], () => seen.identity++, {
+      equals: (a: any[], b: any[]) => a.every((x, i) => x === b[i]),
+    }),
+    reaction(() => container.controlStates.slice(), () => seen.controlStates++),
+    reaction(() => container.lastAttempt, () => seen.lastAttempt++),
+  ];
+  try {
+    work();
+  } finally {
+    stops.forEach((stop) => stop());
+  }
+  return seen;
+}
+
+describe("a proposal which changes nothing is not a step", () => {
+  const unchanging = [
+    "refresh",
+    "recreateObject",
+    "recreateList",
+    "pushPop",
+    "thereAndBack",
+    "recreateDeep",
+    "recreateMapValue",
+  ] as const;
+
+  describe.each([
+    ["with step reactions", true],
+    ["without any step reaction", false],
+  ])("%s", (_, withReactions) => {
+    test.each(unchanging)("%s: no step id, no reaction, no NAP, nothing published", (name) => {
+      const { container, log, nap } = createMachine({ withReactions });
+      const before = JSON.stringify(toJS(container.representation));
+      const seen = watchObservers(container, () => (container.actions as any)[name]());
+      expect(container.stepId).toBe(0);
+      expect(log).toEqual([]);
+      expect(nap).toEqual([]);
+      expect(JSON.stringify(toJS(container.representation))).toBe(before);
+      expect(seen.representation).toBe(0);
+      expect(seen.identity).toBe(0);
+      expect(seen.controlStates).toBe(0);
+      // Reported, as a refusal is.
+      expect(seen.lastAttempt).toBe(1);
+      const attempt = asAccepted(container.lastAttempt);
+      expect(attempt.stepId).toBe(0);
+      expect(attempt.accepted.map((m) => m.type)).toEqual([name]);
+      expect(attempt.settled).toBe(true);
+    });
+  });
+
+  test("the control states are not computed again", () => {
+    const { container, predicateCalls } = createMachine();
+    const calls = predicateCalls.count;
+    container.actions.refresh();
+    expect(predicateCalls.count).toBe(calls);
+    // A predicate which reads the accepted mutations is not told of it.
+    expect(container.controlStates.slice()).toEqual(["OPEN"]);
+  });
+
+  test("a custom representation is not derived again", () => {
+    const { container } = createMachine({ withRepresentation: true });
+    const representation = container.representation;
+    const seen = { count: 0 };
+    const stop = reaction(() => JSON.stringify(toJS(container.representation)), () => seen.count++);
+    container.actions.refresh();
+    stop();
+    expect(container.representation).toBe(representation);
+    expect(seen.count).toBe(0);
+    expect(container.stepId).toBe(0);
+  });
+
+  test("an object recreated with the same content keeps its node", () => {
+    const { container } = createMachine();
+    const node = (container.representation as any).o;
+    const deepNode = (container.representation as any).deep.one;
+    const listNode = (container.representation as any).list;
+    container.actions.recreateObject();
+    container.actions.recreateDeep();
+    container.actions.recreateList();
+    expect((container.representation as any).o).toBe(node);
+    expect((container.representation as any).deep.one).toBe(deepNode);
+    expect((container.representation as any).list).toBe(listNode);
+    expect(container.stepId).toBe(0);
+  });
+
+  test("whoever observes a key sees no net change", () => {
+    const { container } = createMachine();
+    const writes = { count: 0 };
+    const stop = observe(container.representation as any, "n", () => writes.count++);
+    container.actions.refresh();
+    stop();
+    expect(writes.count).toBe(0);
+  });
+
+  /**
+   * What MobX itself tells, outside of Ravioli, of a proposal which changes
+   * nothing. Written as it is, not as it should be: whether these writes are
+   * to be kept from whoever listens to the model is still to be decided.
+   */
+  describe("what MobX tells of the writes of a proposal without effect", () => {
+    test("the node is the one from before; a reaction on the model does not run; an autorun does; observe sees each write", () => {
+      const { container } = createMachine();
+      const model = container.representation as any;
+      const node = model.o;
+      const seen = { reaction: 0, autorun: -1, observe: 0 };
+      const stops = [
+        reaction(() => model.o, () => seen.reaction++),
+        autorun(() => {
+          model.o;
+          seen.autorun++;
+        }),
+        observe(model, "o", () => seen.observe++),
+      ];
+      container.actions.recreateObject();
+      stops.forEach((stop) => stop());
+      expect(container.stepId).toBe(0);
+      expect(model.o).toBe(node);
+      expect(seen.reaction).toBe(0);
+      // MobX was told of two writes, the copy then the node put back: an
+      // autorun runs again at the end of the transaction, and observe sees both.
+      expect(seen.autorun).toBe(1);
+      expect(seen.observe).toBe(2);
+    });
+
+    test("a value written then written back: an autorun runs again, observe sees both writes", () => {
+      const { container } = createMachine();
+      const model = container.representation as any;
+      const seen = { reaction: 0, autorun: -1, observe: 0 };
+      const stops = [
+        reaction(() => model.n, () => seen.reaction++),
+        autorun(() => {
+          model.n;
+          seen.autorun++;
+        }),
+        observe(model, "n", () => seen.observe++),
+      ];
+      container.actions.thereAndBack();
+      stops.forEach((stop) => stop());
+      expect(container.stepId).toBe(0);
+      expect(seen.reaction).toBe(0);
+      expect(seen.autorun).toBe(1);
+      expect(seen.observe).toBe(2);
+    });
+  });
+
+  test("a real change three levels deep is a step", () => {
+    const { container, log } = createMachine();
+    container.actions.changeDeep(4);
+    expect(container.stepId).toBe(1);
+    expect(log).toEqual([{ stepId: 1, accepted: ["changeDeep"], patches: 1 }]);
+    expect((container.representation as any).deep.one.two.three).toBe(4);
+    expect(asAccepted(container.lastAttempt).stepId).toBe(0);
+  });
+
+  test("a deep write of the same value is not a step", () => {
+    const { container, log } = createMachine();
+    container.actions.changeDeep(3);
+    expect(container.stepId).toBe(0);
+    expect(log).toEqual([]);
+  });
+
+  test("a proposal refused whole is still nothing", () => {
+    const { container, log, nap } = createMachine();
+    const seen = watchObservers(container, () => container.actions.advance());
+    expect(container.stepId).toBe(0);
+    expect(log).toEqual([]);
+    expect(nap).toEqual([]);
+    expect(seen.controlStates).toBe(0);
+    expect(seen.representation).toBe(0);
+    expect(asRejected(container.lastAttempt).stepId).toBe(0);
+  });
+
+  test("a proposal partly refused which changes nothing is not a step", () => {
+    const { container, log } = createMachine();
+    container.compose((actions: any) => [actions.refresh(), actions.advance()]);
+    expect(container.stepId).toBe(0);
+    expect(log).toEqual([]);
+    const attempt = asAccepted(container.lastAttempt);
+    expect(attempt.accepted.map((m) => m.type)).toEqual(["refresh"]);
+    expect(attempt.rejected.map((r) => r.mutation.type)).toEqual(["advance"]);
+  });
+
+  test("a cancelable action waiting is not made stale by a proposal which changes nothing", async () => {
+    const { container } = createMachine({ withReactions: false });
+    const pending = container.actions.slow();
+    container.actions.refresh();
+    await pending;
+    await settle();
+    expect(container.stepId).toBe(1);
+    expect((container.representation as any).seen).toBe(1);
+    expect(asAccepted(container.lastAttempt).accepted.map((m) => m.type)).toEqual(["mark"]);
+  });
+
+  test("attempt tells at once that the proposal was accepted, without a step", async () => {
+    const writes: Write[] = [];
+    const container = createContainer<{ n: number }>()
+      .addAcceptor("refresh", { mutator: (data) => { data.n = data.n; } })
+      .addActions({ refresh: "refresh" })
+      .addStepReaction(persist(writes))
+      .create({ n: 0 });
+    const attempt = await container.attempt.refresh();
+    expect(attempt).toEqual({
+      status: "accepted",
+      stepId: 0,
+      attemptedAt: 0,
+      accepted: [{ type: "refresh", payload: undefined }],
+      rejected: [],
+      settled: true,
+      changed: false,
+    });
+    // No step, so nothing for the awaited reaction to write.
+    expect(writes).toHaveLength(0);
+    expect(container.stepId).toBe(0);
+  });
+
+  describe("what a reader finds, in the order it finds it", () => {
+    type Shelf = {
+      o: Record<string, number>;
+      table: Map<string, number>;
+      tags: Set<unknown>;
+      when: Date;
+    };
+    function createShelf() {
+      const container = createContainer<Shelf>()
+        .addAcceptor("live", { mutator: (data, write: (data: Shelf) => void) => write(data) })
+        .addActions({ live: "live" })
+        .addStepReaction({ runOnInit: false, do: () => undefined })
+        .create({
+          o: { a: 1, b: 2 },
+          table: new Map([["x", 1], ["y", 2]]),
+          tags: new Set<unknown>(["red", { id: 1 }]),
+          when: new Date(0),
+        });
+      return { container, model: container.representation as unknown as Shelf };
+    }
+
+    test("the keys of an object put in another order are a change", () => {
+      const { container, model } = createShelf();
+      container.actions.live((data) => {
+        delete data.o.a;
+        data.o.a = 1;
+      });
+      expect(container.stepId).toBe(1);
+      expect(Object.keys(model.o)).toEqual(["b", "a"]);
+    });
+
+    test("a map put in another order is a change", () => {
+      const { container } = createShelf();
+      container.actions.live((data) => {
+        data.table.delete("x");
+        data.table.set("x", 1);
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("a member of a set recreated with the same content is not a change, and is kept", () => {
+      const { container, model } = createShelf();
+      const member = Array.from(model.tags)[1];
+      container.actions.live((data) => {
+        data.tags.clear();
+        data.tags.add("red");
+        data.tags.add({ id: 1 });
+      });
+      expect(container.stepId).toBe(0);
+      expect(Array.from(model.tags)[1]).toBe(member);
+    });
+
+    test("a member of a set changed deep is a change", () => {
+      const { container } = createShelf();
+      container.actions.live((data) => {
+        data.tags.clear();
+        data.tags.add("red");
+        data.tags.add({ id: 2 });
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("a date recreated at the same time is not a change, another time is", () => {
+      const { container, model } = createShelf();
+      const when = model.when;
+      container.actions.live((data) => {
+        data.when = new Date(0);
+      });
+      expect(container.stepId).toBe(0);
+      expect(model.when).toBe(when);
+      container.actions.live((data) => {
+        data.when = new Date(1);
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("a field named by a symbol is part of the model", () => {
+      const { container } = createShelf();
+      container.actions.live((data) => {
+        (data.o as any)[SECRET] = 1;
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("a copy inside a node the copy of its holder shares is put back too", () => {
+      const container = createContainer<{ pets: Array<{ toys: string[] }> }>()
+        .addAcceptor("live", { mutator: (data, write: (data: any) => void) => write(data) })
+        .addActions({ live: "live" })
+        .create({ pets: [{ toys: ["bone"] }] });
+      const model = container.representation as any;
+      const pets = model.pets;
+      const toys = model.pets[0].toys;
+      container.actions.live((data) => {
+        data.pets = data.pets.slice();
+        data.pets[0].toys = data.pets[0].toys.slice();
+      });
+      expect(container.stepId).toBe(0);
+      expect(model.pets).toBe(pets);
+      expect(model.pets[0].toys).toBe(toys);
+    });
+
+    test("a node written once taken out is not put back: its copy holds what it held", () => {
+      const { container, model } = createShelf();
+      container.actions.live((data) => {
+        const old = data.o;
+        data.o = { a: 1, b: 2 };
+        old.a = 9;
+      });
+      expect(container.stepId).toBe(0);
+      expect(model.o).toEqual({ a: 1, b: 2 });
+    });
+
+    test("a key added then deleted is not a change", () => {
+      const { container } = createShelf();
+      container.actions.live((data) => {
+        data.o.c = 3;
+        delete data.o.c;
+        data.table.set("z", 3);
+        data.table.delete("z");
+      });
+      expect(container.stepId).toBe(0);
+    });
+  });
+
+  describe("three outcomes: refused, accepted with a change, accepted without effect", () => {
+    function createCounter() {
+      return createContainer<{ n: number }>()
+        .addAcceptor("set", {
+          condition: (_, n: number) => n >= 0,
+          mutator: (data, n: number) => { data.n = n; },
+        })
+        .addActions({ set: "set", nothing: () => [] })
+        .addStepReaction({ runOnInit: false, do: () => undefined })
+        .create({ n: 0 });
+    }
+
+    test("accepted with a change: a step, changed true, for lastAttempt and the author", async () => {
+      const container = createCounter();
+      const attempt = await container.attempt.set(1);
+      expect(container.stepId).toBe(1);
+      expect(asAccepted(attempt).changed).toBe(true);
+      expect(asAccepted(container.lastAttempt).changed).toBe(true);
+    });
+
+    test("accepted without effect: no step, changed false, for lastAttempt and the author", async () => {
+      const container = createCounter();
+      const attempt = await container.attempt.set(0);
+      expect(container.stepId).toBe(0);
+      expect(asAccepted(attempt).changed).toBe(false);
+      expect(asAccepted(container.lastAttempt).changed).toBe(false);
+    });
+
+    test("refused: no step, and nothing said of a change", async () => {
+      const container = createCounter();
+      const attempt = await container.attempt.set(-1);
+      expect(container.stepId).toBe(0);
+      expect(asRejected(attempt)).not.toHaveProperty("changed");
+    });
+
+    test("whoever reads the status alone still finds accepted when the guard passed", async () => {
+      const container = createCounter();
+      const unchanged = await container.attempt.set(0);
+      const changed = await container.attempt.set(1);
+      expect([unchanged.status, changed.status]).toEqual(["accepted", "accepted"]);
+    });
+
+    test("a proposal of no mutation runs no guard: it is refused, with nothing to refuse", async () => {
+      const container = createCounter();
+      const attempt = await container.attempt.nothing();
+      expect(container.stepId).toBe(0);
+      expect(asRejected(attempt).rejected).toEqual([]);
+    });
+  });
+
+  test("a NAP whose proposal changes nothing ends the chain", () => {
+    const log: number[] = [];
+    const container = createContainer<{ n: number }>()
+      .addAcceptor("set", { mutator: (data, n: number) => { data.n = n; } })
+      .addActions({ set: "set" })
+      .addStepReaction({
+        runOnInit: false,
+        do: ({ actions }) => {
+          log.push(container.stepId);
+          // Proposes the value the model already has.
+          actions.set(container.representation.n);
+        },
+      })
+      .create({ n: 0 });
+    container.actions.set(1);
+    expect(container.stepId).toBe(1);
+    expect(log).toEqual([1]);
+    // Open again: the next proposal is a step.
+    container.actions.set(2);
+    expect(container.stepId).toBe(2);
+  });
+});

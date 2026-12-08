@@ -370,7 +370,7 @@ describe("a step nobody reads the patches of", function () {
     });
   }
 
-  it("should copy nothing of the model", function () {
+  it("should read the model only to tell whether it changed", function () {
     const looks: number[] = [];
     const steps: number[] = [];
     const Fraktar = createContainer<{ chest: object }>()
@@ -395,7 +395,9 @@ describe("a step nobody reads the patches of", function () {
     Fraktar.actions.loot(createChest(100, looks));
 
     expect(steps).toEqual([1]);
-    expect(looks).toEqual([]);
+    // Once before the acceptor, once after: a proposal which changes nothing
+    // is not a step. The patches are not written: nothing else is read.
+    expect(looks).toEqual([5, 100]);
   });
 });
 

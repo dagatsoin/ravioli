@@ -82,16 +82,19 @@ describe("a reaction which throws", function () {
 
 describe("a runaway cascade", function () {
   function createLock() {
-    return createContainer<{ status: string; failures: number }>()
+    return createContainer<{ status: string; failures: number; locks: number }>()
       .addAcceptor("fail", {
         mutator: (data) => {
           data.failures = data.failures + 1;
         },
       })
-      // No condition: the reaction can propose this one forever.
+      // No condition: the reaction can propose this one forever. It counts
+      // the locks: a proposal which changes nothing is no step, and would
+      // end the cascade.
       .addAcceptor("lock", {
         mutator: (data) => {
           data.status = "LOCKED";
+          data.locks = data.locks + 1;
         },
       })
       .addActions({ fail: "fail", lock: "lock" })
@@ -100,7 +103,7 @@ describe("a runaway cascade", function () {
         when: ({ data }) => data.failures >= 3,
         do: ({ actions }) => actions.lock(),
       })
-      .create({ status: "OPEN", failures: 0 });
+      .create({ status: "OPEN", failures: 0, locks: 0 });
   }
 
   it("should be cut instead of eating the stack", function () {
@@ -141,7 +144,7 @@ describe("a runaway cascade", function () {
     gate.actions.fail();
 
     const stepId = gate.stepId;
-    gate.reset({ status: "OPEN", failures: 0 });
+    gate.reset({ status: "OPEN", failures: 0, locks: 0 });
 
     expect(gate.representationRef.current.failures).toBe(0);
     expect(gate.stepId).toBe(0);

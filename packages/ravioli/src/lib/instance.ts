@@ -12,6 +12,7 @@ import { Patch } from "./api/patch";
 import { IStepRecorder, StepPatches, createStepRecorder } from "./stepRecorder";
 import { AttemptCall, Compose } from "./api/composer";
 import { Attempt, Reason, Rejection, ReasonCode, toReason } from "./api/rejection";
+import { Snapshot, isSame, keepNodes, snapshot } from "./sameState";
 
 export class Instance<
     MODEL,
@@ -449,16 +450,27 @@ export class Instance<
   ): Arrival<MUTATIONS, CONTROL_STATES> | undefined {
     const stepId = this._stepId.get();
     const previousControlStates = this.controlStates.slice();
-    const { accepted: acceptedMutations, rejected } = this.present(proposal);
+    const { accepted: acceptedMutations, rejected, before } = this.present(proposal);
+
+    // What the acceptors did, compared by content with what the model held:
+    // nothing changed, no step. A copy of the same content is not a change,
+    // and the node it replaced is put back.
+    const hasChanged = before !== undefined && !isSame(before, this.data);
+    if (before !== undefined && !hasChanged) {
+      keepNodes(before, this.data);
+    }
 
     // Whatever the model decided, the attempt is reported.
-    const attempt: Attempt<MUTATIONS> = acceptedMutations.length
-        ? { status: "accepted", stepId, attemptedAt: stepId, accepted: acceptedMutations.slice(), rejected, settled: true }
-        : { status: "rejected", stepId, attemptedAt: stepId, rejected };
+    const attempt: Attempt<MUTATIONS> = !acceptedMutations.length
+        ? { status: "rejected", stepId, attemptedAt: stepId, rejected }
+        : hasChanged
+        ? { status: "accepted", stepId, attemptedAt: stepId, accepted: acceptedMutations.slice(), rejected, changed: true, settled: true }
+        : toUnchangedAttempt(stepId, acceptedMutations.slice(), rejected);
     this._lastAttempt.set(attempt);
 
-    // No mutations happened, abort the step
-    if (attempt.status !== "accepted") {
+    // No mutations happened, or none changed the model: no step. Nothing
+    // ticks, nothing reacts, nothing is computed again.
+    if (attempt.status !== "accepted" || !hasChanged) {
       origin.author?.tell(attempt);
       return undefined;
     }
@@ -970,9 +982,12 @@ export class Instance<
 
   private present(
     proposal: Proposal<MUTATIONS>
-  ): { accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[] } {
+  ): { accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[]; before?: Snapshot } {
     const accepted: MUTATIONS[] = [];
     const rejected: Rejection<MUTATIONS>[] = [];
+    // The model as it was before the first mutator: a proposal refused whole
+    // copies nothing.
+    let before: Snapshot | undefined;
 
     for (const mutation of proposal) {
       const { type, payload } = mutation;
@@ -1002,11 +1017,12 @@ export class Instance<
       }
 
       // Do the mutation
+      before = before ?? snapshot(this.data);
       acceptor.mutator(this.data, payload);
       accepted.push(mutation);
     }
 
-    return { accepted, rejected };
+    return { accepted, rejected, before };
   }
 }
 
@@ -1112,6 +1128,20 @@ function withPatches<DELTA extends object>(delta: DELTA, source: object) {
   define("patches");
   define("inversePatches");
   return delta as DELTA & StepPatches;
+}
+
+/**
+ * What an attempt says of a proposal the model accepted, and which changed
+ * nothing: no step was taken. Accepted, as the guards passed, and not
+ * changed. The step id is the one it was made against, still the current
+ * one. Its author is told at once, as for a refusal: no reaction will run.
+ */
+function toUnchangedAttempt<MUTATIONS>(
+  stepId: number,
+  accepted: MUTATIONS[],
+  rejected: Rejection<MUTATIONS>[]
+): Attempt<MUTATIONS> {
+  return { status: "accepted", stepId, attemptedAt: stepId, accepted, rejected, changed: false, settled: true };
 }
 
 /**

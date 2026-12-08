@@ -927,6 +927,26 @@ async function adventure(seed: number, stories: number[]) {
 
       const outcome = Fraktar.attempt.live(mutate);
       const told = journal[known];
+      // What changed nothing is no step: nothing reacts, nothing ticks, and
+      // the model reads as it did, with the very nodes it held.
+      if (told === undefined) {
+        trace.push("unchanged");
+        const unchanged = toPicture(model);
+        const attempt = await outcome;
+        if (Fraktar.stepId !== stepId) {
+          say("a proposal which changed nothing ticked the step id");
+        }
+        if (attempt.status !== "accepted" || attempt.settled !== true) {
+          say("a proposal which changed nothing is not said accepted");
+        }
+        if (unchanged.text !== picture.text) {
+          say("no step, but the model changed");
+        } else if (unchanged.nodes.some((node, at) => node !== picture.nodes[at])) {
+          say("no step, but a node of the model was replaced by a copy");
+        }
+        await Promise.all(answers.splice(0));
+        continue;
+      }
       const after = JSON.stringify(toJSON(model));
       const write = writes[writes.length - 1];
       // Whoever reads at once reads before somebody else writes.
