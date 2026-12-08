@@ -178,6 +178,24 @@ SAM and Ravioli are based on temporal logic. Each action starts a new step, like
 5. All observers of this container will react to the new representation. (eg. UI is updated)
 5. This new representation may need to trigger some automatic actions. If so, each automatic action will lead to a new step (if some changes are made).
 
+### A proposal which changes nothing is not a step
+
+Accepting and stepping are two questions. A proposal is **accepted** when its guards pass (the condition of an acceptor); it makes a **step** only when the accepted mutations changed the model. Three outcomes, as in TLA+:
+
+| | guards | model | step | `attempt` / `lastAttempt` |
+|---|---|---|---|---|
+| refused | none passed | untouched | no | `status: 'rejected'` |
+| accepted with a change | passed | changed | yes: `stepId` ticks, control states, reactions, representation | `status: 'accepted', changed: true` |
+| accepted without effect | passed | holds what it held | no (a stutter) | `status: 'accepted', changed: false` |
+
+"Changed" is the deep, structural difference between the model before and after the acceptors: arrays, objects, maps, sets and dates compared item by item, at every level, in the order a reader finds them (the keys of an object, the entries of a map, the members of a set included). There is no shortcut by reference: `data.list = [...data.list]`, `data.n = 1; data.n = 0`, a `push` then a `pop`, are no change. A node replaced by a copy of the same content is put back, so whoever held it holds it still.
+
+When nothing changed, nothing happens: the step id does not tick, no step reaction runs (awaited or not, NAP included), the control states are not computed again (a `previous` one is the control states of the last step which changed the model), the representation is not derived again, a cancelable action which waits is not made stale. The author of an `attempt` is told at once, as for a refusal.
+
+MobX itself saw the writes, though: an `observe` on the model sees each of them, and an `autorun` which reads what was written runs again once; a `reaction` or a `computed` sees no change. A proposal with no mutation at all runs no guard: it is `rejected`, with an empty `rejected`.
+
+Telling whether the model changed reads it whole, before and after: the cost of a step grows with the size of the model (see the roadmap).
+
 # The main difference with other lib/framework are:
 
 ## A clear Separation Of Concern between Model and View.
@@ -515,6 +533,9 @@ const attempt = await counter.attempt.increment();
 if (attempt.status === 'accepted' && attempt.settled) {
   // The step is done, saved, and so are the steps its reactions started
 }
+if (attempt.status === 'accepted' && !attempt.changed) {
+  // Accepted, but the model holds what it held: no step was taken
+}
 if (attempt.status === 'accepted' && attempt.undone) {
   // The save failed, the step was taken back: attempt.reason says why
 }
@@ -529,7 +550,7 @@ if (attempt.status === 'rejected') {
 
 - `attempt` holds the same actions as `actions`, with the same arguments: `counter.attempt.increment()` where `counter.actions.increment()` returns nothing. Whatever an action is called, `name`, `call` or `prototype` included. Or give it a composer, as `compose` takes: `counter.attempt(({ increment }) => [increment(), increment()])`
 - Save an action called `then`: on `attempt` it would make the function look like a promise, and an `async` function which hands `attempt` back would call the action and never resolve. It is not there, attempt it through a composer: `counter.attempt(({ then }) => [then()])`. It is on `actions` as it was in 1.7
-- The promise resolves once nothing can change the attempt anymore: at once for a refusal, after the reactions of the step for an accepted one
+- The promise resolves once nothing can change the attempt anymore: at once for a refusal or for a proposal which changed nothing, after the reactions of the step for one which changed the model
 - You are told of your own step only. The failure of a reaction of another step is not yours
 - A refusal is an outcome, the promise does not reject for it. It rejects when the action, an acceptor or a control state predicate throws
 - The actions themselves stay fire and forget and still return nothing

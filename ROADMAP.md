@@ -4,6 +4,49 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
+## Next release
+
+- **A proposal which changes nothing is not a step** (decided by Daniel on 2026-12-08). Accepting
+  depends on the guards only, stepping on the change only; three outcomes, as in TLA+: refused (no
+  guard passed, no step), accepted with a change (a step, `⟨A⟩_v`), accepted without effect (no
+  step: a stutter). "Changed" is one strategy, always the same, correctness before speed: the deep
+  structural difference between the model before and after the acceptors, item by item at every
+  level, in the order a reader finds it, with no shortcut by reference (a new reference to the
+  same content is no change). An empty difference: the step id does not tick, no step reaction
+  runs (NAP and awaited ones included), the control states are not computed again, the
+  representation is not derived again, a cancelable action which waits is not made stale, the
+  author of an `attempt` is told at once. A node a copy of the same content took the place of is
+  put back. `src/lib/sameState.ts`, tests in `src/api/tests/unchangedStep.spec.ts`.
+  - **What is returned** (decided by Daniel on 2026-12-08): `{ status: "accepted", changed: false }`,
+    and `changed: true` on an accepted attempt which made a step; a refusal stays `rejected`.
+    Chosen over a dedicated status: whoever tests `status === "accepted"` still reads "the guards
+    passed", which is what accepted means, and the union `Attempt` keeps its three members; a
+    dedicated status would have made every such test, and every `switch` on the status, wrong
+    without a type error. `changed` is required on the accepted member: code which reads an
+    attempt compiles as before, code which writes one by hand must add it. A proposal with no
+    mutation runs no guard and is `rejected`, with an empty `rejected`, as before.
+  - **Behaviour which changes**: a "refresh" action which changes nothing no longer runs the
+    reactions, nor ticks a `previous` control state, nor makes a pending cancelable action stale.
+    A control state predicate which reads `acceptedMutations` is not told of such a proposal.
+    Semver: a change of behaviour, the version is to be chosen (1.9 or 2.0).
+  - **To be decided by Daniel: what MobX itself sees.** The writes happen before the comparison:
+    MobX is told of them. A node replaced by a copy of the same content is put back (the model
+    holds its nodes from before), a `reaction` or a `computed` sees nothing, but an `observe` on
+    the model sees each write (the copy, then the node put back) and an `autorun` which reads it
+    runs once more (pinned by tests, "what MobX tells of the writes"). Proposed by the impact
+    study: take back the writes so that the model is exactly the one from before; it would not
+    keep `observe` and `autorun` from being told, unless the writes were intercepted before MobX
+    hears of them, at the cost of a recorder on every container.
+  - **Cost, measured** (`yarn measure`, 50 000 nodes, an awaited reaction): a step which writes one
+    field went from 13 µs to 111 ms; a sort from 14 ms to 99 ms; other steps 50 µs–14 ms →
+    90–170 ms. Proportional to the size of the model, as the comparison reads it whole, twice.
+    The test suite (small models): 10.5–14.5 s on 1.8.0 and 11.3–12.6 s after, timed at the same
+    moment, in the noise. On m30's container (a model of about 950 bytes) the impact study
+    measured a deep difference at 63 µs a step, +25 % on a full exploration of the spec
+    (108 s → 135 s); kanban in the noise. The way to make it cheaper without
+    changing the rule: compare only what the step wrote, from the recorder's touched paths, which
+    needs the recorder on every container.
+
 ## Long-running acceptors
 
 **Origin.** Jared's `conception` service holds each information system in a Ravioli container
