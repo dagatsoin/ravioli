@@ -1073,7 +1073,13 @@ describe("a model of every shape", function () {
     writes[0].fail(new Error("the database is down"));
     await settle();
 
-    expect(quantities).toEqual([1, 0, 1]);
+    // The adventure emptied the sword, then took it out of the bag: only
+    // what differs is reported (decided by Daniel on 2026-12-09, a quick
+    // fix), and the sword is not in the bag after the step. Nothing is
+    // written in it, so its observer sees nothing, and it is back after.
+    expect(quantities).toEqual([1]);
+    expect(Fraktar.representationRef.current.inventory[0]).toBe(sword);
+    expect(sword.quantity).toBe(1);
     dispose();
   });
 

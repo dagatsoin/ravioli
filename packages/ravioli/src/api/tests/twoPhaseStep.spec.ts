@@ -1,0 +1,352 @@
+import { autorun, observable, observe, reaction } from "mobx";
+import { createContainer } from "../..";
+import { Write, asAccepted, persist, settle } from "./helpers";
+
+/**
+ * A step in two phases (decided by Daniel on 2026-12-09, a quick fix):
+ * (1) the draft: the acceptors work on a plain copy of the model, which MobX
+ *     does not see; they may write and take back as they like;
+ * (2) the report: the draft is compared with the model; nothing differs, then
+ *     nothing is written and no step is taken; otherwise only what differs is
+ *     written in the model, in one action. The model stays the same object,
+ *     and a node which did not change keeps its reference.
+ */
+
+class Pet {
+  name = "Rex";
+  toys: string[] = ["bone"];
+  rename(name: string) {
+    this.name = name;
+  }
+}
+
+type Model = {
+  n: number;
+  a: { x: number };
+  b: { x: number };
+  list: Array<{ id: number }>;
+  table: Map<string, { v: number }>;
+  tags: Set<string>;
+  when: Date;
+  o: { a: number } | number[];
+  pet: Pet;
+  seen?: number;
+  readonly double: number;
+};
+
+function toModel(): Model {
+  return {
+    n: 0,
+    a: { x: 1 },
+    b: { x: 2 },
+    list: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    table: new Map([["k", { v: 1 }]]),
+    tags: new Set(["x"]),
+    when: new Date(0),
+    o: { a: 1 },
+    pet: new Pet(),
+    get double() {
+      return this.n * 2;
+    },
+  };
+}
+
+function createMachine(writes?: Write[], model: Partial<Model> = {}) {
+  let factory = createContainer<Model>()
+    .addAcceptor("live", { mutator: (data, write: (data: Model) => void) => write(data) })
+    .addActions({ live: "live" });
+  if (writes) {
+    factory = factory.addStepReaction(persist(writes));
+  }
+  // Assigned, not spread: a spread would read the getter and copy its value.
+  const container = factory.create(Object.assign(toModel(), model), { warnOnIgnoredChanges: false });
+  return { container, model: container.representationRef.current as Model };
+}
+
+beforeEach(function () {
+  jest.spyOn(console, "info").mockImplementation(() => {});
+  jest.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(function () {
+  jest.restoreAllMocks();
+});
+
+describe("observers of the model", () => {
+  function watch(model: Model) {
+    const seen = { observe: [] as number[], autorun: -1, autorunB: -1, reactionB: 0 };
+    const stops = [
+      observe(model, "n", ({ newValue }: any) => seen.observe.push(newValue)),
+      autorun(() => {
+        model.n;
+        seen.autorun++;
+      }),
+      autorun(() => {
+        model.b.x;
+        seen.autorunB++;
+      }),
+      reaction(() => model.b, () => seen.reactionB++),
+    ];
+    return { seen, stop: () => stops.forEach((stop) => stop()) };
+  }
+
+  test.each([
+    ["a value and its return", (data: Model) => { data.n = 5; data.n = 0; }],
+    ["an object recreated", (data: Model) => { data.b = { x: 2 }; }],
+    ["a push and a pop", (data: Model) => { data.list.push({ id: 4 }); data.list.pop(); }],
+    ["a map put in another order", (data: Model) => { data.table.set("z", { v: 0 }); data.table.delete("z"); }],
+  ])("%s: nothing changed, nothing seen", (_, write) => {
+    const { container, model } = createMachine();
+    const { seen, stop } = watch(model);
+    container.actions.live(write);
+    stop();
+    expect(container.stepId).toBe(0);
+    expect(seen).toEqual({ observe: [], autorun: 0, autorunB: 0, reactionB: 0 });
+  });
+
+  test("a real change: seen once, never what was in the middle", () => {
+    const { container, model } = createMachine();
+    const { seen, stop } = watch(model);
+    container.actions.live((data) => {
+      data.n = 5;
+      data.n = 7;
+      data.n = 1;
+    });
+    stop();
+    expect(container.stepId).toBe(1);
+    expect(seen).toEqual({ observe: [1], autorun: 1, autorunB: 0, reactionB: 0 });
+  });
+
+  test("a view on a sub-object which did not change does not run again, even recreated", () => {
+    const { container, model } = createMachine();
+    const b = model.b;
+    const { seen, stop } = watch(model);
+    container.actions.live((data) => {
+      data.n = 1;
+      data.b = { x: 2 };
+    });
+    stop();
+    expect(container.stepId).toBe(1);
+    expect(model.b).toBe(b);
+    expect(seen.autorunB).toBe(0);
+    expect(seen.reactionB).toBe(0);
+  });
+
+  test("the model stays the same object", () => {
+    const { container, model } = createMachine();
+    container.actions.live((data) => {
+      data.n = 1;
+    });
+    expect(container.representationRef.current).toBe(model);
+    expect(model.n).toBe(1);
+  });
+});
+
+describe("what the report keeps", () => {
+  test("an alias of the model: a write in one place is seen in the other, none lost", () => {
+    const { container, model } = createMachine();
+    container.actions.live((data) => {
+      data.b = data.a;
+    });
+    expect(model.b).toBe(model.a);
+    container.actions.live((data) => {
+      data.a.x = 9;
+    });
+    expect(model.a.x).toBe(9);
+    expect(model.b).toBe(model.a);
+  });
+
+  test("an alias made in the draft is an alias in the model", () => {
+    const { container, model } = createMachine();
+    container.actions.live((data) => {
+      data.b = data.a;
+      data.a.x = 5;
+    });
+    expect(model.b).toBe(model.a);
+    expect(model.a.x).toBe(5);
+  });
+
+  test("a node replaced stays replaced; a node written in place stays the node", () => {
+    const { container, model } = createMachine();
+    const a = model.a;
+    const b = model.b;
+    container.actions.live((data) => {
+      data.a.x = 3;
+      data.b = { x: 3 };
+    });
+    expect(model.a).toBe(a);
+    expect(model.b).not.toBe(b);
+    expect(model.b.x).toBe(3);
+  });
+
+  test("a shift moves the nodes, it does not rewrite them", () => {
+    const { container, model } = createMachine();
+    const [, second, third] = model.list;
+    container.actions.live((data) => {
+      data.list.shift();
+    });
+    expect(model.list.map(({ id }) => id)).toEqual([2, 3]);
+    expect(model.list[0]).toBe(second);
+    expect(model.list[1]).toBe(third);
+  });
+
+  test("an unshift keeps the nodes it moves", () => {
+    const { container, model } = createMachine();
+    const first = model.list[0];
+    container.actions.live((data) => {
+      data.list.unshift({ id: 0 });
+    });
+    expect(model.list.map(({ id }) => id)).toEqual([0, 1, 2, 3]);
+    expect(model.list[1]).toBe(first);
+  });
+
+  test("an array in place of an object", () => {
+    const { container, model } = createMachine();
+    container.actions.live((data) => {
+      data.o = [1, 2];
+    });
+    expect(container.stepId).toBe(1);
+    expect(Array.isArray(model.o)).toBe(true);
+    expect(model.o).toEqual([1, 2]);
+  });
+
+  test("a map, a set and a date", () => {
+    const { container, model } = createMachine();
+    const value = model.table.get("k");
+    container.actions.live((data) => {
+      data.table.get("k")!.v = 2;
+      data.table.set("l", { v: 3 });
+      data.tags.add("y");
+      data.when = new Date(5);
+    });
+    expect(container.stepId).toBe(1);
+    expect(model.table.get("k")).toBe(value);
+    expect(model.table.get("k")!.v).toBe(2);
+    expect(model.table.get("l")!.v).toBe(3);
+    expect(Array.from(model.tags)).toEqual(["x", "y"]);
+    expect(model.when.getTime()).toBe(5);
+  });
+
+  test("an instance of a class MobX does not observe: copied with its class, replaced when it changed", () => {
+    const { container, model } = createMachine();
+    const pet = model.pet;
+    container.actions.live((data) => {
+      expect(data.pet).toBeInstanceOf(Pet);
+      data.pet.rename("Max");
+    });
+    expect(container.stepId).toBe(1);
+    expect(model.pet).toBeInstanceOf(Pet);
+    expect(model.pet.name).toBe("Max");
+    // The instance the model held is left as it was: the draft held a copy.
+    expect(pet.name).toBe("Rex");
+  });
+
+  test("an instance unchanged is the one from before", () => {
+    const { container, model } = createMachine();
+    const pet = model.pet;
+    container.actions.live((data) => {
+      data.n = 1;
+    });
+    expect(model.pet).toBe(pet);
+  });
+
+  test("a getter of the model, read by the acceptor, reads the draft", () => {
+    const { container, model } = createMachine();
+    container.actions.live((data) => {
+      data.n = 2;
+      data.seen = data.double;
+    });
+    expect(model.seen).toBe(4);
+    expect(model.double).toBe(4);
+  });
+
+  test("changed says it: true for a step, false otherwise", () => {
+    const { container } = createMachine();
+    container.actions.live((data) => {
+      data.n = 0;
+    });
+    expect(asAccepted(container.lastAttempt).changed).toBe(false);
+    container.actions.live((data) => {
+      data.n = 1;
+    });
+    expect(asAccepted(container.lastAttempt).changed).toBe(true);
+  });
+});
+
+describe("the step around the report", () => {
+  test("an awaited reaction which fails takes the report back", async () => {
+    const writes: Write[] = [];
+    const { container, model } = createMachine(writes, { when: undefined as any, pet: undefined as any });
+    const a = model.a;
+    container.actions.live((data) => {
+      data.n = 1;
+      data.a.x = 2;
+      data.b = { x: 9 };
+    });
+    expect(model.n).toBe(1);
+    writes[0].fail(new Error("the database is down"));
+    await settle();
+    expect(container.stepId).toBe(0);
+    expect(asAccepted(container.lastAttempt).undone).toBe(true);
+    expect(model.n).toBe(0);
+    expect(model.a).toBe(a);
+    expect(model.a.x).toBe(1);
+    expect(model.b.x).toBe(2);
+  });
+
+  test("a NAP chain: each step reported in turn", () => {
+    const container = createContainer<{ n: number }>()
+      .addAcceptor("set", { mutator: (data, n: number) => { data.n = n; } })
+      .addActions({ set: "set" })
+      .addStepReaction({
+        runOnInit: false,
+        when: ({ data }) => data.n < 3,
+        do: ({ actions, data }) => actions.set(data.n + 1),
+      })
+      .create({ n: 0 });
+    const model = container.representationRef.current;
+    const seen: number[] = [];
+    const stop = observe(model, "n", ({ newValue }: any) => seen.push(newValue));
+    container.actions.set(1);
+    stop();
+    expect(container.stepId).toBe(3);
+    expect(seen).toEqual([1, 2, 3]);
+  });
+
+  test("restore and reset write in the model as before", () => {
+    const { container, model } = createMachine();
+    container.actions.live((data) => {
+      data.n = 1;
+    });
+    container.reset({ ...toModel() });
+    expect(model.n).toBe(0);
+    expect(container.representationRef.current).toBe(model);
+  });
+
+  test("proposals which wait are reported each in its step", async () => {
+    const writes: Write[] = [];
+    const { container, model } = createMachine(writes, { when: undefined as any, pet: undefined as any });
+    container.actions.live((data) => {
+      data.n = 1;
+    });
+    // The container is closed until the save is done: these wait.
+    container.actions.live((data) => {
+      data.n = data.n + 1;
+    });
+    container.actions.live((data) => {
+      data.n = data.n + 1;
+    });
+    expect(model.n).toBe(1);
+    writes[0].done();
+    await settle();
+    writes[1].done();
+    await settle();
+    writes[2].done();
+    await settle();
+    expect(model.n).toBe(3);
+    expect(container.stepId).toBe(3);
+  });
+});
+
+// The observable() of MobX, should a test need one.
+export const unused = observable;

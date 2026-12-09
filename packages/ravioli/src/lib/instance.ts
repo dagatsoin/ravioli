@@ -12,7 +12,8 @@ import { Patch } from "./api/patch";
 import { IStepRecorder, StepPatches, createStepRecorder } from "./stepRecorder";
 import { AttemptCall, Compose } from "./api/composer";
 import { Attempt, Reason, Rejection, ReasonCode, toReason } from "./api/rejection";
-import { Comparison, Ignored, Snapshot, isSame, keepNodes, snapshot } from "./sameState";
+import { Comparison, Ignored, Snapshot, isSame, snapshot, tellIgnored } from "./sameState";
+import { Draft, report, toDraft } from "./draft";
 
 export class Instance<
     MODEL,
@@ -450,14 +451,22 @@ export class Instance<
   ): Arrival<MUTATIONS, CONTROL_STATES> | undefined {
     const stepId = this._stepId.get();
     const previousControlStates = this.controlStates.slice();
-    const { accepted: acceptedMutations, rejected, before } = this.present(proposal);
+    const { accepted: acceptedMutations, rejected, draft } = this.present(proposal);
 
-    // What the acceptors did, compared by content with what the model held:
-    // nothing changed, no step. A copy of the same content is not a change,
-    // and the node it replaced is put back.
-    const hasChanged = before !== undefined && !isSame(before, this.data, this.comparison);
-    if (before !== undefined && !hasChanged) {
-      keepNodes(before, this.data, this.comparison);
+    // The draft, compared by content with the model: nothing changed, no
+    // step, and nothing is written. Otherwise only what differs is reported
+    // in the model, in this action: the model stays the same object, and a
+    // node which did not change keeps its reference.
+    let hasChanged = false;
+    if (draft !== undefined) {
+      const nodes = new Map<unknown, Snapshot>();
+      const before = snapshot(this.data, nodes);
+      hasChanged = !isSame(before, draft.root, this.comparison);
+      // What the comparison ignores is said, and not written.
+      tellIgnored(before, draft.root, this.comparison);
+      if (hasChanged) {
+        report(this.data, draft, nodes, this.comparison);
+      }
     }
 
     // Whatever the model decided, the attempt is reported.
@@ -1027,12 +1036,12 @@ export class Instance<
 
   private present(
     proposal: Proposal<MUTATIONS>
-  ): { accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[]; before?: Snapshot } {
+  ): { accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[]; draft?: Draft } {
     const accepted: MUTATIONS[] = [];
     const rejected: Rejection<MUTATIONS>[] = [];
-    // The model as it was before the first mutator: a proposal refused whole
-    // copies nothing.
-    let before: Snapshot | undefined;
+    // The draft the acceptors write in, made before the first mutator: a
+    // proposal refused whole copies nothing. MobX does not see it.
+    let draft: Draft | undefined;
 
     for (const mutation of proposal) {
       const { type, payload } = mutation;
@@ -1050,24 +1059,24 @@ export class Instance<
         continue;
       }
 
-      // Acceptor condition
+      // Acceptor condition, on what the mutators before it wrote
       const reason =
         acceptor.condition === undefined
           ? undefined
-          : toReason(acceptor.condition(this.data, payload));
+          : toReason(acceptor.condition((draft ? draft.root : this.data) as MODEL, payload));
 
       if (reason !== undefined) {
         rejected.push({ mutation, reason });
         continue;
       }
 
-      // Do the mutation
-      before = before ?? snapshot(this.data);
-      acceptor.mutator(this.data, payload);
+      // Do the mutation, in the draft
+      draft = draft ?? toDraft(this.data);
+      acceptor.mutator(draft.root, payload);
       accepted.push(mutation);
     }
 
-    return { accepted, rejected, before };
+    return { accepted, rejected, draft };
   }
 }
 

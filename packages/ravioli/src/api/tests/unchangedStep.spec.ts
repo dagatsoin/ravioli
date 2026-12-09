@@ -209,12 +209,12 @@ describe("a proposal which changes nothing is not a step", () => {
   });
 
   /**
-   * What MobX itself tells, outside of Ravioli, of a proposal which changes
-   * nothing. Written as it is, not as it should be: whether these writes are
-   * to be kept from whoever listens to the model is still to be decided.
+   * What MobX itself tells of a proposal which changes nothing: nothing. The
+   * acceptors work on a draft MobX does not see (decided by Daniel on
+   * 2026-12-09, a quick fix).
    */
   describe("what MobX tells of the writes of a proposal without effect", () => {
-    test("the node is the one from before; a reaction on the model does not run; an autorun does; observe sees each write", () => {
+    test("the node is the one from before; a reaction, an autorun, observe on the model see nothing", () => {
       const { container } = createMachine();
       const model = container.representation as any;
       const node = model.o;
@@ -232,13 +232,11 @@ describe("a proposal which changes nothing is not a step", () => {
       expect(container.stepId).toBe(0);
       expect(model.o).toBe(node);
       expect(seen.reaction).toBe(0);
-      // MobX was told of two writes, the copy then the node put back: an
-      // autorun runs again at the end of the transaction, and observe sees both.
-      expect(seen.autorun).toBe(1);
-      expect(seen.observe).toBe(2);
+      expect(seen.autorun).toBe(0);
+      expect(seen.observe).toBe(0);
     });
 
-    test("a value written then written back: an autorun runs again, observe sees both writes", () => {
+    test("a value written then written back: nothing seen", () => {
       const { container } = createMachine();
       const model = container.representation as any;
       const seen = { reaction: 0, autorun: -1, observe: 0 };
@@ -254,8 +252,8 @@ describe("a proposal which changes nothing is not a step", () => {
       stops.forEach((stop) => stop());
       expect(container.stepId).toBe(0);
       expect(seen.reaction).toBe(0);
-      expect(seen.autorun).toBe(1);
-      expect(seen.observe).toBe(2);
+      expect(seen.autorun).toBe(0);
+      expect(seen.observe).toBe(0);
     });
   });
 
@@ -673,15 +671,21 @@ describe("a proposal which changes nothing is not a step", () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    test("with a real change: a step, and the order the acceptor wrote is kept", () => {
+    // Only what differs is reported (decided by Daniel on 2026-12-09, a quick
+    // fix): another order is no difference, so it is not written.
+    test("with a real change: a step, the order from before is kept, and the reorder is said", () => {
       const { container, model } = createOrdered();
+      const node = model.o;
       container.actions.live((data) => {
         data.o = { b: 2, a: 1 };
         data.deep.one.two.a = 9;
       });
       expect(container.stepId).toBe(1);
-      expect(Object.keys(model.o)).toEqual(["b", "a"]);
-      expect(warn).not.toHaveBeenCalled();
+      expect(model.deep.one.two.a).toBe(9);
+      expect(model.o).toBe(node);
+      expect(Object.keys(model.o)).toEqual(["a", "b"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/\/o\b.*ignored/);
     });
 
     test("a map put in another order: no step, its order from before read again, a warning with its path", () => {
@@ -754,7 +758,10 @@ describe("a proposal which changes nothing is not a step", () => {
         data.tags.add("z");
       });
       expect(container.stepId).toBe(2);
-      expect(warn).not.toHaveBeenCalled();
+      // The value of x changed and is written; its new place in the map is
+      // not (only what differs is reported), and that is said.
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/\/table\b/);
     });
 
     test("an array put in another order: a step", () => {
@@ -811,14 +818,15 @@ describe("a proposal which changes nothing is not a step", () => {
       expect(warn.mock.calls[0][0]).toMatch(path);
     });
 
-    test("an item of an array written -0 over 0: MobX itself writes nothing, nothing to say", () => {
+    test("an item of an array written -0 over 0: the draft holds it, it is ignored and said", () => {
       const { container, model } = createZeros();
       container.actions.live((data) => {
         data.list[0] = -0;
       });
       expect(container.stepId).toBe(0);
       expect(1 / model.list[0]).toBe(Infinity);
-      expect(warn).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/\/list\/0\b/);
     });
 
     test("with the warning turned off: nothing is said", () => {
@@ -831,15 +839,19 @@ describe("a proposal which changes nothing is not a step", () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    test("with a real change elsewhere: a step, and the zero the acceptor wrote is kept", () => {
+    // Only what differs is reported (decided by Daniel on 2026-12-09, a quick
+    // fix): another sign is no difference, so it is not written.
+    test("with a real change elsewhere: a step, the zero from before is kept, and the change is said", () => {
       const { container, model } = createZeros();
       container.actions.live((data) => {
         data.n = -0;
         data.m = 2;
       });
       expect(container.stepId).toBe(1);
-      expect(1 / model.n).toBe(-Infinity);
-      expect(warn).not.toHaveBeenCalled();
+      expect(model.m).toBe(2);
+      expect(1 / model.n).toBe(Infinity);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/\/n\b/);
     });
 
     test("NaN to NaN: no step; NaN to 0: a step", () => {

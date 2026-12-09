@@ -123,6 +123,8 @@ function fieldsOf(value: object): Array<[PropertyKey, unknown]> {
 export type Comparison = {
   ordered?: ReadonlySet<string>;
   tell?: (ignored: Ignored) => void;
+  /** Where the compared node is in the model; the root when not given. */
+  at?: string;
 };
 
 type Compare = {
@@ -134,10 +136,12 @@ type Compare = {
 /**
  * Where a node is, written only when it is asked for.
  */
-type Place = { parent: Place; key: unknown } | undefined;
+type Place = { parent: Place; key: unknown } | { base: string } | undefined;
 
 function pathOf(place: Place): string {
-  return place === undefined ? "" : toPath(pathOf(place.parent), place.key);
+  if (place === undefined) return "";
+  if ("base" in place) return place.base;
+  return toPath(pathOf(place.parent), place.key);
 }
 
 const NO_PATH: ReadonlySet<string> = new Set();
@@ -146,7 +150,7 @@ const NO_PATH: ReadonlySet<string> = new Set();
  * Says whether the value holds what the snapshot held, by content.
  */
 export function isSame(before: Snapshot, value: unknown, comparison: Comparison = {}): boolean {
-  return isSameAt(before, value, undefined, {
+  return isSameAt(before, value, comparison.at ? { base: comparison.at } : undefined, {
     comparing: new Map(),
     ordered: comparison.ordered ?? NO_PATH,
     tell: comparison.tell ?? (() => undefined),
@@ -279,6 +283,64 @@ function matchMembers(
 export type Ignored =
   | { kind: "keyOrder" | "memberOrder" | "zeroSign"; path: string }
   | { kind: "outsideVocabulary"; path: string; type: "RegExp" | "Error" };
+
+/**
+ * What the comparison ignored between the snapshot and the value, said and
+ * not written: the order of the keys of an object, of the entries of a map
+ * or the members of a set not declared ordered, the sign of a zero. Nothing
+ * is written: the model keeps what it had, as only what differs is reported.
+ */
+export function tellIgnored(before: Snapshot, value: unknown, comparison: Comparison = {}): void {
+  const tell = comparison.tell ?? (() => undefined);
+  const ordered = comparison.ordered ?? NO_PATH;
+  const seen = new Set<unknown>();
+  const walk = (snap: Snapshot, node: unknown, path: string): void => {
+    if (snap.kind === "value") {
+      if (snap.ref === node && !Object.is(snap.ref, node)) tell({ kind: "zeroSign", path });
+      return;
+    }
+    if (node === null || typeof node !== "object" || seen.has(node)) return;
+    seen.add(node);
+    switch (snap.kind) {
+      case "box":
+        if (isBoxedObservable(node)) walk(snap.item, node.get(), path);
+        return;
+      case "array": {
+        // Items compared one by one only when no item came in or went out.
+        if (!Array.isArray(node) || node.length !== snap.items.length) return;
+        snap.items.forEach((item, i) => walk(item, node[i], toPath(path, i)));
+        return;
+      }
+      case "map": {
+        if (!isMap(node)) return;
+        snap.entries.forEach(([key, item]) => node.has(key) && walk(item, node.get(key), toPath(path, key)));
+        const common = snap.entries.map(([key]) => key).filter((key) => node.has(key));
+        const order = Array.from(node.keys()).filter((key) => common.includes(key));
+        if (!ordered.has(path) && !isSameOrder(common, order)) tell({ kind: "keyOrder", path });
+        return;
+      }
+      case "set": {
+        if (!isSet(node) || ordered.has(path)) return;
+        const members = Array.from(node.values());
+        const matched = matchMembers(snap.items, members);
+        if (matched !== undefined && !isSameOrder(matched, members)) tell({ kind: "memberOrder", path });
+        return;
+      }
+      case "object": {
+        if (Array.isArray(node) || isMap(node) || isSet(node)) return;
+        const fields = new Map(fieldsOf(node));
+        snap.entries.forEach(([key, item]) => fields.has(key) && walk(item, fields.get(key), toPath(path, key)));
+        const common = snap.entries.map(([key]) => key).filter((key) => fields.has(key));
+        const order = Array.from(fields.keys()).filter((key) => common.includes(key));
+        if (!isSameOrder(common, order)) tell({ kind: "keyOrder", path });
+        return;
+      }
+      default:
+        return;
+    }
+  };
+  walk(before, value, comparison.at ?? "");
+}
 
 /**
  * The value holds what the snapshot held: give the model back what a reader
