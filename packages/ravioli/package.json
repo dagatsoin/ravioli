@@ -2,7 +2,7 @@
   "name": "@warfog/ravioli",
   "version": "1.8.0",
   "license": "MIT",
-  "author": "Daniel Neveux<d.neveux@warfog.gg>",
+  "author": "dagatsoin",
   "repository": "https://github.com/dagatsoin/ravioli",
   "description": "State management system based on State Action Model pattern.",
   "main": "dist/index.js",
