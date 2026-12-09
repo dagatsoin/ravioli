@@ -26,6 +26,12 @@ nothing interleaves with it inside a container.
     without a type error. `changed` is required on the accepted member: code which reads an
     attempt compiles as before, code which writes one by hand must add it. A proposal with no
     mutation runs no guard and is `rejected`, with an empty `rejected`, as before.
+  - **Absent and empty, as TypeScript reads them** (decided by Daniel on 2026-12-09): a field of
+    an object which holds `undefined` is a field which is absent, at every depth (adding one, or
+    taking one out, changes nothing); `null` is a value of its own, so absent → `null` and
+    `null` → `undefined` or absent are changes. An array is not a set of fields: `[undefined]`
+    in place of `[]` is a change, its length and its items are read (author's choice, to be
+    validated). The same for a `Map`: a key which holds `undefined` is a key it has.
   - **Behaviour which changes**: a "refresh" action which changes nothing no longer runs the
     reactions, nor ticks a `previous` control state, nor makes a pending cancelable action stale.
     A control state predicate which reads `acceptedMutations` is not told of such a proposal.
