@@ -167,7 +167,10 @@ choices of the draft and of `lastProposal` noted below.
     **With the step in two phases** (2026-12-09, the same model of 50 000 nodes, an awaited
     reaction, a few steps timed apart): 520–550 ms a step, with or without a change (one field,
     a push then a pop, a shift, a sort): the draft copies the model, the snapshot reads it, the
-    comparison reads both. Slowness accepted by Daniel; no study of how to make it faster here (a
+    comparison reads both. The whole `yarn measure` the same day: one field 352 ms, push or pop
+    525 ms, shift and push 598 ms, a map key deleted and set back 644 ms, sort 705 ms, a set of
+    1000 objects 638–1033 ms; memory unchanged (97 MB after 3945 steps); a small model (a list
+    replaced by the same items) 111–278 µs a step. Slowness accepted by Daniel; no study of how to make it faster here (a
     way with Immer is Daniel's to start). m30 and kanban not measured again: the study's harness
     (`cout-diff.mjs`) runs spec-validate with its own Ravioli 1.7; to be measured once
     spec-validate uses 1.10.0-alpha.1.
