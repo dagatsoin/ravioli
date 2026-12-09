@@ -273,6 +273,118 @@ describe("what the report keeps", () => {
   });
 });
 
+/**
+ * A node of the model given in the payload is the same node for the
+ * acceptors, as in 1.8: the draft holds a copy of it, and the payload is
+ * given that copy. A condition answers the same before or after a mutator.
+ */
+describe("a node of the model in the payload", () => {
+  type Bag = {
+    n: number;
+    list: Array<{ id: number }>;
+    table: Map<string, { id: number }>;
+    tags: Set<{ id: number }>;
+  };
+  function createBag() {
+    return createContainer<Bag>()
+      .addAcceptor("inc", { mutator: (data) => { data.n = data.n + 1; } })
+      .addAcceptor("remove", {
+        condition: (data, item: { id: number }) => data.list.includes(item),
+        mutator: (data, item: { id: number }) => {
+          (data.list as any).remove(item);
+        },
+      })
+      .addAcceptor("cut", {
+        condition: (data, item: { id: number }) => data.list.indexOf(item) >= 0,
+        mutator: (data, item: { id: number }) => {
+          data.list.splice(data.list.indexOf(item), 1);
+        },
+      })
+      .addAcceptor("forget", {
+        condition: (data, { item }: { item: { id: number } }) =>
+          Array.from(data.table.values()).some((value) => value === item),
+        mutator: (data, { item }: { item: { id: number } }) => {
+          const key = Array.from(data.table.entries()).find(([, value]) => value === item)![0];
+          data.table.delete(key);
+        },
+      })
+      .addAcceptor("untag", {
+        condition: (data, member: { id: number }) => data.tags.has(member),
+        mutator: (data, member: { id: number }) => {
+          data.tags.delete(member);
+        },
+      })
+      .addActions({
+        inc: "inc",
+        remove: "remove",
+        cut: "cut",
+        forget: "forget",
+        untag: "untag",
+      })
+      .create({
+        n: 0,
+        list: [{ id: 1 }, { id: 2 }],
+        table: new Map([["a", { id: 3 }], ["b", { id: 4 }]]),
+        tags: new Set([{ id: 5 }, { id: 6 }]),
+      });
+  }
+
+  test("remove and includes on an item of a list", () => {
+    const container = createBag();
+    const model = container.representation;
+    const second = model.list[1];
+    container.actions.remove(model.list[0]);
+    expect(container.stepId).toBe(1);
+    expect(model.list.map(({ id }) => id)).toEqual([2]);
+    expect(model.list[0]).toBe(second);
+  });
+
+  test("indexOf on an item of a list", () => {
+    const container = createBag();
+    const model = container.representation;
+    // The first: indexOf at -1 would splice the last one out.
+    container.actions.cut(model.list[0]);
+    expect(model.list.map(({ id }) => id)).toEqual([2]);
+  });
+
+  test("=== on a value of a map", () => {
+    const container = createBag();
+    const model = container.representation;
+    container.actions.forget({ item: model.table.get("a")! });
+    expect(container.stepId).toBe(1);
+    expect(Array.from(model.table.keys())).toEqual(["b"]);
+  });
+
+  test("has and delete on a member of a set", () => {
+    const container = createBag();
+    const model = container.representation;
+    const [first, second] = Array.from(model.tags);
+    container.actions.untag(first);
+    expect(container.stepId).toBe(1);
+    expect(Array.from(model.tags)).toEqual([second]);
+  });
+
+  test("a condition answers the same, alone or after a mutator", () => {
+    const container = createBag();
+    const model = container.representation;
+    container.compose(({ inc, remove }: any) => [inc(), remove(model.list[0])]);
+    expect(container.stepId).toBe(1);
+    expect(asAccepted(container.lastAttempt).rejected).toEqual([]);
+    expect(model.n).toBe(1);
+    expect(model.list.map(({ id }) => id)).toEqual([2]);
+  });
+
+  test("the payload is left as it was given", () => {
+    const container = createBag();
+    const model = container.representation;
+    const item = model.table.get("a")!;
+    const payload = { item };
+    container.compose(({ inc, forget }: any) => [inc(), forget(payload)]);
+    expect(payload.item).toBe(item);
+    expect(Array.from(model.table.keys())).toEqual(["b"]);
+  });
+});
+
 describe("the step around the report", () => {
   test("an awaited reaction which fails takes the report back", async () => {
     const writes: Write[] = [];

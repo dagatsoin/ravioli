@@ -20,7 +20,52 @@ import { Comparison, Snapshot, isSame } from "./sameState";
  * model it is a copy of: what the report writes in place, or puts back where
  * an acceptor moved it.
  */
-export type Draft = { root: unknown; origin: Map<object, object> };
+export type Draft = { root: unknown; origin: Map<object, object>; copies: Map<unknown, unknown> };
+
+/**
+ * What a payload is for the acceptors which write in the draft: a node of the
+ * model it holds is the copy the draft holds of it, so that `includes`,
+ * `indexOf`, `remove`, `has`, `delete` and `===` find it, as they found the
+ * node in the model in 1.8. The payload given is left as it is: a list or an
+ * object of it which holds a node of the model is given anew.
+ */
+export function inDraft(draft: Draft, value: unknown, seen = new Map<unknown, unknown>()): unknown {
+  if (value === null || typeof value !== "object") return value;
+  if (draft.copies.has(value)) return draft.copies.get(value);
+  if (seen.has(value)) return seen.get(value);
+  if (isObservable(value)) return value;
+  if (Array.isArray(value)) {
+    const made: unknown[] = [];
+    seen.set(value, made);
+    value.forEach((item) => made.push(inDraft(draft, item, seen)));
+    return keepIfSame(value, made, made.every((item, i) => item === value[i]), seen);
+  }
+  if (value instanceof Map) {
+    const made = new Map<unknown, unknown>();
+    seen.set(value, made);
+    value.forEach((item, key) => made.set(key, inDraft(draft, item, seen)));
+    return keepIfSame(value, made, Array.from(value.entries()).every(([key, item]) => made.get(key) === item), seen);
+  }
+  if (value instanceof Set) {
+    const members = Array.from(value.values());
+    const translated = members.map((item) => inDraft(draft, item, seen));
+    const made = new Set<unknown>(translated);
+    return keepIfSame(value, made, translated.every((item, i) => item === members[i]), seen);
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  const made: Record<PropertyKey, unknown> = Object.create(proto);
+  seen.set(value, made);
+  const fields = fieldsOf(value);
+  fields.forEach(([key, item]) => (made[key as string] = inDraft(draft, item, seen)));
+  return keepIfSame(value, made, fields.every(([key, item]) => made[key as string] === item), seen);
+}
+
+function keepIfSame(value: unknown, made: unknown, isSameAll: boolean, seen: Map<unknown, unknown>): unknown {
+  if (!isSameAll) return made;
+  seen.set(value, value);
+  return value;
+}
 
 /**
  * A plain copy of the model. Two places which hold one node in the model hold
@@ -45,7 +90,7 @@ export function toDraft(model: unknown): Draft {
     fill(value, made, copy);
     return made;
   };
-  return { root: copy(model), origin };
+  return { root: copy(model), origin, copies };
 }
 
 /**

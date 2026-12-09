@@ -13,7 +13,7 @@ import { IStepRecorder, StepPatches, createStepRecorder } from "./stepRecorder";
 import { AttemptCall, Compose } from "./api/composer";
 import { Attempt, Reason, Rejection, ReasonCode, toReason } from "./api/rejection";
 import { Comparison, Ignored, Snapshot, isSame, snapshot, tellIgnored } from "./sameState";
-import { Draft, report, toDraft } from "./draft";
+import { Draft, inDraft, report, toDraft } from "./draft";
 import { ProposalOutcome, ProposalWarning } from "./api/proposalOutcome";
 
 export class Instance<
@@ -1127,11 +1127,18 @@ export class Instance<
         continue;
       }
 
-      // Acceptor condition, on what the mutators before it wrote
+      // Acceptor condition, on what the mutators before it wrote: the model
+      // until a mutator ran, the draft since, with the payload in the same
+      // terms (a node of the model is its copy in the draft). It answers the
+      // same either way.
       const reason =
         acceptor.condition === undefined
           ? undefined
-          : toReason(acceptor.condition((draft ? draft.root : this.data) as MODEL, payload));
+          : toReason(
+              draft === undefined
+                ? acceptor.condition(this.data, payload)
+                : acceptor.condition(draft.root as MODEL, inDraft(draft, payload))
+            );
 
       if (reason !== undefined) {
         rejected.push({ mutation, reason });
@@ -1140,7 +1147,7 @@ export class Instance<
 
       // Do the mutation, in the draft
       draft = draft ?? toDraft(this.data);
-      acceptor.mutator(draft.root, payload);
+      acceptor.mutator(draft.root, inDraft(draft, payload));
       accepted.push(mutation);
     }
 

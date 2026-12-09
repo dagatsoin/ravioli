@@ -404,11 +404,12 @@ describe("a step nobody reads the patches of", function () {
     Fraktar.actions.loot(createChest(100, looks));
 
     expect(steps).toEqual([1]);
-    // The old chest is read to copy the model in the draft, then for its
-    // snapshot; the new one to compare, to look for what is ignored, then
+    // The old chest is read to copy the model in the draft; the new one, in
+    // the payload, to find what of the model it holds; then the old one for
+    // the snapshot, the new one to compare, to look for what is ignored, and
     // twice to report it (decided by Daniel on 2026-12-09, a quick fix). The
     // patches are not written: nothing else is read.
-    expect(looks).toEqual([5, 5, 100, 100, 100, 100]);
+    expect(looks).toEqual([5, 100, 5, 100, 100, 100, 100]);
   });
 });
 
