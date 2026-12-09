@@ -197,7 +197,9 @@ The attempt is the one of 1.8.0. What became of the proposal is on `lastProposal
 
 So an `observe` or an `autorun` on the model sees nothing while the step is taken, nothing when the proposal changes nothing, and a real change once. The patches of a step are the difference the report wrote, in the order of the model.
 
-In the draft, an acceptor finds plain arrays, maps, sets and objects, with what MobX adds to its own (`replace`, `remove`, `clear`, `spliceWithArray`, `merge`); an instance of a class comes with its class, and a computed value of the model reads the draft. A node kept from one step to another is a node of that step's draft, a copy: keep ids in the model, not nodes.
+In the draft, an acceptor finds plain arrays, maps, sets and objects, with what MobX adds to its own (`replace`, `remove`, `clear`, `spliceWithArray`, `merge`); an observable instance of a class comes with its class, and a computed value of the model reads the draft. A node of the model given in the payload is its copy in the draft: `list.remove(item)`, `indexOf`, `includes`, `has`, `delete` and `===` find it as before, and a condition answers the same before or after a mutator. A node kept from one step to another is a node of that step's draft, a copy: keep ids in the model, not nodes.
+
+An instance of a class MobX does not observe can not be copied as it is (a private field, what its constructor closed over): the step shares it, compares it by reference and says so once. What is written in it is seen by nobody, and is no step: make it observable, or keep its data in the model.
 
 "Changed" is the deep, structural difference between the model before and after the acceptors, item by item, at every level, in the words of the validators (TLA+, Z3), which the spec speaks:
 
@@ -235,7 +237,7 @@ When nothing changed, nothing happens: the step id does not tick, no step reacti
 }
 ```
 
-It is written in the step's action, with `lastAttempt`. Several proposals in one action, a chain of steps the reactions start included: **for a full journal, observe; for a display, autorun.**
+It is written in the step's action, with `lastAttempt`. Several proposals in one action, a chain of steps the reactions start included: **for a full journal, observe; for a display, autorun.** A proposal discarded before the model examines it (stale, not allowed, locked) is not counted: `lastAttempt` says `discarded`, and `lastProposal` stays as it was.
 
 ```ts
 observe(container.lastProposalBox, ({ newValue }) => journal.push(newValue)); // every one, in order

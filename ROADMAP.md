@@ -7,7 +7,8 @@ nothing interleaves with it inside a container.
 ## 1.10.0 (next release)
 
 **Version** (decided by Daniel on 2026-12-09): "1.10 alpha rather than 2.0". The branch
-`feature/pas-de-step-sans-changement` is at `1.10.0-alpha.1` in `package.json`, used by Jared
+`feature/pas-de-step-sans-changement` is at `1.10.0-alpha.2` in `package.json` (alpha.2: the
+fixes of the adversarial review of 2026-12-09, `_nuit-alpha/m30/REVUE-RAVIOLI-1.10.md`), used by Jared
 without npm publication; the usual git flow: it is merged into `dev` with `--no-ff`, without
 force, after Daniel's agreement. No npm publication without Daniel's agreement. The last version
 published is 1.8.0. The doc comments say "Since 1.10.0": the repository names the release a
@@ -61,27 +62,52 @@ choices of the draft and of `lastProposal` noted below.
     removal, the nodes it moves are kept). An `observe` or an `autorun` on the model sees nothing
     during the step nor when nothing changes, and a real change once. What the comparison ignores
     (an order, a zero's sign) is not written, so the model keeps it, and is said, in a real step
-    too. **Author's choices, to be validated by Daniel:** the draft copies an instance of a class
-    with its prototype and its own fields, without calling its constructor, and keeps the computed
-    values of MobX (a getter which reads the draft); an instance MobX does not observe which
-    changed is replaced in the model by its copy; the draft's arrays, maps and sets have the
-    methods MobX gives (`replace`, `remove`, `clear`, `spliceWithArray`, `merge`), but one the
-    acceptor makes during the step is plain; a field MobX does not observe on an observable object
-    is written through MobX's `set`, so that it is recorded; a field the acceptor leaves with
-    `undefined` is written so rather than deleted (a class field can not be deleted). **Known
-    limit:** a node an acceptor keeps from one step to another, outside the model, is a node of
-    that step's draft, a copy; one made observable by its class is given to the model as it is,
-    so a later step which puts it back writes in the model before the report.
+    too. A node of the model the payload holds is, for the acceptors, its copy in the draft: the
+    payload is given in the draft's terms (the payload given is left as it is), so `remove`,
+    `indexOf`, `includes`, `has`, `delete` and `===` find it, as in 1.8, and a condition answers
+    the same alone or after a mutator. The draft reads MobX by its public API only, so that the
+    production build of MobX runs it (`yarn test:production`). **Author's choices, to be validated
+    by Daniel:** the draft copies an observable instance of a class with its prototype and its own
+    fields, without calling its constructor, and keeps the computed values of MobX (a getter which
+    reads the draft); **an instance of a class MobX does not observe is not copied** (a private
+    field, what its constructor closed over, would be lost): the draft and the model share it, it
+    is compared by reference, and it is said once per path (`opaque`); what is written in it is seen
+    by nobody and is no step, as MobX did not see it in 1.8; the draft's arrays, maps and sets have
+    the methods MobX gives (`replace`, `remove`, `clear`, `spliceWithArray`, `merge`), but one the
+    acceptor makes during the step is plain; the report writes with `=` and `delete`, as an
+    acceptor of 1.8 wrote in the model (MobX hears them through its proxy; a field a class gave
+    without telling MobX stays unobserved, as it was); a field the acceptor leaves with
+    `undefined`, or one the object does not let go of, holds `undefined` rather than being deleted
+    (MobX's `remove` on an instance of a class throws in development and breaks it in production).
+    **Known limit:** a node an acceptor keeps from one step to another, outside the model, is a
+    node of that step's draft, a copy; one made observable by its class is given to the model as
+    it is, so a later step which puts it back writes in the model before the report.
   - **The patches** are those of the report: the net difference, in the order of the model, no
     longer the journal of the acceptor's writes (`n = 1; n = 0` gives none; a shift gives one
-    removal). Where the order of the writes differs from the order of the model, they differ from
-    1.8: three tests of `stepPatches.spec.ts` now expect the order of the model. They still lead a
+    removal). **They are not the patches of 1.8:** where the order of the writes differs from the
+    order of the model, net writes come in another order (three tests of `stepPatches.spec.ts`
+    now expect the order of the model), and the writes in the middle of a step are gone. They
+    still lead a
     JSON copy from before to after, and the inverse patches back. In Jared, nothing reads
     Ravioli's `delta.patches`: conception's hub (`conception/src/live/hub.ts`) observes the model
     itself through `server/mobx-jsonpatch` and sends what one MobX action wrote as one batch; with
     the report it receives the net writes of the step, in one batch, and nothing for a proposal
     without effect; the studio's `jsonPatchApplier` applies what the core sends, in sequence. To
-    be checked on each before Jared moves to 1.10.
+    be checked on each before Jared moves to 1.10. Where the report splices the middle of a list,
+    an item moved in the middle can be told as an object removed and one added: valid, and
+    larger than a writer which pairs items by id.
+  - **What 1.10 asks of its callers** (Jared's own work, apart; nothing changed in Jared here):
+    - an acceptor receives a draft, plain objects which are not MobX's: a helper which calls
+      MobX's `set`, `remove` or `extendObservable` on what a mutator is given must fall back to `=`
+      and `delete` when it is not observable (conception's `writeInPlace` and `writeList`);
+    - a proposal accepted which changes nothing is `accepted` and starts no step reaction: whoever
+      waits for a reaction to know the step is over must read `lastProposal.outcome ===
+      "unchanged"` and go on at once (conception's queue of the SI, `present` waiting on `ended`);
+    - a node kept from one step to the next outside the model is a copy: keep ids in the model;
+    - a native RegExp or Error in the model: convert it (`toRegexValue`, `toErrorValue`);
+    - an instance of a class MobX does not observe: what is written in it is no step; make it
+      observable, or keep its data in the model;
+    - the patches of a step are the net difference in the order of the model.
   - **What is returned** (decided by Daniel on 2026-12-09): the attempt is the one of 1.8.0,
     `accepted` or `rejected`, nothing added; an accepted proposal which changes nothing is
     `accepted`. What became of the proposal is in `lastProposal` (below). A proposal with no
@@ -170,7 +196,13 @@ choices of the draft and of `lastProposal` noted below.
     comparison reads both. The whole `yarn measure` the same day: one field 352 ms, push or pop
     525 ms, shift and push 598 ms, a map key deleted and set back 644 ms, sort 705 ms, a set of
     1000 objects 638–1033 ms; memory unchanged (97 MB after 3945 steps); a small model (a list
-    replaced by the same items) 111–278 µs a step. Slowness accepted by Daniel; no study of how to make it faster here (a
+    replaced by the same items) 111–278 µs a step. **1.10.0-alpha.2** (2026-12-09, three rounds of
+    six steps a case, the machine not calm: load average 12 to 15, other sessions running): on
+    the model of 50 000 nodes, **470 to 930 ms a step, most between 540 and 650 ms**, with or
+    without a change (one field, a push then a pop, a shift, a value of a map, a set); on a
+    small model, about 11 µs a node: 0.5 ms for 22 nodes, 2.3 ms for 200, 23 ms for 2 000.
+    The whole `yarn measure` runs some 4 000 steps on 50 000 nodes: past 30 minutes at this cost,
+    its number of steps is to be cut. Slowness accepted by Daniel; no study of how to make it faster here (a
     way with Immer is Daniel's to start). m30 and kanban not measured again: the study's harness
     (`cout-diff.mjs`) runs spec-validate with its own Ravioli 1.7; to be measured once
     spec-validate uses 1.10.0-alpha.1.
