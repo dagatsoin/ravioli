@@ -6,8 +6,12 @@ nothing interleaves with it inside a container.
 
 ## 2.0.0 (next release)
 
-The version is 2.0.0 in `package.json` on the branch `feature/pas-de-step-sans-changement`: a
-change of behaviour. No tag, no publication yet.
+A change of behaviour, so 2.0.0 (decided by Daniel on 2026-12-09): 2.0.0-alpha.N on the branch
+`alpha`, which serves as the development branch (feature branches leave from it and are merged
+back with `--no-ff`); `feature/pas-de-step-sans-changement` is merged into `alpha` with `--no-ff`
+only after Daniel's agreement; no npm publication without his explicit agreement. The branch is
+at `2.0.0-alpha.1` in `package.json`. The doc comments say "Since 2.0.0": the repository names
+the release a change ships in ("Renamed … in 1.8"), not a pre-release.
 
 The logic of these decisions (Daniel, 2026-12-09): the spec decides, in the words of the
 validators (TLA+, Z3); a language profile is an adapter (types, coding rules, comparison at run
