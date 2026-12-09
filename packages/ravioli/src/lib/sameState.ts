@@ -1,5 +1,6 @@
 import {
   IObservableValue,
+  comparer,
   isBoxedObservable,
   isObservableMap,
   isObservableObject,
@@ -8,6 +9,11 @@ import {
   set as setField,
 } from "mobx";
 import { ProposalWarning } from "./api/proposalOutcome";
+import { ErrorValue, toErrorValue, toRegexValue } from "./values";
+
+function isSameError(error: Error, before: { value: ErrorValue }): boolean {
+  return comparer.structural(toErrorValue(error), before.value);
+}
 
 /**
  * What the model held before a step, deep: each node with the content it had
@@ -31,7 +37,7 @@ export type Snapshot =
   | { kind: "value"; ref: unknown }
   | { kind: "date"; ref: Date; time: number }
   | { kind: "regexp"; ref: RegExp; source: string; flags: string }
-  | { kind: "error"; ref: Error; name: string; message: string }
+  | { kind: "error"; ref: Error; value: ErrorValue }
   | { kind: "array"; ref: unknown[]; items: Snapshot[] }
   | { kind: "map"; ref: Map<unknown, unknown>; entries: Array<[unknown, Snapshot]> }
   | { kind: "set"; ref: Set<unknown>; items: Snapshot[] }
@@ -62,7 +68,7 @@ export function snapshot(value: unknown, seen = new Map<unknown, Snapshot>()): S
     return copy;
   }
   if (value instanceof Error) {
-    const copy: Snapshot = { kind: "error", ref: value, name: value.name, message: value.message };
+    const copy: Snapshot = { kind: "error", ref: value, value: toErrorValue(value) };
     seen.set(value, copy);
     return copy;
   }
@@ -191,13 +197,14 @@ function isSameNode(before: Exclude<Snapshot, { kind: "value" }>, value: object,
   switch (before.kind) {
     case "date":
       return value instanceof Date && value.getTime() === before.time;
+    // A native one has no place in a model: compared as its typed value
+    // (values.ts), and said.
     case "regexp":
       compare.tell({ kind: "outsideVocabulary", path: pathOf(place), type: "RegExp" });
-      return value instanceof RegExp && value.source === before.source && value.flags === before.flags;
+      return value instanceof RegExp && comparer.structural(toRegexValue(value), toRegexValue(before.ref));
     case "error":
       compare.tell({ kind: "outsideVocabulary", path: pathOf(place), type: "Error" });
-      return value instanceof Error && Object.getPrototypeOf(value) === Object.getPrototypeOf(before.ref) &&
-        value.name === before.name && value.message === before.message;
+      return value instanceof Error && isSameError(value, before);
     case "box":
       return isBoxedObservable(value) && isSameAt(before.item, value.get(), place, compare);
     case "array": {

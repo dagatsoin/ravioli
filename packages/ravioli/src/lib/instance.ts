@@ -598,7 +598,9 @@ export class Instance<
       }
       this.toldOutside.add(ignored.path);
       console.warn(
-        `[RAVIOLI] ${where} holds a ${ignored.type}, a type the validators (TLA+, Z3) have no word for: it is compared by ${ignored.type === "RegExp" ? "its source and flags" : "its name and message"}. Keep ${ignored.type === "RegExp" ? "them" : "those"} in the model instead.`
+        ignored.type === "RegExp"
+          ? `[RAVIOLI] ${where} holds a native RegExp, which the validators (TLA+, Z3) have no word for: it is compared as its typed value. Keep { kind: "regex", source, flags } in the model instead: toRegexValue, and fromRegexValue to have the RegExp back.`
+          : `[RAVIOLI] ${where} holds a native Error, which the validators (TLA+, Z3) have no word for: it is compared as its typed value. Keep { kind: "error", name, message, code } in the model instead: toErrorValue, and fromErrorValue to have the Error back.`
       );
       return;
     }

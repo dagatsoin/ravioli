@@ -365,6 +365,8 @@ export type { ControlStatePredicate } from '../lib/api/predicate';
 // Rejection types
 export type { Attempt, Reason, Rejection } from '../lib/api/rejection';
 export type { ProposalOutcome, ProposalWarning } from '../lib/api/proposalOutcome';
+export type { ErrorValue, RegexValue } from '../lib/values';
+export { fromErrorValue, fromRegexValue, toErrorValue, toRegexValue } from '../lib/values';
 export { ReasonCode, RejectionCode } from '../lib/api/rejection';
 
 
