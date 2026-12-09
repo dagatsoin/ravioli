@@ -178,6 +178,74 @@ SAM and Ravioli are based on temporal logic. Each action starts a new step, like
 5. All observers of this container will react to the new representation. (eg. UI is updated)
 5. This new representation may need to trigger some automatic actions. If so, each automatic action will lead to a new step (if some changes are made).
 
+### A proposal which changes nothing is not a step
+
+Accepting and stepping are two questions. A proposal is **accepted** when its guards pass (the condition of an acceptor); it makes a **step** only when the accepted mutations changed the model. Three outcomes, as in TLA+:
+
+| | guards | model | step | `attempt` / `lastAttempt` | `lastProposal.outcome` |
+|---|---|---|---|---|---|
+| refused | none passed | untouched | no | `status: 'rejected'` | `'rejected'` |
+| accepted with a change | passed | changed | yes: `stepId` ticks, control states, reactions, representation | `status: 'accepted'` | `'stepped'` |
+| accepted without effect | passed | holds what it held | no | `status: 'accepted'` | `'unchanged'` |
+
+The attempt is the one of 1.8.0. What became of the proposal is on `lastProposal` (below).
+
+#### A step in two phases
+
+1. **The draft.** The acceptors write in a plain copy of the model, which MobX does not see. They may write and take back as they like: nobody is told.
+2. **The report.** The draft is compared with the model. Nothing differs: nothing is written, and there is no step. Otherwise only what differs is written in the model, in one action: the model stays the same object, and a node which did not change keeps its reference, so a view on it does not run again. A node written in place stays the node; a node replaced stays replaced; an array keeps what it starts and ends with (a `shift` is one removal).
+
+So an `observe` or an `autorun` on the model sees nothing while the step is taken, nothing when the proposal changes nothing, and a real change once. The patches of a step are the difference the report wrote, in the order of the model.
+
+In the draft, an acceptor finds plain arrays, maps, sets and objects, with what MobX adds to its own (`replace`, `remove`, `clear`, `spliceWithArray`, `merge`); an observable instance of a class comes with its class, and a computed value of the model reads the draft. A node of the model given in the payload is its copy in the draft: `list.remove(item)`, `indexOf`, `includes`, `has`, `delete` and `===` find it as before, and a condition answers the same before or after a mutator. A node kept from one step to another is a node of that step's draft, a copy: keep ids in the model, not nodes.
+
+An instance of a class MobX does not observe can not be copied as it is (a private field, what its constructor closed over): the step shares it, compares it by reference and says so once. What is written in it changes the model at once, with no step and no reaction (in 1.8 it was a step): make it observable, or keep its data in the model. An instance of a class given in the payload is given as it is: a node of the model it holds is not its copy in the draft.
+
+"Changed" is the deep, structural difference between the model before and after the acceptors, item by item, at every level, in the words of the validators (TLA+, Z3), which the spec speaks:
+
+- There is no shortcut by reference: `data.list = [...data.list]`, `data.n = 1; data.n = 0`, a `push` then a `pop`, are no change.
+- What has no order in TLA+ and Z3 has none here: the keys of an object, the entries of a `Map`, the members of a `Set`. An array keeps its order: it is its content. A `Map` or a `Set` whose order of insertion is content is declared so (see the options below).
+- A field of an object which holds `undefined` is read as absent, as TypeScript reads an optional field: `o.z = undefined` on an object without `z`, or `delete o.z` when it held `undefined`, is no change; `null` is a value, and writing it is. The items of an array all count: `[undefined]` is not `[]`, nor is a `Map` key which holds `undefined` an absent key.
+- Values compare as `===` does: `0` is `-0`, and `NaN` is `NaN`.
+- A `Date` compares by its time.
+- A regular expression and an error are typed values: `{ kind: "regex", source, flags }` and `{ kind: "error", name, message, code? }`, compared as any record. **Coding rule: never a native `RegExp` nor `Error` in the model.** Convert at the edges: `toRegexValue(re)` and `toErrorValue(error)` when one enters the model, `fromRegexValue(value)` and `fromErrorValue(value)` to have it back. A native one found in the model all the same is compared as its typed value, and Ravioli says so once, with its path.
+
+What the comparison ignores is not written: the model keeps the order of its keys and members, and the sign of its zeros (`1 / x` reads the same). Ravioli says it, with the path, on the console, in a step or not:
+
+```
+[RAVIOLI] The keys of /o were put in another order: the reorder was ignored, it keeps the order it had.
+```
+
+Two options of `create(data, options)`:
+
+- `warnOnIgnoredChanges` (default `true`): `false` says nothing on the console of an order, a zero, a native `RegExp` or `Error`, or a path of `orderedPaths` which names nothing. It does not change `lastProposal.warnings`.
+- `orderedPaths` (default none): the paths of the maps and sets whose order of insertion is content, as JSON pointers, `{ orderedPaths: ["/queue", "/rooms/0/queue"] }`; a key with `/` is written `~1`, one with `~` is written `~0`. There another order is a change, a step, and nothing is said. A path which names no `Map` nor `Set` in the model the container is created with is said once, on the console. In time, generated from the spec by the language profile (TS-SV-17).
+
+When nothing changed, nothing happens: the step id does not tick, no step reaction runs (awaited or not, NAP included), the control states are not computed again (a `previous` one is the control states of the last step which changed the model), the representation is not derived again, a cancelable action which waits is not made stale. The author of an `attempt` is told at once, as for a refusal. A proposal with no mutation at all runs no guard: it is `rejected`, with an empty `rejected`.
+
+#### What became of a proposal: `lastProposal`
+
+`container.lastProposal` is a MobX observable beside `lastAttempt` and `stepId`: what became of the last proposal the model examined.
+
+```ts
+{
+  outcome: "rejected" | "unchanged" | "stepped",
+  seq: number,       // 1, 2, 3… one per proposal the model examined: a gap shows
+  stepId: number,    // once the proposal was examined: the new one for a step
+  patches?: Patch[], // a step's, when the container has a step reaction
+  warnings: ProposalWarning[], // an order, a zero's sign, a native RegExp or Error, with its path
+}
+```
+
+It is written in the step's action, with `lastAttempt`. Several proposals in one action, a chain of steps the reactions start included: **for a full journal, observe; for a display, autorun.** A proposal discarded before the model examines it (stale, not allowed, locked) is not counted: `lastAttempt` says `discarded`, and `lastProposal` stays as it was.
+
+```ts
+observe(container.lastProposalBox, ({ newValue }) => journal.push(newValue)); // every one, in order
+autorun(() => show(container.lastProposal)); // the last one
+```
+
+Telling whether the model changed reads it whole, before and after: the cost of a step grows with the size of the model (see the roadmap).
+
 # The main difference with other lib/framework are:
 
 ## A clear Separation Of Concern between Model and View.
@@ -515,6 +583,10 @@ const attempt = await counter.attempt.increment();
 if (attempt.status === 'accepted' && attempt.settled) {
   // The step is done, saved, and so are the steps its reactions started
 }
+if (counter.lastProposal?.outcome === 'unchanged') {
+  // Accepted, but the model holds what it held: no step was taken
+  // (read it at once: lastProposal holds the last proposal, whoever made it)
+}
 if (attempt.status === 'accepted' && attempt.undone) {
   // The save failed, the step was taken back: attempt.reason says why
 }
@@ -529,7 +601,7 @@ if (attempt.status === 'rejected') {
 
 - `attempt` holds the same actions as `actions`, with the same arguments: `counter.attempt.increment()` where `counter.actions.increment()` returns nothing. Whatever an action is called, `name`, `call` or `prototype` included. Or give it a composer, as `compose` takes: `counter.attempt(({ increment }) => [increment(), increment()])`
 - Save an action called `then`: on `attempt` it would make the function look like a promise, and an `async` function which hands `attempt` back would call the action and never resolve. It is not there, attempt it through a composer: `counter.attempt(({ then }) => [then()])`. It is on `actions` as it was in 1.7
-- The promise resolves once nothing can change the attempt anymore: at once for a refusal, after the reactions of the step for an accepted one
+- The promise resolves once nothing can change the attempt anymore: at once for a refusal or for a proposal which changed nothing, after the reactions of the step for one which changed the model
 - You are told of your own step only. The failure of a reaction of another step is not yours
 - A refusal is an outcome, the promise does not reject for it. It rejects when the action, an acceptor or a control state predicate throws
 - The actions themselves stay fire and forget and still return nothing
@@ -571,7 +643,7 @@ A step reaction receives what the step did to the model data, as JSON patches ([
 - A patch holds copies, not live references: it can be stored as it is
 - They tell the model data only. The `stepId` and the control states are in the delta, where they were
 - They are written from the record the step is undone from when the save fails
-- They are written when they are first read: a step whose patches nobody reads copies nothing, and a container without any reaction is not even listened to
+- They are written when they are first read: a step whose patches nobody reads writes none, and a container without any reaction is not listened to. The model itself is still read whole, before and after the acceptors, to tell whether the proposal changed it (see "A proposal which changes nothing is not a step")
 - They are not listed in the delta: `JSON.stringify(delta)`, `{ ...delta }` and a comparison of two deltas see the delta as it was in 1.7. Read them by name
 - The delta a step reaction is given is a `StepDelta`: the `Delta` of 1.7, which the `Step` given to `restore` still holds, plus `patches` and `inversePatches`. A test which calls the `do` of a reaction with a delta built by hand gives it `patches: []` and `inversePatches: []`
 - A 1.7 program which writes its own `delta.patches` for the reaction which follows still can: what it wrote is what is read from then on, and it is listed in the delta as any field it adds

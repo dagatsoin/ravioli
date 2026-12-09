@@ -1,4 +1,4 @@
-import { IObservable, IObservableArray, IObservableValue, observable, runInAction, untracked } from "mobx";
+import { IObservable, IObservableArray, IObservableValue, isObservableMap, isObservableSet, observable, runInAction, untracked } from "mobx";
 import { Container } from "../api";
 import { Acceptor, Mutation } from "./api/acceptor";
 import { IProposalBuffer, Proposal, SAMLoop, Step, TaggedProposal } from "./api/presentable";
@@ -12,6 +12,9 @@ import { Patch } from "./api/patch";
 import { IStepRecorder, StepPatches, createStepRecorder } from "./stepRecorder";
 import { AttemptCall, Compose } from "./api/composer";
 import { Attempt, Reason, Rejection, ReasonCode, toReason } from "./api/rejection";
+import { Comparison, Ignored, Snapshot, isSame, snapshot, tellIgnored } from "./sameState";
+import { Draft, inDraft, report, toDraft } from "./draft";
+import { ProposalOutcome, ProposalWarning } from "./api/proposalOutcome";
 
 export class Instance<
     MODEL,
@@ -93,8 +96,31 @@ export class Instance<
             this.representationRef.current = (this.data as any) as REPRESENTATION & IObservable
         }
 
+        this.checkOrderedPaths();
+
         // Run the reactions
         this.react({ data: this.data, delta: this.toCreationDelta() }, true)
+    }
+
+    /**
+     * A path of orderedPaths which names no Map nor Set in the model as it is
+     * created is said once, on the console: a mistake, most of the time. It
+     * stays in the list: what comes to be there later is ordered.
+     */
+    private checkOrderedPaths(): void {
+      if (this.options?.warnOnIgnoredChanges === false) {
+        return;
+      }
+      (this.options?.orderedPaths ?? []).forEach((path) => {
+        const found = atPointer(this.data, path);
+        const isCollection =
+          found instanceof Map || found instanceof Set || isObservableMap(found) || isObservableSet(found);
+        if (!isCollection) {
+          console.warn(
+            `[RAVIOLI] orderedPaths names ${path}, which is ${found === undefined ? "nowhere" : "no Map nor Set"} in the model it was created with: only a Map or a Set has an order to keep.`
+          );
+        }
+      });
     }
     private data: MODEL;
     private stepRecorder?: IStepRecorder;
@@ -449,16 +475,38 @@ export class Instance<
   ): Arrival<MUTATIONS, CONTROL_STATES> | undefined {
     const stepId = this._stepId.get();
     const previousControlStates = this.controlStates.slice();
-    const { accepted: acceptedMutations, rejected } = this.present(proposal);
+    // What the comparison of this proposal ignores, for lastProposal.
+    this.warnings = [];
+    const { accepted: acceptedMutations, rejected, draft } = this.present(proposal);
+
+    // The draft, compared by content with the model: nothing changed, no
+    // step, and nothing is written. Otherwise only what differs is reported
+    // in the model, in this action: the model stays the same object, and a
+    // node which did not change keeps its reference.
+    let hasChanged = false;
+    if (draft !== undefined) {
+      const nodes = new Map<unknown, Snapshot>();
+      const before = snapshot(this.data, nodes);
+      hasChanged = !isSame(before, draft.root, this.comparison);
+      // What the comparison ignores is said, and not written.
+      tellIgnored(before, draft.root, this.comparison);
+      if (hasChanged) {
+        report(this.data, draft, nodes, this.comparison);
+      }
+    }
 
     // Whatever the model decided, the attempt is reported.
-    const attempt: Attempt<MUTATIONS> = acceptedMutations.length
+    const attempt: Attempt<MUTATIONS> = !acceptedMutations.length
+        ? { status: "rejected", stepId, attemptedAt: stepId, rejected }
+        : hasChanged
         ? { status: "accepted", stepId, attemptedAt: stepId, accepted: acceptedMutations.slice(), rejected, settled: true }
-        : { status: "rejected", stepId, attemptedAt: stepId, rejected };
+        : toUnchangedAttempt(stepId, acceptedMutations.slice(), rejected);
     this._lastAttempt.set(attempt);
 
-    // No mutations happened, abort the step
-    if (attempt.status !== "accepted") {
+    // No mutations happened, or none changed the model: no step. Nothing
+    // ticks, nothing reacts, nothing is computed again.
+    if (attempt.status !== "accepted" || !hasChanged) {
+      this.tellProposal(attempt.status === "accepted" ? "unchanged" : "rejected");
       origin.author?.tell(attempt);
       return undefined;
     }
@@ -484,6 +532,7 @@ export class Instance<
     // control states, may have sent an action meanwhile, which was refused
     // and said so. The step has the last word.
     this._lastAttempt.set(attempt);
+    this.tellProposal("stepped", this.stepRecorder === undefined ? undefined : patches);
     pass.step = { attempt, previousControlStates };
     // A step the reactions started has no author: the one of the step
     // which started the chain waits for it too.
@@ -498,6 +547,101 @@ export class Instance<
       previousControlStates,
     };
     return withPatches(delta, patches);
+  }
+
+  /**
+   * What became of the last proposal the model examined. A box, so that
+   * `observe` sees each one: several can be written in one action.
+   */
+  public readonly lastProposalBox: IObservableValue<ProposalOutcome | undefined> = observable.box(
+    undefined,
+    { deep: false }
+  );
+  public get lastProposal(): ProposalOutcome | undefined {
+    return this.lastProposalBox.get();
+  }
+  private seq = 0;
+  private warnings: ProposalWarning[] = [];
+
+  /**
+   * Write what became of the proposal, in the step's action: at once for a
+   * refusal or no change, as the author is told; once the step is taken, its
+   * control states computed, for a step.
+   */
+  private tellProposal(outcome: ProposalOutcome["outcome"], patches?: StepPatches): void {
+    const told: ProposalOutcome = {
+      outcome,
+      seq: ++this.seq,
+      stepId: this._stepId.get(),
+      warnings: this.warnings,
+    };
+    if (patches !== undefined) {
+      try {
+        told.patches = patches.patches;
+      } catch {
+        // The model holds what MobX does not observe: no patches to tell.
+      }
+    }
+    this.lastProposalBox.set(told);
+  }
+
+  /**
+   * How this container tells whether a proposal changed the model.
+   */
+  private get comparison(): Comparison {
+    if (this._comparison === undefined) {
+      this._comparison = {
+        ordered: new Set(this.options?.orderedPaths ?? []),
+        tell: (ignored) => this.tellIgnored(ignored),
+      };
+    }
+    return this._comparison;
+  }
+  private _comparison?: Comparison;
+  /**
+   * The paths of what the validators have no word for, already told.
+   */
+  private toldOutside = new Set<string>();
+
+  /**
+   * A proposal changed nothing but what the comparison ignores, and the model
+   * was given it back; or the model holds a type the validators have no word
+   * for, told once for each path. Said, unless the container was told not to.
+   */
+  private tellIgnored(ignored: Ignored): void {
+    // Told on lastProposal whatever the option: it only quiets the console.
+    this.warnings.push(ignored);
+    if (this.options?.warnOnIgnoredChanges === false) {
+      return;
+    }
+    const where = ignored.path === "" ? "the model" : ignored.path;
+    if (ignored.kind === "outsideVocabulary") {
+      if (this.toldOutside.has(ignored.path)) {
+        return;
+      }
+      this.toldOutside.add(ignored.path);
+      console.warn(
+        ignored.type === "RegExp"
+          ? `[RAVIOLI] ${where} holds a native RegExp, which the validators (TLA+, Z3) have no word for: it is compared as its typed value. Keep { kind: "regex", source, flags } in the model instead: toRegexValue, and fromRegexValue to have the RegExp back.`
+          : `[RAVIOLI] ${where} holds a native Error, which the validators (TLA+, Z3) have no word for: it is compared as its typed value. Keep { kind: "error", name, message, code } in the model instead: toErrorValue, and fromErrorValue to have the Error back.`
+      );
+      return;
+    }
+    if (ignored.kind === "opaque") {
+      if (this.toldOutside.has(ignored.path)) {
+        return;
+      }
+      this.toldOutside.add(ignored.path);
+      console.warn(
+        `[RAVIOLI] ${where} holds an instance of a class MobX does not observe: it can not be copied as it is (a private field), so the step shares it and compares it by reference. What is written in it changes the model at once, with no step and no reaction: make it observable, or keep its data in the model instead.`
+      );
+      return;
+    }
+    console.warn(
+      ignored.kind === "zeroSign"
+        ? `[RAVIOLI] The zero at ${where} changed sign: the change was ignored, it keeps the sign it had.`
+        : `[RAVIOLI] The ${ignored.kind === "keyOrder" ? "keys" : "members"} of ${where} were put in another order: the reorder was ignored, it keeps the order it had.`
+    );
   }
 
   /**
@@ -970,9 +1114,12 @@ export class Instance<
 
   private present(
     proposal: Proposal<MUTATIONS>
-  ): { accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[] } {
+  ): { accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[]; draft?: Draft } {
     const accepted: MUTATIONS[] = [];
     const rejected: Rejection<MUTATIONS>[] = [];
+    // The draft the acceptors write in, made before the first mutator: a
+    // proposal refused whole copies nothing. MobX does not see it.
+    let draft: Draft | undefined;
 
     for (const mutation of proposal) {
       const { type, payload } = mutation;
@@ -990,23 +1137,31 @@ export class Instance<
         continue;
       }
 
-      // Acceptor condition
+      // Acceptor condition, on what the mutators before it wrote: the model
+      // until a mutator ran, the draft since, with the payload in the same
+      // terms (a node of the model is its copy in the draft). It answers the
+      // same either way.
       const reason =
         acceptor.condition === undefined
           ? undefined
-          : toReason(acceptor.condition(this.data, payload));
+          : toReason(
+              draft === undefined
+                ? acceptor.condition(this.data, payload)
+                : acceptor.condition(draft.root as MODEL, inDraft(draft, payload))
+            );
 
       if (reason !== undefined) {
         rejected.push({ mutation, reason });
         continue;
       }
 
-      // Do the mutation
-      acceptor.mutator(this.data, payload);
+      // Do the mutation, in the draft
+      draft = draft ?? toDraft(this.data);
+      acceptor.mutator(draft.root, inDraft(draft, payload));
       accepted.push(mutation);
     }
 
-    return { accepted, rejected };
+    return { accepted, rejected, draft };
   }
 }
 
@@ -1112,6 +1267,39 @@ function withPatches<DELTA extends object>(delta: DELTA, source: object) {
   define("patches");
   define("inversePatches");
   return delta as DELTA & StepPatches;
+}
+
+/**
+ * What a JSON pointer names in the model, or undefined. `~1` is `/`, `~0`
+ * is `~`.
+ */
+function atPointer(root: unknown, path: string): unknown {
+  if (path === "") return root;
+  if (!path.startsWith("/")) return undefined;
+  return path
+    .slice(1)
+    .split("/")
+    .map((key) => key.replace(/~1/g, "/").replace(/~0/g, "~"))
+    .reduce<unknown>((node: any, key) => {
+      if (node === null || typeof node !== "object") return undefined;
+      if (node instanceof Map || isObservableMap(node)) return node.get(key);
+      return node[key];
+    }, root);
+}
+
+/**
+ * What an attempt says of a proposal the model accepted, and which changed
+ * nothing: no step was taken. Accepted, as the guards passed: the attempt of
+ * 1.8.0, and `lastProposal` says unchanged. The step id is the one it was
+ * made against, still the current one. Its author is told at once, as for a
+ * refusal: no reaction will run.
+ */
+function toUnchangedAttempt<MUTATIONS>(
+  stepId: number,
+  accepted: MUTATIONS[],
+  rejected: Rejection<MUTATIONS>[]
+): Attempt<MUTATIONS> {
+  return { status: "accepted", stepId, attemptedAt: stepId, accepted, rejected, settled: true };
 }
 
 /**
