@@ -1,15 +1,13 @@
 import {
-  _getAdministration,
+  getAtom,
   isBoxedObservable,
+  isComputedProp,
   isObservable,
   isObservableArray,
   isObservableMap,
   isObservableObject,
-  isObservableProp,
   isObservableSet,
   observable,
-  remove as removeField,
-  set as setField,
 } from "mobx";
 import { Comparison, Snapshot, isSame } from "./sameState";
 
@@ -161,20 +159,35 @@ function fill(value: any, made: any, copy: (value: unknown) => unknown): void {
     .concat(Object.getOwnPropertySymbols(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key)))
     .forEach((key) => (made[key] = copy(value[key])));
   if (isObservableObject(value)) {
-    // A computed value of MobX reads the draft, as it reads the model.
-    const values: Map<PropertyKey, any> = (_getAdministration(value) as any).values_;
-    values.forEach((held, key) => {
-      // A computed value holds its derivation; an observable value does not.
-      if (typeof held.derivation === "function") {
+    // A computed value of MobX reads the draft, as it reads the model. Found
+    // by the public API only, which the production build of MobX keeps:
+    // the keys of the object, isComputedProp, getAtom, and the derivation
+    // of a computed value, which MobX keeps unminified (MST reads it).
+    Reflect.ownKeys(value)
+      .filter((key) => typeof key === "string" && isComputed(value, key))
+      .forEach((key) => {
+        const derivation = (getAtom(value, key as string) as unknown as { derivation?: () => unknown }).derivation;
+        if (typeof derivation !== "function") return;
         Object.defineProperty(made, key, {
           configurable: true,
           enumerable: false,
           get() {
-            return held.derivation.call(made);
+            return derivation.call(made);
           },
         });
-      }
-    });
+      });
+  }
+}
+
+/**
+ * Whether a field of an observable object is a computed value. MobX refuses
+ * to say for some keys (the empty one): not one.
+ */
+function isComputed(value: object, key: string): boolean {
+  try {
+    return isComputedProp(value, key);
+  } catch {
+    return false;
   }
 }
 
@@ -322,15 +335,17 @@ class Report {
         return;
       }
       // Left with undefined in the draft: written so, as a field a class
-      // declares can not be deleted. Taken out of the draft: deleted.
-      if (Object.prototype.hasOwnProperty.call(copy, key)) {
-        if (isObservableObject(node) && !isObservableProp(node, key as string)) {
-          setField(node, key as string, undefined);
-        } else {
-          node[key] = undefined;
-        }
-      } else if (isObservableObject(node)) {
-        removeField(node, key as string);
+      // declares can not be deleted. Taken out of the draft: deleted, unless
+      // the object does not let it go (a field MobX gave to an instance of a
+      // class): then it holds undefined, which reads as absent. MobX's remove
+      // there throws in development and breaks the instance in production.
+      // Written as an acceptor of 1.8 wrote in the model, with = and delete:
+      // on an observable object made by observable() MobX hears them through
+      // its proxy; on an instance of a class, a field MobX was not told of
+      // stays unobserved, as it was.
+      const held = Object.getOwnPropertyDescriptor(node, key);
+      if (Object.prototype.hasOwnProperty.call(copy, key) || (held !== undefined && !held.configurable)) {
+        node[key] = undefined;
       } else {
         delete node[key];
       }
@@ -343,14 +358,7 @@ class Report {
       }
       const value = this.toValue(item, at);
       if (value !== held) {
-        // A field MobX does not observe (a new one, or one a class gave
-        // without telling MobX) is given to MobX: the write is heard, and
-        // recorded.
-        if (isObservableObject(node) && !isObservableProp(node, key as string)) {
-          setField(node, key as string, value);
-        } else {
-          node[key] = value;
-        }
+        node[key] = value;
       }
     });
   }
