@@ -7,8 +7,9 @@ nothing interleaves with it inside a container.
 ## 1.10.0 (next release)
 
 **Version** (decided by Daniel on 2026-12-09): "1.10 alpha rather than 2.0". The branch
-`feature/pas-de-step-sans-changement` is at `1.10.0-alpha.2` in `package.json` (alpha.2: the
-fixes of the adversarial review of 2026-12-09, `_nuit-alpha/m30/REVUE-RAVIOLI-1.10.md`), used by Jared
+`feature/pas-de-step-sans-changement` is at `1.10.0-alpha.3` in `package.json` (alpha.2 and
+alpha.3: the fixes of the two passes of the adversarial review of 2026-12-09,
+`_nuit-alpha/m30/REVUE-RAVIOLI-1.10.md`), used by Jared
 without npm publication; the usual git flow: it is merged into `dev` with `--no-ff`, without
 force, after Daniel's agreement. No npm publication without Daniel's agreement. The last version
 published is 1.8.0. The doc comments say "Since 1.10.0": the repository names the release a
@@ -69,10 +70,16 @@ choices of the draft and of `lastProposal` noted below.
     production build of MobX runs it (`yarn test:production`). **Author's choices, to be validated
     by Daniel:** the draft copies an observable instance of a class with its prototype and its own
     fields, without calling its constructor, and keeps the computed values of MobX (a getter which
-    reads the draft); **an instance of a class MobX does not observe is not copied** (a private
-    field, what its constructor closed over, would be lost): the draft and the model share it, it
-    is compared by reference, and it is said once per path (`opaque`); what is written in it is seen
-    by nobody and is no step, as MobX did not see it in 1.8; the draft's arrays, maps and sets have
+    reads the draft), and its setter (a setter of a computed value runs on the draft, as it ran on
+    the model in 1.7; MobX gives no name for it which its production build keeps, so the draft
+    finds it as the one function of the computed value besides its derivation and its comparer:
+    to be checked again when MobX moves); a sparse array keeps its length and its holes (MobX
+    reads them as `undefined`, JSON writes them `null`, as in 1.7); **an instance of a class MobX
+    does not observe is not copied** (a private field, what its constructor closed over, would be
+    lost): the draft and the model share it, it is compared by reference, and it is said once per
+    path (`opaque`). What is written in it changes the model at once, during the draft, with no
+    step and no reaction; in 1.8 the same write was a step (MobX did not hear it either, so its
+    patches could not be written). The draft's arrays, maps and sets have
     the methods MobX gives (`replace`, `remove`, `clear`, `spliceWithArray`, `merge`), but one the
     acceptor makes during the step is plain; the report writes with `=` and `delete`, as an
     acceptor of 1.8 wrote in the model (MobX hears them through its proxy; a field a class gave
@@ -105,8 +112,12 @@ choices of the draft and of `lastProposal` noted below.
       "unchanged"` and go on at once (conception's queue of the SI, `present` waiting on `ended`);
     - a node kept from one step to the next outside the model is a copy: keep ids in the model;
     - a native RegExp or Error in the model: convert it (`toRegexValue`, `toErrorValue`);
-    - an instance of a class MobX does not observe: what is written in it is no step; make it
-      observable, or keep its data in the model;
+    - an instance of a class MobX does not observe: what is written in it changes the model at
+      once, with no step and no reaction (in 1.8 it was a step); make it observable, or keep its
+      data in the model;
+    - a payload is given in the draft's terms through its lists, maps, sets and plain objects
+      only: an instance of a class given in the payload which holds a node of the model is not
+      translated, and the node it holds is the model's, not the draft's copy;
     - the patches of a step are the net difference in the order of the model.
   - **What is returned** (decided by Daniel on 2026-12-09): the attempt is the one of 1.8.0,
     `accepted` or `rejected`, nothing added; an accepted proposal which changes nothing is
