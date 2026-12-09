@@ -13,7 +13,7 @@ import { Patch } from "./patch";
  * - `opaque`: an instance of a class MobX does not observe. It can not be
  *   copied as it is (a private field, what its constructor closed over): the
  *   draft and the model share it, it is compared by reference, and what is
- *   written in it is seen by nobody.
+ *   written in it changes the model at once, with no step and no reaction.
  */
 export type ProposalWarning =
   | { kind: "keyOrder" | "memberOrder" | "zeroSign" | "opaque"; path: string }

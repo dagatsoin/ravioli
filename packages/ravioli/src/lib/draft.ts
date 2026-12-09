@@ -35,10 +35,16 @@ export function inDraft(draft: Draft, value: unknown, seen = new Map<unknown, un
   if (seen.has(value)) return seen.get(value);
   if (isObservable(value)) return value;
   if (Array.isArray(value)) {
-    const made: unknown[] = [];
+    // By index: a sparse array keeps its holes.
+    const made: unknown[] = new Array(value.length);
     seen.set(value, made);
-    value.forEach((item) => made.push(inDraft(draft, item, seen)));
-    return keepIfSame(value, made, made.every((item, i) => item === value[i]), seen);
+    let isSameAll = true;
+    for (let i = 0; i < value.length; i++) {
+      if (!(i in value)) continue;
+      made[i] = inDraft(draft, value[i], seen);
+      isSameAll = isSameAll && made[i] === value[i];
+    }
+    return keepIfSame(value, made, isSameAll, seen);
   }
   if (value instanceof Map) {
     const made = new Map<unknown, unknown>();
@@ -213,17 +219,42 @@ function fill(value: any, made: any, copy: (value: unknown) => unknown): void {
     Reflect.ownKeys(value)
       .filter((key) => typeof key === "string" && isComputed(value, key))
       .forEach((key) => {
-        const derivation = (getAtom(value, key as string) as unknown as { derivation?: () => unknown }).derivation;
+        const atom = getAtom(value, key as string) as unknown as Record<string, unknown> & { derivation?: () => unknown };
+        const derivation = atom.derivation;
         if (typeof derivation !== "function") return;
+        const setter = setterOf(atom);
         Object.defineProperty(made, key, {
           configurable: true,
           enumerable: false,
           get() {
             return derivation.call(made);
           },
+          set(next: unknown) {
+            if (setter === undefined) {
+              throw new TypeError(`[RAVIOLI] ${String(key)} is a computed value without a setter: it can not be written.`);
+            }
+            setter.call(made, next);
+          },
         });
       });
   }
+}
+
+/**
+ * The setter a computed value was given, as MobX holds it: an action which
+ * runs it on the object it is called on, so on the draft. MobX gives no name
+ * for it which its production build keeps: it is the one function of the
+ * computed value besides its derivation and its comparer (which takes two
+ * values). None, when the computed value has no setter.
+ */
+function setterOf(atom: Record<string, unknown> & { derivation?: unknown }): ((value: unknown) => void) | undefined {
+  const found = Object.keys(atom)
+    .map((name) => atom[name])
+    .filter(
+      (field): field is (value: unknown) => void =>
+        typeof field === "function" && field !== atom.derivation && field.length !== 2
+    );
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /**
@@ -315,9 +346,12 @@ class Report {
       return box;
     }
     if (Array.isArray(copy)) {
-      const made: unknown[] = [];
+      // By index, not forEach: a sparse array keeps its length and its holes.
+      const made: unknown[] = new Array(copy.length);
       this.given.set(copy, made);
-      copy.forEach((item, i) => made.push(this.toValue(item, toPath(path, i))));
+      for (let i = 0; i < copy.length; i++) {
+        if (i in copy) made[i] = this.toValue(copy[i], toPath(path, i));
+      }
       return made;
     }
     if (copy instanceof Map || isObservableMap(copy)) {

@@ -442,6 +442,53 @@ describe("a node of the model in the payload", () => {
   });
 });
 
+describe("forms of the model the draft keeps", () => {
+  test("a sparse array keeps its length and its holes", () => {
+    const container = createContainer<{ l: number[]; o?: { l: number[] } }>()
+      .addAcceptor("live", { mutator: (data, write: (data: any) => void) => write(data) })
+      .addActions({ live: "live" })
+      .create({ l: [] });
+    container.actions.live((data) => {
+      // eslint-disable-next-line no-sparse-arrays
+      data.l = [1, , , 4];
+      // eslint-disable-next-line no-sparse-arrays
+      data.o = { l: [1, , 3] };
+    });
+    const model = container.representation;
+    expect(container.stepId).toBe(1);
+    expect(model.l.length).toBe(4);
+    expect(model.l[1]).toBeUndefined();
+    expect(model.l[3]).toBe(4);
+    expect(model.o!.l.length).toBe(3);
+    expect(model.o!.l[2]).toBe(3);
+  });
+
+  test("a setter of an observable object works in a mutator, as in 1.7", () => {
+    const container = createContainer<{ o: { _v: number; v: number } }>()
+      .addAcceptor("set", {
+        mutator: (data, v: number) => {
+          data.o.v = v;
+        },
+      })
+      .addActions({ set: "set" })
+      .create({
+        o: {
+          _v: 1,
+          get v() {
+            return this._v;
+          },
+          set v(x: number) {
+            this._v = x;
+          },
+        },
+      });
+    container.actions.set(7);
+    expect(container.stepId).toBe(1);
+    expect(container.representation.o.v).toBe(7);
+    expect(container.representation.o._v).toBe(7);
+  });
+});
+
 describe("the step around the report", () => {
   test("an awaited reaction which fails takes the report back", async () => {
     const writes: Write[] = [];

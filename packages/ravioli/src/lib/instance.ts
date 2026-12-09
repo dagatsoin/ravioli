@@ -633,7 +633,7 @@ export class Instance<
       }
       this.toldOutside.add(ignored.path);
       console.warn(
-        `[RAVIOLI] ${where} holds an instance of a class MobX does not observe: it can not be copied as it is (a private field), so the step shares it and compares it by reference. What is written in it is seen by nobody: make it observable, or keep its data in the model instead.`
+        `[RAVIOLI] ${where} holds an instance of a class MobX does not observe: it can not be copied as it is (a private field), so the step shares it and compares it by reference. What is written in it changes the model at once, with no step and no reaction: make it observable, or keep its data in the model instead.`
       );
       return;
     }
