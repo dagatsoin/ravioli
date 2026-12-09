@@ -914,6 +914,7 @@ async function adventure(seed: number, stories: number[]) {
       const before = JSON.stringify(toJSON(model));
       const picture = toPicture(model);
       const loose = toPicture(model, true);
+      const looseTexts = loose.nodes.map((node) => toPicture(node, true).text);
       const held = hand.slice();
       const stepId = Fraktar.stepId;
       const known = journal.length;
@@ -947,7 +948,13 @@ async function adventure(seed: number, stories: number[]) {
         }
         if (unchanged.text !== loose.text) {
           say("no step, but the model changed");
-        } else if (unchanged.nodes.some((node, at) => node !== loose.nodes[at])) {
+        } else if (
+          unchanged.nodes.some(
+            // A node the step took out and wrote in since is left out: its
+            // copy, which holds what it held, keeps its place.
+            (node, at) => node !== loose.nodes[at] && toPicture(loose.nodes[at], true).text === looseTexts[at]
+          )
+        ) {
           say("no step, but a node of the model was replaced by a copy");
         }
         await Promise.all(answers.splice(0));

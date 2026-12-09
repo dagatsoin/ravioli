@@ -1383,9 +1383,10 @@ describe("a model whose map was put in another order by the step", function () {
       writes
     );
 
+    // Another order alone is no step: a quest goes on as well.
     Fraktar.actions.live((hero) => {
       hero.quests.replace([
-        ["goblins", 0],
+        ["goblins", 1],
         ["dragon", 1],
       ]);
     });
@@ -1393,8 +1394,8 @@ describe("a model whose map was put in another order by the step", function () {
     await settle();
 
     expect(asAccepted(Fraktar.lastAttempt).undone).toBe(true);
-    expect(Array.from(Fraktar.representationRef.current.quests.keys())).toEqual(
-      ["dragon", "goblins"]
+    expect(Array.from(Fraktar.representationRef.current.quests.entries())).toEqual(
+      [["dragon", 1], ["goblins", 0]]
     );
   });
 });

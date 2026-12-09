@@ -350,25 +350,6 @@ describe("a proposal which changes nothing is not a step", () => {
       return { container, model: container.representation as unknown as Shelf };
     }
 
-    test("the keys of an object put in another order are a change", () => {
-      const { container, model } = createShelf();
-      container.actions.live((data) => {
-        delete data.o.a;
-        data.o.a = 1;
-      });
-      expect(container.stepId).toBe(1);
-      expect(Object.keys(model.o)).toEqual(["b", "a"]);
-    });
-
-    test("a map put in another order is a change", () => {
-      const { container } = createShelf();
-      container.actions.live((data) => {
-        data.table.delete("x");
-        data.table.set("x", 1);
-      });
-      expect(container.stepId).toBe(1);
-    });
-
     test("a member of a set recreated with the same content is not a change, and is kept", () => {
       const { container, model } = createShelf();
       const member = Array.from(model.tags)[1];
@@ -603,6 +584,278 @@ describe("a proposal which changes nothing is not a step", () => {
   });
 
   /**
+   * The keys of an object put in another order, and nothing else (decided by
+   * Daniel on 2026-12-09): nothing changed, as for TLA+ and Z3. The object
+   * keeps the order it had, and Ravioli says the reorder was ignored.
+   */
+  describe("the keys of an object put in another order", () => {
+    type Ordered = {
+      o: Record<string, number>;
+      deep: { one: { two: Record<string, number> } };
+      list: Array<Record<string, number>>;
+      table: Map<string, number>;
+      tags: Set<string>;
+    };
+    function toOrdered(): Ordered {
+      return {
+        o: { a: 1, b: 2 },
+        deep: { one: { two: { a: 1, b: 2 } } },
+        list: [{ a: 1, b: 2 }],
+        table: new Map([["x", 1], ["y", 2]]),
+        tags: new Set(["x", "y"]),
+      };
+    }
+    function createOrdered(options?: { warnOnIgnoredChanges?: boolean }) {
+      const container = createContainer<Ordered>()
+        .addAcceptor("live", { mutator: (data, write: (data: Ordered) => void) => write(data) })
+        .addActions({ live: "live" })
+        .addStepReaction({ runOnInit: false, do: () => undefined })
+        .create(toOrdered(), options);
+      return { container, model: container.representation as unknown as Ordered };
+    }
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      warn.mockRestore();
+    });
+
+    test("alone: no step, the order from before is read again, and a warning names the object", () => {
+      const { container, model } = createOrdered();
+      const node = model.o;
+      container.actions.live((data) => {
+        delete data.o.a;
+        data.o.a = 1;
+      });
+      expect(container.stepId).toBe(0);
+      expect(asAccepted(container.lastAttempt).changed).toBe(false);
+      expect(Object.keys(model.o)).toEqual(["a", "b"]);
+      expect(model.o).toBe(node);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/^\[RAVIOLI\] .*\/o\b.*ignored/);
+    });
+
+    test("an object recreated with its keys in another order: no step, its node and its order kept", () => {
+      const { container, model } = createOrdered();
+      const node = model.o;
+      container.actions.live((data) => {
+        data.o = { b: 2, a: 1 };
+      });
+      expect(container.stepId).toBe(0);
+      expect(model.o).toBe(node);
+      expect(Object.keys(model.o)).toEqual(["a", "b"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    test("nested, and in an object held by an array: no step, each order kept, each path told", () => {
+      const { container, model } = createOrdered();
+      container.actions.live((data) => {
+        data.deep.one.two = { b: 2, a: 1 };
+        delete data.list[0].a;
+        data.list[0].a = 1;
+      });
+      expect(container.stepId).toBe(0);
+      expect(Object.keys(model.deep.one.two)).toEqual(["a", "b"]);
+      expect(Object.keys(model.list[0])).toEqual(["a", "b"]);
+      const told = warn.mock.calls.map((call) => call[0]).join("\n");
+      expect(told).toMatch(/\/deep\/one\/two\b/);
+      expect(told).toMatch(/\/list\/0\b/);
+    });
+
+    test("with the warning turned off: nothing is said", () => {
+      const { container, model } = createOrdered({ warnOnIgnoredChanges: false });
+      container.actions.live((data) => {
+        data.o = { b: 2, a: 1 };
+      });
+      expect(container.stepId).toBe(0);
+      expect(Object.keys(model.o)).toEqual(["a", "b"]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("with a real change: a step, and the order the acceptor wrote is kept", () => {
+      const { container, model } = createOrdered();
+      container.actions.live((data) => {
+        data.o = { b: 2, a: 1 };
+        data.deep.one.two.a = 9;
+      });
+      expect(container.stepId).toBe(1);
+      expect(Object.keys(model.o)).toEqual(["b", "a"]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("a map put in another order: no step, its order from before read again, a warning with its path", () => {
+      const { container, model } = createOrdered();
+      const node = model.table;
+      container.actions.live((data) => {
+        data.table.delete("x");
+        data.table.set("x", 1);
+      });
+      expect(container.stepId).toBe(0);
+      expect(model.table).toBe(node);
+      expect(Array.from(model.table.keys())).toEqual(["x", "y"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/^\[RAVIOLI\] .*\/table\b.*ignored/);
+    });
+
+    test("a set put in another order: no step, its order from before read again, a warning with its path", () => {
+      const { container, model } = createOrdered();
+      container.actions.live((data) => {
+        data.tags.delete("x");
+        data.tags.add("x");
+      });
+      expect(container.stepId).toBe(0);
+      expect(Array.from(model.tags)).toEqual(["x", "y"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/^\[RAVIOLI\] .*\/tags\b.*ignored/);
+    });
+
+    test("a map and a set recreated in another order: no step, their nodes and order kept", () => {
+      const { container, model } = createOrdered();
+      const table = model.table;
+      const tags = model.tags;
+      container.actions.live((data) => {
+        data.table = new Map([["y", 2], ["x", 1]]);
+        data.tags = new Set(["y", "x"]);
+      });
+      expect(container.stepId).toBe(0);
+      expect(model.table).toBe(table);
+      expect(model.tags).toBe(tags);
+      expect(Array.from(model.table.keys())).toEqual(["x", "y"]);
+      expect(Array.from(model.tags)).toEqual(["x", "y"]);
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
+
+    test("a set of objects put in another order, each recreated: no step, nodes and order kept", () => {
+      const container = createContainer<{ party: Set<{ id: number }> }>()
+        .addAcceptor("live", { mutator: (data, write: (data: any) => void) => write(data) })
+        .addActions({ live: "live" })
+        .create({ party: new Set([{ id: 1 }, { id: 2 }]) });
+      const model = container.representation as any;
+      const members = Array.from(model.party);
+      container.actions.live((data) => {
+        data.party = new Set([{ id: 2 }, { id: 1 }]);
+      });
+      expect(container.stepId).toBe(0);
+      expect(Array.from(model.party)).toEqual(members);
+      expect(Array.from(model.party)[0]).toBe(members[0]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    test("a map or a set whose content changed, in another order: a step", () => {
+      const { container } = createOrdered();
+      container.actions.live((data) => {
+        data.table.delete("x");
+        data.table.set("x", 3);
+      });
+      expect(container.stepId).toBe(1);
+      container.actions.live((data) => {
+        data.tags.delete("x");
+        data.tags.add("z");
+      });
+      expect(container.stepId).toBe(2);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("an array put in another order: a step", () => {
+      const { container } = createOrdered();
+      container.actions.live((data) => {
+        data.list.push({ c: 3 });
+        data.list.reverse();
+      });
+      expect(container.stepId).toBe(1);
+    });
+  });
+
+  /**
+   * A zero whose sign changed, and nothing else (decided by Daniel on
+   * 2026-12-09, provisionally): nothing changed, as 0 === -0. The model keeps
+   * the zero it had, so 1 / x reads the same, and Ravioli says the change
+   * was ignored. NaN is NaN.
+   */
+  describe("the sign of a zero", () => {
+    type Zeros = { n: number; m: number; list: number[]; table: Map<string, number> };
+    function createZeros(start: Partial<Zeros> = {}, options?: { warnOnIgnoredChanges?: boolean }) {
+      const container = createContainer<Zeros>()
+        .addAcceptor("live", { mutator: (data, write: (data: Zeros) => void) => write(data) })
+        .addActions({ live: "live" })
+        .addStepReaction({ runOnInit: false, do: () => undefined })
+        .create({ n: 0, m: 1, list: [0], table: new Map([["k", 0]]), ...start }, options);
+      return { container, model: container.representation as unknown as Zeros };
+    }
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      warn.mockRestore();
+    });
+
+    test.each([
+      ["a field, 0 to -0", 0, (data: Zeros) => { data.n = -0; }, (model: Zeros) => model.n, /\/n\b/],
+      ["a field, -0 to 0", -0, (data: Zeros) => { data.n = 0; }, (model: Zeros) => model.n, /\/n\b/],
+      ["an array recreated", 0, (data: Zeros) => { data.list = [-0]; }, (model: Zeros) => model.list[0], /\/list\/0\b/],
+      ["a value of a map", 0, (data: Zeros) => { data.table.set("k", -0); }, (model: Zeros) => model.table.get("k")!, /\/table\/k\b/],
+    ])("%s: no step, the zero from before kept, a warning with its path", (_, start, write, read, path) => {
+      const { container, model } = createZeros({
+        n: start,
+        list: [start],
+        table: new Map([["k", start]]),
+      });
+      const before = 1 / read(model);
+      container.actions.live(write);
+      expect(container.stepId).toBe(0);
+      expect(1 / read(model)).toBe(before);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/^\[RAVIOLI\] /);
+      expect(warn.mock.calls[0][0]).toMatch(path);
+    });
+
+    test("an item of an array written -0 over 0: MobX itself writes nothing, nothing to say", () => {
+      const { container, model } = createZeros();
+      container.actions.live((data) => {
+        data.list[0] = -0;
+      });
+      expect(container.stepId).toBe(0);
+      expect(1 / model.list[0]).toBe(Infinity);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("with the warning turned off: nothing is said", () => {
+      const { container, model } = createZeros({}, { warnOnIgnoredChanges: false });
+      container.actions.live((data) => {
+        data.n = -0;
+      });
+      expect(container.stepId).toBe(0);
+      expect(1 / model.n).toBe(Infinity);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("with a real change elsewhere: a step, and the zero the acceptor wrote is kept", () => {
+      const { container, model } = createZeros();
+      container.actions.live((data) => {
+        data.n = -0;
+        data.m = 2;
+      });
+      expect(container.stepId).toBe(1);
+      expect(1 / model.n).toBe(-Infinity);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("NaN to NaN: no step; NaN to 0: a step", () => {
+      const { container } = createZeros({ n: NaN });
+      container.actions.live((data) => {
+        data.n = NaN;
+      });
+      expect(container.stepId).toBe(0);
+      container.actions.live((data) => {
+        data.n = 0;
+      });
+      expect(container.stepId).toBe(1);
+    });
+  });
+
+  /**
    * The comparison as it is today on cases whose rule is a question put to
    * Daniel. Pinned so that a change of rule shows: change the expectation
    * with the rule, not before.
@@ -616,22 +869,6 @@ describe("a proposal which changes nothing is not a step", () => {
         .create({ o: { a: 1, b: 2 }, n: 0, re: /a/, error: new Error("one") });
       return container;
     }
-
-    test("an object recreated with its keys in another order: a step today", () => {
-      const container = createOdd();
-      container.actions.live((data) => {
-        data.o = { b: 2, a: 1 };
-      });
-      expect(container.stepId).toBe(1);
-    });
-
-    test("-0 in place of 0: a step today", () => {
-      const container = createOdd();
-      container.actions.live((data) => {
-        data.n = -0;
-      });
-      expect(container.stepId).toBe(1);
-    });
 
     test("a RegExp replaced by another: not seen today, no step", () => {
       const container = createOdd();

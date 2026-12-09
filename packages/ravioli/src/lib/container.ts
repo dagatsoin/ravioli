@@ -40,6 +40,14 @@ export interface ContainerOption {
    * Defaults to 0.
    */
   initialStepId?: number;
+  /**
+   * What a proposal changes and the comparison ignores: the keys of an object
+   * put in another order, a zero whose sign changed. When nothing else
+   * changed, no step is taken and the model keeps what it had: the order of
+   * the keys, the zero with its sign. Ravioli says so on the console, with
+   * the path, unless this is false. Defaults to true.
+   */
+  warnOnIgnoredChanges?: boolean;
 }
 
 export class Factory<
