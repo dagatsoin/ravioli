@@ -164,6 +164,13 @@ choices of the draft and of `lastProposal` noted below.
     each time); an adversarial review measured 1.5 to 3 times more than the first figures, part
     of it from a busy machine: to measure apart before a release.
     Proportional to the size of the model, as the comparison reads it whole, twice.
+    **With the step in two phases** (2026-12-09, the same model of 50 000 nodes, an awaited
+    reaction, a few steps timed apart): 520–550 ms a step, with or without a change (one field,
+    a push then a pop, a shift, a sort): the draft copies the model, the snapshot reads it, the
+    comparison reads both. Slowness accepted by Daniel; no study of how to make it faster here (a
+    way with Immer is Daniel's to start). m30 and kanban not measured again: the study's harness
+    (`cout-diff.mjs`) runs spec-validate with its own Ravioli 1.7; to be measured once
+    spec-validate uses 1.10.0-alpha.1.
     The test suite (small models): 10.5–14.5 s on 1.8.0 and 11.3–12.6 s after, timed at the same
     moment, in the noise. On m30's container (a model of about 950 bytes) the impact study
     measured a deep difference at 63 µs a step, +25 % on a full exploration of the spec
