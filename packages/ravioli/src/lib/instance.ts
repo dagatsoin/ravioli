@@ -627,6 +627,16 @@ export class Instance<
       );
       return;
     }
+    if (ignored.kind === "opaque") {
+      if (this.toldOutside.has(ignored.path)) {
+        return;
+      }
+      this.toldOutside.add(ignored.path);
+      console.warn(
+        `[RAVIOLI] ${where} holds an instance of a class MobX does not observe: it can not be copied as it is (a private field), so the step shares it and compares it by reference. What is written in it is seen by nobody: make it observable, or keep its data in the model instead.`
+      );
+      return;
+    }
     console.warn(
       ignored.kind === "zeroSign"
         ? `[RAVIOLI] The zero at ${where} changed sign: the change was ignored, it keeps the sign it had.`

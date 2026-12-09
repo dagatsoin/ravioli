@@ -227,18 +227,75 @@ describe("what the report keeps", () => {
     expect(model.when.getTime()).toBe(5);
   });
 
-  test("an instance of a class MobX does not observe: copied with its class, replaced when it changed", () => {
-    const { container, model } = createMachine();
-    const pet = model.pet;
-    container.actions.live((data) => {
-      expect(data.pet).toBeInstanceOf(Pet);
-      data.pet.rename("Max");
+  /**
+   * An instance of a class MobX does not observe can not be copied as it is
+   * (a private field, what its constructor closed over): it is shared by the
+   * draft and the model, compared by reference, and said once. What is
+   * written in it is seen by nobody, as MobX did not see it in 1.8.
+   */
+  describe("an instance of a class MobX does not observe", () => {
+    // A private field, as TypeScript writes #secret for older targets: held
+    // for the instance only, and refused to any other object, a copy too.
+    const secrets = new WeakMap<object, string>();
+    class Vault {
+      name = "vault";
+      constructor() {
+        secrets.set(this, "s3cr3t");
+      }
+      get secret(): string {
+        if (!secrets.has(this)) throw new TypeError("Cannot read private member #secret");
+        return secrets.get(this)!;
+      }
+      seal(word: string) {
+        if (!secrets.has(this)) throw new TypeError("Cannot write private member #secret");
+        secrets.set(this, word);
+      }
+    }
+    function createVaultMachine() {
+      const container = createContainer<{ vault: Vault; n: number }>()
+        .addAcceptor("live", { mutator: (data, write: (data: any) => void) => write(data) })
+        .addActions({ live: "live" })
+        .create({ vault: new Vault(), n: 0 });
+      return { container, model: container.representation as { vault: Vault; n: number } };
+    }
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     });
-    expect(container.stepId).toBe(1);
-    expect(model.pet).toBeInstanceOf(Pet);
-    expect(model.pet.name).toBe("Max");
-    // The instance the model held is left as it was: the draft held a copy.
-    expect(pet.name).toBe("Rex");
+    afterEach(() => {
+      warn.mockRestore();
+    });
+
+    test("is the very instance in the draft: its private fields work", () => {
+      const { container, model } = createVaultMachine();
+      const vault = model.vault;
+      container.actions.live((data) => {
+        expect(data.vault).toBe(vault);
+        data.vault.seal("other");
+        data.n = 1;
+      });
+      expect(container.stepId).toBe(1);
+      expect(model.vault).toBe(vault);
+      expect(model.vault.secret).toBe("other");
+    });
+
+    test("is never replaced by a copy, and is said once, with its path", () => {
+      const { container, model } = createVaultMachine();
+      const vault = model.vault;
+      container.actions.live((data) => {
+        data.vault.name = "renamed";
+      });
+      container.actions.live((data) => {
+        data.n = 1;
+      });
+      expect(model.vault).toBe(vault);
+      expect(model.vault.secret).toBe("s3cr3t");
+      // Written in it: seen by nobody, so no step for that write alone.
+      expect(container.stepId).toBe(1);
+      const told = warn.mock.calls.map((call) => call[0]).filter((line) => /\/vault\b/.test(line));
+      expect(told).toHaveLength(1);
+      expect(container.lastProposal?.warnings).toContainEqual({ kind: "opaque", path: "/vault" });
+    });
   });
 
   test("an instance unchanged is the one from before", () => {

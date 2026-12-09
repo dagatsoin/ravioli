@@ -997,7 +997,13 @@ async function adventure(seed: number, stories: number[]) {
         if (attempt.status !== "accepted" || attempt.settled !== true) {
           say("a proposal which changed nothing is not said accepted");
         }
-        if (unchanged.text !== loose.text) {
+        // A pet MobX does not observe (kept by the hand from an earlier
+        // draft) is shared by the step, not copied: what is written in it is
+        // seen by nobody, and is no step.
+        const holdsOpaque = nodesOf([model].concat(held)).some(
+          (node) => node instanceof Pet && !mobx.isObservable(node)
+        );
+        if (unchanged.text !== loose.text && !holdsOpaque) {
           say("no step, but the model changed");
         } else if (
           unchanged.nodes.some(

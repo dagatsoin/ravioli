@@ -9,7 +9,7 @@ import {
   isObservableSet,
   observable,
 } from "mobx";
-import { Comparison, Snapshot, isSame } from "./sameState";
+import { Comparison, Snapshot, isOpaque, isSame } from "./sameState";
 
 /**
  * The draft of a step (decided by Daniel on 2026-12-09, a quick fix): a plain
@@ -78,7 +78,9 @@ export function toDraft(model: unknown): Draft {
   const origin = new Map<object, object>();
   const copies = new Map<unknown, unknown>();
   const copy = (value: unknown): unknown => {
-    if (value === null || typeof value !== "object") {
+    // An instance of a class MobX does not observe is shared, not copied:
+    // a copy would lose its private fields.
+    if (value === null || typeof value !== "object" || isOpaque(value)) {
       return value;
     }
     if (copies.has(value)) {
@@ -305,7 +307,7 @@ class Report {
   private given = new Map<object, unknown>();
   private give(copy: any, path: string): unknown {
     if (this.given.has(copy)) return this.given.get(copy);
-    if (copy instanceof Date || copy instanceof RegExp || copy instanceof Error) return copy;
+    if (copy instanceof Date || copy instanceof RegExp || copy instanceof Error || isOpaque(copy)) return copy;
     if (isBoxedObservable(copy)) {
       const box = observable.box<unknown>(undefined);
       this.given.set(copy, box);

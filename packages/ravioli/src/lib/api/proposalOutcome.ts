@@ -10,9 +10,13 @@ import { Patch } from "./patch";
  *   order. The model keeps the order it had.
  * - `zeroSign`: a zero whose sign changed. The model keeps the zero it had.
  * - `outsideVocabulary`: a native RegExp or Error in the model.
+ * - `opaque`: an instance of a class MobX does not observe. It can not be
+ *   copied as it is (a private field, what its constructor closed over): the
+ *   draft and the model share it, it is compared by reference, and what is
+ *   written in it is seen by nobody.
  */
 export type ProposalWarning =
-  | { kind: "keyOrder" | "memberOrder" | "zeroSign"; path: string }
+  | { kind: "keyOrder" | "memberOrder" | "zeroSign" | "opaque"; path: string }
   | { kind: "outsideVocabulary"; path: string; type: "RegExp" | "Error" };
 
 /**

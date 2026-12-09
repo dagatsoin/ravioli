@@ -2,6 +2,7 @@ import {
   IObservableValue,
   comparer,
   isBoxedObservable,
+  isObservable,
   isObservableMap,
   isObservableObject,
   isObservableSet,
@@ -10,6 +11,21 @@ import {
 } from "mobx";
 import { ProposalWarning } from "./api/proposalOutcome";
 import { ErrorValue, toErrorValue, toRegexValue } from "./values";
+
+/**
+ * An instance of a class MobX does not observe: it can not be copied as it
+ * is (a private field, what its constructor closed over), so the draft and
+ * the model share it, and it is compared by reference. A Date, a RegExp, an
+ * Error, a list, a map and a set are not: they are known, and copied.
+ */
+export function isOpaque(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  if (isObservable(value)) return false;
+  if (Array.isArray(value) || value instanceof Map || value instanceof Set) return false;
+  if (value instanceof Date || value instanceof RegExp || value instanceof Error) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto !== Object.prototype && proto !== null;
+}
 
 function isSameError(error: Error, before: { value: ErrorValue }): boolean {
   return comparer.structural(toErrorValue(error), before.value);
@@ -49,7 +65,7 @@ export type Snapshot =
  * once.
  */
 export function snapshot(value: unknown, seen = new Map<unknown, Snapshot>()): Snapshot {
-  if (value === null || (typeof value !== "object")) {
+  if (value === null || (typeof value !== "object") || isOpaque(value)) {
     return { kind: "value", ref: value };
   }
   const known = seen.get(value);
@@ -166,6 +182,9 @@ export function isSame(before: Snapshot, value: unknown, comparison: Comparison 
 
 function isSameAt(before: Snapshot, value: unknown, place: Place, compare: Compare): boolean {
   if (before.kind === "value") {
+    if (isOpaque(before.ref)) {
+      compare.tell({ kind: "opaque", path: pathOf(place) });
+    }
     return isSameValue(before.ref, value);
   }
   if (value === null || typeof value !== "object") {
