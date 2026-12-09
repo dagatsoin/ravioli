@@ -250,7 +250,7 @@ function isSameJSON(one: any, other: any): boolean {
  * which node is where. Two pictures which read the same and hold the same
  * nodes are one model.
  */
-function toPicture(root: any): { text: string; nodes: any[] } {
+function toPicture(root: any, isUndefinedAbsent = false): { text: string; nodes: any[] } {
   const ids = new Map<any, number>();
   const lines: string[] = [];
   const walk = (value: any, path: string) => {
@@ -263,11 +263,16 @@ function toPicture(root: any): { text: string; nodes: any[] } {
       return;
     }
     ids.set(value, ids.size);
+    // A field which holds undefined is a field which is absent, when the
+    // picture is the one a proposal which changed nothing must keep.
+    const isObject = isObservableObject(value);
     // What JSON does not hold comes back as well.
-    if (isObservableObject(value) && SECRET in value) {
+    if (isObject && SECRET in value && (!isUndefinedAbsent || value[SECRET] !== undefined)) {
       walk(value[SECRET], `${path}/secret`);
     }
-    const entries = entriesOf(value);
+    const entries = entriesOf(value).filter(
+      ([, child]) => !isObject || !isUndefinedAbsent || child !== undefined
+    );
     lines.push(`${path} holds ${entries.length}`);
     entries.forEach(([key], index) => {
       const name = isObservableSet(value)
@@ -908,6 +913,7 @@ async function adventure(seed: number, stories: number[]) {
 
       const before = JSON.stringify(toJSON(model));
       const picture = toPicture(model);
+      const loose = toPicture(model, true);
       const held = hand.slice();
       const stepId = Fraktar.stepId;
       const known = journal.length;
@@ -931,7 +937,7 @@ async function adventure(seed: number, stories: number[]) {
       // the model reads as it did, with the very nodes it held.
       if (told === undefined) {
         trace.push("unchanged");
-        const unchanged = toPicture(model);
+        const unchanged = toPicture(model, true);
         const attempt = await outcome;
         if (Fraktar.stepId !== stepId) {
           say("a proposal which changed nothing ticked the step id");
@@ -939,9 +945,9 @@ async function adventure(seed: number, stories: number[]) {
         if (attempt.status !== "accepted" || attempt.settled !== true) {
           say("a proposal which changed nothing is not said accepted");
         }
-        if (unchanged.text !== picture.text) {
+        if (unchanged.text !== loose.text) {
           say("no step, but the model changed");
-        } else if (unchanged.nodes.some((node, at) => node !== picture.nodes[at])) {
+        } else if (unchanged.nodes.some((node, at) => node !== loose.nodes[at])) {
           say("no step, but a node of the model was replaced by a copy");
         }
         await Promise.all(answers.splice(0));

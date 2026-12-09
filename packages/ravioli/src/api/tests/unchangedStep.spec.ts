@@ -504,6 +504,105 @@ describe("a proposal which changes nothing is not a step", () => {
   });
 
   /**
+   * Absent and empty, as TypeScript reads them (decided by Daniel on
+   * 2026-12-09): a field which holds undefined is a field which is not there.
+   * null is a value of its own.
+   */
+  describe("a field which holds undefined is a field which is absent", () => {
+    type Loose = {
+      o: Record<string, unknown>;
+      deep: { one: { two: Record<string, unknown> } };
+      list: Array<Record<string, unknown>>;
+      items: unknown[];
+    };
+    function createLoose(start: Partial<Loose> = {}) {
+      return createContainer<Loose>()
+        .addAcceptor("live", { mutator: (data, write: (data: Loose) => void) => write(data) })
+        .addActions({ live: "live" })
+        .addStepReaction({ runOnInit: false, do: () => undefined })
+        .create({
+          o: { a: 1 },
+          deep: { one: { two: { a: 1 } } },
+          list: [{ a: 1 }],
+          items: [],
+          ...start,
+        });
+    }
+
+    test.each([
+      ["on the model's object", (data: Loose) => { data.o.z = undefined; }],
+      ["three levels deep", (data: Loose) => { data.deep.one.two.z = undefined; }],
+      ["in an object held by an array", (data: Loose) => { data.list[0].z = undefined; }],
+      ["in an object recreated", (data: Loose) => { data.o = { a: 1, z: undefined }; }],
+    ])("a key added with undefined, %s: no step", (_, write) => {
+      const container = createLoose();
+      container.actions.live(write);
+      expect(container.stepId).toBe(0);
+      expect(asAccepted(container.lastAttempt).changed).toBe(false);
+    });
+
+    test.each([
+      ["on the model's object", (data: Loose) => { delete data.o.z; }],
+      ["three levels deep", (data: Loose) => { delete data.deep.one.two.z; }],
+      ["in an object held by an array", (data: Loose) => { delete data.list[0].z; }],
+      ["in an object recreated", (data: Loose) => { data.o = { a: 1 }; }],
+    ])("a key which held undefined taken out, %s: no step", (_, write) => {
+      const container = createLoose({
+        o: { a: 1, z: undefined },
+        deep: { one: { two: { a: 1, z: undefined } } },
+        list: [{ a: 1, z: undefined }],
+      });
+      container.actions.live(write);
+      expect(container.stepId).toBe(0);
+    });
+
+    test("a key added with undefined among keys which keep their order: no step", () => {
+      const container = createLoose({ o: { a: 1, b: 2 } });
+      container.actions.live((data) => {
+        data.o = { a: 1, z: undefined, b: 2 };
+      });
+      expect(container.stepId).toBe(0);
+    });
+
+    test("a key added with null: a step", () => {
+      const container = createLoose();
+      container.actions.live((data) => {
+        data.o.z = null;
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("undefined, then null: a step", () => {
+      const container = createLoose({ o: { a: 1, z: undefined } });
+      container.actions.live((data) => {
+        data.o.z = null;
+      });
+      expect(container.stepId).toBe(1);
+    });
+
+    test("null, then undefined or taken out: a step", () => {
+      const container = createLoose({ o: { a: 1, z: null } });
+      container.actions.live((data) => {
+        data.o.z = undefined;
+      });
+      expect(container.stepId).toBe(1);
+      const other = createLoose({ o: { a: 1, z: null } });
+      other.actions.live((data) => {
+        delete data.o.z;
+      });
+      expect(other.stepId).toBe(1);
+    });
+
+    test("an array is not a set of fields: [undefined] in place of [] is a step", () => {
+      const container = createLoose();
+      container.actions.live((data) => {
+        data.items.push(undefined);
+      });
+      expect(container.stepId).toBe(1);
+    });
+  });
+
+  /**
    * The comparison as it is today on cases whose rule is a question put to
    * Daniel. Pinned so that a change of rule shows: change the expectation
    * with the rule, not before.
@@ -522,14 +621,6 @@ describe("a proposal which changes nothing is not a step", () => {
       const container = createOdd();
       container.actions.live((data) => {
         data.o = { b: 2, a: 1 };
-      });
-      expect(container.stepId).toBe(1);
-    });
-
-    test("a key added with undefined: a step today", () => {
-      const container = createOdd();
-      container.actions.live((data) => {
-        data.o.z = undefined;
       });
       expect(container.stepId).toBe(1);
     });

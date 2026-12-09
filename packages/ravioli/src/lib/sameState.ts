@@ -71,18 +71,22 @@ export function snapshot(value: unknown, seen = new Map<unknown, Snapshot>()): S
   const entries: Array<[PropertyKey, Snapshot]> = [];
   const copy: Snapshot = { kind: "object", ref: value, proto: Object.getPrototypeOf(value), entries };
   seen.set(value, copy);
-  keysOf(value).forEach((key) => entries.push([key, snapshot((value as any)[key], seen)]));
+  fieldsOf(value).forEach(([key, field]) => entries.push([key, snapshot(field, seen)]));
   return copy;
 }
 
 /**
- * The fields of an object, those named by a symbol included.
+ * The fields of an object, those named by a symbol included, each read once.
+ * A field which holds undefined is a field which is absent, as TypeScript
+ * reads an optional field (decided by Daniel on 2026-12-09); null is a value.
+ * An array is not a set of fields: its items all count, undefined ones too.
  */
-function keysOf(value: object): PropertyKey[] {
+function fieldsOf(value: object): Array<[PropertyKey, unknown]> {
   const keys: PropertyKey[] = Object.keys(value);
-  return keys.concat(
-    Object.getOwnPropertySymbols(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key))
-  );
+  return keys
+    .concat(Object.getOwnPropertySymbols(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key)))
+    .map((key): [PropertyKey, unknown] => [key, (value as any)[key]])
+    .filter(([, field]) => field !== undefined);
 }
 
 /**
@@ -141,12 +145,12 @@ function isSameNode(before: Exclude<Snapshot, { kind: "value" }>, value: object,
       if (Object.getPrototypeOf(value) !== before.proto) {
         return false;
       }
-      const keys = keysOf(value);
-      if (keys.length !== before.entries.length) {
+      const fields = fieldsOf(value);
+      if (fields.length !== before.entries.length) {
         return false;
       }
       return before.entries.every(
-        ([key, item], i) => keys[i] === key && isSame(item, (value as any)[key], comparing)
+        ([key, item], i) => fields[i][0] === key && isSame(item, fields[i][1], comparing)
       );
     }
   }
