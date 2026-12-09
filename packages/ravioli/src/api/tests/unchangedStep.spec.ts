@@ -856,32 +856,131 @@ describe("a proposal which changes nothing is not a step", () => {
   });
 
   /**
-   * The comparison as it is today on cases whose rule is a question put to
-   * Daniel. Pinned so that a change of rule shows: change the expectation
-   * with the rule, not before.
+   * A RegExp or an Error has no place in a model (the rule of the JavaScript
+   * profile: keep source and flags, name and message). When one is there all
+   * the same, it is compared by them, and Ravioli says it is a type the
+   * validators have no word for (provisional, studio, 2026-12-09).
    */
-  describe("pinned, the rule being asked to Daniel", () => {
-    type Odd = { o: Record<string, unknown>; n: number; re: RegExp; error: Error };
-    function createOdd() {
+  describe("a RegExp or an Error in the model", () => {
+    type Odd = { re: RegExp; error: Error; n: number };
+    function createOdd(options?: { warnOnIgnoredChanges?: boolean }) {
       const container = createContainer<Odd>()
         .addAcceptor("live", { mutator: (data, write: (data: Odd) => void) => write(data) })
         .addActions({ live: "live" })
-        .create({ o: { a: 1, b: 2 }, n: 0, re: /a/, error: new Error("one") });
-      return container;
+        .create({ re: /a/g, error: new TypeError("one"), n: 0 }, options);
+      return { container, model: container.representation as unknown as Odd };
     }
-
-    test("a RegExp replaced by another: not seen today, no step", () => {
-      const container = createOdd();
-      container.actions.live((data) => {
-        data.re = /b/;
-      });
-      expect(container.stepId).toBe(0);
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      warn.mockRestore();
     });
 
-    test("the message of an Error changed: not seen today, no step", () => {
-      const container = createOdd();
+    test.each([
+      ["a RegExp with another source", (data: Odd) => { data.re = /b/g; }],
+      ["a RegExp with other flags", (data: Odd) => { data.re = /a/i; }],
+      ["an Error whose message changed", (data: Odd) => { data.error.message = "two"; }],
+      ["an Error of another name", (data: Odd) => { data.error = new RangeError("one"); }],
+    ])("%s: a step", (_, write) => {
+      const { container } = createOdd();
+      container.actions.live(write);
+      expect(container.stepId).toBe(1);
+    });
+
+    test("recreated the same: no step, the node from before kept", () => {
+      const { container, model } = createOdd();
+      const re = model.re;
+      const error = model.error;
       container.actions.live((data) => {
-        data.error.message = "two";
+        data.re = /a/g;
+        data.error = new TypeError("one");
+      });
+      expect(container.stepId).toBe(0);
+      expect(model.re).toBe(re);
+      expect(model.error).toBe(error);
+    });
+
+    test("a warning names each, once: a type the validators have no word for", () => {
+      const { container } = createOdd();
+      container.actions.live((data) => {
+        data.n = 1;
+      });
+      container.actions.live((data) => {
+        data.n = 2;
+      });
+      const told = warn.mock.calls.map((call) => call[0]);
+      expect(told.filter((line) => /\/re\b/.test(line))).toHaveLength(1);
+      expect(told.filter((line) => /\/error\b/.test(line))).toHaveLength(1);
+      expect(told[0]).toMatch(/^\[RAVIOLI\] .*validators/);
+    });
+
+    test("with the warning turned off: nothing is said", () => {
+      const { container } = createOdd({ warnOnIgnoredChanges: false });
+      container.actions.live((data) => {
+        data.n = 1;
+      });
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * A Map or a Set the spec declares ordered: its order of insertion is part
+   * of its content (provisional, studio, 2026-12-09). Until Ravioli reads the
+   * spec, the container is told the paths: orderedPaths.
+   */
+  describe("a Map or a Set declared ordered", () => {
+    type Queues = { queue: Map<string, number>; seen: Set<string>; loose: Map<string, number>; rooms: Array<{ queue: Map<string, number> }> };
+    function createQueues() {
+      const container = createContainer<Queues>()
+        .addAcceptor("live", { mutator: (data, write: (data: Queues) => void) => write(data) })
+        .addActions({ live: "live" })
+        .create(
+          {
+            queue: new Map([["x", 1], ["y", 2]]),
+            seen: new Set(["x", "y"]),
+            loose: new Map([["x", 1], ["y", 2]]),
+            rooms: [{ queue: new Map([["x", 1], ["y", 2]]) }],
+          },
+          { orderedPaths: ["/queue", "/seen", "/rooms/0/queue"] }
+        );
+      return { container, model: container.representation as unknown as Queues };
+    }
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      warn.mockRestore();
+    });
+
+    test.each([
+      ["a map", (data: Queues) => { data.queue.delete("x"); data.queue.set("x", 1); }],
+      ["a set", (data: Queues) => { data.seen.delete("x"); data.seen.add("x"); }],
+      ["a map held by an array", (data: Queues) => { data.rooms[0].queue.delete("x"); data.rooms[0].queue.set("x", 1); }],
+    ])("%s put in another order: a step, the new order kept, no warning", (_, write) => {
+      const { container } = createQueues();
+      container.actions.live(write);
+      expect(container.stepId).toBe(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("a map not declared stays without order", () => {
+      const { container, model } = createQueues();
+      container.actions.live((data) => {
+        data.loose.delete("x");
+        data.loose.set("x", 1);
+      });
+      expect(container.stepId).toBe(0);
+      expect(Array.from(model.loose.keys())).toEqual(["x", "y"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    test("recreated in the same order: no step", () => {
+      const { container } = createQueues();
+      container.actions.live((data) => {
+        data.queue = new Map([["x", 1], ["y", 2]]);
       });
       expect(container.stepId).toBe(0);
     });

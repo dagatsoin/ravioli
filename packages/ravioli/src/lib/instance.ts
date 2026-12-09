@@ -12,7 +12,7 @@ import { Patch } from "./api/patch";
 import { IStepRecorder, StepPatches, createStepRecorder } from "./stepRecorder";
 import { AttemptCall, Compose } from "./api/composer";
 import { Attempt, Reason, Rejection, ReasonCode, toReason } from "./api/rejection";
-import { Ignored, Snapshot, isSame, keepNodes, snapshot } from "./sameState";
+import { Comparison, Ignored, Snapshot, isSame, keepNodes, snapshot } from "./sameState";
 
 export class Instance<
     MODEL,
@@ -455,9 +455,9 @@ export class Instance<
     // What the acceptors did, compared by content with what the model held:
     // nothing changed, no step. A copy of the same content is not a change,
     // and the node it replaced is put back.
-    const hasChanged = before !== undefined && !isSame(before, this.data);
+    const hasChanged = before !== undefined && !isSame(before, this.data, this.comparison);
     if (before !== undefined && !hasChanged) {
-      keepNodes(before, this.data, (ignored) => this.tellIgnored(ignored));
+      keepNodes(before, this.data, this.comparison);
     }
 
     // Whatever the model decided, the attempt is reported.
@@ -513,18 +513,47 @@ export class Instance<
   }
 
   /**
-   * A proposal changed nothing but what the comparison ignores, and the model
-   * was given it back. Said, unless the container was told not to.
+   * How this container tells whether a proposal changed the model.
    */
-  private tellIgnored({ kind, path }: Ignored): void {
+  private get comparison(): Comparison {
+    if (this._comparison === undefined) {
+      this._comparison = {
+        ordered: new Set(this.options?.orderedPaths ?? []),
+        tell: (ignored) => this.tellIgnored(ignored),
+      };
+    }
+    return this._comparison;
+  }
+  private _comparison?: Comparison;
+  /**
+   * The paths of what the validators have no word for, already told.
+   */
+  private toldOutside = new Set<string>();
+
+  /**
+   * A proposal changed nothing but what the comparison ignores, and the model
+   * was given it back; or the model holds a type the validators have no word
+   * for, told once for each path. Said, unless the container was told not to.
+   */
+  private tellIgnored(ignored: Ignored): void {
     if (this.options?.warnOnIgnoredChanges === false) {
       return;
     }
-    const where = path === "" ? "the model" : path;
+    const where = ignored.path === "" ? "the model" : ignored.path;
+    if (ignored.kind === "outsideVocabulary") {
+      if (this.toldOutside.has(ignored.path)) {
+        return;
+      }
+      this.toldOutside.add(ignored.path);
+      console.warn(
+        `[RAVIOLI] ${where} holds a ${ignored.type}, a type the validators (TLA+, Z3) have no word for: it is compared by ${ignored.type === "RegExp" ? "its source and flags" : "its name and message"}. Keep ${ignored.type === "RegExp" ? "them" : "those"} in the model instead.`
+      );
+      return;
+    }
     console.warn(
-      kind === "zeroSign"
+      ignored.kind === "zeroSign"
         ? `[RAVIOLI] The zero at ${where} changed sign, and nothing else changed: the change was ignored, it keeps the sign it had. No step.`
-        : `[RAVIOLI] The ${kind === "keyOrder" ? "keys" : "members"} of ${where} were put in another order, and nothing else changed: the reorder was ignored, it keeps the order it had. No step.`
+        : `[RAVIOLI] The ${ignored.kind === "keyOrder" ? "keys" : "members"} of ${where} were put in another order, and nothing else changed: the reorder was ignored, it keeps the order it had. No step.`
     );
   }
 

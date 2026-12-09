@@ -48,6 +48,14 @@ export interface ContainerOption {
    * the path, unless this is false. Defaults to true.
    */
   warnOnIgnoredChanges?: boolean;
+  /**
+   * The paths of the maps and sets whose order of insertion is part of their
+   * content, as a JSON pointer writes them: `["/queue", "/rooms/0/queue"]`.
+   * Another order there is a change, and a step. Everywhere else a map or a
+   * set has no order, as an object: another order alone changes nothing.
+   * What the spec will declare, until Ravioli reads it.
+   */
+  orderedPaths?: string[];
 }
 
 export class Factory<

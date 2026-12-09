@@ -18,7 +18,10 @@ import {
  * 2026-12-08 and 2026-12-09):
  * - the items of an array in order: the order of an array is its content;
  * - the fields of an object, the entries of a map, the members of a set,
- *   whatever their order, as TLA+ and Z3 have none;
+ *   whatever their order, as TLA+ and Z3 have none; a map or a set declared
+ *   ordered (orderedPaths) in order, as an array;
+ * - a RegExp by its source and flags, an Error by its kind, name and message:
+ *   types the validators have no word for, said once;
  * - a field which holds undefined is a field which is absent; null is a value;
  * - values as === tells them, 0 being -0, and NaN being NaN.
  * A new reference to the same content is not a change.
@@ -26,6 +29,8 @@ import {
 export type Snapshot =
   | { kind: "value"; ref: unknown }
   | { kind: "date"; ref: Date; time: number }
+  | { kind: "regexp"; ref: RegExp; source: string; flags: string }
+  | { kind: "error"; ref: Error; name: string; message: string }
   | { kind: "array"; ref: unknown[]; items: Snapshot[] }
   | { kind: "map"; ref: Map<unknown, unknown>; entries: Array<[unknown, Snapshot]> }
   | { kind: "set"; ref: Set<unknown>; items: Snapshot[] }
@@ -46,6 +51,17 @@ export function snapshot(value: unknown, seen = new Map<unknown, Snapshot>()): S
   }
   if (value instanceof Date) {
     const copy: Snapshot = { kind: "date", ref: value, time: value.getTime() };
+    seen.set(value, copy);
+    return copy;
+  }
+  // Outside the words of the validators: compared by what tells them apart.
+  if (value instanceof RegExp) {
+    const copy: Snapshot = { kind: "regexp", ref: value, source: value.source, flags: value.flags };
+    seen.set(value, copy);
+    return copy;
+  }
+  if (value instanceof Error) {
+    const copy: Snapshot = { kind: "error", ref: value, name: value.name, message: value.message };
     seen.set(value, copy);
     return copy;
   }
@@ -101,9 +117,43 @@ function fieldsOf(value: object): Array<[PropertyKey, unknown]> {
 }
 
 /**
+ * What a comparison is told: the paths of the maps and sets whose order is
+ * content, and whom to tell of a type the validators have no word for.
+ */
+export type Comparison = {
+  ordered?: ReadonlySet<string>;
+  tell?: (ignored: Ignored) => void;
+};
+
+type Compare = {
+  comparing: Map<Snapshot, Set<unknown>>;
+  ordered: ReadonlySet<string>;
+  tell: (ignored: Ignored) => void;
+};
+
+/**
+ * Where a node is, written only when it is asked for.
+ */
+type Place = { parent: Place; key: unknown } | undefined;
+
+function pathOf(place: Place): string {
+  return place === undefined ? "" : toPath(pathOf(place.parent), place.key);
+}
+
+const NO_PATH: ReadonlySet<string> = new Set();
+
+/**
  * Says whether the value holds what the snapshot held, by content.
  */
-export function isSame(before: Snapshot, value: unknown, comparing = new Map<Snapshot, Set<unknown>>()): boolean {
+export function isSame(before: Snapshot, value: unknown, comparison: Comparison = {}): boolean {
+  return isSameAt(before, value, undefined, {
+    comparing: new Map(),
+    ordered: comparison.ordered ?? NO_PATH,
+    tell: comparison.tell ?? (() => undefined),
+  });
+}
+
+function isSameAt(before: Snapshot, value: unknown, place: Place, compare: Compare): boolean {
   if (before.kind === "value") {
     return isSameValue(before.ref, value);
   }
@@ -112,13 +162,13 @@ export function isSame(before: Snapshot, value: unknown, comparing = new Map<Sna
   }
   // A node which holds itself, somewhere down: what is being compared is
   // taken for the same until shown otherwise.
-  const pairs = comparing.get(before) ?? new Set<unknown>();
+  const pairs = compare.comparing.get(before) ?? new Set<unknown>();
   if (pairs.has(value)) {
     return true;
   }
   pairs.add(value);
-  comparing.set(before, pairs);
-  const same = isSameNode(before, value, comparing);
+  compare.comparing.set(before, pairs);
+  const same = isSameNode(before, value, place, compare);
   if (!same) {
     // The members of a set are tried against several: a pair found
     // different is not taken for the same later.
@@ -127,29 +177,48 @@ export function isSame(before: Snapshot, value: unknown, comparing = new Map<Sna
   return same;
 }
 
-function isSameNode(before: Exclude<Snapshot, { kind: "value" }>, value: object, comparing: Map<Snapshot, Set<unknown>>): boolean {
+function isOrdered(place: Place, compare: Compare): boolean {
+  return compare.ordered.size > 0 && compare.ordered.has(pathOf(place));
+}
+
+function isSameNode(before: Exclude<Snapshot, { kind: "value" }>, value: object, place: Place, compare: Compare): boolean {
+  const at = (key: unknown): Place => ({ parent: place, key });
   switch (before.kind) {
     case "date":
       return value instanceof Date && value.getTime() === before.time;
+    case "regexp":
+      compare.tell({ kind: "outsideVocabulary", path: pathOf(place), type: "RegExp" });
+      return value instanceof RegExp && value.source === before.source && value.flags === before.flags;
+    case "error":
+      compare.tell({ kind: "outsideVocabulary", path: pathOf(place), type: "Error" });
+      return value instanceof Error && Object.getPrototypeOf(value) === Object.getPrototypeOf(before.ref) &&
+        value.name === before.name && value.message === before.message;
     case "box":
-      return isBoxedObservable(value) && isSame(before.item, value.get(), comparing);
+      return isBoxedObservable(value) && isSameAt(before.item, value.get(), place, compare);
     case "array": {
       if (!Array.isArray(value) || value.length !== before.items.length) {
         return false;
       }
-      return before.items.every((item, i) => isSame(item, value[i], comparing));
+      return before.items.every((item, i) => isSameAt(item, value[i], at(i), compare));
     }
     case "map": {
       if (!isMap(value) || value.size !== before.entries.length) {
         return false;
       }
-      return before.entries.every(([key, item]) => value.has(key) && isSame(item, value.get(key), comparing));
+      if (isOrdered(place, compare) && !isSameOrder(before.entries.map(([key]) => key), Array.from(value.keys()))) {
+        return false;
+      }
+      return before.entries.every(([key, item]) => value.has(key) && isSameAt(item, value.get(key), at(key), compare));
     }
     case "set": {
       if (!isSet(value) || value.size !== before.items.length) {
         return false;
       }
-      return matchMembers(before.items, Array.from(value.values()), comparing) !== undefined;
+      const members = Array.from(value.values());
+      if (isOrdered(place, compare)) {
+        return before.items.every((item, i) => isSameAt(item, members[i], at(i), compare));
+      }
+      return matchMembers(before.items, members, (item, member) => isSameAt(item, member, at("*"), compare)) !== undefined;
     }
     case "object": {
       if (Array.isArray(value) || isMap(value) || isSet(value) || value instanceof Date || isBoxedObservable(value)) {
@@ -163,7 +232,7 @@ function isSameNode(before: Exclude<Snapshot, { kind: "value" }>, value: object,
         return false;
       }
       return before.entries.every(
-        ([key, item]) => fields.has(key) && isSame(item, fields.get(key), comparing)
+        ([key, item]) => fields.has(key) && isSameAt(item, fields.get(key), at(key), compare)
       );
     }
   }
@@ -181,13 +250,17 @@ function isSameValue(one: unknown, other: unknown): boolean {
  * very same first, then any member left with the same content. Undefined when
  * one has none.
  */
-function matchMembers(items: Snapshot[], members: unknown[], comparing = new Map<Snapshot, Set<unknown>>()): unknown[] | undefined {
+function matchMembers(
+  items: Snapshot[],
+  members: unknown[],
+  same: (item: Snapshot, member: unknown) => boolean = (item, member) => isSame(item, member)
+): unknown[] | undefined {
   const used = new Set<number>();
   const matched: unknown[] = [];
   for (const item of items) {
-    let at = members.findIndex((member, i) => !used.has(i) && member === item.ref && isSame(item, member, comparing));
+    let at = members.findIndex((member, i) => !used.has(i) && member === item.ref && same(item, member));
     if (at === -1) {
-      at = members.findIndex((member, i) => !used.has(i) && isSame(item, member, comparing));
+      at = members.findIndex((member, i) => !used.has(i) && same(item, member));
     }
     if (at === -1) {
       return undefined;
@@ -201,9 +274,11 @@ function matchMembers(items: Snapshot[], members: unknown[], comparing = new Map
 /**
  * What the comparison ignored, and the model was given back: the keys of an
  * object or of a map, or the members of a set, put in another order; a zero
- * whose sign changed.
+ * whose sign changed. Or what it met which the validators have no word for.
  */
-export type Ignored = { kind: "keyOrder" | "memberOrder" | "zeroSign"; path: string };
+export type Ignored =
+  | { kind: "keyOrder" | "memberOrder" | "zeroSign"; path: string }
+  | { kind: "outsideVocabulary"; path: string; type: "RegExp" | "Error" };
 
 /**
  * The value holds what the snapshot held: give the model back what a reader
@@ -213,17 +288,27 @@ export type Ignored = { kind: "keyOrder" | "memberOrder" | "zeroSign"; path: str
  * and the members of each set in the order they had. Whoever held a node of
  * the model holds it still, and reads it as it was. What was ignored is told.
  */
-export function keepNodes(before: Snapshot, value: unknown, tell: (ignored: Ignored) => void = () => undefined): void {
-  keepNodesAt(before, value, "", { tell, done: new Set<unknown>() });
+export function keepNodes(before: Snapshot, value: unknown, comparison: Comparison = {}): void {
+  keepNodesAt(before, value, "", {
+    tell: comparison.tell ?? (() => undefined),
+    ordered: comparison.ordered ?? NO_PATH,
+    done: new Set<unknown>(),
+  });
 }
 
-type Walk = { tell: (ignored: Ignored) => void; done: Set<unknown> };
+type Walk = { tell: (ignored: Ignored) => void; ordered: ReadonlySet<string>; done: Set<unknown> };
 
 /**
  * Make the node read as the snapshot: the node it was, or a copy which stays.
  */
 function keepNodesAt(before: Snapshot, node: unknown, path: string, walk: Walk): void {
-  if (before.kind === "value" || before.kind === "date" || walk.done.has(node)) {
+  if (
+    before.kind === "value" ||
+    before.kind === "date" ||
+    before.kind === "regexp" ||
+    before.kind === "error" ||
+    walk.done.has(node)
+  ) {
     return;
   }
   walk.done.add(node);
@@ -278,7 +363,8 @@ function keepNodesAt(before: Snapshot, node: unknown, path: string, walk: Walk):
  */
 function keepMembers(before: Extract<Snapshot, { kind: "set" }>, set: Set<unknown>, path: string, walk: Walk): void {
   const members = Array.from(set.values());
-  const matched = matchMembers(before.items, members);
+  // Declared ordered, the members are already in their order, one by one.
+  const matched = walk.ordered.has(path) ? members : matchMembers(before.items, members);
   if (matched === undefined) {
     return;
   }
