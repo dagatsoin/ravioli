@@ -4,18 +4,40 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
-## 2.0.0 (next release)
+## 1.10.0 (next release)
 
-A change of behaviour, so 2.0.0 (decided by Daniel on 2026-12-09): 2.0.0-alpha.N on the branch
-`alpha`, which serves as the development branch (feature branches leave from it and are merged
-back with `--no-ff`); `feature/pas-de-step-sans-changement` is merged into `alpha` with `--no-ff`
-only after Daniel's agreement; no npm publication without his explicit agreement. The branch is
-at `2.0.0-alpha.1` in `package.json`. The doc comments say "Since 2.0.0": the repository names
-the release a change ships in ("Renamed … in 1.8"), not a pre-release.
+**Version** (decided by Daniel on 2026-12-09): "1.10 alpha rather than 2.0". The branch
+`feature/pas-de-step-sans-changement` is at `1.10.0-alpha.1` in `package.json`, used by Jared
+without npm publication; the usual git flow: it is merged into `dev` with `--no-ff`, without
+force, after Daniel's agreement. No npm publication without Daniel's agreement. The last version
+published is 1.8.0. The doc comments say "Since 1.10.0": the repository names the release a
+change ships in ("Renamed … in 1.8"), not a pre-release.
 
 The logic of these decisions (Daniel, 2026-12-09): the spec decides, in the words of the
 validators (TLA+, Z3); a language profile is an adapter (types, coding rules, comparison at run
 time); Ravioli never aligns on the weakest.
+
+**Decided by Daniel** (2026-12-08 and 2026-12-09):
+
+- No step for a proposal which changes nothing: refused, accepted with a change (a step), accepted
+  without effect (no step).
+- The step in two phases (a quick fix): the acceptors write in a draft, a plain copy of the model
+  MobX does not see; then only what differs is reported in the model, in one `runInAction`.
+- A field which holds `undefined` is a key which is absent.
+- The order of the keys of an object, of the entries of a `Map` and the members of a `Set` is
+  ignored, with a warning, unless the path is in `orderedPaths`, the configuration of the
+  instance given to `create`.
+- 0 is −0, with a warning; NaN is NaN.
+- What became of a proposal is in the observable `lastProposal`, with a `seq`; the return of
+  `attempt` is the one of 1.8.0.
+- A regex and an error are typed values, `regex` and `error`.
+- The version 1.10.0-alpha.1, used by Jared without npm publication.
+
+**Still to be validated by Daniel** (the author's choices, below): a key of a `Map` which holds
+`undefined` is a key it has; `[undefined]` is not `[]`; a path of `orderedPaths` which names no
+`Map` nor `Set` is said once at creation, kept, and no error; no wildcard in `orderedPaths`
+(`/rooms/*/queue`, an open question); where the conversions of the JavaScript profile live; the
+choices of the draft and of `lastProposal` noted below.
 
 - **A proposal which changes nothing is not a step** (decided by Daniel on 2026-12-08). Accepting
   depends on the guards only, stepping on the change only; three outcomes, as in TLA+: refused (no
@@ -26,71 +48,114 @@ time); Ravioli never aligns on the weakest.
   empty difference: the step id does not tick, no step reaction runs (NAP and awaited ones
   included), the control states are not computed again, the representation is not derived again,
   a cancelable action which waits is not made stale, the author of an `attempt` is told at once.
-  The model is given back what a reader found in it: a node a copy of the same content took the
-  place of is put back, and so are the order of keys and members and the sign of a zero (below).
   `src/lib/sameState.ts`, tests in `src/api/tests/unchangedStep.spec.ts`.
-  - **What is returned** (the three outcomes decided by Daniel on 2026-12-08; the name `changed`
-    kept by the studio on 2026-12-09): `{ status: "accepted", changed: false }`,
-    and `changed: true` on an accepted attempt which made a step; a refusal stays `rejected`.
-    Chosen over a dedicated status: whoever tests `status === "accepted"` still reads "the guards
-    passed", which is what accepted means, and the union `Attempt` keeps its three members; a
-    dedicated status would have made every such test, and every `switch` on the status, wrong
-    without a type error. `changed` is required on the accepted member: code which reads an
-    attempt compiles as before, code which writes one by hand must add it. A proposal with no
+  - **The step in two phases** (a quick fix, decided by Daniel on 2026-12-09; `src/lib/draft.ts`,
+    tests in `src/api/tests/twoPhaseStep.spec.ts`). (1) The draft: the acceptors, and the
+    conditions after the first of them, work on a plain copy of the model, which MobX does not
+    see; they write and take back as they like. (2) The report: the draft is compared with the
+    model; nothing differs, nothing is written and no step is taken; otherwise only what differs
+    is written in the model, in the step's one action. The model stays the same object; a node
+    which did not change keeps its reference (a view on it does not run again); a node written in
+    place stays the node, a node replaced stays replaced; an alias the draft makes is an alias in
+    the model; an array keeps what it starts and ends with and splices the middle (a shift is one
+    removal, the nodes it moves are kept). An `observe` or an `autorun` on the model sees nothing
+    during the step nor when nothing changes, and a real change once. What the comparison ignores
+    (an order, a zero's sign) is not written, so the model keeps it, and is said, in a real step
+    too. **Author's choices, to be validated by Daniel:** the draft copies an instance of a class
+    with its prototype and its own fields, without calling its constructor, and keeps the computed
+    values of MobX (a getter which reads the draft); an instance MobX does not observe which
+    changed is replaced in the model by its copy; the draft's arrays, maps and sets have the
+    methods MobX gives (`replace`, `remove`, `clear`, `spliceWithArray`, `merge`), but one the
+    acceptor makes during the step is plain; a field MobX does not observe on an observable object
+    is written through MobX's `set`, so that it is recorded; a field the acceptor leaves with
+    `undefined` is written so rather than deleted (a class field can not be deleted). **Known
+    limit:** a node an acceptor keeps from one step to another, outside the model, is a node of
+    that step's draft, a copy; one made observable by its class is given to the model as it is,
+    so a later step which puts it back writes in the model before the report.
+  - **The patches** are those of the report: the net difference, in the order of the model, no
+    longer the journal of the acceptor's writes (`n = 1; n = 0` gives none; a shift gives one
+    removal). Where the order of the writes differs from the order of the model, they differ from
+    1.8: three tests of `stepPatches.spec.ts` now expect the order of the model. They still lead a
+    JSON copy from before to after, and the inverse patches back. In Jared, nothing reads
+    Ravioli's `delta.patches`: conception's hub (`conception/src/live/hub.ts`) observes the model
+    itself through `server/mobx-jsonpatch` and sends what one MobX action wrote as one batch; with
+    the report it receives the net writes of the step, in one batch, and nothing for a proposal
+    without effect; the studio's `jsonPatchApplier` applies what the core sends, in sequence. To
+    be checked on each before Jared moves to 1.10.
+  - **What is returned** (decided by Daniel on 2026-12-09): the attempt is the one of 1.8.0,
+    `accepted` or `rejected`, nothing added; an accepted proposal which changes nothing is
+    `accepted`. What became of the proposal is in `lastProposal` (below). A proposal with no
     mutation runs no guard and is `rejected`, with an empty `rejected`, as before.
+  - **`lastProposal`** (decided by Daniel on 2026-12-09; `src/api/tests/lastProposal.spec.ts`): a
+    MobX observable beside `lastAttempt` and `stepId`, the outcome of the last proposal the model
+    examined, `{ outcome: "rejected" | "unchanged" | "stepped", seq, stepId, patches?, warnings }`.
+    Written in the step's action, with `lastAttempt`: at once for a refusal or no change, as the
+    author is told; once the step is taken and its control states computed, for a step.
+    `lastProposalBox` is the box behind it: in one action (a chain of steps the reactions start
+    included), `observe(container.lastProposalBox, …)` sees each outcome, in order, an `autorun`
+    or a `reaction` the last. No journal in Ravioli: keeping one is the reader's business.
+    `warnings` holds what the comparison ignored or found outside the validators' words (an
+    order, a zero's sign, a native RegExp or Error), whatever `warnOnIgnoredChanges` says: the
+    option only quiets the console. **Author's choices, to be validated by Daniel:** `seq` counts
+    the proposals the model examined, from 1; one discarded before (stale, locked, not allowed) is
+    not counted; `stepId` is the step id once the proposal is examined; `patches` are there when
+    the container has a step reaction, and are written when the step is taken: a step whose
+    patches nobody reads now writes them (in 1.8 it did not); a path of `orderedPaths` which
+    names no `Map` nor `Set` is said on the console at creation, not in `warnings`.
   - **Absent and empty, as TypeScript reads them** (decided by Daniel on 2026-12-09): a field of
     an object which holds `undefined` is a field which is absent, at every depth (adding one, or
     taking one out, changes nothing); `null` is a value of its own, so absent → `null` and
-    `null` → `undefined` or absent are changes. An array is not a set of fields: `[undefined]`
-    in place of `[]` is a change, its length and its items are read (author's choice, to be
-    validated). **Author's choice, to be validated by Daniel:** a key of a `Map` which holds
-    `undefined` is a key it has (a `Map` is read by `has`, not as optional fields).
-  - **What has no order in TLA+ and Z3 has none here: objects, maps, sets.** The order of the keys
-    of an object (decided by Daniel on 2026-12-09), of the entries of a map or the members of a
-    set (decided by Daniel on 2026-12-09, then corrected on the same day by the studio, to be
-    validated by Daniel: unless declared ordered, below): another order alone changes nothing. No
-    step, the model keeps the order it had (nodes, keys and members put back), and Ravioli warns
-    with the path, unless the container is created with `warnOnIgnoredChanges: false`. At every
-    depth. An array keeps its order: it is its content. With a real change elsewhere, a step, and
-    the order the acceptor wrote is kept.
-  - **A map or a set declared ordered** (provisional, the studio on 2026-12-09, to be validated by
-    Daniel): its order of insertion is its content, another order is a step, without a warning.
-    The spec will declare it; until Ravioli reads the spec, the container option `orderedPaths`
-    lists the paths, as JSON pointers: `{ orderedPaths: ["/queue", "/rooms/0/queue"] }` (an
-    exact path; the members of an unordered set have none).
-  - **0 and -0** (decided by Daniel on 2026-12-09): the same, as `0 === -0` in TypeScript, as in
+    `null` → `undefined` or absent are changes. **Author's choices, to be validated by Daniel:**
+    an array is not a set of fields: `[undefined]` in place of `[]` is a change, its length and
+    its items are read; a key of a `Map` which holds `undefined` is a key it has (a `Map` is read
+    by `has`, not as optional fields).
+  - **What has no order in TLA+ and Z3 has none here: objects, maps, sets** (decided by Daniel on
+    2026-12-09): another order of the keys of an object, of the entries of a `Map` or the members
+    of a `Set`, alone, changes nothing: no step, the model keeps its order, and Ravioli warns with
+    the path, unless the container is created with `warnOnIgnoredChanges: false`. At every depth.
+    With a real change elsewhere, a step, the model keeps its order there too (only what differs
+    is written), and the reorder is said. An array keeps its order: it is its content.
+  - **A map or a set declared ordered** (decided by Daniel on 2026-12-09): its order of insertion
+    is its content, another order is a step, without a warning. It is declared by the
+    configuration of the instance, `ContainerOption.orderedPaths` given to
+    `create(data, { orderedPaths })`, as JSON pointers: `["/queue", "/rooms/0/queue"]`, a key with
+    `/` written `~1` and one with `~` written `~0`. In time, generated from the spec by the
+    language profile (TS-SV-17). **Author's choice, to be validated by Daniel:** a listed path
+    which names nothing, or no `Map` nor `Set`, in the model the container is created with is said
+    once on the console, and stays in the list; no error. **Open question for Daniel:** a
+    wildcard (`/rooms/*/queue`), not made.
+  - **0 and −0** (decided by Daniel on 2026-12-09): the same, as `0 === -0` in TypeScript, as in
     TLA+ and Z3; NaN is NaN; `===` for the rest. When only the sign of a zero changed: no step,
     the model keeps the zero it had (so `1 / x` reads the same), and the same warning, under the
-    same option. A zero written over a zero in an array is not even written by MobX (its arrays
-    compare with `!==`): nothing to say. With a real change elsewhere, the zero the acceptor wrote
-    is kept.
-  - **RegExp and Error** (provisional, the studio on 2026-12-09, to be validated by Daniel): never
-    in a model (coding rule of the JavaScript profile: keep `source` and `flags`, `name` and
-    `message`). One there all the same is compared by them, and Ravioli says once per path that
-    it is a type the validators have no word for, under the same option. **Author's choice, to
-    be validated by Daniel:** an Error is also compared by its kind, its prototype (a
-    `RangeError` is not a `TypeError` with the same name and message).
+    same option. With a real change elsewhere, the model keeps its zero there too, and the change
+    is said.
+  - **A regex and an error are typed values** (decided by Daniel on 2026-12-09; `src/lib/values.ts`,
+    tests in `src/api/tests/values.spec.ts`): `{ kind: "regex", source: string, flags: string }`,
+    the flags sorted, each once (a native RegExp gives them so already); `{ kind: "error", name:
+    string, message: string, code?: string }`, `name` its kind (`TypeError`, or the program's
+    own), `code` when the native error has one (Node's `ENOENT`), the stack left out (it says
+    where, not what, and changes from run to run), no `cause` for now. A model compares them as
+    any record, field by field. In a spec and the validators they are records: in TLA+
+    `[kind |-> "regex", source |-> s, flags |-> f]` and `[kind |-> "error", name |-> n, message
+    |-> m, code |-> c]`, an absent code being a value of its own (`"none"`, or a set of zero or
+    one code); in Z3 datatypes `Regex(source: String, flags: String)` and `Error(name: String,
+    message: String, code: Option[String])`. Nothing is changed in spec-validate here. The
+    JavaScript profile converts at the edges: `toRegexValue` and `toErrorValue` when a native one
+    enters the model, `fromRegexValue` and `fromErrorValue` to have it back; the known errors come
+    back as themselves, another name as an `Error` of that name. **Proposed, to be validated by
+    Daniel:** these conversions live, in time, in a package shared by the JavaScript profile
+    (TS-SV-17), which spec-validate and Ravioli both use; they are in Ravioli, exported, until it
+    exists. A native RegExp or Error found in the model is compared as its typed value (through
+    the same conversions) and said once per path, with what to keep instead, on the console and in
+    `lastProposal.warnings`.
   - **Behaviour which changes**: a "refresh" action which changes nothing no longer runs the
     reactions, nor ticks a `previous` control state, nor makes a pending cancelable action stale.
     A control state predicate which reads `acceptedMutations` is not told of such a proposal.
-  - **What the observers see** (decided by Daniel on 2026-12-09; not coded yet, a spike first).
-    Today the writes happen before the comparison and MobX is told of them: a `reaction` or a
-    `computed` sees nothing, but an `observe` on the model sees each write, and an `autorun`
-    which reads it runs once more (pinned by tests, "what MobX tells of the writes"). Decided:
-    no coding rule asking for no side effect in an `autorun`, and no observer which depends on
-    the `stepId`. Instead, structural comparison (`comparer.structural`, `computed.struct`): the
-    representation, and what the views read, go through structural `computed` values at the
-    grain of the key read; an observer of a key runs again only when its content really changed;
-    and the observers never see the work in the middle of a step. By default the representation
-    is no longer a reference to the model but a structural copy of it, given by a `computed` with
-    `comparer.structural`: content unchanged → the same reference, a view does not run again; a
-    key which changes → only its observers run again, the untouched subtrees keeping their
-    reference from one copy to the next. Spike first (branch `spike/ravioli-observateurs`, never
-    merged): (a) acceptors on a copy outside MobX, then one action which writes the model only
-    when the difference is not empty; (b) observation suspended during the step; (c) an
-    interceptor on MobX's administration; and the structural copy beside them. Result in
-    `_nuit-alpha/m30/spikes/sortie-stricte/RAVIOLI-OBSERVATEURS.md`, then an adversarial review,
-    then the TDD.
+  - **What the observers see**: the step in two phases above (the quick fix decided by Daniel on
+    2026-12-09) replaced the other ways studied the same day, a representation as a structural
+    copy and a transaction alone (spike on the local branch `spike/ravioli-observateurs`, never
+    merged; `_nuit-alpha/m30/spikes/sortie-stricte/RAVIOLI-OBSERVATEURS.md`). The representation
+    stays the model: no change of API.
   - **Cost, measured** (`yarn measure`, 50 000 nodes, an awaited reaction): a step which writes one
     field went from 13 µs to 111 ms; a sort from 14 ms to 99 ms; other steps 50 µs–14 ms →
     90–170 ms. Measured again on 2026-12-09, with the comparison without order: 80 ms for one
