@@ -188,11 +188,30 @@ Accepting and stepping are two questions. A proposal is **accepted** when its gu
 | accepted with a change | passed | changed | yes: `stepId` ticks, control states, reactions, representation | `status: 'accepted', changed: true` |
 | accepted without effect | passed | holds what it held | no | `status: 'accepted', changed: false` |
 
-"Changed" is the deep, structural difference between the model before and after the acceptors: arrays, objects, maps, sets and dates compared item by item, at every level, in the order a reader finds them (the keys of an object, the entries of a map, the members of a set included). There is no shortcut by reference: `data.list = [...data.list]`, `data.n = 1; data.n = 0`, a `push` then a `pop`, are no change. A field of an object which holds `undefined` is read as absent, as TypeScript reads an optional field: `o.z = undefined` on an object without `z`, or `delete o.z` when it held `undefined`, is no change; `null` is a value, and writing it is. The items of an array all count: `[undefined]` is not `[]`, nor is a `Map` key which holds `undefined` an absent key. A node replaced by a copy of the same content is put back, so whoever held it holds it still.
+"Changed" is the deep, structural difference between the model before and after the acceptors, item by item, at every level, in the words of the validators (TLA+, Z3), which the spec speaks:
+
+- There is no shortcut by reference: `data.list = [...data.list]`, `data.n = 1; data.n = 0`, a `push` then a `pop`, are no change.
+- What has no order in TLA+ and Z3 has none here: the keys of an object, the entries of a `Map`, the members of a `Set`. An array keeps its order: it is its content. A `Map` or a `Set` whose order of insertion is content is declared so (see the options below).
+- A field of an object which holds `undefined` is read as absent, as TypeScript reads an optional field: `o.z = undefined` on an object without `z`, or `delete o.z` when it held `undefined`, is no change; `null` is a value, and writing it is. The items of an array all count: `[undefined]` is not `[]`, nor is a `Map` key which holds `undefined` an absent key.
+- Values compare as `===` does: `0` is `-0`, and `NaN` is `NaN`.
+- A `Date` compares by its time. A `RegExp` or an `Error` has no place in a model: keep its `source` and `flags`, its `name` and `message`. One there all the same compares by them, and Ravioli says so once.
+
+When nothing changed, the model is given back what a reader found in it: a node replaced by a copy of the same content is put back (whoever held it holds it still), and so are the order of the keys of an object or a map and of the members of a set, and the sign of a zero (`1 / x` reads the same). Ravioli says what it ignored, with the path, on the console:
+
+```
+[RAVIOLI] The keys of /o were put in another order, and nothing else changed: the reorder was ignored, it keeps the order it had. No step.
+```
+
+With a real change elsewhere, it is a step, and what the acceptors wrote is kept as they wrote it.
+
+Two options of `create(data, options)`:
+
+- `warnOnIgnoredChanges` (default `true`): `false` says nothing of an order, a zero, a `RegExp` or an `Error`.
+- `orderedPaths` (default none): the paths of the maps and sets whose order of insertion is content, as JSON pointers, `{ orderedPaths: ["/queue", "/rooms/0/queue"] }`. There another order is a change, and a step. What a spec declares, until Ravioli reads it.
 
 When nothing changed, nothing happens: the step id does not tick, no step reaction runs (awaited or not, NAP included), the control states are not computed again (a `previous` one is the control states of the last step which changed the model), the representation is not derived again, a cancelable action which waits is not made stale. The author of an `attempt` is told at once, as for a refusal.
 
-MobX itself saw the writes, though: an `observe` on the model sees each of them, and an `autorun` which reads what was written runs again once; a `reaction` or a `computed` sees no change. A proposal with no mutation at all runs no guard: it is `rejected`, with an empty `rejected`.
+MobX itself saw the writes, though, in this version: an `observe` on the model sees each of them, and an `autorun` which reads what was written runs again once; a `reaction` or a `computed` sees no change. This is to change (see the roadmap). A proposal with no mutation at all runs no guard: it is `rejected`, with an empty `rejected`.
 
 Telling whether the model changed reads it whole, before and after: the cost of a step grows with the size of the model (see the roadmap).
 

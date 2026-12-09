@@ -4,21 +4,29 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
-## Next release
+## 2.0.0 (next release)
+
+The version is 2.0.0 in `package.json` on the branch `feature/pas-de-step-sans-changement`: a
+change of behaviour. No tag, no publication yet.
+
+The logic of these decisions (Daniel, 2026-12-09): the spec decides, in the words of the
+validators (TLA+, Z3); a language profile is an adapter (types, coding rules, comparison at run
+time); Ravioli never aligns on the weakest.
 
 - **A proposal which changes nothing is not a step** (decided by Daniel on 2026-12-08). Accepting
   depends on the guards only, stepping on the change only; three outcomes, as in TLA+: refused (no
   guard passed, no step), accepted with a change (a step, `⟨A⟩_v`), accepted without effect (no
   step). "Changed" is one strategy, always the same, correctness before speed: the deep
   structural difference between the model before and after the acceptors, item by item at every
-  level, in the order a reader finds it, with no shortcut by reference (a new reference to the
-  same content is no change). An empty difference: the step id does not tick, no step reaction
-  runs (NAP and awaited ones included), the control states are not computed again, the
-  representation is not derived again, a cancelable action which waits is not made stale, the
-  author of an `attempt` is told at once. A node a copy of the same content took the place of is
-  put back. `src/lib/sameState.ts`, tests in `src/api/tests/unchangedStep.spec.ts`.
+  level, with no shortcut by reference (a new reference to the same content is no change). An
+  empty difference: the step id does not tick, no step reaction runs (NAP and awaited ones
+  included), the control states are not computed again, the representation is not derived again,
+  a cancelable action which waits is not made stale, the author of an `attempt` is told at once.
+  The model is given back what a reader found in it: a node a copy of the same content took the
+  place of is put back, and so are the order of keys and members and the sign of a zero (below).
+  `src/lib/sameState.ts`, tests in `src/api/tests/unchangedStep.spec.ts`.
   - **What is returned** (the three outcomes decided by Daniel on 2026-12-08; the name `changed`
-    chosen by the author, to be validated): `{ status: "accepted", changed: false }`,
+    kept by the studio on 2026-12-09): `{ status: "accepted", changed: false }`,
     and `changed: true` on an accepted attempt which made a step; a refusal stays `rejected`.
     Chosen over a dedicated status: whoever tests `status === "accepted"` still reads "the guards
     passed", which is what accepted means, and the union `Attempt` keeps its three members; a
@@ -32,21 +40,59 @@ nothing interleaves with it inside a container.
     `null` → `undefined` or absent are changes. An array is not a set of fields: `[undefined]`
     in place of `[]` is a change, its length and its items are read (author's choice, to be
     validated). The same for a `Map`: a key which holds `undefined` is a key it has.
+  - **What has no order in TLA+ and Z3 has none here: objects, maps, sets.** The order of the keys
+    of an object (decided by Daniel on 2026-12-09), of the entries of a map or the members of a
+    set (decided by Daniel on 2026-12-09, then corrected on the same day by the studio, to be
+    validated by Daniel: unless declared ordered, below): another order alone changes nothing. No
+    step, the model keeps the order it had (nodes, keys and members put back), and Ravioli warns
+    with the path, unless the container is created with `warnOnIgnoredChanges: false`. At every
+    depth. An array keeps its order: it is its content. With a real change elsewhere, a step, and
+    the order the acceptor wrote is kept.
+  - **A map or a set declared ordered** (provisional, the studio on 2026-12-09, to be validated by
+    Daniel): its order of insertion is its content, another order is a step, without a warning.
+    The spec will declare it; until Ravioli reads the spec, the container option `orderedPaths`
+    lists the paths, as JSON pointers: `{ orderedPaths: ["/queue", "/rooms/0/queue"] }` (an
+    exact path; the members of an unordered set have none).
+  - **0 and -0** (decided by Daniel on 2026-12-09): the same, as `0 === -0` in TypeScript, as in
+    TLA+ and Z3; NaN is NaN; `===` for the rest. When only the sign of a zero changed: no step,
+    the model keeps the zero it had (so `1 / x` reads the same), and the same warning, under the
+    same option. A zero written over a zero in an array is not even written by MobX (its arrays
+    compare with `!==`): nothing to say. With a real change elsewhere, the zero the acceptor wrote
+    is kept.
+  - **RegExp and Error** (provisional, the studio on 2026-12-09, to be validated by Daniel): never
+    in a model (coding rule of the JavaScript profile: keep `source` and `flags`, `name` and
+    `message`). One there all the same is compared by them (an Error by its kind, name and
+    message), and Ravioli says once per path that it is a type the validators have no word for,
+    under the same option.
   - **Behaviour which changes**: a "refresh" action which changes nothing no longer runs the
     reactions, nor ticks a `previous` control state, nor makes a pending cancelable action stale.
     A control state predicate which reads `acceptedMutations` is not told of such a proposal.
-    Semver: a change of behaviour, the version is to be chosen (1.9 or 2.0).
-  - **To be decided by Daniel: what MobX itself sees.** The writes happen before the comparison:
-    MobX is told of them. A node replaced by a copy of the same content is put back (the model
-    holds its nodes from before), a `reaction` or a `computed` sees nothing, but an `observe` on
-    the model sees each write (the copy, then the node put back) and an `autorun` which reads it
-    runs once more (pinned by tests, "what MobX tells of the writes"). Proposed by the impact
-    study: take back the writes so that the model is exactly the one from before; it would not
-    keep `observe` and `autorun` from being told, unless the writes were intercepted before MobX
-    hears of them, at the cost of a recorder on every container.
+  - **What the observers see** (decided by Daniel on 2026-12-09; not coded yet, a spike first).
+    Today the writes happen before the comparison and MobX is told of them: a `reaction` or a
+    `computed` sees nothing, but an `observe` on the model sees each write, and an `autorun`
+    which reads it runs once more (pinned by tests, "what MobX tells of the writes"). Decided:
+    no coding rule asking for no side effect in an `autorun`, and no observer which depends on
+    the `stepId`. Instead, structural comparison (`comparer.structural`, `computed.struct`): the
+    representation, and what the views read, go through structural `computed` values at the
+    grain of the key read; an observer of a key runs again only when its content really changed;
+    and the observers never see the work in the middle of a step. By default the representation
+    is no longer a reference to the model but a structural copy of it, given by a `computed` with
+    `comparer.structural`: content unchanged → the same reference, a view does not run again; a
+    key which changes → only its observers run again, the untouched subtrees keeping their
+    reference from one copy to the next. Spike first (branch `spike/ravioli-observateurs`, never
+    merged): (a) acceptors on a copy outside MobX, then one action which writes the model only
+    when the difference is not empty; (b) observation suspended during the step; (c) an
+    interceptor on MobX's administration; and the structural copy beside them. Result in
+    `_nuit-alpha/m30/spikes/sortie-stricte/RAVIOLI-OBSERVATEURS.md`, then an adversarial review,
+    then the TDD.
   - **Cost, measured** (`yarn measure`, 50 000 nodes, an awaited reaction): a step which writes one
     field went from 13 µs to 111 ms; a sort from 14 ms to 99 ms; other steps 50 µs–14 ms →
-    90–170 ms. Proportional to the size of the model, as the comparison reads it whole, twice.
+    90–170 ms. Measured again on 2026-12-09, with the comparison without order: 80 ms for one
+    field, a push or a shift, 87 ms for a sort, 148–153 ms in a set of 1000 objects, 240 ms for a
+    map whose key is deleted and set back (no step any more: the order is given back, a warning
+    each time); an adversarial review measured 1.5 to 3 times more than the first figures, part
+    of it from a busy machine: to measure apart before a release.
+    Proportional to the size of the model, as the comparison reads it whole, twice.
     The test suite (small models): 10.5–14.5 s on 1.8.0 and 11.3–12.6 s after, timed at the same
     moment, in the noise. On m30's container (a model of about 950 bytes) the impact study
     measured a deep difference at 63 µs a step, +25 % on a full exploration of the spec
