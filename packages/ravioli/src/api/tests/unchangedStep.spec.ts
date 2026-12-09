@@ -993,6 +993,44 @@ describe("a proposal which changes nothing is not a step", () => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
+    test("a key written with / or ~ is escaped as a JSON pointer: ~1 and ~0", () => {
+      const container = createContainer<{ "a/b": Map<string, number>; "c~d": Set<string> }>()
+        .addAcceptor("live", { mutator: (data, write: (data: any) => void) => write(data) })
+        .addActions({ live: "live" })
+        .create(
+          { "a/b": new Map([["x", 1], ["y", 2]]), "c~d": new Set(["x", "y"]) },
+          { orderedPaths: ["/a~1b", "/c~0d"] }
+        );
+      container.actions.live((data) => {
+        data["a/b"].delete("x");
+        data["a/b"].set("x", 1);
+      });
+      expect(container.stepId).toBe(1);
+      container.actions.live((data) => {
+        data["c~d"].delete("x");
+        data["c~d"].add("x");
+      });
+      expect(container.stepId).toBe(2);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test("a path which names no Map nor Set: said once, at creation, and no error", () => {
+      const container = createContainer<{ list: number[]; n: number }>()
+        .addAcceptor("live", { mutator: (data, write: (data: any) => void) => write(data) })
+        .addActions({ live: "live" })
+        .create({ list: [1], n: 0 }, { orderedPaths: ["/list", "/nowhere"] });
+      container.actions.live((data) => {
+        data.n = 1;
+      });
+      container.actions.live((data) => {
+        data.n = 2;
+      });
+      expect(container.stepId).toBe(2);
+      const told = warn.mock.calls.map((call) => call[0]);
+      expect(told.filter((line) => /orderedPaths.*\/list\b/.test(line))).toHaveLength(1);
+      expect(told.filter((line) => /orderedPaths.*\/nowhere\b/.test(line))).toHaveLength(1);
+    });
+
     test("recreated in the same order: no step", () => {
       const { container } = createQueues();
       container.actions.live((data) => {

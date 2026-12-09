@@ -1,4 +1,4 @@
-import { IObservable, IObservableArray, IObservableValue, observable, runInAction, untracked } from "mobx";
+import { IObservable, IObservableArray, IObservableValue, isObservableMap, isObservableSet, observable, runInAction, untracked } from "mobx";
 import { Container } from "../api";
 import { Acceptor, Mutation } from "./api/acceptor";
 import { IProposalBuffer, Proposal, SAMLoop, Step, TaggedProposal } from "./api/presentable";
@@ -96,8 +96,31 @@ export class Instance<
             this.representationRef.current = (this.data as any) as REPRESENTATION & IObservable
         }
 
+        this.checkOrderedPaths();
+
         // Run the reactions
         this.react({ data: this.data, delta: this.toCreationDelta() }, true)
+    }
+
+    /**
+     * A path of orderedPaths which names no Map nor Set in the model as it is
+     * created is said once, on the console: a mistake, most of the time. It
+     * stays in the list: what comes to be there later is ordered.
+     */
+    private checkOrderedPaths(): void {
+      if (this.options?.warnOnIgnoredChanges === false) {
+        return;
+      }
+      (this.options?.orderedPaths ?? []).forEach((path) => {
+        const found = atPointer(this.data, path);
+        const isCollection =
+          found instanceof Map || found instanceof Set || isObservableMap(found) || isObservableSet(found);
+        if (!isCollection) {
+          console.warn(
+            `[RAVIOLI] orderedPaths names ${path}, which is ${found === undefined ? "nowhere" : "no Map nor Set"} in the model it was created with: only a Map or a Set has an order to keep.`
+          );
+        }
+      });
     }
     private data: MODEL;
     private stepRecorder?: IStepRecorder;
@@ -1227,6 +1250,24 @@ function withPatches<DELTA extends object>(delta: DELTA, source: object) {
   define("patches");
   define("inversePatches");
   return delta as DELTA & StepPatches;
+}
+
+/**
+ * What a JSON pointer names in the model, or undefined. `~1` is `/`, `~0`
+ * is `~`.
+ */
+function atPointer(root: unknown, path: string): unknown {
+  if (path === "") return root;
+  if (!path.startsWith("/")) return undefined;
+  return path
+    .slice(1)
+    .split("/")
+    .map((key) => key.replace(/~1/g, "/").replace(/~0/g, "~"))
+    .reduce<unknown>((node: any, key) => {
+      if (node === null || typeof node !== "object") return undefined;
+      if (node instanceof Map || isObservableMap(node)) return node.get(key);
+      return node[key];
+    }, root);
 }
 
 /**
