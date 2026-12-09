@@ -39,7 +39,8 @@ time); Ravioli never aligns on the weakest.
     taking one out, changes nothing); `null` is a value of its own, so absent → `null` and
     `null` → `undefined` or absent are changes. An array is not a set of fields: `[undefined]`
     in place of `[]` is a change, its length and its items are read (author's choice, to be
-    validated). The same for a `Map`: a key which holds `undefined` is a key it has.
+    validated). **Author's choice, to be validated by Daniel:** a key of a `Map` which holds
+    `undefined` is a key it has (a `Map` is read by `has`, not as optional fields).
   - **What has no order in TLA+ and Z3 has none here: objects, maps, sets.** The order of the keys
     of an object (decided by Daniel on 2026-12-09), of the entries of a map or the members of a
     set (decided by Daniel on 2026-12-09, then corrected on the same day by the studio, to be
@@ -61,9 +62,10 @@ time); Ravioli never aligns on the weakest.
     is kept.
   - **RegExp and Error** (provisional, the studio on 2026-12-09, to be validated by Daniel): never
     in a model (coding rule of the JavaScript profile: keep `source` and `flags`, `name` and
-    `message`). One there all the same is compared by them (an Error by its kind, name and
-    message), and Ravioli says once per path that it is a type the validators have no word for,
-    under the same option.
+    `message`). One there all the same is compared by them, and Ravioli says once per path that
+    it is a type the validators have no word for, under the same option. **Author's choice, to
+    be validated by Daniel:** an Error is also compared by its kind, its prototype (a
+    `RangeError` is not a `TypeError` with the same name and message).
   - **Behaviour which changes**: a "refresh" action which changes nothing no longer runs the
     reactions, nor ticks a `previous` control state, nor makes a pending cancelable action stale.
     A control state predicate which reads `acceptedMutations` is not told of such a proposal.

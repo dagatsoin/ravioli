@@ -41,11 +41,17 @@ export interface ContainerOption {
    */
   initialStepId?: number;
   /**
-   * What a proposal changes and the comparison ignores: the keys of an object
-   * put in another order, a zero whose sign changed. When nothing else
-   * changed, no step is taken and the model keeps what it had: the order of
-   * the keys, the zero with its sign. Ravioli says so on the console, with
-   * the path, unless this is false. Defaults to true.
+   * Whether Ravioli says on the console, with the path, what the comparison
+   * of a step ignores or does not know. Defaults to true. It says:
+   * - the keys of an object put in another order;
+   * - the entries of a Map, or the members of a Set, put in another order,
+   *   unless its path is in orderedPaths (there it is a change);
+   * - a zero whose sign changed;
+   * in each of these cases when nothing else changed: no step is taken, and
+   * the model keeps what it had (the order, the zero with its sign);
+   * - a RegExp or an Error in the model, a type the validators (TLA+, Z3)
+   *   have no word for, compared by its source and flags, or by its kind,
+   *   name and message: said once for each path.
    */
   warnOnIgnoredChanges?: boolean;
   /**

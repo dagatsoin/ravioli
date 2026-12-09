@@ -99,7 +99,7 @@ export type Attempt<MUTATIONS> =
        * True: a step was taken. False: the guards passed but the model holds
        * what it held, so no step was taken — the step id did not tick, no
        * step reaction ran, the control states and the representation were
-       * not computed again. Since 1.9.
+       * not computed again. Since 2.0.0.
        */
       changed: boolean;
       /**
