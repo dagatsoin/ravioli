@@ -6,6 +6,8 @@ import { ControlStatePredicate } from "../lib/api/predicate";
 import { StepReaction } from "../lib/api/stepReaction";
 import { StaticTransformation, Transformation } from "../lib/api/transformer";
 import { Attempt } from "../lib/api/rejection";
+import { ProposalOutcome } from "../lib/api/proposalOutcome";
+import { IObservableValue } from "mobx";
 import { Step } from "../lib/api/presentable";
 import { Factory, ContainerOption } from "../lib/container";
 
@@ -190,6 +192,23 @@ export interface Container<
    */
   lastAttempt: Attempt<MUTATIONS> | undefined;
   /**
+   * What became of the last proposal the model examined: rejected, unchanged
+   * (accepted, nothing differs, no step) or stepped, with a `seq` which counts
+   * the proposals, the patches of a step, and what the comparison ignored.
+   * Undefined until the first one. Since 1.10.0.
+   *
+   * It is a MobX observable, written when the proposal is examined, in the
+   * step's action. Several proposals in one action, a chain of steps the
+   * reactions start included: an `autorun` or a `reaction` sees the last;
+   * `observe(lastProposalBox, …)` sees each, in order. For a full journal,
+   * observe; for a display, autorun.
+   */
+  readonly lastProposal: ProposalOutcome | undefined;
+  /**
+   * The MobX box `lastProposal` reads, to `observe` every outcome.
+   */
+  readonly lastProposalBox: IObservableValue<ProposalOutcome | undefined>;
+  /**
    * Jump to another step. The model data is reconciled in place, so the
    * observers stay attached, then the step reactions replay against the
    * reinjected delta.
@@ -345,6 +364,7 @@ export type { ControlStatePredicate } from '../lib/api/predicate';
 
 // Rejection types
 export type { Attempt, Reason, Rejection } from '../lib/api/rejection';
+export type { ProposalOutcome, ProposalWarning } from '../lib/api/proposalOutcome';
 export { ReasonCode, RejectionCode } from '../lib/api/rejection';
 
 

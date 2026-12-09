@@ -7,6 +7,7 @@ import {
   remove as removeField,
   set as setField,
 } from "mobx";
+import { ProposalWarning } from "./api/proposalOutcome";
 
 /**
  * What the model held before a step, deep: each node with the content it had
@@ -280,9 +281,7 @@ function matchMembers(
  * object or of a map, or the members of a set, put in another order; a zero
  * whose sign changed. Or what it met which the validators have no word for.
  */
-export type Ignored =
-  | { kind: "keyOrder" | "memberOrder" | "zeroSign"; path: string }
-  | { kind: "outsideVocabulary"; path: string; type: "RegExp" | "Error" };
+export type Ignored = ProposalWarning;
 
 /**
  * What the comparison ignored between the snapshot and the value, said and

@@ -241,6 +241,8 @@ export class Factory<
     return {
       get stepId() { return instance.stepId },
       get lastAttempt() { return instance.lastAttempt },
+      get lastProposal() { return instance.lastProposalBox.get() },
+      lastProposalBox: instance.lastProposalBox,
       actions: instance.actions,
       controlStates: instance.controlStates,
       get representation() { return instance.representation },

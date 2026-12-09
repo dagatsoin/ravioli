@@ -333,18 +333,19 @@ describe("the moment the patches are read", function () {
     expect(journal).toEqual([[[{ op: "replace", path: "/hp", value: 5 }]]]);
   });
 
+  // The patches of a step are written when it is taken, for lastProposal
+  // (since 1.10.0); the inverse patches are still written when read.
   it("should not be once the step is over: the model moved on", function () {
     const kept: Array<StepDelta<any, any>> = [];
     const Fraktar = createHero((delta) => kept.push(delta));
 
     Fraktar.actions.setHP(5);
 
-    expect(() => kept[0].patches).toThrowError(
+    expect(kept[0].patches).toEqual([[{ op: "replace", path: "/hp", value: 5 }]]);
+    expect(Fraktar.lastProposal?.patches).toBe(kept[0].patches);
+    expect(() => kept[0].inversePatches).toThrowError(
       "[RAVIOLI] The patches of a step are read while its reactions run. " +
         "A reaction which is not awaited reads them before it waits on anything."
-    );
-    expect(() => kept[0].inversePatches).toThrowError(
-      /The patches of a step are read while its reactions run/
     );
   });
 

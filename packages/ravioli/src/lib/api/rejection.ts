@@ -64,8 +64,8 @@ export const RejectionCode = ReasonCode;
  *
  * - `accepted`: the guards of at least one mutation passed and it was applied.
  *   `rejected` may still hold the parts of the proposal which were refused.
- *   `changed` says whether the model changed, and so whether a step was
- *   taken: when it holds what it held, nothing ticks and nothing reacts.
+ *   Since 1.10.0 a proposal accepted which changes nothing is no step, and is
+ *   accepted all the same: `lastProposal` of the container says which.
  *   `settled` says whether
  *   the step reactions ran to the end: it is written true, then turned false if
  *   the reaction pass fails, so an observer is told twice. `undone` says the
@@ -90,18 +90,6 @@ export type Attempt<MUTATIONS> =
       attemptedAt: number;
       accepted: MUTATIONS[];
       rejected: Rejection<MUTATIONS>[];
-      /**
-       * Whether the accepted mutations changed the model: the deep,
-       * structural difference between the model before and after them, item
-       * by item, at every level, in the order a reader finds them. A new
-       * reference to the same content is no change.
-       *
-       * True: a step was taken. False: the guards passed but the model holds
-       * what it held, so no step was taken — the step id did not tick, no
-       * step reaction ran, the control states and the representation were
-       * not computed again. Since 2.0.0.
-       */
-      changed: boolean;
       /**
        * False when the step reactions did not run to the end. The step itself
        * stands, unless it was undone: the model was mutated and the step id did

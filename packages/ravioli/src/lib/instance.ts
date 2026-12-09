@@ -14,6 +14,7 @@ import { AttemptCall, Compose } from "./api/composer";
 import { Attempt, Reason, Rejection, ReasonCode, toReason } from "./api/rejection";
 import { Comparison, Ignored, Snapshot, isSame, snapshot, tellIgnored } from "./sameState";
 import { Draft, report, toDraft } from "./draft";
+import { ProposalOutcome, ProposalWarning } from "./api/proposalOutcome";
 
 export class Instance<
     MODEL,
@@ -451,6 +452,8 @@ export class Instance<
   ): Arrival<MUTATIONS, CONTROL_STATES> | undefined {
     const stepId = this._stepId.get();
     const previousControlStates = this.controlStates.slice();
+    // What the comparison of this proposal ignores, for lastProposal.
+    this.warnings = [];
     const { accepted: acceptedMutations, rejected, draft } = this.present(proposal);
 
     // The draft, compared by content with the model: nothing changed, no
@@ -473,13 +476,14 @@ export class Instance<
     const attempt: Attempt<MUTATIONS> = !acceptedMutations.length
         ? { status: "rejected", stepId, attemptedAt: stepId, rejected }
         : hasChanged
-        ? { status: "accepted", stepId, attemptedAt: stepId, accepted: acceptedMutations.slice(), rejected, changed: true, settled: true }
+        ? { status: "accepted", stepId, attemptedAt: stepId, accepted: acceptedMutations.slice(), rejected, settled: true }
         : toUnchangedAttempt(stepId, acceptedMutations.slice(), rejected);
     this._lastAttempt.set(attempt);
 
     // No mutations happened, or none changed the model: no step. Nothing
     // ticks, nothing reacts, nothing is computed again.
     if (attempt.status !== "accepted" || !hasChanged) {
+      this.tellProposal(attempt.status === "accepted" ? "unchanged" : "rejected");
       origin.author?.tell(attempt);
       return undefined;
     }
@@ -505,6 +509,7 @@ export class Instance<
     // control states, may have sent an action meanwhile, which was refused
     // and said so. The step has the last word.
     this._lastAttempt.set(attempt);
+    this.tellProposal("stepped", this.stepRecorder === undefined ? undefined : patches);
     pass.step = { attempt, previousControlStates };
     // A step the reactions started has no author: the one of the step
     // which started the chain waits for it too.
@@ -519,6 +524,42 @@ export class Instance<
       previousControlStates,
     };
     return withPatches(delta, patches);
+  }
+
+  /**
+   * What became of the last proposal the model examined. A box, so that
+   * `observe` sees each one: several can be written in one action.
+   */
+  public readonly lastProposalBox: IObservableValue<ProposalOutcome | undefined> = observable.box(
+    undefined,
+    { deep: false }
+  );
+  public get lastProposal(): ProposalOutcome | undefined {
+    return this.lastProposalBox.get();
+  }
+  private seq = 0;
+  private warnings: ProposalWarning[] = [];
+
+  /**
+   * Write what became of the proposal, in the step's action: at once for a
+   * refusal or no change, as the author is told; once the step is taken, its
+   * control states computed, for a step.
+   */
+  private tellProposal(outcome: ProposalOutcome["outcome"], patches?: StepPatches): void {
+    const told: ProposalOutcome = {
+      outcome,
+      seq: ++this.seq,
+      stepId: this._stepId.get(),
+      warnings: this.warnings,
+    };
+    if (patches !== undefined) {
+      try {
+        told.patches = patches.patches;
+      } catch {
+        // The model holds what MobX does not observe: no patches to tell.
+      }
+    }
+    this.lastProposalBox.set(told);
   }
 
   /**
@@ -545,6 +586,8 @@ export class Instance<
    * for, told once for each path. Said, unless the container was told not to.
    */
   private tellIgnored(ignored: Ignored): void {
+    // Told on lastProposal whatever the option: it only quiets the console.
+    this.warnings.push(ignored);
     if (this.options?.warnOnIgnoredChanges === false) {
       return;
     }
@@ -561,8 +604,8 @@ export class Instance<
     }
     console.warn(
       ignored.kind === "zeroSign"
-        ? `[RAVIOLI] The zero at ${where} changed sign, and nothing else changed: the change was ignored, it keeps the sign it had. No step.`
-        : `[RAVIOLI] The ${ignored.kind === "keyOrder" ? "keys" : "members"} of ${where} were put in another order, and nothing else changed: the reorder was ignored, it keeps the order it had. No step.`
+        ? `[RAVIOLI] The zero at ${where} changed sign: the change was ignored, it keeps the sign it had.`
+        : `[RAVIOLI] The ${ignored.kind === "keyOrder" ? "keys" : "members"} of ${where} were put in another order: the reorder was ignored, it keeps the order it had.`
     );
   }
 
@@ -1186,16 +1229,17 @@ function withPatches<DELTA extends object>(delta: DELTA, source: object) {
 
 /**
  * What an attempt says of a proposal the model accepted, and which changed
- * nothing: no step was taken. Accepted, as the guards passed, and not
- * changed. The step id is the one it was made against, still the current
- * one. Its author is told at once, as for a refusal: no reaction will run.
+ * nothing: no step was taken. Accepted, as the guards passed: the attempt of
+ * 1.8.0, and `lastProposal` says unchanged. The step id is the one it was
+ * made against, still the current one. Its author is told at once, as for a
+ * refusal: no reaction will run.
  */
 function toUnchangedAttempt<MUTATIONS>(
   stepId: number,
   accepted: MUTATIONS[],
   rejected: Rejection<MUTATIONS>[]
 ): Attempt<MUTATIONS> {
-  return { status: "accepted", stepId, attemptedAt: stepId, accepted, rejected, changed: false, settled: true };
+  return { status: "accepted", stepId, attemptedAt: stepId, accepted, rejected, settled: true };
 }
 
 /**

@@ -320,8 +320,10 @@ describe("a proposal which changes nothing is not a step", () => {
       accepted: [{ type: "refresh", payload: undefined }],
       rejected: [],
       settled: true,
-      changed: false,
     });
+    // The attempt is the one of 1.8.0: what became of the proposal is on
+    // lastProposal (decided by Daniel on 2026-12-09).
+    expect(container.lastProposal?.outcome).toBe("unchanged");
     // No step, so nothing for the awaited reaction to write.
     expect(writes).toHaveLength(0);
     expect(container.stepId).toBe(0);
@@ -444,27 +446,29 @@ describe("a proposal which changes nothing is not a step", () => {
         .create({ n: 0 });
     }
 
-    test("accepted with a change: a step, changed true, for lastAttempt and the author", async () => {
+    test("accepted with a change: a step, the attempt as in 1.8.0, lastProposal stepped", async () => {
       const container = createCounter();
       const attempt = await container.attempt.set(1);
       expect(container.stepId).toBe(1);
-      expect(asAccepted(attempt).changed).toBe(true);
-      expect(asAccepted(container.lastAttempt).changed).toBe(true);
+      expect(asAccepted(attempt)).not.toHaveProperty("changed");
+      expect(container.lastProposal?.outcome).toBe("stepped");
     });
 
-    test("accepted without effect: no step, changed false, for lastAttempt and the author", async () => {
+    test("accepted without effect: no step, the attempt as in 1.8.0, lastProposal unchanged", async () => {
       const container = createCounter();
       const attempt = await container.attempt.set(0);
       expect(container.stepId).toBe(0);
-      expect(asAccepted(attempt).changed).toBe(false);
-      expect(asAccepted(container.lastAttempt).changed).toBe(false);
+      expect(asAccepted(attempt)).not.toHaveProperty("changed");
+      expect(asAccepted(container.lastAttempt)).not.toHaveProperty("changed");
+      expect(container.lastProposal?.outcome).toBe("unchanged");
     });
 
-    test("refused: no step, and nothing said of a change", async () => {
+    test("refused: no step, lastProposal rejected", async () => {
       const container = createCounter();
       const attempt = await container.attempt.set(-1);
       expect(container.stepId).toBe(0);
       expect(asRejected(attempt)).not.toHaveProperty("changed");
+      expect(container.lastProposal?.outcome).toBe("rejected");
     });
 
     test("whoever reads the status alone still finds accepted when the guard passed", async () => {
@@ -517,7 +521,7 @@ describe("a proposal which changes nothing is not a step", () => {
       const container = createLoose();
       container.actions.live(write);
       expect(container.stepId).toBe(0);
-      expect(asAccepted(container.lastAttempt).changed).toBe(false);
+      expect(container.lastProposal?.outcome).toBe("unchanged");
     });
 
     test.each([
@@ -627,7 +631,7 @@ describe("a proposal which changes nothing is not a step", () => {
         data.o.a = 1;
       });
       expect(container.stepId).toBe(0);
-      expect(asAccepted(container.lastAttempt).changed).toBe(false);
+      expect(container.lastProposal?.outcome).toBe("unchanged");
       expect(Object.keys(model.o)).toEqual(["a", "b"]);
       expect(model.o).toBe(node);
       expect(warn).toHaveBeenCalledTimes(1);

@@ -260,16 +260,16 @@ describe("what the report keeps", () => {
     expect(model.double).toBe(4);
   });
 
-  test("changed says it: true for a step, false otherwise", () => {
+  test("lastProposal says it: stepped for a step, unchanged otherwise", () => {
     const { container } = createMachine();
     container.actions.live((data) => {
       data.n = 0;
     });
-    expect(asAccepted(container.lastAttempt).changed).toBe(false);
+    expect(container.lastProposal?.outcome).toBe("unchanged");
     container.actions.live((data) => {
       data.n = 1;
     });
-    expect(asAccepted(container.lastAttempt).changed).toBe(true);
+    expect(container.lastProposal?.outcome).toBe("stepped");
   });
 });
 
