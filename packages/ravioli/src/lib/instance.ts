@@ -6,6 +6,7 @@ import { Author, Origin, ReactionPass } from "./origin";
 import { StepReaction } from "./api/stepReaction";
 import { Factory, ContainerOption } from "./container";
 import { getControlStates } from "./controlState";
+import { findViolation, toViolation } from "./excludes";
 import { derivate, reconcile } from "./derivate";
 import { IProposalQueue, WaitingProposal, createNAPProposalBuffer, createProposalQueue } from "./proposalBuffer";
 import { Patch } from "./api/patch";
@@ -81,6 +82,10 @@ export class Instance<
             controlStatePredicates: this.factory.controlStatePredicates,
             })
         );
+        const initialViolation = findViolation<CONTROL_STATES>(this.currentControlStates.slice(), this.factory.exclusions);
+        if (initialViolation !== undefined) {
+          throw toViolation(initialViolation, "in the initial state, at creation");
+        }
 
         // Init representation
         if (!!this.factory.staticTransformer || !!this.factory.transformer) {
@@ -520,14 +525,26 @@ export class Instance<
     this.NAPproposalBuffer.setStepId(this._stepId.get());
 
     // After each step, trigger all control state predicates
-    this.currentControlStates.replace(
-      getControlStates<CONTROL_STATES>({
-        data: this.data,
-        acceptedMutations,
-        previousControlStates: this.controlStates.slice(),
-        controlStatePredicates: this.factory.controlStatePredicates,
-      })
-    );
+    const arrivedAt = getControlStates<CONTROL_STATES>({
+      data: this.data,
+      acceptedMutations,
+      previousControlStates: this.controlStates.slice(),
+      controlStatePredicates: this.factory.controlStatePredicates,
+    });
+    // Before they replace the old ones: as for a predicate which throws, the
+    // control states stay those of the step before.
+    const violation = findViolation<CONTROL_STATES>(arrivedAt, this.factory.exclusions);
+    if (violation !== undefined) {
+      throw toViolation(
+        violation,
+        `at step ${this._stepId.get()}, after ${
+          origin.action !== undefined
+            ? `the action ${origin.action}`
+            : "a proposal"
+        } (mutations: ${acceptedMutations.map((m: any) => m.type).join(", ")})`
+      );
+    }
+    this.currentControlStates.replace(arrivedAt);
     // Once more: a control state predicate, or whoever listens to the
     // control states, may have sent an action meanwhile, which was refused
     // and said so. The step has the last word.

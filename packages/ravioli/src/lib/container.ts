@@ -26,6 +26,7 @@ import { StepReaction } from "./api/stepReaction";
 import { StaticTransformation, Transformation } from "./api/transformer";
 import { ReasonCode } from "./api/rejection";
 import { validateControlStatePredicates } from "./controlState";
+import { Exclusion, validateExclusions } from "./excludes";
 
 /**
  * What an action is bound to: the step it is called at, and the loop which
@@ -87,6 +88,10 @@ export class Factory<
   public controlStatePredicates: Array<
     [CONTROL_STATES, ControlStatePredicate<MODEL, MUTATIONS, CONTROL_STATES>]
   > = [];
+  /**
+   * The control states which are never true together, by declaration.
+   */
+  public exclusions: Array<Exclusion<CONTROL_STATES>> = [];
   public transformer?: Transformation<MODEL, CONTROL_STATES>;
   public staticTransformer?: StaticTransformation<MODEL, ACTIONS>;
   public wrapedActions: Record<keyof ActionDeclarations<CONTROL_STATES, MUTATIONS>, (instance: Loop, origin?: Origin) => (...args: any) => unknown> = {};
@@ -134,6 +139,12 @@ export class Factory<
       );
     }
     this.controlStatePredicates.push([id as any, predicate as any]);
+    return this;
+  }
+
+  addExclusion(states: CONTROL_STATES[]): any {
+    // Copied: the list the caller holds can not change what was declared.
+    this.exclusions.push(Array.isArray(states) ? states.slice() : states);
     return this;
   }
 
@@ -231,6 +242,7 @@ export class Factory<
     // the declaration. A forward reference is legal, so it can not be done
     // earlier than this.
     validateControlStatePredicates(this.controlStatePredicates);
+    validateExclusions(this.controlStatePredicates, this.exclusions);
 
     const instance = new Instance(initialValue, this.stepReactions, this, options)
 
@@ -322,7 +334,7 @@ function toGate(
     reportUnauthorized(instance, actionName, origin);
     return false;
   };
-  return { isAllowed, origin: { ...origin, isAllowed } };
+  return { isAllowed, origin: { ...origin, isAllowed, action: actionName } };
 }
 
 /**

@@ -63,6 +63,16 @@ export interface ContainerFactory<
     predicate: ControlStatePredicate<MODEL, MUTATIONS, CONTROL_STATES | ToLiteral<I>>
   ): ContainerFactory<MODEL, MUTATIONS, CONTROL_STATES | ToLiteral<I>>;
   /**
+   * Declare control states which are never true together: every pair of the
+   * list is excluded. Declare them after the control states they name.
+   *
+   * It is checked in `create` (two names at least, all known, none twice, none
+   * which implies another through its tree, none true together in the initial
+   * state) and after each step, which throws, as a predicate which throws
+   * does, when a pair is true together.
+   */
+  addExclusion(states: CONTROL_STATES[]): ContainerFactory<MODEL, MUTATIONS, CONTROL_STATES, ACTIONS, REPRESENTATION>;
+  /**
    * @deprecated Renamed `addControlState` in 1.8. It does the same.
    */
   addControlStatePredicate<I extends string>(
