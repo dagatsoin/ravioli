@@ -1073,7 +1073,13 @@ describe("a model of every shape", function () {
     writes[0].fail(new Error("the database is down"));
     await settle();
 
-    expect(quantities).toEqual([1, 0, 1]);
+    // The adventure emptied the sword, then took it out of the bag: only
+    // what differs is reported (decided by Daniel on 2026-12-09, a quick
+    // fix), and the sword is not in the bag after the step. Nothing is
+    // written in it, so its observer sees nothing, and it is back after.
+    expect(quantities).toEqual([1]);
+    expect(Fraktar.representationRef.current.inventory[0]).toBe(sword);
+    expect(sword.quantity).toBe(1);
     dispose();
   });
 
@@ -1383,9 +1389,10 @@ describe("a model whose map was put in another order by the step", function () {
       writes
     );
 
+    // Another order alone is no step: a quest goes on as well.
     Fraktar.actions.live((hero) => {
       hero.quests.replace([
-        ["goblins", 0],
+        ["goblins", 1],
         ["dragon", 1],
       ]);
     });
@@ -1393,8 +1400,8 @@ describe("a model whose map was put in another order by the step", function () {
     await settle();
 
     expect(asAccepted(Fraktar.lastAttempt).undone).toBe(true);
-    expect(Array.from(Fraktar.representationRef.current.quests.keys())).toEqual(
-      ["dragon", "goblins"]
+    expect(Array.from(Fraktar.representationRef.current.quests.entries())).toEqual(
+      [["dragon", 1], ["goblins", 0]]
     );
   });
 });

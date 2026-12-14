@@ -26,6 +26,7 @@ import { StepReaction } from "./api/stepReaction";
 import { StaticTransformation, Transformation } from "./api/transformer";
 import { ReasonCode } from "./api/rejection";
 import { validateControlStatePredicates } from "./controlState";
+import { Exclusion, validateExclusions } from "./excludes";
 
 /**
  * What an action is bound to: the step it is called at, and the loop which
@@ -40,6 +41,28 @@ export interface ContainerOption {
    * Defaults to 0.
    */
   initialStepId?: number;
+  /**
+   * Whether Ravioli says on the console, with the path, what the comparison
+   * of a step ignores or does not know. Defaults to true. It says:
+   * - the keys of an object put in another order;
+   * - the entries of a Map, or the members of a Set, put in another order,
+   *   unless its path is in orderedPaths (there it is a change);
+   * - a zero whose sign changed;
+   * in each of these cases when nothing else changed: no step is taken, and
+   * the model keeps what it had (the order, the zero with its sign);
+   * - a RegExp or an Error in the model, a type the validators (TLA+, Z3)
+   *   have no word for, compared by its source and flags, or by its kind,
+   *   name and message: said once for each path.
+   */
+  warnOnIgnoredChanges?: boolean;
+  /**
+   * The paths of the maps and sets whose order of insertion is part of their
+   * content, as a JSON pointer writes them: `["/queue", "/rooms/0/queue"]`.
+   * Another order there is a change, and a step. Everywhere else a map or a
+   * set has no order, as an object: another order alone changes nothing.
+   * What the spec will declare, until Ravioli reads it.
+   */
+  orderedPaths?: string[];
 }
 
 export class Factory<
@@ -65,6 +88,10 @@ export class Factory<
   public controlStatePredicates: Array<
     [CONTROL_STATES, ControlStatePredicate<MODEL, MUTATIONS, CONTROL_STATES>]
   > = [];
+  /**
+   * The control states which are never true together, by declaration.
+   */
+  public exclusions: Array<Exclusion<CONTROL_STATES>> = [];
   public transformer?: Transformation<MODEL, CONTROL_STATES>;
   public staticTransformer?: StaticTransformation<MODEL, ACTIONS>;
   public wrapedActions: Record<keyof ActionDeclarations<CONTROL_STATES, MUTATIONS>, (instance: Loop, origin?: Origin) => (...args: any) => unknown> = {};
@@ -112,6 +139,12 @@ export class Factory<
       );
     }
     this.controlStatePredicates.push([id as any, predicate as any]);
+    return this;
+  }
+
+  addExclusion(states: CONTROL_STATES[]): any {
+    // Copied: the list the caller holds can not change what was declared.
+    this.exclusions.push(Array.isArray(states) ? states.slice() : states);
     return this;
   }
 
@@ -209,6 +242,7 @@ export class Factory<
     // the declaration. A forward reference is legal, so it can not be done
     // earlier than this.
     validateControlStatePredicates(this.controlStatePredicates);
+    validateExclusions(this.controlStatePredicates, this.exclusions);
 
     const instance = new Instance(initialValue, this.stepReactions, this, options)
 
@@ -219,6 +253,8 @@ export class Factory<
     return {
       get stepId() { return instance.stepId },
       get lastAttempt() { return instance.lastAttempt },
+      get lastProposal() { return instance.lastProposalBox.get() },
+      lastProposalBox: instance.lastProposalBox,
       actions: instance.actions,
       controlStates: instance.controlStates,
       get representation() { return instance.representation },
@@ -298,7 +334,7 @@ function toGate(
     reportUnauthorized(instance, actionName, origin);
     return false;
   };
-  return { isAllowed, origin: { ...origin, isAllowed } };
+  return { isAllowed, origin: { ...origin, isAllowed, action: actionName } };
 }
 
 /**

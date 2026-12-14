@@ -62,8 +62,11 @@ export const RejectionCode = ReasonCode;
 /**
  * The outcome of a step attempt.
  *
- * - `accepted`: the model applied at least one mutation. `rejected` may still
- *   hold the parts of the proposal which were refused. `settled` says whether
+ * - `accepted`: the guards of at least one mutation passed and it was applied.
+ *   `rejected` may still hold the parts of the proposal which were refused.
+ *   Since 1.9.0 a proposal accepted which changes nothing is no step, and is
+ *   accepted all the same: `lastProposal` of the container says which.
+ *   `settled` says whether
  *   the step reactions ran to the end: it is written true, then turned false if
  *   the reaction pass fails, so an observer is told twice. `undone` says the
  *   step was then taken back, which happens when the reaction which failed was

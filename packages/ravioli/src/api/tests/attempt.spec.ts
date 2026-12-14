@@ -409,16 +409,19 @@ describe("the author of an action whose consequences fail", function () {
   });
 
   it("should be told when the reactions never settled", async function () {
-    const gate = createContainer<{ status: string; failures: number }>()
+    const gate = createContainer<{ status: string; failures: number; locks: number }>()
       .addAcceptor("fail", {
         mutator: (data) => {
           data.failures = data.failures + 1;
         },
       })
-      // No condition: the reaction can propose this one forever.
+      // No condition: the reaction can propose this one forever. It counts
+      // the locks: a proposal which changes nothing is no step, and would
+      // end the cascade.
       .addAcceptor("lock", {
         mutator: (data) => {
           data.status = "LOCKED";
+          data.locks = data.locks + 1;
         },
       })
       .addActions({ fail: "fail", lock: "lock" })
@@ -426,7 +429,7 @@ describe("the author of an action whose consequences fail", function () {
         runOnInit: false,
         do: ({ actions }) => actions.lock(),
       })
-      .create({ status: "OPEN", failures: 0 });
+      .create({ status: "OPEN", failures: 0, locks: 0 });
 
     const attempt = asAccepted(await gate.attempt.fail());
 

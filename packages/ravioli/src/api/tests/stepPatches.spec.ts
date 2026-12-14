@@ -117,6 +117,9 @@ afterEach(function () {
 });
 
 describe("the patches of a step", function () {
+  // The patches tell the difference the step made, written in the model in
+  // its order, not in the order the acceptors wrote in their draft (decided
+  // by Daniel on 2026-12-09, a quick fix): the name comes before the stats.
   it("should be given to the reactions, one per write in the model", function () {
     const journal: Entry[] = [];
     const Fraktar = createFraktar(journal);
@@ -128,8 +131,8 @@ describe("the patches of a step", function () {
 
     expect(journal.length).toBe(1);
     expect(journal[0].patches).toEqual([
-      [{ op: "replace", path: "/stats/hp", value: 5 }],
       [{ op: "replace", path: "/name", value: "Fraktar the wounded" }],
+      [{ op: "replace", path: "/stats/hp", value: 5 }],
     ]);
   });
 
@@ -143,8 +146,8 @@ describe("the patches of a step", function () {
     ]);
 
     expect(journal[0].inversePatches).toEqual([
-      [{ op: "replace", path: "/name", value: "Fraktar" }],
       [{ op: "replace", path: "/stats/hp", value: 10 }],
+      [{ op: "replace", path: "/name", value: "Fraktar" }],
     ]);
   });
 
@@ -212,10 +215,15 @@ describe("the patches of a step", function () {
 
     Fraktar.actions.adventure();
 
-    // The last seven writes of the adventure, each one its own patch.
-    expect(journal[0].patches.slice(-7)).toEqual([
-      [{ op: "replace", path: "/quests/dragon/progress", value: 3 }],
+    // What the adventure changed in the map and the sets, each change its own
+    // patch. The patches tell the difference the step made, in the order of
+    // the model, not the writes of the acceptor (decided by Daniel on
+    // 2026-12-09, a quick fix): a key taken out first, then the others.
+    const touches = (patch: Patch) =>
+      patch.some(({ path }) => /^\/(quests|effects|party)\//.test(path));
+    expect(journal[0].patches.filter(touches)).toEqual([
       [{ op: "remove", path: "/quests/goblins" }],
+      [{ op: "replace", path: "/quests/dragon/progress", value: 3 }],
       [{ op: "add", path: "/quests/lich", value: { progress: 0 } }],
       [{ op: "remove", path: "/effects/poisoned" }],
       [{ op: "add", path: "/effects/burning", value: true }],
@@ -325,18 +333,19 @@ describe("the moment the patches are read", function () {
     expect(journal).toEqual([[[{ op: "replace", path: "/hp", value: 5 }]]]);
   });
 
+  // The patches of a step are written when it is taken, for lastProposal
+  // (since 1.9.0); the inverse patches are still written when read.
   it("should not be once the step is over: the model moved on", function () {
     const kept: Array<StepDelta<any, any>> = [];
     const Fraktar = createHero((delta) => kept.push(delta));
 
     Fraktar.actions.setHP(5);
 
-    expect(() => kept[0].patches).toThrowError(
+    expect(kept[0].patches).toEqual([[{ op: "replace", path: "/hp", value: 5 }]]);
+    expect(Fraktar.lastProposal?.patches).toBe(kept[0].patches);
+    expect(() => kept[0].inversePatches).toThrowError(
       "[RAVIOLI] The patches of a step are read while its reactions run. " +
         "A reaction which is not awaited reads them before it waits on anything."
-    );
-    expect(() => kept[0].inversePatches).toThrowError(
-      /The patches of a step are read while its reactions run/
     );
   });
 
@@ -370,7 +379,7 @@ describe("a step nobody reads the patches of", function () {
     });
   }
 
-  it("should copy nothing of the model", function () {
+  it("should read the model only to tell whether it changed", function () {
     const looks: number[] = [];
     const steps: number[] = [];
     const Fraktar = createContainer<{ chest: object }>()
@@ -395,7 +404,12 @@ describe("a step nobody reads the patches of", function () {
     Fraktar.actions.loot(createChest(100, looks));
 
     expect(steps).toEqual([1]);
-    expect(looks).toEqual([]);
+    // The old chest is read to copy the model in the draft; the new one, in
+    // the payload, to find what of the model it holds; then the old one for
+    // the snapshot, the new one to compare, to look for what is ignored, and
+    // twice to report it (decided by Daniel on 2026-12-09, a quick fix). The
+    // patches are not written: nothing else is read.
+    expect(looks).toEqual([5, 100, 5, 100, 100, 100, 100]);
   });
 });
 
