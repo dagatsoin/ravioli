@@ -2,7 +2,11 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
-## [1.9.0](https://github.com/dagatsoin/ravioli/compare/v1.8.0...v1.9.0) (2026-12-14)
+## [1.9.0-beta.0](https://github.com/dagatsoin/ravioli/compare/v1.8.0...v1.9.0-beta.0) (2026-12-14)
+
+A pre-release, not published: a step costs about 0.5 s on a model of 50 000 nodes (a few ms in
+1.8.0), too slow for retrospecification, which takes many steps. 1.9.0 waits for a study of the
+cost of a step.
 
 
 ### Features
