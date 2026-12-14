@@ -42,9 +42,10 @@ a cost of a step which retrospecification can bear.
 
 **Condition 2: the last hole in atomicity.** An instance of a class MobX does not observe is
 shared by the draft and the model, never copied: what is written in it changes the model at once,
-during the draft, with no step and no reaction, and is not taken back when the step fails. First
-a warning, strong and once per path, naming what to do instead (make the class observable, or keep
-its data in the model); then a refusal.
+during the draft, with no step and no reaction, and is not taken back when the step fails.
+**Decided by Daniel on 2026-12-14:** in the 1.9.0 beta, a strong warning at the moment it happens,
+naming the path and what to do instead (make the class observable, or keep its data in the model);
+a refusal before the stable release.
 
 **Postponed: a wildcard in `orderedPaths`** (`/rooms/*/queue`). Not in 1.9.0; to be taken up when
 the paths are generated from the spec by the language profile (TS-SV-17).
@@ -95,9 +96,9 @@ values and their setter; the report writes with `=` and `delete`; `lastProposal`
 once on the console at creation, kept, and no error; the conversions of regexes and errors live in
 Ravioli until the JavaScript profile has its shared package.
 
-**Not settled:** a wildcard in `orderedPaths` (`/rooms/*/queue`) is postponed; an instance of a
-class MobX does not observe is to be dealt with in the beta, a warning then a refusal (see "1.9.0 —
-beta, before the stable release" above), not decided for good.
+**Postponed:** a wildcard in `orderedPaths` (`/rooms/*/queue`). **Decided apart** (2026-12-14):
+an instance of a class MobX does not observe, a strong warning in the beta and a refusal before
+the stable release (see "1.9.0 — beta, before the stable release" above).
 
 - **A proposal which changes nothing is not a step** (decided by Daniel on 2026-12-08). Accepting
   depends on the guards only, stepping on the change only; three outcomes, as in TLA+: refused (no
@@ -126,8 +127,8 @@ beta, before the stable release" above), not decided for good.
     `indexOf`, `includes`, `has`, `delete` and `===` find it, as in 1.8, and a condition answers
     the same alone or after a mutator. The draft reads MobX by its public API only, so that the
     production build of MobX runs it (`yarn test:production`). **Author's choices, validated by
-    Daniel on 2026-12-14, except the instance of a class MobX does not observe (to be dealt with
-    in the beta, not settled):** the draft copies an observable instance of a class with its prototype and its own
+    Daniel on 2026-12-14, except the instance of a class MobX does not observe (decided apart: a
+    strong warning in the beta, a refusal before the stable release):** the draft copies an observable instance of a class with its prototype and its own
     fields, without calling its constructor, and keeps the computed values of MobX (a getter which
     reads the draft), and its setter (a setter of a computed value runs on the draft, as it ran on
     the model in 1.7; MobX gives no name for it which its production build keeps, so the draft
