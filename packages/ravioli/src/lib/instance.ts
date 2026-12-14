@@ -6,6 +6,7 @@ import { Author, Origin, ReactionPass } from "./origin";
 import { StepReaction } from "./api/stepReaction";
 import { Factory, ContainerOption } from "./container";
 import { getControlStates } from "./controlState";
+import { findViolation, toViolation } from "./excludes";
 import { derivate, reconcile } from "./derivate";
 import { IProposalQueue, WaitingProposal, createNAPProposalBuffer, createProposalQueue } from "./proposalBuffer";
 import { Patch } from "./api/patch";
@@ -81,6 +82,10 @@ export class Instance<
             controlStatePredicates: this.factory.controlStatePredicates,
             })
         );
+        const initialViolation = findViolation<CONTROL_STATES>(this.currentControlStates.slice(), this.factory.exclusions);
+        if (initialViolation !== undefined) {
+          throw toViolation(initialViolation, "in the initial state, at creation");
+        }
 
         // Init representation
         if (!!this.factory.staticTransformer || !!this.factory.transformer) {
@@ -484,12 +489,35 @@ export class Instance<
     // in the model, in this action: the model stays the same object, and a
     // node which did not change keeps its reference.
     let hasChanged = false;
+    // The control states the step arrives at, computed on the draft before it
+    // is reported: a broken exclusion, or a predicate which throws, writes
+    // nothing in the model, as an acceptor which throws.
+    let arrivedAt: CONTROL_STATES[] | undefined;
     if (draft !== undefined) {
       const nodes = new Map<unknown, Snapshot>();
       const before = snapshot(this.data, nodes);
       hasChanged = !isSame(before, draft.root, this.comparison);
       // What the comparison ignores is said, and not written.
       tellIgnored(before, draft.root, this.comparison);
+      if (hasChanged && acceptedMutations.length) {
+        arrivedAt = getControlStates<CONTROL_STATES>({
+          data: draft.root as MODEL,
+          acceptedMutations,
+          previousControlStates: this.controlStates.slice(),
+          controlStatePredicates: this.factory.controlStatePredicates,
+        });
+        const violation = findViolation<CONTROL_STATES>(arrivedAt, this.factory.exclusions);
+        if (violation !== undefined) {
+          throw toViolation(
+            violation,
+            `at step ${stepId + 1}, after ${
+              origin.action !== undefined
+                ? `the action ${origin.action}`
+                : "a proposal"
+            } (mutations: ${acceptedMutations.map((m: any) => m.type).join(", ")})`
+          );
+        }
+      }
       if (hasChanged) {
         report(this.data, draft, nodes, this.comparison);
       }
@@ -519,15 +547,9 @@ export class Instance<
     this.NAPproposalBuffer.clear();
     this.NAPproposalBuffer.setStepId(this._stepId.get());
 
-    // After each step, trigger all control state predicates
-    this.currentControlStates.replace(
-      getControlStates<CONTROL_STATES>({
-        data: this.data,
-        acceptedMutations,
-        previousControlStates: this.controlStates.slice(),
-        controlStatePredicates: this.factory.controlStatePredicates,
-      })
-    );
+    // The control states of the step, computed on the draft and checked
+    // against the exclusions before anything was written.
+    this.currentControlStates.replace(arrivedAt!);
     // Once more: a control state predicate, or whoever listens to the
     // control states, may have sent an action meanwhile, which was refused
     // and said so. The step has the last word.

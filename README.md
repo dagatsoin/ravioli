@@ -379,6 +379,22 @@ createContainer<{ health: number }>()
 ```
 The component state exposes the current control states of the model in an array. `myApp.state.controlStates // ['STARTED', 'RUNNING_ONLINE', 'FETCHING']`
 
+### Control states which are never true together
+
+`addExclusion` says that control states can not be true at the same time (every pair of the list):
+```ts
+createContainer<Door>()
+  .addControlState('OPEN', ({ data }) => data.door === 'open')
+  .addControlState('LOCKED', ({ data }) => data.door === 'locked')
+  .addExclusion(['OPEN', 'LOCKED'])
+```
+`create` refuses a list with fewer than two names, an unknown name, a name twice, a control state which
+implies the other through its `and` tree (it could never be true) and a pair which is true together in
+the initial state. At each step the exclusions are checked on the draft, before it is reported in the
+model: a pair which is true together throws, naming the pair, the step and the action, and the step
+writes nothing (the model, the step id and the control states stay those of the step before), as an
+acceptor which throws. A control state predicate which throws writes nothing either.
+
 ## Action
 An action is a high level interface for the external world of a component. It is the only way to interact with the model.
 

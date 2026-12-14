@@ -50,6 +50,11 @@ export type Origin<MUTATIONS = any> = {
    */
   isAllowed?: () => boolean;
   /**
+   * The name of the action which made the proposal, when one did. Only said
+   * in an error, it changes nothing.
+   */
+  action?: string;
+  /**
    * The moment a cancelable action was called at. Anything which happened
    * since cancels it.
    */

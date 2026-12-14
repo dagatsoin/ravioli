@@ -64,7 +64,7 @@ export const RejectionCode = ReasonCode;
  *
  * - `accepted`: the guards of at least one mutation passed and it was applied.
  *   `rejected` may still hold the parts of the proposal which were refused.
- *   Since 1.10.0 a proposal accepted which changes nothing is no step, and is
+ *   Since 1.9.0 a proposal accepted which changes nothing is no step, and is
  *   accepted all the same: `lastProposal` of the container says which.
  *   `settled` says whether
  *   the step reactions ran to the end: it is written true, then turned false if

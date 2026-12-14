@@ -3,7 +3,7 @@
  * Daniel on 2026-12-09): a regular expression and an error are records, as a
  * spec names them, a record in TLA+ and a datatype in Z3. A model holds the
  * record; the JavaScript profile converts at the edges, the native object in
- * when it enters the model, out when it is asked for. Since 1.10.0.
+ * when it enters the model, out when it is asked for. Since 1.9.0.
  */
 
 /**
