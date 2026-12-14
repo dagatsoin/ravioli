@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.9.0](https://github.com/dagatsoin/ravioli/compare/v1.8.0...v1.9.0) (2026-12-14)
+
+
+### Features
+
+* a field which holds undefined is a field which is absent ([c5e72c6](https://github.com/dagatsoin/ravioli/commit/c5e72c6d4e5e0fe075b74f3fa435006257c21a41))
+* a proposal which changes nothing is not a step — attempt.changed ([4e62f0c](https://github.com/dagatsoin/ravioli/commit/4e62f0c0f2b9d3bf8a9fc2546d50f539030ae586))
+* a regex and an error are typed values, with the conversions of the JavaScript profile ([caccbe4](https://github.com/dagatsoin/ravioli/commit/caccbe488dae40df07b78188cc41c1babfcb8540))
+* a step in two phases, a draft then the report of what differs ([0b48bfa](https://github.com/dagatsoin/ravioli/commit/0b48bfa5a8f3592fbad77a0cbe75ce226bc910b0))
+* an order of keys or members, or the sign of a zero, alone changes nothing ([0e630a7](https://github.com/dagatsoin/ravioli/commit/0e630a76f6e13a5f00362b9454c9bd89468edccd))
+* **core:** addExclusion, control states which are never true together ([abfa9bd](https://github.com/dagatsoin/ravioli/commit/abfa9bd5eeba3395caeffc1ab7940845e1deb185))
+* lastProposal, what became of the last proposal; attempt as in 1.8.0 ([e2a47ae](https://github.com/dagatsoin/ravioli/commit/e2a47ae7be6afc6783f9769e2bdc83e03d3b4d5d))
+* orderedPaths, a path which names no Map nor Set is said at creation ([6e40782](https://github.com/dagatsoin/ravioli/commit/6e4078239703ee470ad36703ec088c3b2055efd4))
+* orderedPaths, and RegExp and Error compared by what tells them apart ([284cbe1](https://github.com/dagatsoin/ravioli/commit/284cbe170b6a9b7bac3c005573d004e307320b09))
+
+
+### Bug Fixes
+
+* a node of the model given in the payload is found in the draft ([88760a2](https://github.com/dagatsoin/ravioli/commit/88760a2492d4c2120a4d456778cd2fb2b10ce9c7))
+* a sparse array keeps its holes, and a setter of a computed value runs on the draft ([037138b](https://github.com/dagatsoin/ravioli/commit/037138bb3731c269745cf2e40f6db2e9c4edbcbe))
+* an instance of a class MobX does not observe is shared, never copied ([c65bff1](https://github.com/dagatsoin/ravioli/commit/c65bff1dcca00d80830a84471a2aba1a53b3cc2f))
+* **core:** a broken exclusion writes nothing, checked on the draft before the report ([15ffa55](https://github.com/dagatsoin/ravioli/commit/15ffa55cdd1c674a9a83761cc9c7c7c400725e0f))
+* the draft and the report with the production build of MobX ([14cbe11](https://github.com/dagatsoin/ravioli/commit/14cbe1193cc366cef05b7a825473561261e79431))
+
 ## [1.8.0](https://github.com/dagatsoin/ravioli/compare/v1.7.0...v1.8.0) (2026-11-19)
 
 
