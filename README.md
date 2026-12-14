@@ -390,8 +390,10 @@ createContainer<Door>()
 ```
 `create` refuses a list with fewer than two names, an unknown name, a name twice, a control state which
 implies the other through its `and` tree (it could never be true) and a pair which is true together in
-the initial state. After each step a pair which is true together throws, naming the pair, the step and
-the action, as a predicate which throws does (the control states stay those of the step before).
+the initial state. At each step the exclusions are checked on the draft, before it is reported in the
+model: a pair which is true together throws, naming the pair, the step and the action, and the step
+writes nothing (the model, the step id and the control states stay those of the step before), as an
+acceptor which throws. A control state predicate which throws writes nothing either.
 
 ## Action
 An action is a high level interface for the external world of a component. It is the only way to interact with the model.

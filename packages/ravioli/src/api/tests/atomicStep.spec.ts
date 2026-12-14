@@ -1,3 +1,4 @@
+import { autorun } from "mobx";
 import { createContainer } from "../..";
 
 /**
@@ -157,23 +158,97 @@ describe("a step is atomic", function () {
     expect(container.representation.a).toBe(2);
   });
 
-  it("should write the model before it throws for an exclusion which broke: the one path which does not take the step back", function () {
-    // Documented, not wished for: a broken exclusion is a mistake of the
-    // program which declares it, said at the step which breaks it (see
-    // excludes.spec.ts). It is not a failure of an acceptor.
-    const container: any = createContainer<Model>()
-      .addAcceptor("setA", {
-        mutator: (data, n: number) => {
-          data.a = n;
-        },
-      })
-      .addActions({ setA: "setA" })
-      .addControlState("P", ({ data }) => data.a >= 1)
-      .addControlState("Q", ({ data }) => data.a >= 1)
-      .addExclusion(["P", "Q"])
-      .create(initial());
-    expect(() => container.actions.setA(1)).toThrow(/Excluded control states/);
-    expect(container.representation.a).toBe(1);
-    expect(container.controlStates.slice()).toEqual([]);
+  describe("an exclusion which broke", function () {
+    // The exclusions are checked on the draft, before it is reported in the
+    // model: a step which breaks one writes nothing, as an acceptor which
+    // throws.
+    function createExcluded(log: string[] = []) {
+      return createContainer<Model>()
+        .addAcceptor("setA", {
+          mutator: (data, n: number) => {
+            data.a = n;
+            data.list.push(n);
+            data.nested.n = n;
+          },
+        })
+        .addActions({ setA: "setA" })
+        .addControlState("P", ({ data }) => data.a >= 1)
+        .addControlState("Q", ({ data }) => data.a >= 1)
+        .addControlState("LOW", ({ data }) => data.a < 1)
+        .addExclusion(["P", "Q"])
+        .addStepReaction({
+          runOnInit: false,
+          do: ({ data }) => {
+            log.push(`reaction saw a=${data.a}`);
+          },
+        })
+        .create(initial()) as any;
+    }
+
+    it("should leave the model, the step id and the control states as they were", function () {
+      const log: string[] = [];
+      const container = createExcluded(log);
+      const listBefore = container.representation.list;
+      const nestedBefore = container.representation.nested;
+      expect(() => container.actions.setA(1)).toThrow(/Excluded control states/);
+      expect(JSON.parse(JSON.stringify(container.representation))).toEqual(initial());
+      expect(container.representation.list).toBe(listBefore);
+      expect(container.representation.nested).toBe(nestedBefore);
+      expect(container.stepId).toBe(0);
+      expect(container.controlStates.slice()).toEqual(["LOW"]);
+      expect(log).toEqual([]);
+    });
+
+    it("should show nothing of the step to an observer of the model", function () {
+      const container = createExcluded();
+      const seen: number[] = [];
+      const stop = autorun(() => {
+        seen.push(container.representation.a + container.representation.list.length);
+      });
+      expect(() => container.actions.setA(1)).toThrow(/Excluded control states/);
+      stop();
+      expect(seen).toEqual([0]);
+    });
+
+    it("should name the step it would have been, and reject the attempt of whoever asked", async function () {
+      const container = createExcluded();
+      expect(() => container.actions.setA(1)).toThrow(/at step 1, after the action setA/);
+      await expect(container.attempt.setA(1)).rejects.toThrow(/Excluded control states/);
+      expect(container.representation.a).toBe(0);
+    });
+
+    it("should write nothing either when a control state predicate throws", function () {
+      const container: any = createContainer<Model>()
+        .addAcceptor("setA", {
+          mutator: (data, n: number) => {
+            data.a = n;
+          },
+        })
+        .addActions({ setA: "setA" })
+        .addControlState("P", ({ data }) => {
+          if (data.a > 5) throw new Error("P broke");
+          return data.a >= 1;
+        })
+        .create(initial());
+      container.actions.setA(1);
+      expect(() => container.actions.setA(9)).toThrow("P broke");
+      expect(container.representation.a).toBe(1);
+      expect(container.stepId).toBe(1);
+      expect(container.controlStates.slice()).toEqual(["P"]);
+    });
+
+    it("should take the next step from the state before the failure", function () {
+      const container = createExcluded();
+      expect(() => container.actions.setA(1)).toThrow();
+      container.actions.setA(-1);
+      expect(JSON.parse(JSON.stringify(container.representation))).toEqual({
+        a: -1,
+        b: 0,
+        list: [-1],
+        nested: { n: -1 },
+      });
+      expect(container.stepId).toBe(1);
+      expect(container.controlStates.slice()).toEqual(["LOW"]);
+    });
   });
 });

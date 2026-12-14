@@ -68,8 +68,9 @@ export interface ContainerFactory<
    *
    * It is checked in `create` (two names at least, all known, none twice, none
    * which implies another through its tree, none true together in the initial
-   * state) and after each step, which throws, as a predicate which throws
-   * does, when a pair is true together.
+   * state) and at each step, on the draft before it is reported in the model:
+   * when a pair is true together the step throws and writes nothing, as an
+   * acceptor which throws.
    */
   addExclusion(states: CONTROL_STATES[]): ContainerFactory<MODEL, MUTATIONS, CONTROL_STATES, ACTIONS, REPRESENTATION>;
   /**
