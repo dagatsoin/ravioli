@@ -4,7 +4,52 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
-## 1.9.0 (next release, prepared as the 1.10.0 alphas)
+## 1.9.0 — beta, before the stable release
+
+**Status** (decided by Daniel on 2026-12-14): 1.9.0 is not published. The content below ships as
+the pre-release **1.9.0-beta.0** (local tag `v1.9.0-beta.0`, nothing on npm, nothing pushed). The
+commit first tagged `v1.9.0` is now tagged `v1.9.0-abandon-perf`. The beta becomes 1.9.0 when the
+conditions below are met.
+
+**Condition 1: the cost of a step.** A step costs about 0.5 s on a model of 50 000 nodes (470 to
+930 ms measured on 1.10.0-alpha.2), where 1.8.0 took 13 µs for one field and a few ms at most.
+Retrospecification takes a great many steps: at this cost it can not run. The stable release needs
+a cost of a step which retrospecification can bear.
+
+- **Target.** The cost of a step follows what the step touches, not the size of the model: under
+  1 ms for a step which writes one field on 50 000 nodes, and no more than 1.2 times 1.8.0 on a
+  real exploration. The rules of 1.9.0 stay as they are (a step in two phases for the observers,
+  no step for a proposal without effect, a broken exclusion writes nothing).
+- **First, where the time goes.** A profile of one step (`node --cpu-prof`), 1.8.0 against the
+  beta, split between the draft (`toDraft`), the snapshot, the comparison (`isSame`), the report
+  and MobX. What is known: about 11 µs a node, the model read whole, twice.
+- **Ways to study, one spike each.**
+  - A lazy draft: a proxy which copies a node when it is first written (as Immer does); the
+    comparison and the report read the copied nodes only.
+  - A comparison of the touched paths only, from the step recorder, which then runs on every
+    container (the way already noted under "Cost, measured" below).
+  - A transaction with an undo journal: the step writes in the model, in one MobX action (MobX
+    holds its reactions until the outermost action ends), keeps the inverse patches, and takes
+    everything back when anything throws. Close to the cost of 1.8.0; the local branch
+    `spike/ravioli-observateurs` is to be read again first.
+- **Measure.** The 939 tests, `yarn test` and `yarn test:production`, as the gate; `yarn measure`
+  on 50 000 nodes, with fewer steps; and a real retrospecification scenario: the full exploration
+  of m30 and kanban by spec-validate (108 s with Ravioli 1.7).
+- **Review.** An adversarial review on Opus of the three spikes, against what they could break
+  (atomicity, patches, `lastProposal`, exclusions), before one is chosen.
+- **Effort, rough.** Half a day of profiling, about a day a spike, half a day of review, 2 to 4
+  days to bring the chosen way in: 5 to 8 days.
+
+**Condition 2: the last hole in atomicity.** An instance of a class MobX does not observe is
+shared by the draft and the model, never copied: what is written in it changes the model at once,
+during the draft, with no step and no reaction, and is not taken back when the step fails. First
+a warning, strong and once per path, naming what to do instead (make the class observable, or keep
+its data in the model); then a refusal.
+
+**Postponed: a wildcard in `orderedPaths`** (`/rooms/*/queue`). Not in 1.9.0; to be taken up when
+the paths are generated from the spec by the language profile (TS-SV-17).
+
+## 1.9.0 (prepared as the 1.10.0 alphas)
 
 **Version** (decided by Daniel on 2026-12-14): the whole 1.10.0-alpha series of `dev`, with
 `addExclusion` checked on the draft (a broken exclusion writes nothing), ships as **1.9.0**,
