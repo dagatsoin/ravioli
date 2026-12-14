@@ -206,7 +206,7 @@ export interface Container<
    * What became of the last proposal the model examined: rejected, unchanged
    * (accepted, nothing differs, no step) or stepped, with a `seq` which counts
    * the proposals, the patches of a step, and what the comparison ignored.
-   * Undefined until the first one. Since 1.10.0.
+   * Undefined until the first one. Since 1.9.0.
    *
    * It is a MobX observable, written when the proposal is examined, in the
    * step's action. Several proposals in one action, a chain of steps the

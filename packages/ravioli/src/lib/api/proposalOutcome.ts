@@ -21,7 +21,7 @@ export type ProposalWarning =
 
 /**
  * What became of a proposal the model examined (decided by Daniel on
- * 2026-12-09). Since 1.10.0.
+ * 2026-12-09). Since 1.9.0.
  *
  * - `rejected`: no guard passed. No step.
  * - `unchanged`: accepted, but the model holds what it held. No step.

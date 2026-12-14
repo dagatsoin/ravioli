@@ -4,16 +4,23 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
-## 1.10.0 (next release)
+## 1.9.0 (next release, prepared as the 1.10.0 alphas)
 
-**Version** (decided by Daniel on 2026-12-09): "1.10 alpha rather than 2.0". The branch
+**Version** (decided by Daniel on 2026-12-14): the whole 1.10.0-alpha series of `dev`, with
+`addExclusion` checked on the draft (a broken exclusion writes nothing), ships as **1.9.0**,
+without the statechart container. The alpha numbers below stay as they were: they name what Jared
+vendored. A first 1.9.0 with `addExclusion` alone on 1.8.0 was prepared, never published nor
+pushed, and abandoned (it did not take back the writes of a step which broke an exclusion); its
+local tag is `v1.9.0-abandon-excludes-seul`.
+
+**Earlier** (decided by Daniel on 2026-12-09): "1.10 alpha rather than 2.0". The branch
 `feature/pas-de-step-sans-changement` is at `1.10.0-alpha.3` in `package.json` (alpha.2 and
 alpha.3: the fixes of the two passes of the adversarial review of 2026-12-09,
 `_nuit-alpha/m30/REVUE-RAVIOLI-1.10.md`), used by Jared
 without npm publication; the usual git flow: it is merged into `dev` with `--no-ff`, without
 force, after Daniel's agreement. No npm publication without Daniel's agreement. The last version
-published is 1.8.0. The doc comments say "Since 1.10.0": the repository names the release a
-change ships in ("Renamed … in 1.8"), not a pre-release.
+published is 1.8.0. The doc comments say "Since 1.9.0" (they said "Since 1.10.0" in the alphas):
+the repository names the release a change ships in ("Renamed … in 1.8"), not a pre-release.
 
 The logic of these decisions (Daniel, 2026-12-09): the spec decides, in the words of the
 validators (TLA+, Z3); a language profile is an adapter (types, coding rules, comparison at run
@@ -100,10 +107,10 @@ choices of the draft and of `lastProposal` noted below.
     itself through `server/mobx-jsonpatch` and sends what one MobX action wrote as one batch; with
     the report it receives the net writes of the step, in one batch, and nothing for a proposal
     without effect; the studio's `jsonPatchApplier` applies what the core sends, in sequence. To
-    be checked on each before Jared moves to 1.10. Where the report splices the middle of a list,
+    be checked on each before Jared moves to 1.9.0. Where the report splices the middle of a list,
     an item moved in the middle can be told as an object removed and one added: valid, and
     larger than a writer which pairs items by id.
-  - **What 1.10 asks of its callers** (Jared's own work, apart; nothing changed in Jared here):
+  - **What 1.9.0 (the 1.10 alphas) asks of its callers** (Jared's own work, apart; nothing changed in Jared here):
     - an acceptor receives a draft, plain objects which are not MobX's: a helper which calls
       MobX's `set`, `remove` or `extendObservable` on what a mutator is given must fall back to `=`
       and `delete` when it is not observable (conception's `writeInPlace` and `writeList`);

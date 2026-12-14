@@ -334,7 +334,7 @@ describe("the moment the patches are read", function () {
   });
 
   // The patches of a step are written when it is taken, for lastProposal
-  // (since 1.10.0); the inverse patches are still written when read.
+  // (since 1.9.0); the inverse patches are still written when read.
   it("should not be once the step is over: the model moved on", function () {
     const kept: Array<StepDelta<any, any>> = [];
     const Fraktar = createHero((delta) => kept.push(delta));
