@@ -87,11 +87,17 @@ time); Ravioli never aligns on the weakest.
 - A regex and an error are typed values, `regex` and `error`.
 - The version 1.10.0-alpha.1, used by Jared without npm publication.
 
-**Still to be validated by Daniel** (the author's choices, below): a key of a `Map` which holds
-`undefined` is a key it has; `[undefined]` is not `[]`; a path of `orderedPaths` which names no
-`Map` nor `Set` is said once at creation, kept, and no error; no wildcard in `orderedPaths`
-(`/rooms/*/queue`, an open question); where the conversions of the JavaScript profile live; the
-choices of the draft and of `lastProposal` noted below.
+**Validated by Daniel on 2026-12-14** (the author's choices, below, all as recommended): a key of
+a `Map` which holds `undefined` is a key it has; `[undefined]` is not `[]`; a sparse array keeps
+its holes; the draft copies an observable instance of a class with its prototype, its computed
+values and their setter; the report writes with `=` and `delete`; `lastProposal`'s `seq`,
+`stepId` and `patches` as below; a path of `orderedPaths` which names no `Map` nor `Set` is said
+once on the console at creation, kept, and no error; the conversions of regexes and errors live in
+Ravioli until the JavaScript profile has its shared package.
+
+**Not settled:** a wildcard in `orderedPaths` (`/rooms/*/queue`) is postponed; an instance of a
+class MobX does not observe is to be dealt with in the beta, a warning then a refusal (see "1.9.0 —
+beta, before the stable release" above), not decided for good.
 
 - **A proposal which changes nothing is not a step** (decided by Daniel on 2026-12-08). Accepting
   depends on the guards only, stepping on the change only; three outcomes, as in TLA+: refused (no
@@ -119,8 +125,9 @@ choices of the draft and of `lastProposal` noted below.
     payload is given in the draft's terms (the payload given is left as it is), so `remove`,
     `indexOf`, `includes`, `has`, `delete` and `===` find it, as in 1.8, and a condition answers
     the same alone or after a mutator. The draft reads MobX by its public API only, so that the
-    production build of MobX runs it (`yarn test:production`). **Author's choices, to be validated
-    by Daniel:** the draft copies an observable instance of a class with its prototype and its own
+    production build of MobX runs it (`yarn test:production`). **Author's choices, validated by
+    Daniel on 2026-12-14, except the instance of a class MobX does not observe (to be dealt with
+    in the beta, not settled):** the draft copies an observable instance of a class with its prototype and its own
     fields, without calling its constructor, and keeps the computed values of MobX (a getter which
     reads the draft), and its setter (a setter of a computed value runs on the draft, as it ran on
     the model in 1.7; MobX gives no name for it which its production build keeps, so the draft
@@ -185,7 +192,7 @@ choices of the draft and of `lastProposal` noted below.
     or a `reaction` the last. No journal in Ravioli: keeping one is the reader's business.
     `warnings` holds what the comparison ignored or found outside the validators' words (an
     order, a zero's sign, a native RegExp or Error), whatever `warnOnIgnoredChanges` says: the
-    option only quiets the console. **Author's choices, to be validated by Daniel:** `seq` counts
+    option only quiets the console. **Author's choices, validated by Daniel on 2026-12-14:** `seq` counts
     the proposals the model examined, from 1; one discarded before (stale, locked, not allowed) is
     not counted; `stepId` is the step id once the proposal is examined; `patches` are there when
     the container has a step reaction, and are written when the step is taken: a step whose
@@ -194,7 +201,7 @@ choices of the draft and of `lastProposal` noted below.
   - **Absent and empty, as TypeScript reads them** (decided by Daniel on 2026-12-09): a field of
     an object which holds `undefined` is a field which is absent, at every depth (adding one, or
     taking one out, changes nothing); `null` is a value of its own, so absent → `null` and
-    `null` → `undefined` or absent are changes. **Author's choices, to be validated by Daniel:**
+    `null` → `undefined` or absent are changes. **Author's choices, validated by Daniel on 2026-12-14:**
     an array is not a set of fields: `[undefined]` in place of `[]` is a change, its length and
     its items are read; a key of a `Map` which holds `undefined` is a key it has (a `Map` is read
     by `has`, not as optional fields).
@@ -209,9 +216,9 @@ choices of the draft and of `lastProposal` noted below.
     configuration of the instance, `ContainerOption.orderedPaths` given to
     `create(data, { orderedPaths })`, as JSON pointers: `["/queue", "/rooms/0/queue"]`, a key with
     `/` written `~1` and one with `~` written `~0`. In time, generated from the spec by the
-    language profile (TS-SV-17). **Author's choice, to be validated by Daniel:** a listed path
+    language profile (TS-SV-17). **Author's choice, validated by Daniel on 2026-12-14:** a listed path
     which names nothing, or no `Map` nor `Set`, in the model the container is created with is said
-    once on the console, and stays in the list; no error. **Open question for Daniel:** a
+    once on the console, and stays in the list; no error. **Postponed by Daniel on 2026-12-14:** a
     wildcard (`/rooms/*/queue`), not made.
   - **0 and −0** (decided by Daniel on 2026-12-09): the same, as `0 === -0` in TypeScript, as in
     TLA+ and Z3; NaN is NaN; `===` for the rest. When only the sign of a zero changed: no step,
@@ -231,8 +238,8 @@ choices of the draft and of `lastProposal` noted below.
     message: String, code: Option[String])`. Nothing is changed in spec-validate here. The
     JavaScript profile converts at the edges: `toRegexValue` and `toErrorValue` when a native one
     enters the model, `fromRegexValue` and `fromErrorValue` to have it back; the known errors come
-    back as themselves, another name as an `Error` of that name. **Proposed, to be validated by
-    Daniel:** these conversions live, in time, in a package shared by the JavaScript profile
+    back as themselves, another name as an `Error` of that name. **Proposed, validated by Daniel
+    on 2026-12-14:** these conversions live, in time, in a package shared by the JavaScript profile
     (TS-SV-17), which spec-validate and Ravioli both use; they are in Ravioli, exported, until it
     exists. A native RegExp or Error found in the model is compared as its typed value (through
     the same conversions) and said once per path, with what to keep instead, on the console and in
