@@ -1,11 +1,15 @@
 /**
- * Kernel: nodes, per-slot notebook (carnet), steps, emission of patches, observers and computed values.
- * Deviation from the plan, logged in CRAFTER-PLAN.md: collections are copied on the first write of a step
- * (O(size of the collection)), not cell by cell.
+ * Kernel: steps, per-slot notebook (carnet), emission of patches, observers and computed values.
+ * Collections are doubly linked cells with copy-on-write per cell and per header (see nodes.ts and
+ * "Provisional decisions" in CRAFTER-PLAN.md): a write, a push, a move, a removal and the commit cost
+ * O(what changes), not O(size of the collection).
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
+import { Cell, Chan, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, Node, primOk, SetNode } from './nodes'
 
-export interface Entry { key: string; v: any }
+export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
+export type { Node }
+
 export type Patch =
   | { op: 'add'; path: string; value: any; after?: string | null }
   | { op: 'remove'; path: string }
@@ -14,13 +18,8 @@ export type Patch =
 export interface Batch { id: number; origin: string; patches: Patch[]; inverse?: Patch[] }
 
 // ---------------------------------------------------------------------------------------------------
-// channels and observers
+// observers
 
-export class Chan {
-  observers: Set<Obs> | null = null
-  stamp = 0
-  bstep = -1
-}
 export interface Obs {
   sources: Map<Chan | Computed, any>
   dependents?: Set<Obs>
@@ -146,60 +145,7 @@ class Autorun implements Obs {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// nodes
-
-let uid = 0
-
-export class ModelNode {
-  $c!: Core
-  $t!: RT
-  $id!: string
-  $parent: Node | null = null
-  $pkey: string | null = null
-  $live = true
-  $root = false
-  $v: Record<string, any> = {}
-  $old: Record<string, any> = {}
-  $touched: string[] = []
-  $vstep = -1
-  $chans: Map<string, Chan> | null = null
-  $linkStep = -1
-  $oldParent: Node | null = null
-  $oldPkey: string | null = null
-  $born = -1
-  readonly $uid = ++uid
-
-  $check(): void {
-    if (!this.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
-  }
-}
-
-export abstract class Coll {
-  $c!: Core
-  $kind!: 'list' | 'map' | 'set'
-  $item!: RT
-  $owner!: ModelNode
-  $prop!: string
-  $entries: Entry[] = []
-  $idx = new Map<string, Entry>()
-  $old: { entries: Entry[]; idx: Map<string, Entry> } | null = null
-  $cstep = -1
-  $chans: Map<string, Chan> | null = null
-  get $live(): boolean {
-    return this.$owner.$live
-  }
-  $check(): void {
-    if (!this.$owner.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
-  }
-}
-export type Node = ModelNode | Coll
-
-export const isModel = (x: any): x is ModelNode => x instanceof ModelNode
-const isPrimRT = (r: RT): boolean => r.kind === 'str' || r.kind === 'num' || r.kind === 'bool'
-const primOk = (r: RT, v: any): boolean =>
-  (r.kind === 'str' && typeof v === 'string') ||
-  (r.kind === 'num' && typeof v === 'number' && Number.isFinite(v)) ||
-  (r.kind === 'bool' && typeof v === 'boolean')
+// helpers
 
 const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1')
 
@@ -233,8 +179,12 @@ function lis(a: number[]): Set<number> {
 interface Link { p: Node | null; k: string | null }
 interface View {
   link(n: Node): Link
-  entries(c: Coll): Entry[]
   leaf(n: ModelNode, prop: string): any
+  cells(c: Coll): Cell[]
+  live(t: Cell): boolean
+  prev(t: Cell): Cell | null
+  ord(t: Cell): number
+  val(t: Cell): any
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -285,16 +235,37 @@ export class Core {
     this.onError = options.onError ?? ((e: unknown) => (globalThis as any).console.error(e))
     this.afterView = {
       link: n => (n instanceof ModelNode ? { p: n.$parent, k: n.$pkey } : { p: n.$owner, k: n.$prop }),
-      entries: c => c.$entries,
       leaf: (n, prop) => n.$v[prop],
+      cells: c => {
+        const out: Cell[] = []
+        for (let t = c.$head; t; t = t.next) out.push(t)
+        return out
+      },
+      live: t => t.live,
+      prev: t => t.prev,
+      ord: t => t.ord,
+      val: t => t.v,
     }
+    const s = (): number => this.stepNo
     this.beforeView = {
       link: n =>
         n instanceof ModelNode
-          ? n.$linkStep === this.stepNo ? { p: n.$oldParent, k: n.$oldPkey } : { p: n.$parent, k: n.$pkey }
+          ? n.$linkStep === s() ? { p: n.$oldParent, k: n.$oldPkey } : { p: n.$parent, k: n.$pkey }
           : { p: n.$owner, k: n.$prop },
-      entries: c => (c.$cstep === this.stepNo ? c.$old!.entries : c.$entries),
-      leaf: (n, prop) => (n.$vstep === this.stepNo && prop in n.$old ? n.$old[prop] : n.$v[prop]),
+      leaf: (n, prop) => (n.$vstep === s() && prop in n.$old ? n.$old[prop] : n.$v[prop]),
+      cells: c => {
+        const out: Cell[] = []
+        if (c.$hs !== s()) {
+          for (let t = c.$head; t; t = t.next) out.push(t)
+          return out
+        }
+        for (let t = c.$oh; t; t = t.cs === s() ? t.on : t.next) out.push(t)
+        return out
+      },
+      live: t => (t.cs === s() ? t.ol : t.live),
+      prev: t => (t.cs === s() ? t.op : t.prev),
+      ord: t => (t.cs === s() ? t.oo : t.ord),
+      val: t => (t.cs === s() ? t.ov : t.v),
     }
   }
 
@@ -315,14 +286,17 @@ export class Core {
 
   // ---- channels --------------------------------------------------------------------------------------
 
-  chanOf(owner: { $chans: Map<string, Chan> | null }, name: string): Chan {
+  chanOf(owner: { $chans: Map<string, Chan> | null; $hasP: boolean }, name: string): Chan {
     const m = (owner.$chans ||= new Map())
     let ch = m.get(name)
-    if (!ch) m.set(name, (ch = new Chan()))
+    if (!ch) {
+      m.set(name, (ch = new Chan()))
+      if (name.charCodeAt(0) === 112 && /^p\d+$/.test(name)) owner.$hasP = true
+    }
     return ch
   }
 
-  track(owner: { $chans: Map<string, Chan> | null }, name: string): void {
+  track(owner: { $chans: Map<string, Chan> | null; $hasP: boolean }, name: string): void {
     const o = this.current
     if (!o) return
     const ch = this.chanOf(owner, name)
@@ -461,55 +435,200 @@ export class Core {
     if (p instanceof ModelNode) {
       this.putSlot(p, node.$pkey!, null)
     } else {
-      this.touchColl(p)
-      const i = p.$entries.findIndex(e => e.key === node.$pkey)
-      if (i >= 0) this.removeAt(p, i)
+      const cell = p.$idx.get(node.$pkey!)
+      if (cell) this.removeCell(p, cell)
     }
   }
 
-  // ---- collections -----------------------------------------------------------------------------------
+  // ---- collections: copy-on-write per cell and per header ------------------------------------------
 
-  touchColl(c: Coll): void {
-    if (c.$cstep === this.stepNo) return
-    c.$cstep = this.stepNo
-    c.$old = { entries: c.$entries.slice(), idx: new Map(c.$idx) }
+  /** Keeps the old header (head, tail, length) at the first write of the step. */
+  touchHead(c: Coll): void {
+    if (c.$hs === this.stepNo) return
+    c.$hs = this.stepNo
+    c.$oh = c.$head
+    c.$ot = c.$tail
+    c.$olen = c.$len
     this.collsTouched.push(c)
-    const { entries, idx } = c.$old
+    const h = c.$head
+    const t = c.$tail
+    const n = c.$len
     this.journal.push(() => {
-      c.$entries = entries
-      c.$idx = idx
-      c.$cstep = -1
+      c.$head = h
+      c.$tail = t
+      c.$len = n
+      c.$hs = -1
+      c.$pos = null
+      c.$cells = []
+      c.$gone.clear()
     })
-    c.$entries = c.$entries.slice()
-    c.$idx = new Map(c.$idx)
   }
 
-  /** Stamps the channels of a collection after a structural write. */
-  bumpColl(c: Coll, lo: number, hi: number, lenChanged: boolean, keys: string[] = [], vals = false): void {
+  /** Keeps the old state of a cell at the first write of the step. */
+  touchCell(c: Coll, cell: Cell): void {
+    this.touchHead(c)
+    if (cell.cs === this.stepNo) return
+    cell.cs = this.stepNo
+    cell.op = cell.prev
+    cell.on = cell.next
+    cell.ov = cell.v
+    cell.ol = cell.live
+    cell.oo = cell.ord
+    c.$cells.push(cell)
+    const { prev, next, v, live, ord } = cell
+    this.journal.push(() => {
+      cell.prev = prev
+      cell.next = next
+      cell.v = v
+      cell.live = live
+      cell.ord = ord
+      cell.cs = -1
+    })
+  }
+
+  private posArr(c: Coll): Cell[] {
+    if (!c.$pos) {
+      const a: Cell[] = new Array(c.$len)
+      let i = 0
+      for (let t = c.$head; t; t = t.next) {
+        t.i = i
+        a[i++] = t
+      }
+      c.$pos = a
+    }
+    return c.$pos
+  }
+
+  /** The cell at a position: no walk near the ends, lazy position index otherwise. */
+  cellAt(c: Coll, i: number): Cell | undefined {
+    if (!Number.isInteger(i) || i < 0 || i >= c.$len) return undefined
+    if (c.$pos) return c.$pos[i]
+    if (i < 8) {
+      let t = c.$head!
+      for (let k = 0; k < i; k++) t = t.next!
+      return t
+    }
+    if (c.$len - 1 - i < 8) {
+      let t = c.$tail!
+      for (let k = c.$len - 1; k > i; k--) t = t.prev!
+      return t
+    }
+    return this.posArr(c)[i]
+  }
+
+  posOf(c: Coll, cell: Cell): number {
+    this.posArr(c)
+    return cell.i
+  }
+
+  private unlinkCell(c: Coll, cell: Cell): void {
+    const p = cell.prev
+    const n = cell.next
+    if (p) {
+      this.touchCell(c, p)
+      p.next = n
+    } else c.$head = n
+    if (n) {
+      this.touchCell(c, n)
+      n.prev = p
+    } else c.$tail = p
+    if (c.$pos && !n) c.$pos.pop()
+    else c.$pos = null
+    c.$len--
+    cell.prev = null
+    cell.next = null
+  }
+
+  /** `cell` must have been touched. */
+  private linkAfter(c: Coll, cell: Cell, after: Cell | null): void {
+    const next = after ? after.next : c.$head
+    if (after) this.touchCell(c, after)
+    if (next) this.touchCell(c, next)
+    cell.prev = after
+    cell.next = next
+    if (after) after.next = cell
+    else c.$head = cell
+    if (next) next.prev = cell
+    else c.$tail = cell
+    cell.live = true
+    c.$len++
+    if (c.$pos && !next) {
+      cell.i = c.$pos.length
+      c.$pos.push(cell)
+    } else c.$pos = null
+    const lo = after ? after.ord : null
+    const hi = next ? next.ord : null
+    if (lo === null && hi === null) cell.ord = 0
+    else if (lo === null) cell.ord = hi! - 1
+    else if (hi === null) cell.ord = lo + 1
+    else {
+      cell.ord = (lo + hi) / 2
+      if (!(cell.ord > lo && cell.ord < hi)) this.relabel(c)
+    }
+  }
+
+  /** The gaps between order labels are used up: renumbers the whole chain (rare, O(size), journaled). */
+  private relabel(c: Coll): void {
+    let i = 0
+    for (let t = c.$head; t; t = t.next) {
+      this.touchCell(c, t)
+      t.ord = i++ * 1024
+    }
+  }
+
+  /** Adds an element after `after` (null = at the head). A key removed earlier in the step takes its cell back. */
+  insertCell(c: Coll, key: string, v: any, after: Cell | null): Cell {
+    this.touchHead(c)
+    let cell = c.$gone.get(key)
+    if (cell) c.$gone.delete(key)
+    else cell = new Cell(key, v)
+    this.touchCell(c, cell)
+    cell.v = v
+    c.$idx.set(key, cell)
+    this.journal.push(() => {
+      c.$idx.delete(key)
+    })
+    const lo = c.$hasP ? (after ? this.posOf(c, after) + 1 : 0) : 0
+    this.linkAfter(c, cell, after)
+    this.bumpColl(c, { keys: [key], len: true, lo, hi: Infinity })
+    return cell
+  }
+
+  removeCell(c: Coll, cell: Cell): Cell {
+    const lo = c.$hasP ? this.posOf(c, cell) : 0
+    this.touchCell(c, cell)
+    this.unlinkCell(c, cell)
+    cell.live = false
+    c.$idx.delete(cell.key)
+    c.$gone.set(cell.key, cell)
+    this.journal.push(() => {
+      c.$idx.set(cell.key, cell)
+    })
+    if (isModel(cell.v)) this.setLink(cell.v, null, null)
+    this.bumpColl(c, { keys: [cell.key], len: true, lo, hi: Infinity })
+    return cell
+  }
+
+  /** Moves a live cell after `after` (null = at the head). */
+  relink(c: Coll, cell: Cell, after: Cell | null): void {
+    this.touchCell(c, cell)
+    this.unlinkCell(c, cell)
+    this.linkAfter(c, cell, after)
+    this.bumpColl(c, { lo: 0, hi: Infinity })
+  }
+
+  /** Stamps the channels of a collection after a structural write (position channels p<i> for i in [lo, hi]). */
+  bumpColl(c: Coll, o: { keys?: string[]; len?: boolean; vals?: boolean; lo?: number; hi?: number }): void {
     this.bump(c, 'order')
-    if (lenChanged) this.bump(c, 'len')
-    if (vals) this.bump(c, 'vals')
+    if (o.len) this.bump(c, 'len')
+    if (o.vals) this.bump(c, 'vals')
     if (!c.$chans) return
     for (const name of c.$chans.keys()) {
-      if (name.charCodeAt(0) === 112 /* p */ && name.length > 1 && /^p\d+$/.test(name)) {
+      if (c.$hasP && name.charCodeAt(0) === 112 && /^p\d+$/.test(name)) {
         const i = Number(name.slice(1))
-        if (i >= lo && i <= hi) this.bump(c, name)
-      } else if (name.startsWith('k:') && keys.includes(name.slice(2))) this.bump(c, name)
+        if (o.lo !== undefined && i >= o.lo && i <= (o.hi ?? Infinity)) this.bump(c, name)
+      } else if (name.startsWith('k:') && o.keys && o.keys.includes(name.slice(2))) this.bump(c, name)
     }
-  }
-
-  removeAt(c: Coll, i: number): Entry {
-    const [e] = c.$entries.splice(i, 1)
-    c.$idx.delete(e.key)
-    if (isModel(e.v)) this.setLink(e.v, null, null)
-    this.bumpColl(c, i, Infinity, true, [e.key])
-    return e
-  }
-
-  insertAt(c: Coll, i: number, e: Entry): void {
-    c.$entries.splice(i, 0, e)
-    c.$idx.set(e.key, e)
-    this.bumpColl(c, i, Infinity, true, [e.key])
   }
 
   // ---- creation --------------------------------------------------------------------------------------
@@ -597,14 +716,22 @@ export class Core {
     return c
   }
 
+  /** Appends a cell to a collection that is being built (no copy-on-write: the collection is not shared yet). */
+  rawPush(c: Coll, key: string, v: any): void {
+    const cell = new Cell(key, v)
+    cell.live = true
+    cell.ord = c.$len
+    cell.prev = c.$tail
+    if (c.$tail) c.$tail.next = cell
+    else c.$head = cell
+    c.$tail = cell
+    c.$len++
+    c.$idx.set(key, cell)
+  }
+
   fillColl(c: Coll, given: any, bornStep: number): void {
-    const add = (key: string, v: any): void => {
-      const e = { key, v }
-      c.$entries.push(e)
-      c.$idx.set(key, e)
-    }
     const item = (x: any): any => {
-      if (isModel(c.$item) || c.$item.kind !== 'model') {
+      if (c.$item.kind !== 'model') {
         if (!primOk(c.$item, x)) throw new CrafterError('INVALID_VALUE', 'invalid collection item')
         return x
       }
@@ -617,18 +744,18 @@ export class Core {
         const v = item(x)
         const key = isModel(v) ? v.$id : this.newId()
         if (isModel(v)) v.$pkey = key
-        add(key, v)
+        this.rawPush(c, key, v)
       }
     } else if (c.$kind === 'map') {
       for (const k of Object.keys(given)) {
         const v = item(given[k])
         if (isModel(v)) v.$pkey = k
-        add(k, v)
+        this.rawPush(c, k, v)
       }
     } else {
       for (const x of given as any[]) {
         if (!primOk(c.$item, x)) throw new CrafterError('INVALID_VALUE', 'invalid set item')
-        if (!c.$idx.has(String(x))) add(String(x), x)
+        if (!c.$idx.has(String(x))) this.rawPush(c, String(x), x)
       }
     }
   }
@@ -643,57 +770,301 @@ export class Core {
     }
   }
 
-  /** Builds a model node from a wire form (ids kept). Outside any step. */
-  fromWire(t: RT, w: any): ModelNode {
+  /** Builds a model node from a wire form (ids kept). With `bornStep >= 0` the node is born in that step (strict). */
+  fromWire(t: RT, w: any, bornStep = -1): ModelNode {
     const Cls = this.classOf(t)
+    if (w === null || typeof w !== 'object' || typeof w.$id !== 'string') throw new CrafterError('BAD_PATCH', 'a model needs a string $id')
     const n: ModelNode = new Cls()
     n.$c = this
     n.$t = t
     n.$id = w.$id
+    n.$born = bornStep
+    if (bornStep >= 0) {
+      n.$linkStep = this.stepNo
+      this.linkTouched.push(n)
+      this.born.push(n)
+    }
     for (const prop of t.keys as string[]) {
       const r = resolve(t.props[prop])
-      const x = w[prop]
-      n.$v[prop] = this.slotFromWire(n, prop, r, x)
+      n.$v[prop] = this.slotFromWire(n, prop, r, w[prop], bornStep)
     }
     return n
   }
 
-  slotFromWire(owner: ModelNode, prop: string, r: RT, x: any): any {
+  slotFromWire(owner: ModelNode, prop: string, r: RT, x: any, bornStep: number): any {
+    const strict = bornStep >= 0
     switch (r.kind) {
       case 'model': {
-        const child = this.fromWire(r, x)
+        const child = this.fromWire(r, x, bornStep)
         child.$parent = owner
         child.$pkey = prop
         return child
       }
       case 'nullable':
-        return x === null ? null : this.slotFromWire(owner, prop, resolve(r.inner), x)
+        return x === null ? null : this.slotFromWire(owner, prop, resolve(r.inner), x, bornStep)
       case 'list': case 'map': case 'set': {
         const c = this.newColl(r, owner, prop)
-        const add = (key: string, v: any): void => {
-          const e = { key, v }
-          c.$entries.push(e)
-          c.$idx.set(key, e)
-        }
         const val = (key: string, y: any): any => {
-          if (c.$item.kind !== 'model') return y
-          const m = this.fromWire(c.$item, y)
+          if (c.$item.kind !== 'model') {
+            if (strict && !primOk(c.$item, y)) throw new CrafterError('BAD_PATCH', `invalid value at "${prop}"`)
+            return y
+          }
+          const m = this.fromWire(c.$item, y, bornStep)
           m.$parent = c
           m.$pkey = key
           return m
         }
-        if (r.kind === 'list') for (const e of x.$list) add(e.$id, val(e.$id, e.value))
-        else if (r.kind === 'map') for (const e of x.$map) add(e.$key, val(e.$key, e.value))
-        else for (const v of x.$set) add(String(v), v)
+        if (r.kind === 'list') {
+          for (const e of x.$list) {
+            const key = c.$item.kind === 'model' ? e.value?.$id : e.$id
+            if (typeof key !== 'string' || (c.$item.kind === 'model' && e.$id !== key)) throw new CrafterError('BAD_PATCH', 'bad list cell')
+            if (c.$idx.has(key)) throw new CrafterError('BAD_PATCH', 'duplicate list id')
+            this.rawPush(c, key, val(key, e.value))
+          }
+        } else if (r.kind === 'map') {
+          for (const e of x.$map) {
+            if (typeof e.$key !== 'string' || c.$idx.has(e.$key)) throw new CrafterError('BAD_PATCH', 'bad map key')
+            this.rawPush(c, e.$key, val(e.$key, e.value))
+          }
+        } else {
+          for (const v of x.$set) {
+            if (strict && !primOk(c.$item, v)) throw new CrafterError('BAD_PATCH', 'bad set value')
+            if (!c.$idx.has(String(v))) this.rawPush(c, String(v), v)
+          }
+        }
         return c
       }
       default:
+        if (strict && !(isPrimRT(r) && primOk(r, x))) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
         return x
     }
   }
 
-  applyBatch(_batch: Batch): void {
-    throw new CrafterError('BAD_PATCH', 'applyBatch is not written yet')
+  // ---- replica: applying a received batch ---------------------------------------------------------
+
+  applyBatch(batch: Batch): void {
+    if (this.waking) {
+      this.queue.push(() => this.applyBatch(batch))
+      return
+    }
+    if (!batch || typeof batch.id !== 'number' || !Array.isArray(batch.patches)) {
+      throw new CrafterError('BAD_PATCH', 'a batch is { id, origin, patches }')
+    }
+    if (batch.id !== this.batchId + 1) {
+      throw new CrafterError('BATCH_GAP', `expected batch ${this.batchId + 1}, received ${batch.id}`)
+    }
+    try {
+      this.rootStep(() => this.applyPatches(batch.patches), batch)
+    } catch (e) {
+      if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
+      throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  private idsOfNode(n: any, into: Set<string>): void {
+    if (n instanceof ModelNode) {
+      into.add(n.$id)
+      for (const prop of n.$t.keys as string[]) this.idsOfNode(n.$v[prop], into)
+    } else if (n instanceof Coll) {
+      for (let t = n.$head; t; t = t.next) this.idsOfNode(t.v, into)
+    }
+  }
+
+  private applyPatches(patches: Patch[]): void {
+    const bad = (m: string): never => {
+      throw new CrafterError('BAD_PATCH', m)
+    }
+    const limbo = new Map<string, { v: any }>()
+    const removedIds = new Set<string>()
+    const addedIds = new Set<string>()
+    const addedPaths: string[] = []
+    const carved: string[] = []
+
+    const parse = (path: unknown): string[] => {
+      if (typeof path !== 'string') return bad('a path must be a string')
+      if (path === '') return []
+      if (path[0] !== '/') return bad(`path must start with "/": ${path}`)
+      return path.slice(1).split('/').map(s => s.replace(/~1/g, '/').replace(/~0/g, '~'))
+    }
+    const split = (path: unknown): { segs: string[]; parentSegs: string[]; seg: string; limbo: boolean } => {
+      const segs = parse(path)
+      if (segs.length === 0) bad('the root cannot be patched')
+      if (segs[0] === '$limbo') {
+        if (segs.length !== 2) bad(`bad limbo path ${path}`)
+        return { segs, parentSegs: [], seg: segs[1], limbo: true }
+      }
+      return { segs, parentSegs: segs.slice(0, -1), seg: segs[segs.length - 1], limbo: false }
+    }
+    const hasField = (n: ModelNode, seg: string): boolean =>
+      seg[0] !== '$' && Object.prototype.hasOwnProperty.call(n.$t.props, seg)
+    const childOf = (p: Node, seg: string): any => {
+      if (p instanceof ModelNode) {
+        if (!hasField(p, seg)) bad(`no field "${seg}"`)
+        return p.$v[seg]
+      }
+      if (p.$kind === 'set') return bad(`cannot descend into a set with "${seg}"`)
+      const cell = p.$idx.get(seg)
+      if (!cell) return bad(`no element "${seg}"`)
+      return cell.v
+    }
+    const descend = (segs: string[]): Node => {
+      let cur: Node = this.root
+      for (const seg of segs) {
+        const n = childOf(cur, seg)
+        if (!(n instanceof ModelNode || n instanceof Coll)) return bad(`"${seg}" is not a node`)
+        cur = n
+      }
+      return cur
+    }
+    const modelRT = (n: ModelNode, seg: string): RT | null => {
+      if (!hasField(n, seg)) return bad(`no field "${seg}"`)
+      const r = resolve(n.$t.props[seg])
+      if (r.kind === 'model') return r
+      if (r.kind === 'nullable' && resolve(r.inner).kind === 'model') return resolve(r.inner)
+      return null
+    }
+    const covers = (root: string, path: string): boolean => path === root || path.startsWith(root + '/')
+    const underAdded = (path: string): boolean =>
+      addedPaths.some(a => covers(a, path) && !carved.some(c => c.startsWith(a + '/') && covers(c, path)))
+
+    const build = (parent: Node, seg: string, wire: any): any => {
+      if (parent instanceof ModelNode) {
+        const rr = modelRT(parent, seg)
+        if (!rr) return bad(`only a node can be added to field "${seg}"`)
+        return this.fromWire(rr, wire, this.stepNo)
+      }
+      if (parent.$item.kind === 'model') return this.fromWire(parent.$item, wire, this.stepNo)
+      if (!primOk(parent.$item, wire)) bad('invalid value')
+      return wire
+    }
+
+    const put = (parent: Node, seg: string, item: any, after: string | null | undefined): void => {
+      if (parent instanceof ModelNode) {
+        const rr = modelRT(parent, seg)
+        if (!rr) return bad(`only a node can be placed in field "${seg}"`)
+        if (parent.$v[seg] !== null) bad(`field "${seg}" is not empty`)
+        if (!(item instanceof ModelNode) || item.$t !== rr) bad('wrong node type for this field')
+        this.attach(item, parent, seg, parent)
+        this.putSlot(parent, seg, item)
+        return
+      }
+      if (parent.$idx.has(seg)) bad(`element "${seg}" already exists`)
+      if (after === undefined) bad('"after" is required when inserting into a collection')
+      let afterCell: Cell | null = null
+      if (after !== null) {
+        if (typeof after !== 'string') bad('bad "after"')
+        afterCell = parent.$idx.get(after as string) ?? null
+        if (!afterCell) bad(`"after" element "${after}" is not in the collection`)
+      }
+      if (parent.$item.kind === 'model') {
+        if (!(item instanceof ModelNode) || item.$t !== parent.$item) bad('wrong node type for this collection')
+        if (parent.$kind === 'list' && item.$id !== seg) bad(`id mismatch: path says "${seg}", node says "${item.$id}"`)
+        this.attach(item, parent, seg, parent.$owner)
+      } else {
+        if (!primOk(parent.$item, item)) bad('invalid value')
+        if (parent.$kind === 'set' && String(item) !== seg) bad('set value does not match its segment')
+      }
+      this.insertCell(parent, seg, item, afterCell)
+    }
+
+    const take = (parent: Node, seg: string): { v: any } => {
+      if (parent instanceof ModelNode) {
+        if (!hasField(parent, seg)) bad(`no field "${seg}"`)
+        const v = parent.$v[seg]
+        if (!(v instanceof ModelNode)) return bad(`cannot remove or move "${seg}" (a leaf uses replace)`)
+        this.setLink(v, null, null)
+        this.putSlot(parent, seg, null)
+        return { v }
+      }
+      const cell = parent.$idx.get(seg)
+      if (!cell) return bad(`no element "${seg}"`)
+      const v = cell.v
+      this.removeCell(parent, cell)
+      return { v }
+    }
+
+    const idsOfItem = (item: any): Set<string> => {
+      const ids = new Set<string>()
+      this.idsOfNode(item, ids)
+      return ids
+    }
+
+    for (const p of patches) {
+      const fromLimbo = p.op === 'move' && parse(p.from)[0] === '$limbo'
+      for (const touched of p.op === 'move' ? (fromLimbo ? [p.from] : [p.from, p.path]) : [p.path]) {
+        if (typeof touched === 'string' && underAdded(touched)) bad(`${p.op} at or under a node added by the same batch: ${touched}`)
+      }
+      switch (p.op) {
+        case 'add': {
+          const t = split(p.path)
+          if (t.limbo) bad('add into the limbo')
+          const parent = descend(t.parentSegs)
+          const item = build(parent, t.seg, p.value)
+          for (const id of idsOfItem(item)) {
+            if (removedIds.has(id)) bad(`id "${id}" is removed and added again in one batch (use a move)`)
+            addedIds.add(id)
+          }
+          put(parent, t.seg, item, p.after)
+          addedPaths.push(p.path)
+          break
+        }
+        case 'remove': {
+          const t = split(p.path)
+          if (t.limbo) bad('remove from the limbo')
+          const taken = take(descend(t.parentSegs), t.seg)
+          for (const id of idsOfItem(taken.v)) {
+            if (addedIds.has(id)) bad(`id "${id}" is added and removed in one batch`)
+            removedIds.add(id)
+          }
+          break
+        }
+        case 'move': {
+          const f = split(p.from)
+          const t = split(p.path)
+          let taken: { v: any }
+          if (f.limbo) {
+            const slot = limbo.get(f.seg)
+            if (!slot) return bad(`limbo slot ${f.seg} is empty`)
+            limbo.delete(f.seg)
+            taken = slot
+          } else taken = take(descend(f.parentSegs), f.seg)
+          if (t.limbo) {
+            if (limbo.has(t.seg)) bad(`limbo slot ${t.seg} is already used`)
+            limbo.set(t.seg, taken)
+          } else put(descend(t.parentSegs), t.seg, taken.v, p.after)
+          if (fromLimbo) carved.push(p.path)
+          break
+        }
+        case 'replace': {
+          const t = split(p.path)
+          if (t.limbo) bad('replace in the limbo')
+          const parent = descend(t.parentSegs)
+          if (parent instanceof ModelNode) {
+            if (!hasField(parent, t.seg)) bad(`no field "${t.seg}"`)
+            const r = resolve(parent.$t.props[t.seg])
+            const inner = r.kind === 'nullable' ? resolve(r.inner) : r
+            if (!isPrimRT(inner)) bad(`replace does not apply to "${t.seg}"`)
+            if (!(p.value === null && r.kind === 'nullable') && !primOk(inner, p.value)) bad('invalid value')
+            if (!Object.is(parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, p.value)
+          } else {
+            const cell = parent.$idx.get(t.seg)
+            if (!cell) bad(`no element "${t.seg}"`)
+            if (parent.$kind === 'set' || parent.$item.kind === 'model') bad('replace never applies to a node or a set value')
+            if (!primOk(parent.$item, p.value)) bad('invalid value')
+            if (!Object.is(cell!.v, p.value)) {
+              const i = parent.$hasP ? this.posOf(parent, cell!) : 0
+              this.touchCell(parent, cell!)
+              cell!.v = p.value
+              this.bumpColl(parent, { keys: [t.seg], vals: true, lo: i, hi: i })
+            }
+          }
+          break
+        }
+        default:
+          bad(`unknown op ${(p as any).op}`)
+      }
+    }
+    if (limbo.size > 0) bad(`limbo is not empty at the end of the batch: ${Array.from(limbo.keys()).join(', ')}`)
   }
 
   // ---- steps -----------------------------------------------------------------------------------------
@@ -728,24 +1099,34 @@ export class Core {
     this.changed = new Set()
   }
 
+  private clearColls(): void {
+    for (const c of this.collsTouched) {
+      c.$cells = []
+      c.$gone.clear()
+    }
+  }
+
   rollback(): void {
     for (let i = this.journal.length - 1; i >= 0; i--) this.journal[i]()
+    this.clearColls()
     for (const n of this.born) n.$live = false
     for (const a of this.pending) a.dispose()
     this.depth = 0
     this.doomed = false
     this.journal = []
     this.pending = []
+    this.collsTouched = []
   }
 
-  rootStep(fn: (root: any) => any, batchOverride?: { patches: Patch[]; inverse?: Patch[] }): any {
+  /** `received`: a batch applied on a replica; it produces no batch of its own and is passed on as is. */
+  rootStep(fn: (root: any) => any, received?: Batch): any {
     this.begin()
     let result: any
     let batch: Batch | null = null
     try {
       result = fn(this.root)
       if (this.doomed) throw new CrafterError('STEP_DOOMED', 'a nested step or a mutator failed: the root step is refused')
-      batch = this.prepare(batchOverride)
+      batch = this.prepare(received)
     } catch (e) {
       this.rollback()
       throw e
@@ -755,7 +1136,7 @@ export class Core {
   }
 
   /** Commit checks, emission, deaths. May throw: the caller rolls back. */
-  prepare(override?: { patches: Patch[]; inverse?: Patch[] }): Batch | null {
+  prepare(received?: Batch): Batch | null {
     for (const n of this.modelsTouched) {
       for (const prop of n.$touched) {
         const r = resolve(n.$t.props[prop])
@@ -765,8 +1146,8 @@ export class Core {
       }
     }
     this.computeChanged()
-    let batch: Batch | null = null
-    if (!override) {
+    let batch: Batch | null = received ?? null
+    if (!received) {
       const patches = this.emit(this.beforeView, this.afterView)
       if (patches.length > 0) {
         batch = { id: this.batchId + 1, origin: this.origin, patches }
@@ -788,7 +1169,7 @@ export class Core {
       if (v instanceof ModelNode) this.kill(v)
       else if (v instanceof Coll) {
         this.release(v)
-        for (const e of v.$entries) if (e.v instanceof ModelNode) this.kill(e.v)
+        for (let t = v.$head; t; t = t.next) if (t.v instanceof ModelNode) this.kill(t.v)
       }
     }
   }
@@ -806,6 +1187,7 @@ export class Core {
   seal(batch: Batch | null): void {
     const pending = this.pending
     const changed = this.changed
+    this.clearColls()
     this.depth = 0
     this.journal = []
     this.linkTouched = []
@@ -903,32 +1285,39 @@ export class Core {
     }
     for (const c of this.collsTouched) {
       if (!c.$chans) continue
-      const old = c.$old!
-      const oe = old.entries
-      const ne = c.$entries
-      const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
-        a === b || (a !== undefined && b !== undefined && a.key === b.key && Object.is(a.v, b.v))
-      const sameKey = (a: Entry | undefined, b: Entry | undefined): boolean =>
-        (a === undefined && b === undefined) || (a !== undefined && b !== undefined && a.key === b.key)
+      const isList = c.$kind === 'list'
+      let orderDiff = false
+      let valsDiff = false
+      for (const t of c.$cells) {
+        if (t.ol !== t.live) orderDiff = true
+        else if (t.ol) {
+          if (t.op !== t.prev || t.on !== t.next) orderDiff = true
+          if (!Object.is(t.ov, t.v)) {
+            valsDiff = true
+            if (isList) orderDiff = true
+          }
+        }
+      }
+      let oldArr: Cell[] | null = null
+      let newArr: Cell[] | null = null
       for (const [name, ch] of c.$chans) {
         let diff = false
-        if (name === 'len') diff = oe.length !== ne.length
-        else if (name === 'order') {
-          const cmp = c.$kind === 'list' ? same : sameKey
-          diff = oe.length !== ne.length || oe.some((e, i) => !cmp(e, ne[i]))
-        } else if (name === 'vals') {
-          diff = oe.some(e => {
-            const m = c.$idx.get(e.key)
-            return m !== undefined && !Object.is(m.v, e.v)
-          })
-        } else if (name.startsWith('k:')) {
+        if (name === 'len') diff = c.$olen !== c.$len
+        else if (name === 'order') diff = orderDiff
+        else if (name === 'vals') diff = valsDiff
+        else if (name.startsWith('k:')) {
           const k = name.slice(2)
-          const a = old.idx.get(k)
-          const b = c.$idx.get(k)
-          diff = !((a === undefined && b === undefined) || (a !== undefined && b !== undefined && Object.is(a.v, b.v)))
+          const t = c.$idx.get(k) ?? c.$gone.get(k)
+          if (t && t.cs === this.stepNo) {
+            diff = t.ol !== t.live || (t.ol && !Object.is(t.ov, t.v))
+          }
         } else if (/^p\d+$/.test(name)) {
+          oldArr ||= this.beforeView.cells(c)
+          newArr ||= this.afterView.cells(c)
           const i = Number(name.slice(1))
-          diff = !same(oe[i], ne[i])
+          const a = oldArr[i]
+          const b = newArr[i]
+          diff = !(a === b && (a === undefined || Object.is(this.beforeView.val(a), this.afterView.val(b))))
         }
         if (diff) changed.add(ch)
       }
@@ -968,7 +1357,7 @@ export class Core {
   }
 
   emit(D: View, A: View): Patch[] {
-    interface Item { depth: number; coll: number; idx: number; patch: () => Patch }
+    interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
     const detach: Item[] = []
     const attach: Item[] = []
     const values: Patch[] = []
@@ -980,37 +1369,30 @@ export class Core {
       if (id === undefined) collIds.set(c, (id = collIds.size + 1))
       return id
     }
-    const posCache = new Map<Coll, Map<string, number>>()
-    const indexIn = (c: Coll, key: string): number => {
-      let m = posCache.get(c)
-      if (!m) {
-        m = new Map()
-        A.entries(c).forEach((e, i) => m!.set(e.key, i))
-        posCache.set(c, m)
-      }
-      return m.get(key)!
+    const cellIn = (c: Coll, key: string): Cell | undefined => c.$idx.get(key) ?? c.$gone.get(key)
+    const ordIn = (c: Coll, key: string): number => {
+      const t = cellIn(c, key)
+      return t ? A.ord(t) : 0
     }
     const afterOf = (c: Coll, key: string): string | null => {
-      const i = indexIn(c, key)
-      return i > 0 ? A.entries(c)[i - 1].key : null
+      const t = cellIn(c, key)
+      const p = t ? A.prev(t) : null
+      return p ? p.key : null
     }
     const wire = (n: ModelNode): any => {
       const o: any = { $id: n.$id }
       for (const prop of n.$t.keys as string[]) {
-        const r = resolve(n.$t.props[prop])
         const v = A.leaf(n, prop)
         if (v instanceof Coll) {
-          const es = A.entries(v)
+          const cs = A.cells(v)
+          const waiting = (t: Cell): boolean => isModel(A.val(t)) && this.pub(D, A.val(t))
           if (v.$kind === 'list') {
-            o[prop] = { $list: es.filter(e => !(isModel(e.v) && this.pub(D, e.v))).map(e => ({ $id: e.key, value: isModel(e.v) ? wire(e.v) : e.v })) }
+            o[prop] = { $list: cs.filter(t => !waiting(t)).map(t => ({ $id: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
           } else if (v.$kind === 'map') {
-            o[prop] = { $map: es.filter(e => !(isModel(e.v) && this.pub(D, e.v))).map(e => ({ $key: e.key, value: isModel(e.v) ? wire(e.v) : e.v })) }
-          } else o[prop] = { $set: es.map(e => e.v) }
+            o[prop] = { $map: cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
+          } else o[prop] = { $set: cs.map(t => A.val(t)) }
         } else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
-        else {
-          void r
-          o[prop] = v
-        }
+        else o[prop] = v
       }
       return o
     }
@@ -1028,12 +1410,12 @@ export class Core {
       if (pd && (changed || !pa)) {
         if (pa) {
           const slot = limbo++
-          detach.push({ depth: this.depthOf(D, m), coll: 0, idx: 0, patch: () => ({ op: 'move', from: this.path(D, m), path: `/$limbo/${slot}` }) })
+          detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'move', from: this.path(D, m), path: `/$limbo/${slot}` }) })
           const lp = la.p
           attach.push({
             depth: this.depthOf(A, m),
             coll: collId(lp instanceof Coll ? lp : null),
-            idx: lp instanceof Coll ? indexIn(lp, m.$id === la.k ? la.k! : la.k!) : 0,
+            ord: lp instanceof Coll ? ordIn(lp, la.k!) : 0,
             patch: () => {
               const p: any = { op: 'move', from: `/$limbo/${slot}`, path: this.path(A, m) }
               if (lp instanceof Coll) p.after = afterOf(lp, la.k!)
@@ -1047,7 +1429,7 @@ export class Core {
             if (!this.pub(A, anc)) { gone = true; break }
             anc = D.link(anc).p
           }
-          if (!gone) detach.push({ depth: this.depthOf(D, m), coll: 0, idx: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
+          if (!gone) detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
         }
       } else if (pa && !pd) {
         const own = ownerOf(m)
@@ -1056,7 +1438,7 @@ export class Core {
           attach.push({
             depth: this.depthOf(A, m),
             coll: collId(lp instanceof Coll ? lp : null),
-            idx: lp instanceof Coll ? indexIn(lp, la.k!) : 0,
+            ord: lp instanceof Coll ? ordIn(lp, la.k!) : 0,
             patch: () => {
               const p: any = { op: 'add', path: this.path(A, m), value: wire(m) }
               if (lp instanceof Coll) p.after = afterOf(lp, la.k!)
@@ -1069,45 +1451,49 @@ export class Core {
 
     for (const c of this.collsTouched) {
       if (!this.pub(D, c) || !this.pub(A, c)) continue
-      const oe = D.entries(c)
-      const ne = A.entries(c)
-      const oldPos = new Map<string, number>()
-      oe.forEach((e, i) => oldPos.set(e.key, i))
-      const prim = !isModel(ne[0]?.v) && !isModel(oe[0]?.v)
+      const prim = c.$item.kind !== 'model'
       const base = this.path(D, c)
       const baseA = this.path(A, c)
       const dc = this.depthOf(D, c) + 1
       const ac = this.depthOf(A, c) + 1
-      if (prim) {
-        for (const e of oe) {
-          if (!ne.some(x => x.key === e.key) && !A.entries(c).some(x => x.key === e.key)) {
-            detach.push({ depth: dc, coll: 0, idx: 0, patch: () => ({ op: 'remove', path: `${base}/${esc(e.key)}` }) })
+      const stays: Cell[] = []
+      for (const t of c.$cells) {
+        const inD = D.live(t)
+        const inA = A.live(t)
+        if (prim && inD && !inA) {
+          detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'remove', path: `${base}/${esc(t.key)}` }) })
+        } else if (prim && !inD && inA) {
+          const value = A.val(t)
+          attach.push({
+            depth: ac,
+            coll: collId(c),
+            ord: A.ord(t),
+            patch: () => ({ op: 'add', path: `${baseA}/${esc(t.key)}`, value, after: afterOf(c, t.key) }),
+          })
+        } else if (inD && inA && (prim || D.val(t) === A.val(t))) {
+          stays.push(t)
+          if (prim && c.$kind !== 'set' && !Object.is(D.val(t), A.val(t))) {
+            values.push({ op: 'replace', path: `${baseA}/${esc(t.key)}`, value: A.val(t) })
           }
         }
       }
-      const stay: number[] = []
-      const stayNew: Entry[] = []
-      ne.forEach(e => {
-        const o = oe[oldPos.get(e.key) ?? -1]
-        const isStay = o !== undefined && (prim || o.v === e.v)
-        if (isStay) {
-          stay.push(oldPos.get(e.key)!)
-          stayNew.push(e)
-        } else if (prim) {
-          const value = e.v
-          attach.push({ depth: ac, coll: collId(c), idx: indexIn(c, e.key), patch: () => ({ op: 'add', path: `${baseA}/${esc(e.key)}`, value, after: afterOf(c, e.key) }) })
-        }
-      })
-      const keep = lis(stay)
-      stayNew.forEach((e, i) => {
-        const o = oe[stay[i]]
-        if (!keep.has(i)) {
+      if (stays.length > 1) {
+        const dRank = new Map<Cell, number>()
+        stays.slice().sort((x, y) => D.ord(x) - D.ord(y)).forEach((t, i) => dRank.set(t, i))
+        const byA = stays.slice().sort((x, y) => A.ord(x) - A.ord(y))
+        const keep = lis(byA.map(t => dRank.get(t)!))
+        byA.forEach((t, i) => {
+          if (keep.has(i)) return
           const slot = limbo++
-          detach.push({ depth: dc, coll: 0, idx: 0, patch: () => ({ op: 'move', from: `${base}/${esc(e.key)}`, path: `/$limbo/${slot}` }) })
-          attach.push({ depth: ac, coll: collId(c), idx: indexIn(c, e.key), patch: () => ({ op: 'move', from: `/$limbo/${slot}`, path: `${baseA}/${esc(e.key)}`, after: afterOf(c, e.key) }) })
-        }
-        if (prim && !Object.is(o.v, e.v) && c.$kind !== 'set') values.push({ op: 'replace', path: `${baseA}/${esc(e.key)}`, value: e.v })
-      })
+          detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'move', from: `${base}/${esc(t.key)}`, path: `/$limbo/${slot}` }) })
+          attach.push({
+            depth: ac,
+            coll: collId(c),
+            ord: A.ord(t),
+            patch: () => ({ op: 'move', from: `/$limbo/${slot}`, path: `${baseA}/${esc(t.key)}`, after: afterOf(c, t.key) }),
+          })
+        })
+      }
     }
 
     for (const n of this.modelsTouched) {
@@ -1123,7 +1509,7 @@ export class Core {
     }
 
     detach.sort((a, b) => b.depth - a.depth)
-    attach.sort((a, b) => a.depth - b.depth || a.coll - b.coll || a.idx - b.idx)
+    attach.sort((a, b) => a.depth - b.depth || a.coll - b.coll || a.ord - b.ord)
     return [...detach.map(i => i.patch()), ...attach.map(i => i.patch()), ...values]
   }
 
@@ -1136,11 +1522,14 @@ export class Core {
       return o
     }
     if (n instanceof Coll) {
-      if (n.$kind === 'list') return n.$entries.map(e => this.snapshot(e.v))
-      if (n.$kind === 'set') return n.$entries.map(e => e.v)
-      const o: any = {}
-      for (const e of n.$entries) o[e.key] = this.snapshot(e.v)
-      return o
+      if (n.$kind === 'map') {
+        const o: any = {}
+        for (let t = n.$head; t; t = t.next) o[t.key] = this.snapshot(t.v)
+        return o
+      }
+      const out: any[] = []
+      for (let t = n.$head; t; t = t.next) out.push(n.$kind === 'set' ? t.v : this.snapshot(t.v))
+      return out
     }
     return n
   }
@@ -1152,9 +1541,11 @@ export class Core {
       return o
     }
     if (n instanceof Coll) {
-      if (n.$kind === 'list') return { $list: n.$entries.map(e => ({ $id: e.key, value: this.wireOf(e.v) })) }
-      if (n.$kind === 'map') return { $map: n.$entries.map(e => ({ $key: e.key, value: this.wireOf(e.v) })) }
-      return { $set: n.$entries.map(e => e.v) }
+      const out: any[] = []
+      for (let t = n.$head; t; t = t.next) {
+        out.push(n.$kind === 'list' ? { $id: t.key, value: this.wireOf(t.v) } : n.$kind === 'map' ? { $key: t.key, value: this.wireOf(t.v) } : t.v)
+      }
+      return n.$kind === 'list' ? { $list: out } : n.$kind === 'map' ? { $map: out } : { $set: out }
     }
     return n
   }
@@ -1163,297 +1554,5 @@ export class Core {
 
   computed(fn: () => any): Computed {
     return new Computed(this, fn)
-  }
-}
-
-// ---------------------------------------------------------------------------------------------------
-// collection classes (public API)
-
-export class ListNode extends Coll {
-  private rd(): Core { this.$check(); return this.$c }
-  get length(): number {
-    const c = this.rd()
-    c.track(this, 'len')
-    return this.$entries.length
-  }
-  at(i: number): any {
-    const c = this.rd()
-    c.track(this, `p${i}`)
-    return this.$entries[i]?.v
-  }
-  indexOf(x: any): number {
-    const c = this.rd()
-    c.track(this, 'order')
-    return this.$entries.findIndex(e => Object.is(e.v, x))
-  }
-  toArray(): any[] {
-    const c = this.rd()
-    c.track(this, 'order')
-    return this.$entries.map(e => e.v)
-  }
-  [Symbol.iterator](): Iterator<any> {
-    return this.toArray()[Symbol.iterator]()
-  }
-
-  private wr(): Core {
-    const c = this.$c
-    c.assertStep()
-    this.$check()
-    c.touchColl(this)
-    return c
-  }
-  private prep(c: Core, x: any, sameListOk: boolean): Entry {
-    if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a list does not hold null or undefined')
-    if (this.$item.kind === 'model') {
-      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
-      if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
-      return { key: x.$id, v: x }
-    }
-    if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid list item')
-    return { key: c.newId(), v: x }
-  }
-  private place(c: Core, items: any[]): Entry[] {
-    const es = items.map(x => this.prep(c, x, false))
-    for (const e of es) {
-      if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
-    }
-    return es
-  }
-  private range(c: Core, i: number, max: number): void {
-    if (!Number.isInteger(i) || i < 0 || i > max) c.fail('INVALID_VALUE', `index ${i} is out of range`)
-  }
-  private put(c: Core, at: number, es: Entry[]): void {
-    es.forEach((e, k) => c.insertAt(this, at + k, e))
-  }
-
-  push(...items: any[]): number {
-    const c = this.wr()
-    const es = this.place(c, items)
-    this.put(c, this.$entries.length, es)
-    return this.$entries.length
-  }
-  unshift(...items: any[]): number {
-    const c = this.wr()
-    const es = this.place(c, items)
-    this.put(c, 0, es)
-    return this.$entries.length
-  }
-  insert(index: number, ...items: any[]): void {
-    const c = this.wr()
-    this.range(c, index, this.$entries.length)
-    const es = this.place(c, items)
-    this.put(c, Math.min(index, this.$entries.length), es)
-  }
-  pop(): any {
-    const c = this.wr()
-    return this.$entries.length ? c.removeAt(this, this.$entries.length - 1).v : undefined
-  }
-  shift(): any {
-    const c = this.wr()
-    return this.$entries.length ? c.removeAt(this, 0).v : undefined
-  }
-  splice(start: number, deleteCount?: number, ...items: any[]): any[] {
-    const c = this.wr()
-    const len = this.$entries.length
-    const s = start < 0 ? Math.max(len + start, 0) : Math.min(start, len)
-    const del = deleteCount === undefined ? len - s : Math.max(0, Math.min(deleteCount, len - s))
-    const es = items.map(x => this.prep(c, x, false))
-    const removed: any[] = []
-    for (let k = 0; k < del; k++) removed.push(c.removeAt(this, s).v)
-    for (const e of es) if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
-    const at = Math.min(s, this.$entries.length)
-    this.put(c, at, es)
-    return removed
-  }
-  set(index: number, item: any): void {
-    const c = this.wr()
-    this.range(c, index, this.$entries.length - 1)
-    if (this.$entries.length === 0) c.fail('INVALID_VALUE', 'index out of range')
-    const e = this.prep(c, item, true)
-    const cur = this.$entries[index]
-    if (!isModel(e.v)) {
-      if (Object.is(cur.v, e.v)) return
-      const next = { key: cur.key, v: e.v }
-      this.$entries[index] = next
-      this.$idx.set(cur.key, next)
-      c.bumpColl(this, index, index, false, [cur.key])
-      return
-    }
-    if (cur.v === e.v) return
-    let at = index
-    if (e.v.$parent === this) {
-      const j = this.$entries.findIndex(x => x.v === e.v)
-      c.removeAt(this, j)
-      if (j < index) at = index - 1
-    } else {
-      c.attach(e.v, this, e.key, this.$owner)
-    }
-    c.removeAt(this, at)
-    if (e.v.$parent === this && e.v.$pkey === e.key) {
-      // came from this very list: the link is re-set below
-    }
-    c.setLink(e.v, this, e.key)
-    c.insertAt(this, at, e)
-  }
-  move(from: number, to: number): void {
-    const c = this.wr()
-    this.range(c, from, this.$entries.length - 1)
-    this.range(c, to, this.$entries.length - 1)
-    if (from === to) return
-    const [e] = this.$entries.splice(from, 1)
-    this.$entries.splice(to, 0, e)
-    c.bumpColl(this, Math.min(from, to), Math.max(from, to), false, [])
-  }
-  swap(i: number, j: number): void {
-    const c = this.wr()
-    this.range(c, i, this.$entries.length - 1)
-    this.range(c, j, this.$entries.length - 1)
-    if (i === j) return
-    const t = this.$entries[i]
-    this.$entries[i] = this.$entries[j]
-    this.$entries[j] = t
-    c.bumpColl(this, Math.min(i, j), Math.max(i, j), false, [])
-  }
-  clear(): void {
-    const c = this.wr()
-    while (this.$entries.length) c.removeAt(this, this.$entries.length - 1)
-  }
-}
-
-export class MapNode extends Coll {
-  private rd(): Core { this.$check(); return this.$c }
-  get size(): number {
-    this.rd().track(this, 'len')
-    return this.$entries.length
-  }
-  get(k: string): any {
-    this.rd().track(this, `k:${k}`)
-    return this.$idx.get(k)?.v
-  }
-  has(k: string): boolean {
-    this.rd().track(this, `k:${k}`)
-    return this.$idx.has(k)
-  }
-  keys(): IterableIterator<string> {
-    this.rd().track(this, 'order')
-    return this.$entries.map(e => e.key)[Symbol.iterator]()
-  }
-  values(): IterableIterator<any> {
-    const c = this.rd()
-    c.track(this, 'order')
-    c.track(this, 'vals')
-    return this.$entries.map(e => e.v)[Symbol.iterator]()
-  }
-  entries(): IterableIterator<[string, any]> {
-    const c = this.rd()
-    c.track(this, 'order')
-    c.track(this, 'vals')
-    return this.$entries.map(e => [e.key, e.v] as [string, any])[Symbol.iterator]()
-  }
-  [Symbol.iterator](): IterableIterator<[string, any]> {
-    return this.entries()
-  }
-  forEach(fn: (v: any, k: string, m: any) => void): void {
-    for (const [k, v] of this.entries()) fn(v, k, this)
-  }
-  private wr(): Core {
-    const c = this.$c
-    c.assertStep()
-    this.$check()
-    c.touchColl(this)
-    return c
-  }
-  set(k: string, x: any): this {
-    const c = this.wr()
-    if (typeof k !== 'string') c.fail('INVALID_VALUE', 'map keys are strings')
-    if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a map does not hold null or undefined')
-    const cur = this.$idx.get(k)
-    if (this.$item.kind === 'model') {
-      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this map')
-      if (cur && cur.v === x) return this
-      c.attach(x, this, k, this.$owner)
-      const again = this.$idx.get(k)
-      const e = { key: k, v: x }
-      if (again) {
-        const i = this.$entries.indexOf(again)
-        c.setLink(again.v, null, null)
-        this.$entries[i] = e
-        this.$idx.set(k, e)
-        c.bumpColl(this, i, i, false, [k], true)
-      } else c.insertAt(this, this.$entries.length, e)
-      return this
-    }
-    if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid map value')
-    if (cur) {
-      if (Object.is(cur.v, x)) return this
-      const e = { key: k, v: x }
-      const i = this.$entries.indexOf(cur)
-      this.$entries[i] = e
-      this.$idx.set(k, e)
-      c.bumpColl(this, i, i, false, [k], true)
-    } else c.insertAt(this, this.$entries.length, { key: k, v: x })
-    return this
-  }
-  delete(k: string): boolean {
-    const c = this.wr()
-    const cur = this.$idx.get(k)
-    if (!cur) return false
-    c.removeAt(this, this.$entries.indexOf(cur))
-    return true
-  }
-  clear(): void {
-    const c = this.wr()
-    while (this.$entries.length) c.removeAt(this, this.$entries.length - 1)
-  }
-}
-
-export class SetNode extends Coll {
-  private rd(): Core { this.$check(); return this.$c }
-  get size(): number {
-    this.rd().track(this, 'len')
-    return this.$entries.length
-  }
-  has(v: any): boolean {
-    this.rd().track(this, `k:${String(v)}`)
-    return this.$idx.has(String(v))
-  }
-  values(): IterableIterator<any> {
-    this.rd().track(this, 'order')
-    return this.$entries.map(e => e.v)[Symbol.iterator]()
-  }
-  keys(): IterableIterator<any> {
-    return this.values()
-  }
-  [Symbol.iterator](): IterableIterator<any> {
-    return this.values()
-  }
-  forEach(fn: (v: any, k: any, s: any) => void): void {
-    for (const v of this.values()) fn(v, v, this)
-  }
-  add(v: any): this {
-    const c = this.$c
-    c.assertStep()
-    this.$check()
-    if (!primOk(this.$item, v)) c.fail('INVALID_VALUE', 'invalid set value')
-    c.touchColl(this)
-    if (!this.$idx.has(String(v))) c.insertAt(this, this.$entries.length, { key: String(v), v })
-    return this
-  }
-  delete(v: any): boolean {
-    const c = this.$c
-    c.assertStep()
-    this.$check()
-    c.touchColl(this)
-    const e = this.$idx.get(String(v))
-    if (!e) return false
-    c.removeAt(this, this.$entries.indexOf(e))
-    return true
-  }
-  clear(): void {
-    const c = this.$c
-    c.assertStep()
-    this.$check()
-    c.touchColl(this)
-    while (this.$entries.length) c.removeAt(this, this.$entries.length - 1)
   }
 }

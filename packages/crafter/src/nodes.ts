@@ -1,0 +1,403 @@
+/**
+ * Nodes: models, and the three collections (list, map, set) held as doubly linked cells.
+ * A collection keeps a header (head, tail, length), a local index key -> cell, and copy-on-write state per cell and
+ * per header (see Core.touchCell / touchHead): a write costs O(what it changes), not O(size).
+ */
+import type { Core, Obs } from './core'
+import { CrafterError, RT } from './schema'
+
+export class Chan {
+  observers: Set<Obs> | null = null
+  stamp = 0
+  bstep = -1
+}
+
+let uid = 0
+
+export class ModelNode {
+  $c!: Core
+  $t!: RT
+  $id!: string
+  $parent: Node | null = null
+  $pkey: string | null = null
+  $live = true
+  $root = false
+  $v: Record<string, any> = {}
+  $old: Record<string, any> = {}
+  $touched: string[] = []
+  $vstep = -1
+  $chans: Map<string, Chan> | null = null
+  $hasP = false
+  $linkStep = -1
+  $oldParent: Node | null = null
+  $oldPkey: string | null = null
+  $born = -1
+  readonly $uid = ++uid
+
+  $check(): void {
+    if (!this.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
+  }
+}
+
+/** One element of a collection. `cs` is the number of the step that already holds the old state (o*). */
+export class Cell {
+  prev: Cell | null = null
+  next: Cell | null = null
+  ord = 0
+  live = false
+  cs = -1
+  op: Cell | null = null
+  on: Cell | null = null
+  ov: any = undefined
+  ol = false
+  oo = 0
+  i = -1
+  constructor(readonly key: string, public v: any) {}
+}
+
+export abstract class Coll {
+  $c!: Core
+  $kind!: 'list' | 'map' | 'set'
+  $item!: RT
+  $owner!: ModelNode
+  $prop!: string
+  $head: Cell | null = null
+  $tail: Cell | null = null
+  $len = 0
+  $idx = new Map<string, Cell>()
+  /** Cells removed during the current step (a re-added key takes its cell back). */
+  $gone = new Map<string, Cell>()
+  /** Cells touched during the current step. */
+  $cells: Cell[] = []
+  $hs = -1
+  $oh: Cell | null = null
+  $ot: Cell | null = null
+  $olen = 0
+  /** Lazy position index; valid only while not null. */
+  $pos: Cell[] | null = null
+  $chans: Map<string, Chan> | null = null
+  $hasP = false
+  get $live(): boolean {
+    return this.$owner.$live
+  }
+  $check(): void {
+    if (!this.$owner.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
+  }
+}
+export type Node = ModelNode | Coll
+
+export const isModel = (x: any): x is ModelNode => x instanceof ModelNode
+export const isPrimRT = (r: RT): boolean => r.kind === 'str' || r.kind === 'num' || r.kind === 'bool'
+export const primOk = (r: RT, v: any): boolean =>
+  (r.kind === 'str' && typeof v === 'string') ||
+  (r.kind === 'num' && typeof v === 'number' && Number.isFinite(v)) ||
+  (r.kind === 'bool' && typeof v === 'boolean')
+
+interface Entry { key: string; v: any }
+
+// ---------------------------------------------------------------------------------------------------
+// list
+
+export class ListNode extends Coll {
+  private rd(): Core { this.$check(); return this.$c }
+  get length(): number {
+    this.rd().track(this, 'len')
+    return this.$len
+  }
+  at(i: number): any {
+    const c = this.rd()
+    c.track(this, `p${i}`)
+    return c.cellAt(this, i)?.v
+  }
+  indexOf(x: any): number {
+    const c = this.rd()
+    c.track(this, 'order')
+    if (isModel(x)) {
+      const cell = this.$idx.get(x.$id)
+      return cell && cell.v === x ? c.posOf(this, cell) : -1
+    }
+    let i = 0
+    for (let t = this.$head; t; t = t.next, i++) if (Object.is(t.v, x)) return i
+    return -1
+  }
+  toArray(): any[] {
+    this.rd().track(this, 'order')
+    const out: any[] = []
+    for (let t = this.$head; t; t = t.next) out.push(t.v)
+    return out
+  }
+  [Symbol.iterator](): Iterator<any> {
+    return this.toArray()[Symbol.iterator]()
+  }
+
+  private wr(): Core {
+    const c = this.$c
+    c.assertStep()
+    this.$check()
+    return c
+  }
+  private prep(c: Core, x: any, sameListOk: boolean): Entry {
+    if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a list does not hold null or undefined')
+    if (this.$item.kind === 'model') {
+      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
+      if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
+      return { key: x.$id, v: x }
+    }
+    if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid list item')
+    return { key: c.newId(), v: x }
+  }
+  private place(c: Core, items: any[]): Entry[] {
+    const es = items.map(x => this.prep(c, x, false))
+    for (const e of es) if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
+    return es
+  }
+  private range(c: Core, i: number, max: number): void {
+    if (!Number.isInteger(i) || i < 0 || i > max) c.fail('INVALID_VALUE', `index ${i} is out of range`)
+  }
+  private put(c: Core, after: Cell | null, es: Entry[]): void {
+    for (const e of es) after = c.insertCell(this, e.key, e.v, after)
+  }
+
+  push(...items: any[]): number {
+    const c = this.wr()
+    const es = this.place(c, items)
+    this.put(c, this.$tail, es)
+    return this.$len
+  }
+  unshift(...items: any[]): number {
+    const c = this.wr()
+    const es = this.place(c, items)
+    this.put(c, null, es)
+    return this.$len
+  }
+  insert(index: number, ...items: any[]): void {
+    const c = this.wr()
+    this.range(c, index, this.$len)
+    const es = this.place(c, items)
+    this.put(c, index === 0 ? null : c.cellAt(this, index - 1)!, es)
+  }
+  pop(): any {
+    const c = this.wr()
+    return this.$tail ? c.removeCell(this, this.$tail).v : undefined
+  }
+  shift(): any {
+    const c = this.wr()
+    return this.$head ? c.removeCell(this, this.$head).v : undefined
+  }
+  splice(start: number, deleteCount?: number, ...items: any[]): any[] {
+    const c = this.wr()
+    const len = this.$len
+    const s = start < 0 ? Math.max(len + start, 0) : Math.min(start, len)
+    const del = deleteCount === undefined ? len - s : Math.max(0, Math.min(deleteCount, len - s))
+    const es = items.map(x => this.prep(c, x, false))
+    let cell = s < len ? c.cellAt(this, s)! : null
+    const afterCell = cell ? cell.prev : this.$tail
+    const removed: any[] = []
+    for (let k = 0; k < del; k++) {
+      const nxt: Cell | null = cell!.next
+      removed.push(c.removeCell(this, cell!).v)
+      cell = nxt
+    }
+    for (const e of es) if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
+    this.put(c, afterCell, es)
+    return removed
+  }
+  set(index: number, item: any): void {
+    const c = this.wr()
+    this.range(c, index, this.$len - 1)
+    if (this.$len === 0) c.fail('INVALID_VALUE', 'index out of range')
+    const e = this.prep(c, item, true)
+    const cur = c.cellAt(this, index)!
+    if (!isModel(e.v)) {
+      if (Object.is(cur.v, e.v)) return
+      c.touchCell(this, cur)
+      cur.v = e.v
+      c.bumpColl(this, { keys: [cur.key], lo: index, hi: index })
+      return
+    }
+    if (cur.v === e.v) return
+    let after: Cell | null = cur.prev
+    if (e.v.$parent === this) {
+      const xc = this.$idx.get(e.key)!
+      if (after === xc) after = xc.prev
+      c.removeCell(this, xc)
+    } else {
+      c.attach(e.v, this, e.key, this.$owner)
+    }
+    c.removeCell(this, cur)
+    c.setLink(e.v, this, e.key)
+    c.insertCell(this, e.key, e.v, after)
+  }
+  move(from: number, to: number): void {
+    const c = this.wr()
+    this.range(c, from, this.$len - 1)
+    this.range(c, to, this.$len - 1)
+    if (from === to) return
+    const cell = c.cellAt(this, from)!
+    const target = c.cellAt(this, to)!
+    c.relink(this, cell, to > from ? target : target.prev)
+  }
+  swap(i: number, j: number): void {
+    const c = this.wr()
+    this.range(c, i, this.$len - 1)
+    this.range(c, j, this.$len - 1)
+    if (i === j) return
+    const a = c.cellAt(this, Math.min(i, j))!
+    const b = c.cellAt(this, Math.max(i, j))!
+    const aPrev = a.prev
+    if (a.next === b) {
+      c.relink(this, b, aPrev)
+    } else {
+      c.relink(this, a, b)
+      c.relink(this, b, aPrev)
+    }
+  }
+  clear(): void {
+    const c = this.wr()
+    while (this.$tail) c.removeCell(this, this.$tail)
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// map
+
+export class MapNode extends Coll {
+  private rd(): Core { this.$check(); return this.$c }
+  get size(): number {
+    this.rd().track(this, 'len')
+    return this.$len
+  }
+  get(k: string): any {
+    this.rd().track(this, `k:${k}`)
+    return this.$idx.get(k)?.v
+  }
+  has(k: string): boolean {
+    this.rd().track(this, `k:${k}`)
+    return this.$idx.has(k)
+  }
+  keys(): IterableIterator<string> {
+    this.rd().track(this, 'order')
+    const out: string[] = []
+    for (let t = this.$head; t; t = t.next) out.push(t.key)
+    return out[Symbol.iterator]()
+  }
+  values(): IterableIterator<any> {
+    const c = this.rd()
+    c.track(this, 'order')
+    c.track(this, 'vals')
+    const out: any[] = []
+    for (let t = this.$head; t; t = t.next) out.push(t.v)
+    return out[Symbol.iterator]()
+  }
+  entries(): IterableIterator<[string, any]> {
+    const c = this.rd()
+    c.track(this, 'order')
+    c.track(this, 'vals')
+    const out: Array<[string, any]> = []
+    for (let t = this.$head; t; t = t.next) out.push([t.key, t.v])
+    return out[Symbol.iterator]()
+  }
+  [Symbol.iterator](): IterableIterator<[string, any]> {
+    return this.entries()
+  }
+  forEach(fn: (v: any, k: string, m: any) => void): void {
+    for (const [k, v] of this.entries()) fn(v, k, this)
+  }
+  private wr(): Core {
+    const c = this.$c
+    c.assertStep()
+    this.$check()
+    return c
+  }
+  set(k: string, x: any): this {
+    const c = this.wr()
+    if (typeof k !== 'string') c.fail('INVALID_VALUE', 'map keys are strings')
+    if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a map does not hold null or undefined')
+    const cur = this.$idx.get(k)
+    if (this.$item.kind === 'model') {
+      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this map')
+      if (cur && cur.v === x) return this
+      c.attach(x, this, k, this.$owner)
+      const again = this.$idx.get(k)
+      if (again) {
+        c.setLink(again.v, null, null)
+        c.touchCell(this, again)
+        again.v = x
+        c.bumpColl(this, { keys: [k], vals: true })
+      } else c.insertCell(this, k, x, this.$tail)
+      return this
+    }
+    if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid map value')
+    if (cur) {
+      if (Object.is(cur.v, x)) return this
+      c.touchCell(this, cur)
+      cur.v = x
+      c.bumpColl(this, { keys: [k], vals: true })
+    } else c.insertCell(this, k, x, this.$tail)
+    return this
+  }
+  delete(k: string): boolean {
+    const c = this.wr()
+    const cur = this.$idx.get(k)
+    if (!cur) return false
+    c.removeCell(this, cur)
+    return true
+  }
+  clear(): void {
+    const c = this.wr()
+    while (this.$tail) c.removeCell(this, this.$tail)
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// set
+
+export class SetNode extends Coll {
+  private rd(): Core { this.$check(); return this.$c }
+  get size(): number {
+    this.rd().track(this, 'len')
+    return this.$len
+  }
+  has(v: any): boolean {
+    this.rd().track(this, `k:${String(v)}`)
+    return this.$idx.has(String(v))
+  }
+  values(): IterableIterator<any> {
+    this.rd().track(this, 'order')
+    const out: any[] = []
+    for (let t = this.$head; t; t = t.next) out.push(t.v)
+    return out[Symbol.iterator]()
+  }
+  keys(): IterableIterator<any> {
+    return this.values()
+  }
+  [Symbol.iterator](): IterableIterator<any> {
+    return this.values()
+  }
+  forEach(fn: (v: any, k: any, s: any) => void): void {
+    for (const v of this.values()) fn(v, v, this)
+  }
+  add(v: any): this {
+    const c = this.$c
+    c.assertStep()
+    this.$check()
+    if (!primOk(this.$item, v)) c.fail('INVALID_VALUE', 'invalid set value')
+    if (!this.$idx.has(String(v))) c.insertCell(this, String(v), v, this.$tail)
+    return this
+  }
+  delete(v: any): boolean {
+    const c = this.$c
+    c.assertStep()
+    this.$check()
+    const e = this.$idx.get(String(v))
+    if (!e) return false
+    c.removeCell(this, e)
+    return true
+  }
+  clear(): void {
+    const c = this.$c
+    c.assertStep()
+    this.$check()
+    while (this.$tail) c.removeCell(this, this.$tail)
+  }
+}
