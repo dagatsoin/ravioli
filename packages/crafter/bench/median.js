@@ -40,12 +40,14 @@ lines.push(`node ${first.node}, mobx ${first.mobx || "?"}, crafter loaded: ${fir
 lines.push("Target (Ravioli): crafter <= 1.2x mobx above 20 us, <= mobx + 2 us below, list reverse <= 1.5x.");
 if (stopped.length) lines.push(`\nSTOPPED in ${stopped.length} pass(es): ${stopped[0]}`);
 lines.push("");
-lines.push("| case | MobX | Crafter | Crafter / MobX | target | Crafter + batch subscriber | Sub / MobX |");
-lines.push("|---|---|---|---|---|---|---|");
-lines.push(`| creation | ${fmt(creation.mobx)} | ${fmt(creation.crafter)} | ${ratio(creation.crafter, creation.mobx)} | - | ${fmt(creation.crafterSub)} | ${ratio(creation.crafterSub, creation.mobx)} |`);
+// Wake counts (autorun re-runs over the timed steps) come from the first pass; they are deterministic.
+const wk = (k, lib) => { const w = first.wakes && first.wakes[k] ? first.wakes[k][lib] : undefined; return w === undefined ? "-" : String(w); };
+lines.push("| case | MobX | Crafter | Crafter / MobX | target | Crafter + batch subscriber | Sub / MobX | wakes MobX / Crafter / Sub |");
+lines.push("|---|---|---|---|---|---|---|---|");
+lines.push(`| creation | ${fmt(creation.mobx)} | ${fmt(creation.crafter)} | ${ratio(creation.crafter, creation.mobx)} | - | ${fmt(creation.crafterSub)} | ${ratio(creation.crafterSub, creation.mobx)} | - |`);
 for (const k of Object.keys(medians)) {
   const m = medians[k];
-  lines.push(`| ${k} | ${fmt(m.mobx)} | ${fmt(m.crafter)} | ${ratio(m.crafter, m.mobx)} | ${verdict(k, m.crafter, m.mobx)} | ${fmt(m.crafterSub)} | ${ratio(m.crafterSub, m.mobx)} |`);
+  lines.push(`| ${k} | ${fmt(m.mobx)} | ${fmt(m.crafter)} | ${ratio(m.crafter, m.mobx)} | ${verdict(k, m.crafter, m.mobx)} | ${fmt(m.crafterSub)} | ${ratio(m.crafterSub, m.mobx)} | ${wk(k, "mobx")} / ${wk(k, "crafter")} / ${wk(k, "crafterSub")} |`);
 }
 fs.writeFileSync(`${prefix}.md`, lines.join("\n") + "\n");
 fs.writeFileSync(`${prefix}.json`, JSON.stringify({ nodes: first.nodes, steps: first.steps, passes: runs.length, creation, cases: medians, stopped }, null, 2));
