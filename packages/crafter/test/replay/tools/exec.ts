@@ -131,17 +131,27 @@ function primValue(k: Prim, n: number): any {
   return k === 'str' ? STRINGS[n % STRINGS.length] : k === 'num' ? n % 5 : n % 2 === 0
 }
 
-function scanWire(wire: any, ids: string[], refs: string[]): void {
+/**
+ * Collects the node ids and the references of a wire form. A list cell `{ $id, value: { $id } }` of a model item
+ * has the id of its item (spec/API.md section 6): the cell is not a second node, so its id is not counted. A cell
+ * whose id differs from the id of its value is reported in `problems`.
+ */
+export function scanWire(wire: any, ids: string[], refs: string[], problems: string[] = []): void {
   if (Array.isArray(wire)) {
-    wire.forEach(x => scanWire(x, ids, refs))
+    wire.forEach(x => scanWire(x, ids, refs, problems))
   } else if (wire !== null && typeof wire === 'object') {
     const keys = Object.keys(wire)
     if (keys.length === 1 && keys[0] === '$ref') {
       refs.push(wire.$ref)
       return
     }
-    if (typeof wire.$id === 'string') ids.push(wire.$id)
-    for (const k of keys) if (k !== '$custom' && k !== 'etat') scanWire(wire[k], ids, refs)
+    const v = wire.value
+    const isModelCell = typeof wire.$id === 'string' && v !== null && typeof v === 'object' && typeof v.$id === 'string'
+    if (isModelCell && v.$id !== wire.$id) {
+      problems.push(`cell id ${wire.$id} differs from the id of its value ${v.$id}`)
+    }
+    if (typeof wire.$id === 'string' && !(isModelCell && v.$id === wire.$id)) ids.push(wire.$id)
+    for (const k of keys) if (k !== '$custom' && k !== 'etat') scanWire(wire[k], ids, refs, problems)
   }
 }
 
@@ -1071,7 +1081,9 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
 
     const ids: string[] = []
     const refs: string[] = []
-    scanWire(after.wire, ids, refs)
+    const wireProblems: string[] = []
+    scanWire(after.wire, ids, refs, wireProblems)
+    if (wireProblems.length > 0) return `${at}: ${wireProblems[0]}`
     if (new Set(ids).size !== ids.length) return `${at}: duplicate ids in the model`
     for (const r of refs) if (!ids.includes(r)) return `${at}: dangling reference ${r} in an accepted state`
 

@@ -277,7 +277,12 @@ export function snapshotToInput(schema: SchemaSpec, name: string, snap: any): an
       case 'str': case 'num': case 'bool': case 'frozen': case 'set': case 'custom': case 'ref':
         if (v !== null) out[f.name] = v
         break
-      case 'model': out[f.name] = snapshotToInput(schema, s.name, v); break
+      case 'model':
+        // A required model field vacated by a move reads null until the commit (spec/API.md section 4, choice 32):
+        // no valid copy can be built from it.
+        if (v === null) throw new Skip('a required field is vacated inside the step')
+        out[f.name] = snapshotToInput(schema, s.name, v)
+        break
       case 'nullModel': if (v !== null) out[f.name] = snapshotToInput(schema, s.name, v); break
       case 'list': out[f.name] = (v as any[]).map(x => item(s.item, x)); break
       case 'map': {

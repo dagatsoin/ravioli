@@ -6,6 +6,7 @@ import { genCase, genOp, genStep, Case, Op } from './ops'
 import { Rng } from './rng'
 import { buildSchema, genInput, genSchema, modelOf, Skip, snapshotToInput } from './schema'
 import { caseSize, shrinkCase } from './shrink'
+import { scanWire } from './exec'
 
 describe('Rng', () => {
   it('same seed, same sequence; different seeds differ', () => {
@@ -265,5 +266,57 @@ describe('shrinking', () => {
     const big = genCase(2024, 80)
     const fails = (c: Case): boolean => c.steps.some(s => s.ops.some(o => o.k === 'moveAcross'))
     expect(shrinkCase(big, fails)).toEqual(shrinkCase(big, fails))
+  })
+})
+
+describe('scanWire', () => {
+  const scan = (wire: any) => {
+    const ids: string[] = []
+    const refs: string[] = []
+    const problems: string[] = []
+    scanWire(wire, ids, refs, problems)
+    return { ids, refs, problems }
+  }
+
+  it('counts the id of a model list cell once: the cell has the id of its item', () => {
+    const wire = { $id: 'r', a: { $list: [{ $id: 'x', value: { $id: 'x', n: 1 } }, { $id: 'y', value: { $id: 'y', n: 2 } }] } }
+    const { ids, problems } = scan(wire)
+    expect(ids.sort()).toEqual(['r', 'x', 'y'])
+    expect(problems).toEqual([])
+  })
+
+  it('still sees the same model placed in two cells', () => {
+    const wire = { $id: 'r', a: { $list: [{ $id: 'x', value: { $id: 'x' } }, { $id: 'x', value: { $id: 'x' } }] } }
+    const { ids } = scan(wire)
+    expect(new Set(ids).size).not.toBe(ids.length)
+  })
+
+  it('reports a cell whose id differs from the id of its value', () => {
+    const { problems } = scan({ $id: 'r', a: { $list: [{ $id: 'x', value: { $id: 'z' } }] } })
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toContain('x')
+  })
+
+  it('collects references without counting them as nodes', () => {
+    const { ids, refs } = scan({ $id: 'r', p: { $ref: 'x' } })
+    expect(ids).toEqual(['r'])
+    expect(refs).toEqual(['x'])
+  })
+})
+
+describe('snapshotToInput on a vacated required field', () => {
+  const schema: any = {
+    models: [
+      { name: 'M0', role: 'plain', hasRequiredRef: false, fields: [{ name: 'f0', spec: { k: 'model', name: 'M1' } }] },
+      { name: 'M1', role: 'plain', hasRequiredRef: false, fields: [{ name: 'f0', spec: { k: 'num' } }] },
+    ],
+  }
+
+  it('builds an input from a full snapshot', () => {
+    expect(snapshotToInput(schema, 'M0', { f0: { f0: 3 } })).toEqual({ f0: { f0: 3 } })
+  })
+
+  it('throws Skip when a model field reads null (vacated inside the step)', () => {
+    expect(() => snapshotToInput(schema, 'M0', { f0: null })).toThrow(Skip)
   })
 })
