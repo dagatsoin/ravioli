@@ -1057,6 +1057,8 @@ export class Core {
     const strict = bornStep >= 0
     switch (r.kind) {
       case 'model': {
+        // a newborn's required field that will receive a waiting node is null in its `add` (checked at the end of the batch)
+        if (x === null && strict) return null
         const child = this.fromWire(r, x, bornStep)
         child.$parent = owner
         child.$pkey = prop
@@ -1474,6 +1476,16 @@ export class Core {
         const r = resolve(n.$t.props[prop])
         if (r.kind === 'model' && n.$v[prop] === null && this.pub(this.afterView, n)) {
           throw new CrafterError('REQUIRED_SLOT_VACATED', `required field "${prop}" was left empty`)
+        }
+      }
+    }
+    if (received) {
+      for (const n of this.born) {
+        if (!this.pub(this.afterView, n)) continue
+        for (const prop of n.$t.keys as string[]) {
+          if (n.$v[prop] === null && resolve(n.$t.props[prop]).kind === 'model') {
+            throw new CrafterError('BAD_PATCH', `required field "${prop}" is empty at the end of the batch`)
+          }
         }
       }
     }
