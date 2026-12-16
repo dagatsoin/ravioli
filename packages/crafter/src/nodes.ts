@@ -32,11 +32,22 @@ export class ModelNode {
   $oldParent: Node | null = null
   $oldPkey: string | null = null
   $born = -1
+  /** Inverse index: the reference slots that point at this node (kept in the notebook through the journal). */
+  $refs: Set<RefSlot> | null = null
+  /** The reference slots held by this node, one object per prop (created lazily). */
+  $rs: Map<string, RefSlot> | null = null
+  /** Number of the step in which the commit already scanned this node as dying. */
+  $dstep = -1
   readonly $uid = ++uid
 
   $check(): void {
     if (!this.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
   }
+}
+
+/** A reference field of a model node: an entry of the inverse index (target -> referring slots). */
+export class RefSlot {
+  constructor(readonly n: ModelNode, readonly prop: string) {}
 }
 
 /** One element of a collection. `cs` is the number of the step that already holds the old state (o*). */

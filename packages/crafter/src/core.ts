@@ -5,7 +5,7 @@
  * O(what changes), not O(size of the collection).
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
-import { Cell, Chan, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, Node, primOk, SetNode } from './nodes'
+import { Cell, Chan, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, Node, primOk, RefSlot, SetNode } from './nodes'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
 export type { Node }
@@ -175,6 +175,17 @@ class CRec {
   constructor(readonly obj: any, readonly state: any) {}
 }
 
+/** Slot content of a `reference` field: the id, and the target instance (null only while a received batch is applied). */
+class RRec {
+  constructor(readonly id: string, public target: ModelNode | null) {}
+}
+
+/** A reference accepts `null` when it is `nullify` (or wrapped in `nullable`). */
+function refNullable(r: RT): boolean {
+  r = resolve(r)
+  return r.kind === 'nullable' || r.options?.onDelete === 'nullify'
+}
+
 /** The type of a leaf field with `nullable` removed. */
 function leafType(r: RT): RT {
   r = resolve(r)
@@ -185,6 +196,7 @@ function leafType(r: RT): RT {
 function sameLeaf(r: RT, a: any, b: any): boolean {
   if (Object.is(a, b)) return true
   const l = leafType(r)
+  if (l.kind === 'reference') return a instanceof RRec && b instanceof RRec && a.id === b.id
   if (l.kind === 'custom') return a instanceof CRec && b instanceof CRec && JSON.stringify(a.state) === JSON.stringify(b.state)
   return l.kind === 'frozen' && l.options?.compare === 'content' && JSON.stringify(a) === JSON.stringify(b)
 }
@@ -192,6 +204,7 @@ function sameLeaf(r: RT, a: any, b: any): boolean {
 /** The wire form (and user snapshot) of a leaf value. */
 function leafWire(r: RT, v: any): any {
   const l = leafType(r)
+  if (l.kind === 'reference') return v === null ? null : { $ref: v.id }
   if (l.kind === 'opaque') return v === null ? null : { $opaque: l.name }
   if (l.kind === 'custom') return v === null ? null : { $custom: l.name, etat: v.state }
   return v
@@ -397,7 +410,104 @@ export class Core {
     n.$check()
     this.track(n, prop)
     const v = n.$v[prop]
-    return v instanceof CRec ? v.obj : v
+    return v instanceof CRec ? v.obj : v instanceof RRec ? v.target : v
+  }
+
+  // ---- references --------------------------------------------------------------------------------------
+
+  /** Index id -> live instance (identities only). Entries are added at creation and removed at death or rollback. */
+  ids = new Map<string, ModelNode>()
+  /** References received in the batch being applied, resolved once the whole batch is placed. */
+  unresolved: Array<{ n: ModelNode; prop: string; rec: RRec }> = []
+
+  refSlot(n: ModelNode, prop: string): RefSlot {
+    const m = (n.$rs ||= new Map())
+    let s = m.get(prop)
+    if (!s) m.set(prop, (s = new RefSlot(n, prop)))
+    return s
+  }
+
+  /** Records the slot in the inverse index of its target (journaled). */
+  linkRef(n: ModelNode, prop: string, t: ModelNode): void {
+    const s = this.refSlot(n, prop)
+    const set = (t.$refs ||= new Set())
+    if (set.has(s)) return
+    set.add(s)
+    if (this.depth > 0) this.journal.push(() => { t.$refs!.delete(s) })
+  }
+
+  unlinkRef(n: ModelNode, prop: string, t: ModelNode): void {
+    const s = this.refSlot(n, prop)
+    if (!t.$refs || !t.$refs.delete(s)) return
+    if (this.depth > 0) this.journal.push(() => { t.$refs!.add(s) })
+  }
+
+  /** Writes a reference field (target or null) as a write of the step: slot, inverse index, channel. */
+  setRef(n: ModelNode, prop: string, t: ModelNode | null): void {
+    const old = n.$v[prop]
+    if (old instanceof RRec && old.target) this.unlinkRef(n, prop, old.target)
+    let rec: RRec | null = null
+    if (t) {
+      rec = new RRec(t.$id, t)
+      this.linkRef(n, prop, t)
+    }
+    this.putSlot(n, prop, rec)
+  }
+
+  /** A reference received by id: the target is looked up once the batch is complete. */
+  setRefPending(n: ModelNode, prop: string, id: string): void {
+    const old = n.$v[prop]
+    if (old instanceof RRec && old.target) this.unlinkRef(n, prop, old.target)
+    const rec = new RRec(id, null)
+    this.unresolved.push({ n, prop, rec })
+    this.putSlot(n, prop, rec)
+  }
+
+  /** Resolves the received references. `published`: the target must be in the tree (end of a batch). */
+  resolveRefs(published: boolean): void {
+    const list = this.unresolved
+    this.unresolved = []
+    for (const { n, prop, rec } of list) {
+      if (n.$v[prop] !== rec) continue
+      if (published && !this.pub(this.afterView, n)) continue
+      const t = this.ids.get(rec.id)
+      const want = leafType(n.$t.props[prop]).target
+      if (!t || t.$t !== resolve(want)) throw new CrafterError('BAD_PATCH', `reference "${rec.id}" has no target`)
+      if (published && !this.pub(this.afterView, t)) throw new CrafterError('BAD_PATCH', `reference "${rec.id}" has no published target`)
+      rec.target = t
+      this.linkRef(n, prop, t)
+    }
+  }
+
+  /**
+   * Commit judgement of the references, on the net result: every node that is not published after the step (and its
+   * subtree) is dying; a published referrer of a dying target is refused, or set to null (`nullify`, a write of the step).
+   */
+  judgeRefs(received: boolean): void {
+    for (const m of this.linkTouched) {
+      if (m.$live && !this.pub(this.afterView, m)) this.scanDying(m, received)
+    }
+  }
+
+  private scanDying(n: ModelNode, received: boolean): void {
+    if (n.$dstep === this.stepNo) return
+    n.$dstep = this.stepNo
+    if (n.$refs && n.$refs.size > 0) {
+      for (const s of Array.from(n.$refs)) {
+        if (!this.pub(this.afterView, s.n)) continue
+        if (received || leafType(s.n.$t.props[s.prop]).options?.onDelete !== 'nullify') {
+          throw new CrafterError('DANGLING_REFERENCE', `"${s.prop}" points at a node that is removed`)
+        }
+        this.setRef(s.n, s.prop, null)
+      }
+    }
+    for (const prop of n.$t.keys as string[]) {
+      const v = n.$v[prop]
+      if (v instanceof ModelNode) this.scanDying(v, received)
+      else if (v instanceof Coll && v.$item.kind === 'model') {
+        for (let t = v.$head; t; t = t.next) this.scanDying(t.v, received)
+      }
+    }
   }
 
   // ---- custom objects ------------------------------------------------------------------------------
@@ -490,6 +600,20 @@ export class Core {
     // leaf
     const leafRT = leafType(r)
     if (value === undefined) this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
+    if (leafRT.kind === 'reference') {
+      if (value === null) {
+        if (!refNullable(r)) this.fail('INVALID_VALUE', `"${prop}" does not accept null`)
+        if (n.$v[prop] !== null) this.setRef(n, prop, null)
+        return
+      }
+      if (!isModel(value) || value.$t !== resolve(leafRT.target)) this.fail('INVALID_VALUE', `"${prop}" expects an instance of its target type`)
+      value.$check()
+      if (value.$c !== this) this.fail('INVALID_VALUE', 'the target belongs to another container')
+      const cur = n.$v[prop]
+      if (cur instanceof RRec && cur.target === value) return
+      this.setRef(n, prop, value)
+      return
+    }
     if (value === null && (kind === 'nullable' || leafRT.kind === 'opaque')) {
       if (n.$v[prop] !== null) this.putSlot(n, prop, null)
       return
@@ -770,6 +894,7 @@ export class Core {
     n.$c = this
     n.$t = t
     n.$id = this.newId()
+    this.ids.set(n.$id, n)
     n.$born = bornStep
     if (bornStep >= 0) {
       n.$linkStep = this.stepNo
@@ -814,6 +939,19 @@ export class Core {
       }
       case 'opaque':
         return r.create()
+      case 'reference': {
+        if (!has || given === null) {
+          if (refNullable(r)) return null
+          throw new CrafterError('SCHEMA_ERROR', `missing reference "${prop}" in the input`)
+        }
+        if (typeof given !== 'object' || typeof given.$ref !== 'string') {
+          throw new CrafterError('INVALID_VALUE', `"${prop}" expects { $ref: id }`)
+        }
+        const t = this.ids.get(given.$ref)
+        if (!t || t.$t !== resolve(r.target)) throw new CrafterError('INVALID_VALUE', `"${prop}": no instance of the target type has id "${given.$ref}"`)
+        this.linkRef(owner, prop, t)
+        return new RRec(t.$id, t)
+      }
       case 'custom':
         if (!has || given === null || typeof given !== 'object' || given.$custom !== r.name) {
           throw new CrafterError('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", etat } in the input`)
@@ -900,6 +1038,8 @@ export class Core {
     n.$c = this
     n.$t = t
     n.$id = w.$id
+    if (this.ids.has(w.$id)) throw new CrafterError('BAD_PATCH', `id "${w.$id}" already exists`)
+    this.ids.set(w.$id, n)
     n.$born = bornStep
     if (bornStep >= 0) {
       n.$linkStep = this.stepNo
@@ -961,6 +1101,16 @@ export class Core {
         return deepFreeze(x)
       case 'opaque':
         return x === null || x === undefined ? null : r.create()
+      case 'reference': {
+        if (x === null) {
+          if (refNullable(r)) return null
+          throw new CrafterError('BAD_PATCH', `"${prop}" does not accept null`)
+        }
+        if (typeof x !== 'object' || typeof x.$ref !== 'string') throw new CrafterError('BAD_PATCH', `"${prop}" needs a $ref`)
+        const rec = new RRec(x.$ref, null)
+        this.unresolved.push({ n: owner, prop, rec })
+        return rec
+      }
       case 'custom':
         if (x === null || typeof x !== 'object' || x.$custom !== r.name) throw new CrafterError('BAD_PATCH', `"${prop}" needs a $custom state`)
         return this.makeCustom(owner, prop, r, x.etat)
@@ -1173,7 +1323,16 @@ export class Core {
             if (!hasField(parent, t.seg)) bad(`no field "${t.seg}"`)
             const r = resolve(parent.$t.props[t.seg])
             const inner = leafType(r)
-            if (inner.kind === 'opaque') {
+            if (inner.kind === 'reference') {
+              const cur = parent.$v[t.seg]
+              if (p.value === null) {
+                if (!refNullable(r)) bad('null is not valid here')
+                if (cur !== null) this.setRef(parent, t.seg, null)
+              } else {
+                if (typeof p.value !== 'object' || typeof p.value.$ref !== 'string') bad('invalid reference')
+                if (!(cur instanceof RRec && cur.id === p.value.$ref)) this.setRefPending(parent, t.seg, p.value.$ref)
+              }
+            } else if (inner.kind === 'opaque') {
               // a marker makes the replica build its own value
               const next = p.value === null ? null : inner.create()
               if (p.value !== null && !(typeof p.value === 'object' && p.value.$opaque === inner.name)) bad('invalid opaque marker')
@@ -1219,6 +1378,7 @@ export class Core {
       }
     }
     if (limbo.size > 0) bad(`limbo is not empty at the end of the batch: ${Array.from(limbo.keys()).join(', ')}`)
+    this.resolveRefs(true)
   }
 
   // ---- steps -----------------------------------------------------------------------------------------
@@ -1250,6 +1410,7 @@ export class Core {
     this.modelsTouched = []
     this.born = []
     this.pending = []
+    this.unresolved = []
     this.changed = new Set()
   }
 
@@ -1276,7 +1437,11 @@ export class Core {
       }
     }
     this.clearColls()
-    for (const n of this.born) n.$live = false
+    for (const n of this.born) {
+      n.$live = false
+      if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
+    }
+    this.unresolved = []
     for (const a of this.pending) a.dispose()
     this.depth = 0
     this.doomed = false
@@ -1312,6 +1477,7 @@ export class Core {
         }
       }
     }
+    this.judgeRefs(!!received)
     this.computeChanged()
     let batch: Batch | null = received ?? null
     if (!received) {
@@ -1330,10 +1496,13 @@ export class Core {
   kill(n: ModelNode): void {
     if (!n.$live) return
     n.$live = false
+    if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
     this.release(n)
     for (const prop of n.$t.keys as string[]) {
       const v = n.$v[prop]
-      if (v instanceof ModelNode) this.kill(v)
+      if (v instanceof RRec) {
+        if (v.target) this.unlinkRef(n, prop, v.target)
+      } else if (v instanceof ModelNode) this.kill(v)
       else if (v instanceof Coll) {
         this.release(v)
         for (let t = v.$head; t; t = t.next) if (t.v instanceof ModelNode) this.kill(t.v)

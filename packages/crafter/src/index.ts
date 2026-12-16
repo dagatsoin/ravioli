@@ -41,6 +41,7 @@ class ContainerImpl {
     validate(t, new Set())
     if (options.hydration) {
       core.root = core.fromWire(t, options.hydration.state)
+      core.resolveRefs(false)
       core.batchId = options.hydration.batch
     } else {
       core.root = core.fromInput(t, options.input ?? {}, -1)
@@ -81,6 +82,9 @@ function validate(t: RT, seen: Set<RT>): void {
       break
     case 'nullable':
       validate(t.inner, seen)
+      break
+    case 'reference':
+      if (resolve(t.target).kind !== 'model') throw new CrafterError('SCHEMA_ERROR', 'a reference targets a model')
       break
     case 'list': case 'map': {
       const item = resolve(t.item)
