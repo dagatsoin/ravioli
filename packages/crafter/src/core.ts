@@ -63,15 +63,9 @@ export class Computed implements Obs {
   private recompute(): void {
     const c = this.c
     if (c.depth > 0 && this.cstep !== c.stepNo) {
-      const snap = { has: this.has, value: this.value, clock: this.clock, sources: new Map(this.sources), cstep: this.cstep }
+      // first recomputation of the step: the old state is kept once (restored by Core.rollback)
+      c.compLog.push({ comp: this, has: this.has, value: this.value, clock: this.clock, sources: new Map(this.sources), cstep: this.cstep })
       this.cstep = c.stepNo
-      c.journal.push(() => {
-        this.has = snap.has
-        this.value = snap.value
-        this.clock = snap.clock
-        this.cstep = snap.cstep
-        this.setSources(snap.sources)
-      })
     }
     for (const src of this.sources.keys()) this.unlink(src)
     this.sources = new Map()
@@ -94,6 +88,14 @@ export class Computed implements Obs {
   private unlink(src: Chan | Computed): void {
     if (src instanceof Chan) src.observers?.delete(this)
     else src.dependents.delete(this)
+  }
+  /** Rollback: gives back the sources and the value kept at the first recomputation of the step. */
+  restore(s: { has: boolean; value: any; clock: number; sources: Map<Chan | Computed, any>; cstep: number }): void {
+    this.has = s.has
+    this.value = s.value
+    this.clock = s.clock
+    this.cstep = s.cstep
+    this.setSources(s.sources)
   }
   private setSources(next: Map<Chan | Computed, any>): void {
     for (const s of this.sources.keys()) this.unlink(s)
@@ -272,9 +274,16 @@ export class Core {
   doomed = false
   waking = false
   draining = false
-  applying = false
   current: Obs | null = null
-  journal: Array<() => void> = []
+  /**
+   * The notebook of the step: each slot keeps its own old state at its first write (`$old`, `o*` fields of the cells,
+   * collection header, `$oldParent`, `Chan.ostamp`); these arrays list what was touched, so a rollback costs
+   * O(slots touched). All are emptied at commit and after a rollback.
+   */
+  chansTouched: Chan[] = []
+  /** Flat log of the inverse-index changes: (target, slot, added) triples. */
+  refLog: any[] = []
+  compLog: Array<{ comp: Computed; has: boolean; value: any; clock: number; sources: Map<Chan | Computed, any>; cstep: number }> = []
   linkTouched: ModelNode[] = []
   collsTouched: Coll[] = []
   modelsTouched: ModelNode[] = []
@@ -282,7 +291,6 @@ export class Core {
   pending: Autorun[] = []
   queue: Array<() => void> = []
   subscribers: Array<(b: Batch) => void> = []
-  autoruns = new Set<Autorun>()
   autorunSeq = 0
   changed = new Set<Chan>()
   Classes = new Map<RT, any>()
@@ -372,12 +380,9 @@ export class Core {
   }
   bumpChan(ch: Chan): void {
     if (ch.bstep !== this.stepNo) {
-      const old = ch.stamp
+      ch.ostamp = ch.stamp
       ch.bstep = this.stepNo
-      this.journal.push(() => {
-        ch.stamp = old
-        ch.bstep = -1
-      })
+      this.chansTouched.push(ch)
     }
     ch.stamp = ++this.clock
   }
@@ -390,16 +395,7 @@ export class Core {
       n.$oldPkey = n.$pkey
       n.$linkStep = this.stepNo
       this.linkTouched.push(n)
-      this.journal.push(() => {
-        n.$linkStep = -1
-      })
     }
-    const p = n.$parent
-    const k = n.$pkey
-    this.journal.push(() => {
-      n.$parent = p
-      n.$pkey = k
-    })
     n.$parent = parent
     n.$pkey = key
   }
@@ -433,13 +429,13 @@ export class Core {
     const set = (t.$refs ||= new Set())
     if (set.has(s)) return
     set.add(s)
-    if (this.depth > 0) this.journal.push(() => { t.$refs!.delete(s) })
+    if (this.depth > 0) this.refLog.push(t, s, true)
   }
 
   unlinkRef(n: ModelNode, prop: string, t: ModelNode): void {
     const s = this.refSlot(n, prop)
     if (!t.$refs || !t.$refs.delete(s)) return
-    if (this.depth > 0) this.journal.push(() => { t.$refs!.add(s) })
+    if (this.depth > 0) this.refLog.push(t, s, false)
   }
 
   /** Writes a reference field (target or null) as a write of the step: slot, inverse index, channel. */
@@ -549,25 +545,18 @@ export class Core {
     else this.rootStep(write)
   }
 
-  /** Writes a slot value (journal, stamp). */
+  /** Writes a slot value (old value kept at the first write of the step, stamp). */
   putSlot(n: ModelNode, prop: string, value: any): void {
     if (n.$vstep !== this.stepNo) {
       n.$vstep = this.stepNo
       n.$old = {}
       n.$touched = []
       this.modelsTouched.push(n)
-      this.journal.push(() => {
-        n.$vstep = -1
-      })
     }
     if (!(prop in n.$old)) {
       n.$old[prop] = n.$v[prop]
       n.$touched.push(prop)
     }
-    const prev = n.$v[prop]
-    this.journal.push(() => {
-      n.$v[prop] = prev
-    })
     n.$v[prop] = value
     this.bump(n, prop)
   }
@@ -682,18 +671,6 @@ export class Core {
     c.$ot = c.$tail
     c.$olen = c.$len
     this.collsTouched.push(c)
-    const h = c.$head
-    const t = c.$tail
-    const n = c.$len
-    this.journal.push(() => {
-      c.$head = h
-      c.$tail = t
-      c.$len = n
-      c.$hs = -1
-      c.$pos = null
-      c.$cells = []
-      c.$gone.clear()
-    })
   }
 
   /** Keeps the old state of a cell at the first write of the step. */
@@ -707,15 +684,6 @@ export class Core {
     cell.ol = cell.live
     cell.oo = cell.ord
     c.$cells.push(cell)
-    const { prev, next, v, live, ord } = cell
-    this.journal.push(() => {
-      cell.prev = prev
-      cell.next = next
-      cell.v = v
-      cell.live = live
-      cell.ord = ord
-      cell.cs = -1
-    })
   }
 
   private posArr(c: Coll): Cell[] {
@@ -817,9 +785,6 @@ export class Core {
     this.touchCell(c, cell)
     cell.v = v
     c.$idx.set(key, cell)
-    this.journal.push(() => {
-      c.$idx.delete(key)
-    })
     const lo = c.$hasP ? (after ? this.posOf(c, after) + 1 : 0) : 0
     this.linkAfter(c, cell, after)
     this.bumpColl(c, { keys: [key], len: true, lo, hi: Infinity })
@@ -833,9 +798,6 @@ export class Core {
     cell.live = false
     c.$idx.delete(cell.key)
     c.$gone.set(cell.key, cell)
-    this.journal.push(() => {
-      c.$idx.set(cell.key, cell)
-    })
     if (isModel(cell.v)) this.setLink(cell.v, null, null)
     this.bumpColl(c, { keys: [cell.key], len: true, lo, hi: Infinity })
     return cell
@@ -1386,7 +1348,7 @@ export class Core {
   // ---- steps -----------------------------------------------------------------------------------------
 
   step(fn: (root: any) => any): any {
-    if (this.replica && !this.applying) throw new CrafterError('REPLICA_READ_ONLY', 'a replica is read-only')
+    if (this.replica) throw new CrafterError('REPLICA_READ_ONLY', 'a replica is read-only')
     if (this.waking) {
       this.queue.push(() => this.rootStep(fn))
       return undefined
@@ -1406,25 +1368,63 @@ export class Core {
     this.stepNo++
     this.depth = 1
     this.doomed = false
-    this.journal = []
-    this.linkTouched = []
-    this.collsTouched = []
-    this.modelsTouched = []
-    this.born = []
     this.pending = []
     this.unresolved = []
-    this.changed = new Set()
   }
 
-  private clearColls(): void {
+  /** Empties the lists of what the step touched (commit and rollback), so nothing is retained until the next step. */
+  private clearTouched(): void {
     for (const c of this.collsTouched) {
       c.$cells = []
       c.$gone.clear()
     }
+    this.linkTouched.length = 0
+    this.collsTouched.length = 0
+    this.modelsTouched.length = 0
+    this.born.length = 0
+    this.chansTouched.length = 0
+    this.refLog.length = 0
+    this.compLog.length = 0
   }
 
+  /** Gives every slot its old state, from what it kept at its first write: O(slots touched). */
   rollback(): void {
-    for (let i = this.journal.length - 1; i >= 0; i--) this.journal[i]()
+    const refLog = this.refLog
+    for (let i = refLog.length - 3; i >= 0; i -= 3) {
+      if (refLog[i + 2]) refLog[i].$refs.delete(refLog[i + 1])
+      else refLog[i].$refs.add(refLog[i + 1])
+    }
+    for (let i = this.compLog.length - 1; i >= 0; i--) this.compLog[i].comp.restore(this.compLog[i])
+    for (const ch of this.chansTouched) {
+      ch.stamp = ch.ostamp
+      ch.bstep = -1
+    }
+    for (const n of this.linkTouched) {
+      n.$parent = n.$oldParent
+      n.$pkey = n.$oldPkey
+      n.$linkStep = -1
+    }
+    for (const n of this.modelsTouched) {
+      for (const prop of n.$touched) n.$v[prop] = n.$old[prop]
+      n.$vstep = -1
+    }
+    for (const c of this.collsTouched) {
+      c.$head = c.$oh
+      c.$tail = c.$ot
+      c.$len = c.$olen
+      c.$hs = -1
+      c.$pos = null
+      for (const t of c.$cells) {
+        t.prev = t.op
+        t.next = t.on
+        t.v = t.ov
+        t.live = t.ol
+        t.ord = t.oo
+        t.cs = -1
+        if (t.ol) c.$idx.set(t.key, t)
+        else if (c.$idx.get(t.key) === t) c.$idx.delete(t.key)
+      }
+    }
     // a refused step gives the previous custom objects back and hydrates them with the state they had before
     for (const n of this.modelsTouched) {
       for (const prop of n.$touched) {
@@ -1438,18 +1438,17 @@ export class Core {
         }
       }
     }
-    this.clearColls()
     for (const n of this.born) {
       n.$live = false
       if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
     }
+    this.clearTouched()
+    this.changed.clear()
     this.unresolved = []
     for (const a of this.pending) a.dispose()
     this.depth = 0
     this.doomed = false
-    this.journal = []
     this.pending = []
-    this.collsTouched = []
   }
 
   /** `received`: a batch applied on a replica; it produces no batch of its own and is passed on as is. */
@@ -1535,13 +1534,9 @@ export class Core {
   seal(batch: Batch | null): void {
     const pending = this.pending
     const changed = this.changed
-    this.clearColls()
+    this.clearTouched()
+    this.changed = new Set()
     this.depth = 0
-    this.journal = []
-    this.linkTouched = []
-    this.collsTouched = []
-    this.modelsTouched = []
-    this.born = []
     this.pending = []
     if (batch) this.batchId = batch.id
     this.wake(batch, pending, changed)
@@ -1602,7 +1597,6 @@ export class Core {
 
   autorun(fn: () => void): () => void {
     const a = new Autorun(this, fn, ++this.autorunSeq)
-    this.autoruns.add(a)
     if (this.depth > 0) this.pending.push(a)
     else {
       const outer = this.waking
@@ -1614,10 +1608,7 @@ export class Core {
       }
       if (!outer) this.drain()
     }
-    return () => {
-      a.dispose()
-      this.autoruns.delete(a)
-    }
+    return () => a.dispose()
   }
 
   // ---- net change of channels ------------------------------------------------------------------------

@@ -10,6 +10,8 @@ export class Chan {
   observers: Set<Obs> | null = null
   stamp = 0
   bstep = -1
+  /** The stamp before the first bump of the step (given back by a rollback). */
+  ostamp = 0
 }
 
 let uid = 0
