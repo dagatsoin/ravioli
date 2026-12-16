@@ -149,6 +149,47 @@ class Autorun implements Obs {
 
 const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1')
 
+/** Pure JSON only: plain objects, arrays, string, finite number, boolean, null. */
+function jsonOk(v: any): boolean {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return true
+  if (typeof v === 'number') return Number.isFinite(v)
+  if (Array.isArray(v)) return v.every(jsonOk)
+  if (typeof v === 'object') {
+    const p = Object.getPrototypeOf(v)
+    if (p !== Object.prototype && p !== null) return false
+    return Object.keys(v).every(k => jsonOk(v[k]))
+  }
+  return false
+}
+
+function deepFreeze<T>(v: T): T {
+  if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {
+    Object.freeze(v)
+    for (const k of Object.keys(v as any)) deepFreeze((v as any)[k])
+  }
+  return v
+}
+
+/** The type of a leaf field with `nullable` removed. */
+function leafType(r: RT): RT {
+  r = resolve(r)
+  return r.kind === 'nullable' ? resolve(r.inner) : r
+}
+
+/** Net equality of two values of a leaf field (frozen with `compare: 'content'` compares the JSON). */
+function sameLeaf(r: RT, a: any, b: any): boolean {
+  if (Object.is(a, b)) return true
+  const l = leafType(r)
+  return l.kind === 'frozen' && l.options?.compare === 'content' && JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** The wire form (and user snapshot) of a leaf value. */
+function leafWire(r: RT, v: any): any {
+  const l = leafType(r)
+  if (l.kind === 'opaque') return v === null ? null : { $opaque: l.name }
+  return v
+}
+
 function lis(a: number[]): Set<number> {
   // indexes (in a) of a longest increasing subsequence
   const tails: number[] = []
@@ -400,12 +441,23 @@ export class Core {
     }
     if (kind === 'list' || kind === 'map' || kind === 'set') this.fail('INVALID_VALUE', `"${prop}" is a collection: it cannot be assigned`)
     // leaf
-    const leafRT = kind === 'nullable' ? resolve(r.inner) : r
-    if (value === null && kind === 'nullable') {
+    const leafRT = leafType(r)
+    if (value === undefined) this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
+    if (value === null && (kind === 'nullable' || leafRT.kind === 'opaque')) {
       if (n.$v[prop] !== null) this.putSlot(n, prop, null)
       return
     }
-    if (value === undefined || value === null || !isPrimRT(leafRT) || !primOk(leafRT, value)) {
+    if (leafRT.kind === 'opaque') {
+      if (!Object.is(n.$v[prop], value)) this.putSlot(n, prop, value)
+      return
+    }
+    if (leafRT.kind === 'frozen') {
+      if (!jsonOk(value)) this.fail('INVALID_VALUE', `"${prop}" only holds pure JSON`)
+      if (sameLeaf(r, n.$v[prop], value)) return
+      this.putSlot(n, prop, deepFreeze(value))
+      return
+    }
+    if (value === null || !isPrimRT(leafRT) || !primOk(leafRT, value)) {
       this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
     }
     if (Object.is(n.$v[prop], value)) return
@@ -699,6 +751,13 @@ export class Core {
         if (has) this.fillColl(c, given, bornStep)
         return c
       }
+      case 'frozen': {
+        const v = has ? given : r.initial
+        if (!jsonOk(v)) throw new CrafterError('INVALID_VALUE', `"${prop}" only holds pure JSON`)
+        return deepFreeze(v)
+      }
+      case 'opaque':
+        return r.create()
       default:
         throw new CrafterError('SCHEMA_ERROR', `type "${r.kind}" is not supported yet`)
     }
@@ -836,6 +895,11 @@ export class Core {
         }
         return c
       }
+      case 'frozen':
+        if (!jsonOk(x)) throw new CrafterError('BAD_PATCH', `"${prop}" only holds pure JSON`)
+        return deepFreeze(x)
+      case 'opaque':
+        return x === null || x === undefined ? null : r.create()
       default:
         if (strict && !(isPrimRT(r) && primOk(r, x))) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
         return x
@@ -1044,10 +1108,20 @@ export class Core {
           if (parent instanceof ModelNode) {
             if (!hasField(parent, t.seg)) bad(`no field "${t.seg}"`)
             const r = resolve(parent.$t.props[t.seg])
-            const inner = r.kind === 'nullable' ? resolve(r.inner) : r
-            if (!isPrimRT(inner)) bad(`replace does not apply to "${t.seg}"`)
-            if (!(p.value === null && r.kind === 'nullable') && !primOk(inner, p.value)) bad('invalid value')
-            if (!Object.is(parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, p.value)
+            const inner = leafType(r)
+            if (inner.kind === 'opaque') {
+              // a marker makes the replica build its own value
+              const next = p.value === null ? null : inner.create()
+              if (p.value !== null && !(typeof p.value === 'object' && p.value.$opaque === inner.name)) bad('invalid opaque marker')
+              if (!Object.is(parent.$v[t.seg], next) || next !== null) this.putSlot(parent, t.seg, next)
+            } else if (inner.kind === 'frozen') {
+              if (!jsonOk(p.value)) bad('invalid value')
+              if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, deepFreeze(p.value))
+            } else {
+              if (!isPrimRT(inner)) bad(`replace does not apply to "${t.seg}"`)
+              if (!(p.value === null && r.kind === 'nullable') && !primOk(inner, p.value)) bad('invalid value')
+              if (!Object.is(parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, p.value)
+            }
           } else {
             const cell = parent.$idx.get(t.seg)
             if (!cell) bad(`no element "${t.seg}"`)
@@ -1282,7 +1356,7 @@ export class Core {
       if (!n.$chans) continue
       for (const prop of n.$touched) {
         const ch = n.$chans.get(prop)
-        if (ch && !Object.is(n.$old[prop], n.$v[prop])) changed.add(ch)
+        if (ch && !sameLeaf(n.$t.props[prop], n.$old[prop], n.$v[prop])) changed.add(ch)
       }
     }
     for (const c of this.collsTouched) {
@@ -1394,7 +1468,7 @@ export class Core {
             o[prop] = { $map: cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
           } else o[prop] = { $set: cs.map(t => A.val(t)) }
         } else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
-        else o[prop] = v
+        else o[prop] = leafWire(n.$t.props[prop], v)
       }
       return o
     }
@@ -1506,7 +1580,9 @@ export class Core {
         if (k === 'model') continue
         const ov = D.leaf(n, prop)
         const nv = A.leaf(n, prop)
-        if (!Object.is(ov, nv)) values.push({ op: 'replace', path: `${this.path(A, n)}/${esc(prop)}`, value: nv })
+        if (!sameLeaf(n.$t.props[prop], ov, nv)) {
+          values.push({ op: 'replace', path: `${this.path(A, n)}/${esc(prop)}`, value: leafWire(n.$t.props[prop], nv) })
+        }
       }
     }
 
@@ -1520,7 +1596,10 @@ export class Core {
   snapshot(n: any): any {
     if (n instanceof ModelNode) {
       const o: any = {}
-      for (const prop of n.$t.keys as string[]) o[prop] = this.snapshot(n.$v[prop])
+      for (const prop of n.$t.keys as string[]) {
+        const v = n.$v[prop]
+        o[prop] = v instanceof ModelNode || v instanceof Coll ? this.snapshot(v) : leafWire(n.$t.props[prop], v)
+      }
       return o
     }
     if (n instanceof Coll) {
@@ -1539,7 +1618,10 @@ export class Core {
   wireOf(n: any): any {
     if (n instanceof ModelNode) {
       const o: any = { $id: n.$id }
-      for (const prop of n.$t.keys as string[]) o[prop] = this.wireOf(n.$v[prop])
+      for (const prop of n.$t.keys as string[]) {
+        const v = n.$v[prop]
+        o[prop] = v instanceof ModelNode || v instanceof Coll ? this.wireOf(v) : leafWire(n.$t.props[prop], v)
+      }
       return o
     }
     if (n instanceof Coll) {
