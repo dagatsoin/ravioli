@@ -42,6 +42,7 @@ class ContainerImpl {
     if (options.hydration) {
       core.root = core.fromWire(t, options.hydration.state)
       core.resolveRefs(false)
+      core.reserveIds()
       core.batchId = options.hydration.batch
     } else {
       core.root = core.fromInput(t, options.input ?? {}, -1)

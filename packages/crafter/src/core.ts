@@ -234,6 +234,29 @@ export class Core {
     return `${this.origin}-${++this.idCounter}`
   }
 
+  /** After a hydration: the id counter goes beyond the largest suffix of this origin, so no id is made twice. */
+  reserveIds(): void {
+    const prefix = `${this.origin}-`
+    const see = (id: string): void => {
+      if (!id.startsWith(prefix)) return
+      const rest = id.slice(prefix.length)
+      if (/^\d+$/.test(rest) && Number(rest) > this.idCounter) this.idCounter = Number(rest)
+    }
+    const walk = (n: any): void => {
+      if (n instanceof ModelNode) {
+        see(n.$id)
+        for (const prop of n.$t.keys as string[]) walk(n.$v[prop])
+      } else if (n instanceof Coll) {
+        // the cells of a list of primitives carry ids of their own
+        for (let t = n.$head; t; t = t.next) {
+          if (n.$kind === 'list') see(t.key)
+          walk(t.v)
+        }
+      }
+    }
+    walk(this.root)
+  }
+
   // ---- channels --------------------------------------------------------------------------------------
 
   chanOf(owner: { $chans: Map<string, Chan> | null }, name: string): Chan {
@@ -502,7 +525,7 @@ export class Core {
   writeSlot(n: ModelNode, prop: string, value: any): void {
     this.assertStep()
     n.$check()
-    const r = resolve(n.$t.props[prop])
+    const r = this.fieldOf(n, prop)
     const kind = r.kind
     if (kind === 'model' || (kind === 'nullable' && resolve(r.inner).kind === 'model')) {
       if (value === null) {
@@ -569,6 +592,12 @@ export class Core {
     }
     if (Object.is(n.$v[prop], value)) return
     this.putSlot(n, prop, value)
+  }
+
+  /** The resolved type of a field, kept per type (a `late` type is not unwrapped at every write). */
+  fieldOf(n: ModelNode, prop: string): RT {
+    const m = n.$fr
+    return m[prop] || (m[prop] = resolve(n.$t.props[prop]))
   }
 
   sameModelType(r: RT, v: ModelNode): boolean {
@@ -870,6 +899,7 @@ export class Core {
     let cls = this.Classes.get(t)
     if (cls) return cls
     cls = class extends ModelNode {}
+    cls.prototype.$fr = {}
     for (const prop of t.keys as string[]) {
       Object.defineProperty(cls.prototype, prop, {
         get(this: ModelNode) {
@@ -1126,6 +1156,7 @@ export class Core {
       this.queue.push(() => this.applyBatch(batch))
       return
     }
+    if (this.depth > 0) throw new CrafterError('BAD_PATCH', 'a batch cannot be applied inside a step')
     if (!batch || typeof batch.id !== 'number' || !Array.isArray(batch.patches)) {
       throw new CrafterError('BAD_PATCH', 'a batch is { id, origin, patches }')
     }
@@ -1156,8 +1187,8 @@ export class Core {
     const limbo = new Map<string, { v: any }>()
     const removedIds = new Set<string>()
     const addedIds = new Set<string>()
-    const addedPaths: string[] = []
-    const carved: string[] = []
+    const addedPaths = new Set<string>()
+    const carved = new Set<string>()
 
     const parse = (path: unknown): string[] => {
       if (typeof path !== 'string') return bad('a path must be a string')
@@ -1202,9 +1233,18 @@ export class Core {
       if (r.kind === 'nullable' && resolve(r.inner).kind === 'model') return resolve(r.inner)
       return null
     }
-    const covers = (root: string, path: string): boolean => path === root || path.startsWith(root + '/')
-    const underAdded = (path: string): boolean =>
-      addedPaths.some(a => covers(a, path) && !carved.some(c => c.startsWith(a + '/') && covers(c, path)))
+    /**
+     * Is the path at or under a node added by this batch (and not under a waiting node placed inside it)? The prefixes
+     * of the path are tested from the longest, in a set: O(depth), whatever the size of the batch.
+     */
+    const underAdded = (path: string): boolean => {
+      let carvedSeen = false
+      for (let p = path; p.length > 0; p = p.slice(0, p.lastIndexOf('/'))) {
+        if (!carvedSeen && addedPaths.has(p)) return true
+        if (carved.has(p)) carvedSeen = true
+      }
+      return false
+    }
 
     const build = (parent: Node, seg: string, wire: any): any => {
       if (parent instanceof ModelNode) {
@@ -1284,7 +1324,7 @@ export class Core {
             addedIds.add(id)
           }
           put(parent, t.seg, item, p.after)
-          addedPaths.push(p.path)
+          addedPaths.add(p.path)
           break
         }
         case 'remove': {
@@ -1311,7 +1351,7 @@ export class Core {
             if (limbo.has(t.seg)) bad(`limbo slot ${t.seg} is already used`)
             limbo.set(t.seg, taken)
           } else put(descend(t.parentSegs), t.seg, taken.v, p.after)
-          if (fromLimbo) carved.push(p.path)
+          if (fromLimbo) carved.add(p.path)
           break
         }
         case 'replace': {
@@ -1507,7 +1547,7 @@ export class Core {
   prepare(received?: Batch): Batch | null {
     for (const n of this.modelsTouched) {
       for (const prop of n.$touched) {
-        const r = resolve(n.$t.props[prop])
+        const r = this.fieldOf(n, prop)
         if (r.kind === 'model' && n.$v[prop] === null && this.pub(this.afterView, n)) {
           throw new CrafterError('REQUIRED_SLOT_VACATED', `required field "${prop}" was left empty`)
         }
@@ -1526,7 +1566,7 @@ export class Core {
     this.judgeRefs(!!received)
     this.computeChanged()
     let batch: Batch | null = received ?? null
-    if (!received) {
+    if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsTouched.length > 0)) {
       const patches = this.emit(this.beforeView, this.afterView)
       if (patches.length > 0) {
         batch = { id: this.batchId + 1, origin: this.origin, patches }
@@ -1919,7 +1959,7 @@ export class Core {
     for (const n of this.modelsTouched) {
       if (!this.pub(D, n) || !this.pub(A, n)) continue
       for (const prop of n.$touched) {
-        const r = resolve(n.$t.props[prop])
+        const r = this.fieldOf(n, prop)
         const k = r.kind === 'nullable' ? resolve(r.inner).kind : r.kind
         if (k === 'model') continue
         const ov = D.leaf(n, prop)
@@ -1937,16 +1977,27 @@ export class Core {
 
   // ---- snapshots -------------------------------------------------------------------------------------
 
+  /**
+   * The user snapshot of a subtree. Read by an observer, it subscribes to what it reads (choice 31 of API.md §5): the
+   * slots of each model and the length, order and values of each collection, O(what is read).
+   */
   snapshot(n: any): any {
+    const obs = this.current !== null
     if (n instanceof ModelNode) {
       const o: any = {}
       for (const prop of n.$t.keys as string[]) {
+        if (obs) this.track(n, prop)
         const v = n.$v[prop]
         o[prop] = v instanceof ModelNode || v instanceof Coll ? this.snapshot(v) : leafWire(n.$t.props[prop], v)
       }
       return o
     }
     if (n instanceof Coll) {
+      if (obs) {
+        this.track(n, 'len')
+        this.track(n, 'order')
+        this.track(n, 'vals')
+      }
       if (n.$kind === 'map') {
         const o: any = {}
         for (let t = n.$head; t; t = t.next) o[t.key] = this.snapshot(t.v)
