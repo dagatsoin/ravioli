@@ -1,6 +1,6 @@
 /** Positive type tests: Value, Snapshot and Input of every type (checked by `tsc --noEmit`). */
-import { bool, frozen, Instance, InputOf, List, num, SnapshotOf, str } from '../../src'
-import { Equal, Expect, Mutual } from './helpers'
+import { bool, Computed, Container, frozen, Instance, InputOf, List, num, SnapshotOf, str } from '../../src'
+import { Equal, Expect } from './helpers'
 import { A, AI, Address, AS, Decimal, I, S, Socket, U, User } from './schema'
 
 // ---- Value -----------------------------------------------------------------------------------------
@@ -18,6 +18,8 @@ export type ValueNested = [
   Expect<Equal<U['address']['street'], string>>,
   Expect<Equal<U['address']['zip'], string | null>>,
   Expect<Equal<U['home'], Instance<typeof Address> | null>>,
+  // spelled out: a nested model is its props, nothing more
+  Expect<Equal<A, { street: string; zip: string | null }>>,
 ]
 
 export type ValueCollections = [
@@ -47,32 +49,32 @@ export type SnapshotPrimitives = [
 ]
 
 export type SnapshotNested = [
-  Expect<Mutual<S['address'], { street: string; zip: string | null }>>,
-  Expect<Mutual<AS, { street: string; zip: string | null }>>,
-  Expect<Mutual<S['home'], { street: string; zip: string | null } | null>>,
+  Expect<Equal<S['address'], { street: string; zip: string | null }>>,
+  Expect<Equal<AS, { street: string; zip: string | null }>>,
+  Expect<Equal<S['home'], { street: string; zip: string | null } | null>>,
   Expect<Equal<S['address']['street'], string>>,
 ]
 
 export type SnapshotCollections = [
   Expect<Equal<S['tags'], string[]>>,
-  Expect<Mutual<S['addrs'], AS[]>>,
+  Expect<Equal<S['addrs'], AS[]>>,
   Expect<Equal<S['scores'], Record<string, number>>>,
-  Expect<Mutual<S['byName'], Record<string, AS>>>,
+  Expect<Equal<S['byName'], Record<string, AS>>>,
   Expect<Equal<S['flags'], string[]>>,
   Expect<Equal<S['levels'], number[]>>,
 ]
 
 export type SnapshotSpecial = [
-  Expect<Mutual<S['cfg'], { theme: string; sizes: number[] }>>,
+  Expect<Equal<S['cfg'], { theme: string; sizes: number[] }>>,
   // the opaque name is a literal type
   Expect<Equal<S['sock']['$opaque'], 'Socket'>>,
-  Expect<Mutual<S['sock'], { $opaque: 'Socket' }>>,
+  Expect<Equal<S['sock'], { $opaque: 'Socket' }>>,
   // the custom state is inferred from `hydrate`
   Expect<Equal<S['price']['$custom'], 'Decimal'>>,
   Expect<Equal<S['price']['etat'], { value: string }>>,
   // references
-  Expect<Mutual<S['best'], { $ref: string }>>,
-  Expect<Mutual<S['maybeBest'], { $ref: string } | null>>,
+  Expect<Equal<S['best'], { $ref: string }>>,
+  Expect<Equal<S['maybeBest'], { $ref: string } | null>>,
 ]
 
 // ---- Input -----------------------------------------------------------------------------------------
@@ -106,11 +108,28 @@ export type InputShape = [
   // an opaque field is built by its factory: it is not in the Input
   Expect<Equal<'sock' extends keyof I ? true : false, false>>,
   Expect<Equal<'name' extends keyof I ? true : false, true>>,
-  Expect<Mutual<NonNullable<I['tags']>, string[]>>,
-  Expect<Mutual<NonNullable<I['scores']>, Record<string, number>>>,
-  Expect<Mutual<I['price'], { $custom: 'Decimal'; etat: { value: string } }>>,
-  Expect<Mutual<I['best'], { $ref: string }>>,
-  Expect<Mutual<InputOf<typeof User>['address'], AI>>,
+  Expect<Equal<NonNullable<I['tags']>, string[]>>,
+  Expect<Equal<NonNullable<I['scores']>, Record<string, number>>>,
+  Expect<Equal<I['price'], { $custom: 'Decimal'; etat: { value: string } }>>,
+  Expect<Equal<I['best'], { $ref: string }>>,
+  Expect<Equal<InputOf<typeof User>['address'], AI>>,
+  // the optional keys are really optional (and the required ones are not): `undefined` is not a value, absence is
+  Expect<Equal<undefined extends I['tags'] ? true : false, true>>, // optional: the key may be absent
+  Expect<Equal<undefined extends I['name'] ? true : false, false>>, // required
+  Expect<Equal<undefined extends I['best'] ? true : false, false>>, // a plain reference is required
+]
+
+// ---- the container and the computed values are typed by the schema ------------------------------------------
+declare const container: Container<typeof User>
+export const rootName: string = container.root.name
+export const containerSnapshot: S = container.getSnapshot()
+export const nameLength = container.computed(() => container.root.name.length)
+export const tagsLabel = container.computed(() => container.root.tags.toArray().join(','))
+export type ComputedTyping = [
+  Expect<Equal<typeof nameLength, Computed<number>>>,
+  Expect<Equal<typeof tagsLabel, Computed<string>>>,
+  Expect<Equal<ReturnType<typeof nameLength.get>, number>>,
+  Expect<Equal<Container<typeof User>['root'], U>>,
 ]
 
 // ---- the list API is typed by the item Value ---------------------------------------------------------

@@ -3,8 +3,8 @@
  * when the core module is missing, `@ts-expect-error` would pass on a failing import, but the control (and
  * the import itself) fails, so the file cannot go green by emptiness.
  */
-import { custom, frozen, list, reference, set, str, num, bool } from '../../src'
-import { Address, Decimal, I, Plain, S, U } from './schema'
+import { Container, custom, frozen, list, reference, set, str, num, bool } from '../../src'
+import { Address, Decimal, I, Plain, S, U, User } from './schema'
 
 declare const u: U
 declare const s: S
@@ -73,6 +73,41 @@ export const badRefFrozen = reference(frozen({ a: 1 }))
 export const okCustom = custom('Decimal', Decimal) // control
 // @ts-expect-error a class without `hydrate` is not a custom class
 export const badCustom = custom('Plain', Plain)
+
+// ---- undefined pushed into a collection ----------------------------------------------------------------
+u.addrs.push(u.address) // control
+u.tags.unshift('a') // control
+u.tags.insert(0, 'a') // control
+u.tags.set(0, 'a') // control
+u.levels.add(1) // control
+// @ts-expect-error undefined in a list of models
+u.addrs.push(undefined)
+// @ts-expect-error undefined in a list of strings
+u.tags.push(undefined)
+// @ts-expect-error undefined unshifted
+u.tags.unshift(undefined)
+// @ts-expect-error undefined inserted
+u.tags.insert(0, undefined)
+// @ts-expect-error undefined set at an index
+u.tags.set(0, undefined)
+// @ts-expect-error undefined added to a set
+u.flags.add(undefined)
+// @ts-expect-error undefined set in a map
+u.scores.set('k', undefined)
+// @ts-expect-error null in a list of strings: a list of nullable items is not offered
+u.tags.push(null)
+
+// ---- the container and computed values ------------------------------------------------------------------
+declare const container: Container<typeof User>
+export const okComputed = container.computed(() => container.root.name) // control
+export const okComputedRead: string = okComputed.get() // control
+// @ts-expect-error a computed value has no setter
+okComputed.set('x')
+// @ts-expect-error get() returns the type of the function: a string is not a number
+export const badComputedRead: number = okComputed.get()
+container.root.name = 'x' // control
+// @ts-expect-error the root of the container is typed by the schema
+container.root.name = 1
 
 // ---- collection element types --------------------------------------------------------------------------
 u.tags.push('a') // control

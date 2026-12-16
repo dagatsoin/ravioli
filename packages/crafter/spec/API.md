@@ -11,7 +11,8 @@ Everything is exported from `packages/crafter/src/index.ts`. All text, names and
 
 - **Container**: owns one model tree (the root instance), the step engine, the batch counter, the observers.
 - **Step**: the unit of atomic change. All writes happen inside a step. A step is accepted (commit) or
-  refused (rollback: state, identities, observers and counters are as before).
+  refused (rollback: state, identities, observers and the batch counter are as before; **the id minter never
+  goes back**: an id minted inside a refused step is never minted again).
 - **Batch**: the patches of one accepted root step, numbered. An empty net change produces no batch and
   consumes no number.
 - **Instance**: a live node (model, list, map, set). Models, and list/map items that are models, have an id.
@@ -35,8 +36,8 @@ frozen<T extends Json>(initial: T, options?: { compare?: 'reference' | 'content'
 opaque<N extends string, T>(name: N, create: () => T): Type<T, { $opaque: N }, never>   // Snapshot also `| null` when null extends T
 custom<N extends string, C extends CustomObject<any>>(name: N, cls: new (...args: any[]) => C,
         options?: { create?: () => C }): Type<C, { $custom: N; etat: StateOf<C> }, { $custom: N; etat: StateOf<C> }>
-reference<T extends ModelType>(target: T): Type<Value<T>, { $ref: string }, { $ref: string }>
-reference<T extends ModelType>(target: T, options: { onDelete: 'nullify' }):
+reference<T extends IdentifiedType<any, any, any>>(target: T): Type<Value<T>, { $ref: string }, { $ref: string }>
+reference<T extends IdentifiedType<any, any, any>>(target: T, options: { onDelete: 'nullify' }):
         Type<Value<T> | null, { $ref: string } | null, { $ref: string } | null>
 late<T extends Type>(fn: () => T): T
 ```
@@ -69,12 +70,13 @@ in Input; see section 8) and `reference(..., nullify)`. Primitive, nested model,
 ## 3. Container
 
 ```ts
-createContainer<M extends ModelType>(schema: M, options?: ContainerOptions<M>): Container<M>
+createContainer<M extends IdentifiedType<any, any, any>>(schema: M, options?: ContainerOptions<M>): Container<M>
 
 interface ContainerOptions<M> {
   input?: InputOf<M>            // build the initial tree from an input (fresh ids)
   hydration?: Hydration         // or from a hydration snapshot (ids kept); not both
   origin?: string               // id prefix, default "o"; two containers with different origins never mint the same id
+  replica?: boolean             // default false. A replica is read-only: only `applyBatch` writes it (single writer)
   inverse?: boolean             // when true, every batch also carries `inverse`
   onError?: (e: unknown) => void // errors of queued steps and observers; default console.error
 }
@@ -89,7 +91,10 @@ interface Container<M> {
   subscribe(listener: (batch: Batch) => void): () => void
   applyBatch(batch: Batch): void
   autorun(fn: () => void): () => void         // returns the disposer
+  computed<R>(fn: () => R): Computed<R>       // section 5, "Computed"
 }
+
+interface Computed<R> { get(): R }
 
 getSnapshot(node): any     // user snapshot of any instance (model, list, map, set), alive
 idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a dead one
@@ -114,9 +119,21 @@ every non-empty net change even with no subscriber**.
 produces no batch of its own, wakes observers as for a commit, then calls its own subscribers with the received
 batch **as is** (same object content, same id). `batch.id !== batchId + 1` throws `BATCH_GAP` and changes nothing.
 An invalid patch (unknown path, slot occupied, ...) throws `BAD_PATCH` and changes nothing (rollback). The
-receiver resolves ids with its own index. A received `$opaque` marker becomes `create()`; a received `$custom`
-state is given to the existing object by `hydrate(etat)` (never a signal back); a created `custom` object is
-`new cls()` or `create()` then `hydrate`.
+receiver resolves ids with its own index. **References are resolved at the end of the batch**, not patch by patch:
+a `$ref` (in a `replace`, or inside the value of an `add`) may name a node that the same batch adds or places later,
+or one that sits in `/$limbo` at that moment. A reference still without a published target at the end of the batch
+makes the whole batch `BAD_PATCH`, nothing changes (a `nullify`d reference arrives as `replace <path> null`).
+A received `$opaque` marker becomes `create()`; a received `$custom` state is given to the existing object by
+`hydrate(etat)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`.
+A replica accepts an `add` that carries the id of an instance that died earlier (the id is no longer in its index):
+a new instance is created for it. Within one batch the applier-side rule is stricter: a node id removed and added
+again in the same batch, or a patch placed under (or moving) a node added by the same batch, is `BAD_PATCH`
+(the emission rule never produces it; the only legitimate way to keep an id is a `move`).
+
+A **replica** is a container created with `replica: true` (usually from a hydration). A local `step` on it throws
+`REPLICA_READ_ONLY` and changes nothing (no batch number, no state); `applyBatch` is the only writer. Writes outside a
+step still throw `WRITE_OUTSIDE_STEP`. Autoruns and computed values work on a replica as on any container, and wake
+after `applyBatch`.
 
 ## 4. Steps
 
@@ -148,7 +165,11 @@ state is given to the existing object by `hydrate(etat)` (never a signal back); 
   it: same instance, same id, descendants kept, observers kept. The old slot is vacated: a list or map slot is
   removed, a nullable model field becomes `null`, a required model field is checked at commit. Doing this to an
   instance of another container throws `CROSS_CONTAINER_MOVE`; moving a node into its own subtree throws `CYCLE`;
-  inserting into the very list that already contains it throws `ALREADY_IN_LIST` (use `move` or `swap`).
+  `push`, `unshift`, `insert` and `splice` of an instance that the very same list already contains throw
+  `ALREADY_IN_LIST` (use `move` or `swap`). **`set(i, x)` with `x` taken from the same list is a move** (plan, Q3:
+  `list[0] = list[2]`): `x` takes the place of the occupant of `i`, the occupant is detached (dead at commit unless
+  re-attached), and the old slot of `x` disappears, so the length drops by one. The final index of `x` is `i` if
+  `x` was after `i`, and `i - 1` if it was before. `set(i, x)` with `x` already at `i` is not a change.
 - Writing a reference: `inst.ref = target` writes the id (no move). The target must be alive.
 
 ## 5. Instances
@@ -223,14 +244,51 @@ object signals (the new object must signal its state in the same step; until the
 one, and the divergence is the type's contract). Rollback restores the previous object **and** calls
 `hydrate(previous known state)` on it.
 
+- **The change signal is a write of the step and wakes the readers of the field.** What a reader of a `custom` field
+  sees is the known state, compared by deep JSON equality (not the identity of the object): a signal that changes
+  the state wakes the readers at commit; a signal that ends on the same state, or a replacement by an object that
+  signals the same state, wakes nobody and emits nothing.
+- **Only the object attached to the field signals.** After a replacement, a signal from the previous object (inside
+  the same step or later) is ignored: no write, no implicit step, no batch.
+- **A signal emitted while observers are waking** (an autorun that calls `obj.set(...)`) opens an implicit root step
+  that is queued like any step called at wake time (section 4): it runs after the current wake phase and has its
+  own batch. Its failure goes to `onError`.
+
 **Autorun**: `container.autorun(fn)` runs `fn` once now (outside a step; inside a step, after the commit, see below) and
 tracks every slot it reads through the instances. It re-runs after a commit, **at most once per commit**, **only if
 something it read has a different net value** (leaf: `Object.is`; the occupant of a list position: same instance
 or same primitive; list length; ordering of the elements it iterated; the id held by a reference field). A move of
 a node that the autorun read through a fixed path to its leaf does not wake it unless what it reads at the end of
 that path changed. It never runs on a refused step, never runs during a step, and its first run, when created inside
-a step, happens after that step's commit (if that step is refused, it never runs and is disposed). Observers of
+a step, happens after that step's commit (if that step is refused, it never runs and is disposed: a later commit
+never runs it, and calling its disposer is harmless). Observers of
 a replica wake after `applyBatch` like after a commit.
+
+**The order channel.** Reading a list by iteration (`toArray()`, `for...of`, spread) subscribes to the **order
+and membership** of the list, and, for a list of primitives, to the values. It does not subscribe to the leaves of
+the elements of a list of models: an autorun that iterates `todos` and reads only their ids is woken by a swap, a
+move, an insertion or a removal, and not by the write of `todos[i].title`. `length` subscribes to the length only;
+`at(i)` to the occupant of position `i` (and nothing else).
+
+**Computed**: `container.computed(fn)` returns `{ get() }`.
+- **Lazy and cached**: `fn` is not run at creation; `get()` runs it the first time and caches the value. Two
+  `get()` calls with no write to a source in between run `fn` once. Nothing evaluates a computed that nobody reads.
+- **Revalidation by stamp**: a computed remembers the sources it read (instances' slots and other computed values,
+  like an autorun) and the step stamp of its last computation. `get()` re-runs `fn` only if one of its sources was
+  written since (a write elsewhere never causes a re-run). The sources are the ones read by the last run (a branch
+  that stops reading a slot stops depending on it).
+- **Reads inside a step see the state of the step**: `get()` inside a step reflects the writes made so far, and
+  re-runs as often as needed; the value cached by the last read of the step stays valid after the commit when
+  nothing was written since that read.
+- **Net value**: the value is compared with `Object.is` against the previous one. A reader (autorun, computed)
+  of a computed is woken only if the value changed; a computed whose value did not change does not make its
+  dependents re-run nor re-compute.
+- **Diamond**: with `A -> B, A -> C, B and C -> D`, one commit that writes `A` re-computes each of `B`, `C`, `D`
+  once and runs an autorun that reads `D` once.
+- **Rollback**: a refused step gives back the cache and the list of sources that each computed had before the step
+  (even if a read inside the step changed its dependencies), so the next `get()` does not re-run `fn` and the old
+  sources still wake it. A refused step runs no autorun and evaluates no computed on its own.
+- A computed works the same on a replica (after `applyBatch`). Writing from inside `fn` is not specified.
 
 **Dead instance**: reading or writing any member throws `DEAD_INSTANCE`; `isAlive` returns `false`.
 
@@ -247,7 +305,9 @@ a replica wake after `applyBatch` like after a commit.
 - set: `{ "$set": [ <primitive>, ... ] }` in insertion order.
 
 `getHydration().state` is the wire form of the root. The user snapshot is the wire form with `$id` removed and
-the collection wrappers unwrapped (the reference tool `toUserSnapshot` in `test/replay/tools/applier.ts` is normative).
+the collection wrappers unwrapped. The core reads the wire form **with the schema** (so a `frozen` value that holds
+`$id`, `$ref` or `$opaque` keys is plain data). The test tool `toUserSnapshot` in `test/replay/tools/applier.ts` is
+normative only for the schemas the replay generates (no `$` key inside `frozen` values); it reads keys without a schema.
 Ids are opaque non-empty strings, unique in the whole container, never reused, never parsed by anyone.
 
 ### Paths
@@ -309,14 +369,15 @@ applied to the state after the step, it gives back the state before, ids and pos
 | `WRITE_OUTSIDE_STEP` | a write or `create` outside a step |
 | `DEAD_INSTANCE` | any access to a dead instance |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range |
-| `ALREADY_IN_LIST` | inserting an instance into the list that already holds it |
+| `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice` of an instance the same list already holds (`set` of it is a move) |
 | `CYCLE` | moving a node into its own subtree |
 | `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
 | `REQUIRED_SLOT_VACATED` | commit: a non-nullable model field left empty by a move |
 | `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
 | `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned |
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
-| `BAD_PATCH` | `applyBatch` with a patch that does not apply |
+| `BAD_PATCH` | `applyBatch` with a patch that does not apply, or a batch that ends with a dangling reference |
+| `REPLICA_READ_ONLY` | a local `step` on a container created with `replica: true` |
 | `SCHEMA_ERROR` | invalid declaration (reserved prop name, bad item type, unusable custom class, missing default) |
 
 A refused step leaves the container usable and unchanged.
@@ -347,7 +408,17 @@ interface List<T> { ... }    // exported (section 5)
 
 `S` is `Parameters<InstanceType<Class>['hydrate']>[0]`. Compile-time rejections (negative type tests):
 an object (model, frozen, ...) as a `set` item; a write into a `frozen` value; `reference` to a non-model type;
-`null` into a non-nullable field; `undefined` anywhere (Value, Snapshot, Input property types).
+`null` into a non-nullable field; `undefined` anywhere (Value, Snapshot, Input property types), including an
+`undefined` pushed into a list, set into a map or added to a set.
+
+```ts
+interface IdentifiedType<V, S, I> extends Type<V, S, I> { /* a Type that is identified: what `model` returns */ }
+// model(...) returns ModelType<N, P>, which is an IdentifiedType
+```
+
+A recursive model is annotated `IdentifiedType<V, S, I>` (not `Type<V, S, I>`) when a `reference` must point at it.
+A plain `Type<V, S, I>` annotation is still enough for `late`, lists and nullable fields, but `reference` to it is a
+compile-time error (it is not known to be identified).
 
 Recursion: `late` needs an explicit annotation on the const, as in MobX State Tree:
 
@@ -355,7 +426,7 @@ Recursion: `late` needs an explicit annotation on the const, as in MobX State Tr
 interface TreeValue { name: string; children: List<TreeValue> }
 interface TreeSnapshot { name: string; children: TreeSnapshot[] }
 interface TreeInput { name: string; children?: TreeInput[] }
-const Tree: Type<TreeValue, TreeSnapshot, TreeInput> =
+const Tree: IdentifiedType<TreeValue, TreeSnapshot, TreeInput> =
   model('Tree', { name: str, children: list(late((): typeof Tree => Tree)) })
 ```
 
@@ -363,7 +434,9 @@ const Tree: Type<TreeValue, TreeSnapshot, TreeInput> =
 
 A step-scoped id generator, a retained carnet kept on request, and an inverse batch "on demand" per call are
 prepared by the plan for the optimistic layer; this contract only offers `inverse: true` on the container.
-Computed values are not part of this first piece.
+Also out of scope here, kept for later (plan): the **subtree channel** (an observer of a whole subtree) and the
+option "always write the patches" (Ravioli / Jared side). Computed values are in scope since the review of phase 1
+(section 5).
 
 ## 10. Choices made by the test author (for Daniel to validate)
 
@@ -374,13 +447,15 @@ Computed values are not part of this first piece.
    Prop names starting with `$` are reserved.
 4. **List and map items** restricted to primitive or model, checked at runtime (`SCHEMA_ERROR`) so that `late` annotations
    work; **set items** primitive, checked by the compiler and at runtime.
-5. **Move API in a list**: `move(from, to)` and `swap(i, j)`; inserting an instance already in the same list throws
-   `ALREADY_IN_LIST`, which removes any ambiguity of index arithmetic. `list[0] = list[2]` of the plan is expressed as
-   `list.set(0, list.at(2))` only when the source is attached elsewhere than this list.
+5. **Move API in a list**: `move(from, to)` and `swap(i, j)`; `push`/`unshift`/`insert`/`splice` of an instance the same
+   list already holds throws `ALREADY_IN_LIST`, which removes any ambiguity of index arithmetic. **Revised after the
+   review (plan, Q3, validated):** `list[0] = list[2]`, that is `list.set(0, list.at(2))`, is a move inside the same
+   list (the occupant dies, the old slot of the source disappears, see section 4 for the final index).
 6. **`step(fn)` rethrows**; refusal is an exception, not a result object. A mutator error dooms the root step.
 7. **Batch**: `{ id, origin, patches, inverse? }`; `inverse` present only when the container was created with
    `inverse: true`. The batch number advances even when nobody subscribes.
-8. **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin })` then `applyBatch`.
+8. **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin, replica: true })` then
+   `applyBatch` (the read-only flag is choice 20).
 9. **Model field `remove`**: removing a node held by a model field sets the field to `null` in the applier; a node field
    is refilled by `add` or `move`. `replace` is for leaves only.
 10. **`opaque(name, create)`** requires the factory (`() => null` for "null on receipt"); the plan's "stays local without
@@ -395,3 +470,41 @@ Computed values are not part of this first piece.
 16. **Created but never attached** instances are dead after the commit.
 17. **Autorun created in a refused step** never runs and is disposed.
 18. Set patches use `after` like a map (insertion order preserved).
+
+### Added in the correction pass (after the Opus review of phase 1)
+
+19. **`set(i, x)` from the same list is a move** (review point 1, plan Q3 validated). Final index: `i` if `x` was after
+    `i`, `i - 1` if before; the occupant dies; `set(i, at(i))` is no change. Reason: the plan says `list[0] = list[2]` is
+    a move; the first draft contradicted it.
+20. **A replica is read-only** through an explicit option `replica: true` (error `REPLICA_READ_ONLY`), not guessed from
+    `hydration`: a server restarted from a snapshot must stay writable. Reason: single writer (plan); the
+    previous `batchId === 1` assertion on a local step of a replica contradicted "batch number = clock of the server".
+21. **A `custom` signal wakes the readers of the field** and what a reader sees is the known state (deep JSON
+    equality), not the object identity. Reason: the plan says the signal is a write of the step, and emission already
+    compares states; one rule for emission and wake-up (a replacement by an object of equal state emits nothing and
+    wakes nobody). A signal of a replaced object is ignored; a signal during the wake phase is queued.
+22. **`applyBatch` resolves references at the end of the batch** and judges dangling ones then (`BAD_PATCH`).
+    Reason: the emission order puts a reference after its target, but a producer may place the target later in the same
+    batch; a patch-by-patch check would depend on field declaration order.
+23. **Stricter applier**: an id removed then added in one batch, and any patch placed under a node added by the same batch,
+    are rejected (`BAD_PATCH` for the core, `PatchError` for the test applier). Reason: the emission rule never produces
+    them, so a core that does is losing an identity (remove + add instead of move) or emitting redundant patches.
+24. **Computed values** (review point 9): `container.computed(fn)` returns `{ get() }`; lazy, cached, revalidated by
+    stamp, net-value compared with `Object.is`, readable inside a step, rolled back with the step. Reason: the plan puts
+    them in the kernel, the review found no test for them. API shape chosen as the smallest one that fits the
+    container (`autorun` is already a container method). `Computed<R>` is `{ get(): R }` only: no `dispose`, no `set`.
+25. **Order channel**: iteration subscribes to order and membership (and to the values of a list of primitives), not to
+    the leaves of the elements; `length` and `at(i)` as before (plan, "canaux").
+26. **`IdentifiedType<V, S, I>`** is exported and is what `reference` accepts; a recursive model that a reference points
+    at must be annotated with it (a bare `Type<V, S, I>` annotation makes `reference` a compile error). Reason: review
+    point on `reference` to a recursive model; the alternative (accept any `Type`) would drop the negative test on
+    non-identified types.
+27. **Ids are never reused, even after a rollback**: the minter is not part of the carnet. Reason: plan line "never reused";
+    the first draft said "counters are as before", which could be read as rewinding the minter.
+28. **`add` carrying the id of a dead instance** is accepted by a replica (plan, open point 3); within one batch an id that
+    is removed and added again is not (choice 23).
+29. **The replay checks every operation against its expected effect** (postconditions evaluated inside the step) and
+    the replica's id-to-instance table before and after every batch. A core that ignores an operation, or loses an
+    identity, fails the replay. Reason: review point 3 and 4 (a core whose mutators do nothing used to pass).
+30. **Out of scope, confirmed**: the subtree channel and the option "always write the patches" (section 9). Choice 10
+    (mandatory `opaque` factory) narrows plan Q2, kept as a compatible restriction.

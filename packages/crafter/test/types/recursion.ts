@@ -1,6 +1,18 @@
-/** Recursion through `late` needs an explicit annotation (TypeScript limit), as in MobX State Tree. */
-import { Instance, InputOf, late, list, model, nullable, SnapshotOf, str, Type, List } from '../../src'
-import { Equal, Expect, Mutual } from './helpers'
+/**
+ * Recursion through `late` needs an explicit annotation (TypeScript limit), as in MobX State Tree.
+ *
+ * The annotation is `IdentifiedType<V, S, I>` (spec/API.md section 8): a recursive model that a `reference` may point
+ * at must be annotated with it, because a bare `Type<V, S, I>` is not known to be identified.
+ *
+ * Why this is not a tautology: `Instance<typeof Tree>` is TreeValue by the annotation, whatever `model` computes. What
+ * checks `model`, `list`, `nullable` and `late` is the ASSIGNMENT of their result to the annotated const (it must be
+ * assignable to the declared V, S and I), and the wrong annotations below, which must be refused.
+ */
+import {
+  Container, createContainer, IdentifiedType, Instance, InputOf, late, list, List, model, nullable, num, reference,
+  SnapshotOf, str, Type,
+} from '../../src'
+import { Equal, Expect } from './helpers'
 
 interface TreeValue {
   name: string
@@ -18,7 +30,8 @@ interface TreeInput {
   children?: TreeInput[]
 }
 
-export const Tree: Type<TreeValue, TreeSnapshot, TreeInput> = model('Tree', {
+// control: the right annotation compiles (assignment of the model result to the declared types)
+export const Tree: IdentifiedType<TreeValue, TreeSnapshot, TreeInput> = model('Tree', {
   name: str,
   parent: nullable(late((): typeof Tree => Tree)),
   children: list(late((): typeof Tree => Tree)),
@@ -28,8 +41,30 @@ export type RecursionChecks = [
   Expect<Equal<Instance<typeof Tree>, TreeValue>>,
   Expect<Equal<SnapshotOf<typeof Tree>, TreeSnapshot>>,
   Expect<Equal<InputOf<typeof Tree>, TreeInput>>,
-  Expect<Mutual<Instance<typeof Tree>['children'], List<TreeValue>>>,
+  Expect<Equal<Instance<typeof Tree>['children'], List<TreeValue>>>,
 ]
+
+// ---- the annotation is really checked against what the constructors compute -----------------------------------
+interface WrongValue {
+  name: string
+  children: List<number> // the model below holds a list of itself, not a list of numbers
+}
+// @ts-expect-error `children` is a list of WrongValue, not of numbers: the assignment fails
+export const WrongTree: IdentifiedType<WrongValue, any, any> = model('WrongTree', {
+  name: str,
+  children: list(late((): typeof WrongTree => WrongTree)),
+})
+
+interface MissingValue {
+  name: string
+  // `size` is declared here but the model has no such prop
+  size: number
+}
+// @ts-expect-error a prop missing from the model: the declared value is not satisfied
+export const MissingProp: IdentifiedType<MissingValue, any, any> = model('MissingProp', { name: str })
+
+// control for the two lines above: a correct small annotation compiles
+export const SizedProp: IdentifiedType<{ name: string; size: number }, any, any> = model('SizedProp', { name: str, size: num })
 
 declare const root: Instance<typeof Tree>
 export const depthTwo: string | undefined = root.children.at(0)?.children.at(0)?.name
@@ -38,3 +73,33 @@ export const parentName: string | undefined = root.parent?.name
 // the pattern that keeps hover types short
 export interface TreeNode extends Instance<typeof Tree> {}
 export const asNode: TreeNode = root
+
+// ---- a recursive model as the root of a container --------------------------------------------------------
+export type TreeContainer = Container<typeof Tree>
+export type RootChecks = [
+  Expect<Equal<TreeContainer['root'], TreeValue>>,
+  Expect<Equal<ReturnType<TreeContainer['getSnapshot']>, TreeSnapshot>>,
+]
+export const treeContainer: TreeContainer = createContainer(Tree, { input: { name: 'root', children: [{ name: 'kid' }] } })
+
+// ---- a reference to a recursive model --------------------------------------------------------------------
+export const Pointer = model('Pointer', {
+  label: str,
+  at: reference(Tree),
+  maybeAt: reference(Tree, { onDelete: 'nullify' }),
+})
+
+export type ReferenceToRecursive = [
+  Expect<Equal<Instance<typeof Pointer>['at'], TreeValue>>,
+  Expect<Equal<Instance<typeof Pointer>['maybeAt'], TreeValue | null>>,
+  Expect<Equal<SnapshotOf<typeof Pointer>['at'], { $ref: string }>>,
+  Expect<Equal<SnapshotOf<typeof Pointer>['maybeAt'], { $ref: string } | null>>,
+  Expect<Equal<InputOf<typeof Pointer>['at'], { $ref: string }>>,
+]
+
+// A bare `Type<V, S, I>` annotation is not identified: `reference` to it does not compile (the contract of section 8).
+export const PlainAnnotated: Type<TreeValue, TreeSnapshot, TreeInput> = Tree // control: widening is fine
+// @ts-expect-error a plain Type annotation is not known to be identified
+export const badPointer = reference(PlainAnnotated)
+// @ts-expect-error nor with the nullify option
+export const badPointerNullify = reference(PlainAnnotated, { onDelete: 'nullify' })

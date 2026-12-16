@@ -3,7 +3,7 @@
  * Containers and instances are typed loosely on purpose: typing is the job of test/types/.
  */
 import {
-  bool, createContainer, CrafterError, idOf, late, list, map, model, nullable, num, reference, set, str,
+  bool, createContainer, CrafterError, idOf, isAlive, late, list, map, model, nullable, num, reference, set, str,
 } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 
@@ -71,3 +71,55 @@ export function expectBatchReplays(beforeWire: any, afterWire: any, patches: any
 }
 
 export const wireOf = (c: any): any => JSON.parse(JSON.stringify(c.getHydration().state))
+
+export const copyOf = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+
+/** A read-only replica of a container, built from its hydration (the single-writer setup of the plan). */
+export function replicaOf(schema: any, source: any, origin = 'r'): any {
+  return createContainer(schema, { hydration: copyOf(source.getHydration()), origin, replica: true })
+}
+
+/** Feeds a replica with a batch (copied, as if it had crossed a wire). */
+export const feed = (replica: any, batch: any): void => replica.applyBatch(copyOf(batch))
+
+/** Patches sorted by path (the order between unrelated collections is not part of the contract). */
+export const byPath = (patches: any[]): any[] =>
+  patches.slice().sort((a, b) => String(a.path).localeCompare(String(b.path)))
+
+/** Renames the limbo slots by order of first appearance, so that a test does not depend on the numbers the core picks. */
+export function normalizeLimbo(patches: any[]): any[] {
+  const names = new Map<string, string>()
+  const rename = (path: any): any => {
+    if (typeof path !== 'string' || !path.startsWith('/$limbo/')) return path
+    if (!names.has(path)) names.set(path, `/$limbo/L${names.size}`)
+    return names.get(path)
+  }
+  return patches.map(p => ({ ...p, ...(p.path !== undefined ? { path: rename(p.path) } : {}), ...(p.from !== undefined ? { from: rename(p.from) } : {}) }))
+}
+
+/** id to instance table of a tree built from `Tree` (name, kids). */
+export function treeTable(root: any, into: Map<string, any> = new Map()): Map<string, any> {
+  into.set(idOf(root), root)
+  for (const kid of root.kids.toArray()) treeTable(kid, into)
+  return into
+}
+
+/** id to instance table of a `Board` (todos, archive, pinned, byKey). */
+export function boardTable(root: any): Map<string, any> {
+  const table = new Map<string, any>([[idOf(root), root]])
+  const items = [...root.todos.toArray(), ...root.archive.toArray(), ...Array.from(root.byKey.values())]
+  if (root.pinned !== null) items.push(root.pinned)
+  for (const t of items) table.set(idOf(t), t)
+  return table
+}
+
+/**
+ * The replica rule of the plan, as one check: after a batch, every id that is in both tables is still the same
+ * instance (a move was applied as a move), and every id that left the tree is a dead instance.
+ */
+export function expectSameIdentities(before: Map<string, any>, after: Map<string, any>): void {
+  for (const [id, inst] of before) {
+    if (after.has(id)) expect(after.get(id)).toBe(inst)
+    else expect(isAlive(inst)).toBe(false)
+  }
+}

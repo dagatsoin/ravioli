@@ -232,6 +232,62 @@ describe('applier: operations', () => {
   })
 })
 
+describe('applier: identity rules of a batch (a lost identity or a redundant patch is refused)', () => {
+  const s0 = root({ a: [item('x1', 1, [item('k1', 2)]), item('x2', 2)], b: [item('y1', 1)], opt: item('o', 0) })
+  const bad = (patches: Patch[]): void => expect(() => applyPatches(s0, patches)).toThrow()
+
+  it('a node id removed then added again in the same batch is refused (it must be a move)', () => {
+    bad([
+      { op: 'remove', path: '/a/x2' },
+      { op: 'add', path: '/b/x2', value: item('x2', 2), after: 'y1' },
+    ])
+    // an id nested in the added value counts too
+    bad([
+      { op: 'remove', path: '/a/x1/kids/k1' },
+      { op: 'add', path: '/b/n1', value: item('n1', 0, [item('k1', 2)]), after: 'y1' },
+    ])
+    // the removed node may be an ancestor of the id that comes back
+    bad([
+      { op: 'remove', path: '/a/x1' },
+      { op: 'add', path: '/b/k1', value: item('k1', 2), after: 'y1' },
+    ])
+  })
+
+  it('the same move expressed as a move is accepted', () => {
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/a/x2', path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: '/b/x2', after: 'y1' },
+    ])
+    expect(ids(s1, 'b')).toEqual(['y1', 'x2'])
+  })
+
+  it('an id added then removed in the same batch is refused', () => {
+    bad([
+      { op: 'add', path: '/b/z1', value: item('z1', 0), after: 'y1' },
+      { op: 'remove', path: '/b/z1' },
+    ])
+  })
+
+  it('any patch at or under a node added by the same batch is refused (the add carries the final state)', () => {
+    const z = item('z1', 0, [item('z2', 1)])
+    const add: Patch = { op: 'add', path: '/b/z1', value: z, after: 'y1' }
+    bad([add, { op: 'replace', path: '/b/z1/n', value: 5 }])
+    bad([add, { op: 'add', path: '/b/z1/kids/z3', value: item('z3', 0), after: 'z2' }])
+    bad([add, { op: 'remove', path: '/b/z1/kids/z2' }])
+    bad([add, { op: 'move', from: '/b/z1/kids/z2', path: '/$limbo/0' }, { op: 'move', from: '/$limbo/0', path: '/b/z2', after: 'z1' }])
+    bad([{ op: 'move', from: '/a/x2', path: '/$limbo/0' }, add, { op: 'move', from: '/$limbo/0', path: '/b/z1/kids/x2', after: null }])
+  })
+
+  it('a patch next to an added node (a sibling, a prefix of the same text) is fine', () => {
+    const s1 = applyPatches(s0, [
+      { op: 'add', path: '/b/z', value: item('z', 0), after: 'y1' },
+      { op: 'add', path: '/b/z1', value: item('z1', 0), after: 'z' },
+      { op: 'replace', path: '/b/y1/n', value: 7 },
+    ])
+    expect(ids(s1, 'b')).toEqual(['y1', 'z', 'z1'])
+  })
+})
+
 describe('toUserSnapshot', () => {
   it('drops ids and unwraps collections, keeps leaves and markers', () => {
     const wire = root({

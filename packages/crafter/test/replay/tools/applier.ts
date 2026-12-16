@@ -187,16 +187,47 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
     return take(descend(root, t.parentSegs), t.seg, '/' + t.parentSegs.join('/'))
   }
 
+  // Identity rules of one batch (the emission rule never breaks them): a node id that is removed is never added
+  // again (that would be a move), and nothing is patched at or under a node that the same batch adds (the add
+  // already carries the final state, nested ids included).
+  const removedIds = new Set<string>()
+  const addedIds = new Set<string>()
+  const addedPaths: string[] = []
+  const idsIn = (wire: Wire, into: Set<string>): void => {
+    if (Array.isArray(wire)) wire.forEach(x => idsIn(x, into))
+    else if (wire !== null && typeof wire === 'object') {
+      if (typeof wire.$id === 'string') into.add(wire.$id)
+      for (const k of Object.keys(wire)) if (k !== '$custom' && k !== 'etat') idsIn(wire[k], into)
+    }
+  }
+  const underAdded = (path: string): boolean => addedPaths.some(a => path === a || path.startsWith(a + '/'))
+
   for (const p of patches) {
+    for (const touched of p.op === 'move' ? [p.from, p.path] : [p.path]) {
+      if (underAdded(touched)) fail(`${p.op} at or under a node added by the same batch: ${touched}`)
+    }
     switch (p.op) {
       case 'add': {
         if (split(p.path).limbo) fail('add into the limbo')
+        const ids = new Set<string>()
+        idsIn(p.value, ids)
+        for (const id of ids) {
+          if (removedIds.has(id)) fail(`id "${id}" is removed and added again in one batch (use a move)`)
+          addedIds.add(id)
+        }
         putAt(p.path, clone(p.value), p.after)
+        addedPaths.push(p.path)
         break
       }
       case 'remove': {
         if (split(p.path).limbo) fail('remove from the limbo')
-        takeAt(p.path)
+        const gone = takeAt(p.path)
+        const ids = new Set<string>()
+        idsIn(gone, ids)
+        for (const id of ids) {
+          if (addedIds.has(id)) fail(`id "${id}" is added and removed in one batch`)
+          removedIds.add(id)
+        }
         break
       }
       case 'move': {

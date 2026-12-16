@@ -1,6 +1,6 @@
 /** Observers (autorun): wake rules, creation inside a step, writes at wake-up (spec/API.md section 5 and plan "Observers"). */
-import { createContainer, isAlive, list, model, num } from '../../src'
-import { Board, boardRig, rigOf, Todo, todo } from './fixtures'
+import { createContainer, idOf, isAlive, list, model, num } from '../../src'
+import { Board, boardRig, feed, replicaOf, rigOf, Todo, todo } from './fixtures'
 
 describe('autorun basics', () => {
   it('runs once at creation outside a step', () => {
@@ -109,6 +109,129 @@ describe('what a list read subscribes to', () => {
   })
 })
 
+describe('the order channel: iterating a list subscribes to order and membership, not to the leaves of the elements', () => {
+  const iterators: Array<[string, (list: any) => string[]]> = [
+    ['toArray()', l => l.toArray().map((t: any) => idOf(t))],
+    ['for...of', l => { const ids: string[] = []; for (const t of l) ids.push(idOf(t)); return ids }],
+    ['spread', l => [...l].map((t: any) => idOf(t))],
+  ]
+
+  for (const [name, read] of iterators) {
+    describe(name, () => {
+      it('woken by a reordering (swap, move, set of a same-list instance), once per commit', () => {
+        const { c, root } = boardRig()
+        let runs = 0
+        c.autorun(() => { runs++; read(root.todos) })
+        c.step(() => { root.todos.swap(0, 2) })
+        expect(runs).toBe(2)
+        c.step(() => { root.todos.move(0, 1) })
+        expect(runs).toBe(3)
+        c.step(() => { root.todos.set(0, root.todos.at(1)) })
+        expect(runs).toBe(4)
+        c.step(() => { root.todos.move(0, 0); root.todos.swap(0, 1); root.todos.swap(0, 1) }) // net: unchanged
+        expect(runs).toBe(4)
+      })
+
+      it('woken by an insertion and by a removal', () => {
+        const { c, root } = boardRig()
+        let runs = 0
+        c.autorun(() => { runs++; read(root.todos) })
+        c.step(() => { root.todos.push(c.create(Todo, todo('new'))) })
+        expect(runs).toBe(2)
+        c.step(() => { root.todos.shift() })
+        expect(runs).toBe(3)
+      })
+
+      it('NOT woken by the write of a leaf of an element, nor by a leaf of an element that changed place elsewhere', () => {
+        const { c, root } = boardRig()
+        let runs = 0
+        c.autorun(() => { runs++; read(root.todos) })
+        c.step(() => { root.todos.at(0).title = 'renamed'; root.todos.at(1).done = true })
+        c.step(() => { root.archive.at(0).title = 'elsewhere'; root.name = 'other' })
+        expect(runs).toBe(1)
+      })
+
+      it('NOT woken when a moved element goes away and comes back to the same place', () => {
+        const { c, root } = boardRig()
+        let runs = 0
+        c.autorun(() => { runs++; read(root.todos) })
+        c.step(() => {
+          const t = root.todos.at(1)
+          root.todos.splice(1, 1)
+          root.todos.insert(1, t)
+        })
+        expect(runs).toBe(1)
+      })
+    })
+  }
+
+  it('an autorun that reads the ids by iteration and the title by position is woken by both channels', () => {
+    const { c, root } = boardRig()
+    const seen: string[] = []
+    c.autorun(() => { seen.push(`${root.todos.toArray().map((t: any) => idOf(t)).length}:${root.todos.at(0).title}`) })
+    c.step(() => { root.todos.at(0).title = 'x' }) // the position channel
+    c.step(() => { root.todos.at(2).title = 'z' }) // nobody reads it
+    c.step(() => { root.todos.swap(0, 1) }) // order and position
+    expect(seen).toEqual(['3:t0', '3:x', '3:t1'])
+  })
+
+  it('a list of primitives read by iteration is also woken by a value written in place', () => {
+    const { c, root } = boardRig()
+    let runs = 0
+    c.autorun(() => { runs++; root.tags.toArray() })
+    c.step(() => { root.tags.set(0, 'changed') })
+    expect(runs).toBe(2)
+    c.step(() => { root.tags.set(0, 'changed') }) // same value: no change
+    expect(runs).toBe(2)
+    c.step(() => { root.tags.swap(0, 1) })
+    expect(runs).toBe(3)
+  })
+
+  it('on a replica: a batch that only reorders wakes the iterating autorun once, a batch that only writes a leaf does not', () => {
+    const { c, root, batches } = boardRig()
+    const replica = replicaOf(Board, c)
+    let runs = 0
+    replica.autorun(() => { runs++; replica.root.todos.toArray().map((t: any) => idOf(t)) })
+    c.step(() => { root.todos.swap(0, 2) })
+    feed(replica, batches[0])
+    expect(runs).toBe(2)
+    c.step(() => { root.todos.at(0).title = 'leaf only' })
+    feed(replica, batches[1])
+    expect(runs).toBe(2)
+  })
+})
+
+describe('autoruns on a replica', () => {
+  it('wake once per batch, only for what the batch changed, never for a refused batch', () => {
+    const { c, root, batches } = boardRig()
+    const replica = replicaOf(Board, c)
+    const log: string[] = []
+    replica.autorun(() => { log.push(`name:${replica.root.name}`) })
+    replica.autorun(() => { log.push(`todo0:${replica.root.todos.at(0).title}`) })
+    replica.autorun(() => { log.push(`len:${replica.root.tags.length}`) })
+    c.step(() => { root.name = 'n1'; root.name = 'n2'; root.tags.push('t') })
+    feed(replica, batches[0])
+    expect(log.slice(0, 3)).toEqual(['name:b', 'todo0:t0', 'len:2'])
+    expect(log.slice(3).sort()).toEqual(['len:3', 'name:n2']) // the wake order between autoruns is not specified
+    expect(log).toHaveLength(5)
+    c.step(() => { root.todos.at(0).title = 'T0' })
+    feed(replica, batches[1])
+    expect(log.slice(5)).toEqual(['todo0:T0'])
+    expect(() => replica.applyBatch({ id: 3, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'x' }, { op: 'remove', path: '/todos/none' }] })).toThrow()
+    expect(log.slice(6)).toEqual([])
+  })
+
+  it('an autorun on the replica sees the whole batch, never a half-applied state', () => {
+    const { c, root, batches } = boardRig()
+    const replica = replicaOf(Board, c)
+    const seen: string[] = []
+    replica.autorun(() => { seen.push(`${replica.root.name}/${replica.root.todos.length}/${replica.root.archive.length}`) })
+    c.step(() => { root.name = 'z'; root.archive.push(root.todos.pop()) })
+    feed(replica, batches[0])
+    expect(seen).toEqual(['b/3/1', 'z/2/2'])
+  })
+})
+
 describe('observers created during a step', () => {
   it('its first run is deferred until after the commit', () => {
     const { c, root } = boardRig()
@@ -129,6 +252,49 @@ describe('observers created during a step', () => {
       root.name = 'x'
       throw new Error('refused')
     })).toThrow()
+    c.step(() => { root.name = 'y' })
+    expect(runs).toBe(0)
+  })
+
+  it('the rule, written: an autorun created in a refused step never runs, whatever commits later, and its disposer is harmless', () => {
+    const { c, root } = boardRig()
+    let runs = 0
+    let stop: () => void = () => undefined
+    expect(() => c.step(() => {
+      stop = c.autorun(() => { runs++; void root.name; void root.tags.length })
+      root.name = 'x'
+      root.tags.push('t')
+      throw new Error('refused')
+    })).toThrow()
+    expect(runs).toBe(0)
+    c.step(() => { root.name = 'y'; root.tags.push('u') })
+    c.step(() => { root.name = 'z' })
+    expect(runs).toBe(0)
+    expect(() => stop()).not.toThrow()
+    c.step(() => { root.name = 'w' })
+    expect(runs).toBe(0)
+  })
+
+  it('created in a nested step of a doomed root step: it never runs either', () => {
+    const { c, root } = boardRig()
+    let runs = 0
+    expect(() => c.step(() => {
+      try {
+        c.step(() => { c.autorun(() => { runs++; void root.name }); throw new Error('inner') })
+      } catch (e) { /* swallowed: the root step is doomed */ }
+    })).toThrow()
+    c.step(() => { root.name = 'y' })
+    expect(runs).toBe(0)
+  })
+
+  it('created in an accepted step and disposed in the same step: it never runs', () => {
+    const { c, root } = boardRig()
+    let runs = 0
+    c.step(() => {
+      const stop = c.autorun(() => { runs++; void root.name })
+      stop()
+      root.name = 'x'
+    })
     c.step(() => { root.name = 'y' })
     expect(runs).toBe(0)
   })

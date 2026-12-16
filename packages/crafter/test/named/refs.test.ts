@@ -1,6 +1,6 @@
 /** The reference type: refusal by default, `nullify`, moves of targets, patches (plan, "Type référence"). */
 import { createContainer, idOf, isAlive, list, model, nullable, reference, str } from '../../src'
-import { expectBatchReplays, expectCode, rigOf, wireOf } from './fixtures'
+import { expectBatchReplays, expectCode, replicaOf, rigOf, wireOf } from './fixtures'
 
 const Person = model('Person', { name: str })
 const Mentor = model('Mentor', { who: reference(Person) })
@@ -237,5 +237,95 @@ describe('ids and hydration', () => {
     replica.applyBatch(JSON.parse(JSON.stringify(batches[1])))
     expect(replica.root.lead).toBeNull()
     expect(replica.root.people.length).toBe(2)
+  })
+})
+
+describe('applyBatch resolves references at the end of the batch (spec/API.md section 3)', () => {
+  const replicaRig = (): any => {
+    const r = rig()
+    return { ...r, replica: replicaOf(Team, r.c) }
+  }
+
+  it('a reference may come before the add of its target in the same batch (the order of the fields does not matter)', () => {
+    const { root, replica } = replicaRig()
+    const last = idOf(root.people.at(2))
+    replica.applyBatch({
+      id: 1,
+      origin: 'p',
+      patches: [
+        { op: 'add', path: '/mentors/m1', value: { $id: 'm1', who: { $ref: 'dan' } }, after: null },
+        { op: 'add', path: '/people/dan', value: { $id: 'dan', name: 'dan' }, after: last },
+      ],
+    })
+    expect(replica.root.mentors.at(0).who).toBe(replica.root.people.at(3))
+    expect(replica.root.mentors.at(0).who.name).toBe('dan')
+    expect(replica.getSnapshot().mentors).toEqual([{ who: { $ref: 'dan' } }])
+  })
+
+  it('a replace of a reference may come before the add of its target', () => {
+    const { replica, root } = replicaRig()
+    const last = idOf(root.people.at(2))
+    replica.applyBatch({
+      id: 1,
+      origin: 'p',
+      patches: [
+        { op: 'replace', path: '/lead', value: { $ref: 'eve' } },
+        { op: 'add', path: '/people/eve', value: { $id: 'eve', name: 'eve' }, after: last },
+      ],
+    })
+    expect(replica.root.lead).toBe(replica.root.people.at(3))
+  })
+
+  it('a reference may name a target that sits in /$limbo at that moment', () => {
+    const { replica, root } = replicaRig()
+    const ann = root.people.at(0)
+    const annId = idOf(ann)
+    replica.applyBatch({
+      id: 1,
+      origin: 'p',
+      patches: [
+        { op: 'move', from: `/people/${annId}`, path: '/$limbo/0' },
+        { op: 'add', path: '/mentors/m1', value: { $id: 'm1', who: { $ref: annId } }, after: null },
+        { op: 'move', from: '/$limbo/0', path: `/alumni/${annId}`, after: null },
+      ],
+    })
+    expect(replica.root.alumni.at(0)).toBe(replica.root.mentors.at(0).who)
+    expect(idOf(replica.root.mentors.at(0).who)).toBe(annId)
+  })
+
+  it('a reference still dangling at the end of the batch makes the whole batch BAD_PATCH, nothing changes', () => {
+    const { replica, root } = replicaRig()
+    const wire = JSON.stringify(replica.getHydration())
+    expectCode(() => replica.applyBatch({
+      id: 1,
+      origin: 'p',
+      patches: [
+        { op: 'replace', path: '/people/' + idOf(root.people.at(0)) + '/name', value: 'half-applied' },
+        { op: 'add', path: '/mentors/m1', value: { $id: 'm1', who: { $ref: 'ghost' } }, after: null },
+      ],
+    }), 'BAD_PATCH')
+    expect(JSON.stringify(replica.getHydration())).toBe(wire)
+    expect(replica.batchId).toBe(0)
+    expect(replica.root.people.at(0).name).toBe('ann')
+  })
+
+  it('removing the target of a plain reference without removing the reference is BAD_PATCH at the end of the batch', () => {
+    const { c, root, batches, replica } = replicaRig()
+    const ann = root.people.at(0)
+    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
+    expectCode(() => replica.applyBatch({ id: 2, origin: 'p', patches: [{ op: 'remove', path: `/people/${idOf(ann)}` }] }), 'BAD_PATCH')
+    expect(replica.root.people.length).toBe(3)
+    expect(replica.batchId).toBe(1)
+  })
+
+  it('a nullify reaches the replica as a replace to null after the removal and leaves no dangling reference', () => {
+    const { c, root, batches, replica } = replicaRig()
+    c.step(() => { root.lead = root.people.at(1) })
+    replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
+    c.step(() => { root.people.splice(1, 1) })
+    replica.applyBatch(JSON.parse(JSON.stringify(batches[1])))
+    expect(replica.root.lead).toBeNull()
+    expect(replica.getSnapshot()).toEqual(c.getSnapshot())
   })
 })

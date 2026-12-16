@@ -1,7 +1,10 @@
 /** Steps, batches, hydration and replicas: the named rules of spec/API.md sections 3, 4, 6 and 7. */
-import { createContainer, CrafterError, getSnapshot, idOf } from '../../src'
+import { createContainer, CrafterError, getSnapshot, idOf, isAlive } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
-import { Board, boardRig, expectBatchReplays, expectCode, idsOf, Todo, todo, wireOf } from './fixtures'
+import {
+  Board, boardRig, boardTable, byPath, copyOf, expectBatchReplays, expectCode, expectSameIdentities, feed, idsOf,
+  replicaOf, Todo, todo, wireOf,
+} from './fixtures'
 
 describe('writes and reads', () => {
   it('a write outside a step throws WRITE_OUTSIDE_STEP, a read is always allowed', () => {
@@ -95,20 +98,17 @@ describe('accepted steps and batches', () => {
   it('map and set writes emit add/remove with after and String(value) segments', () => {
     const { c, root, batches } = boardRig()
     c.step((r: any) => { r.scores.set('math', 3); r.scores.set('art', 1); r.labels.add('red') })
-    expect(batches[0].patches).toEqual(
-      expect.arrayContaining([
-        { op: 'add', path: '/scores/math', value: 3, after: null },
-        { op: 'add', path: '/scores/art', value: 1, after: 'math' },
-        { op: 'add', path: '/labels/red', value: 'red', after: null },
-      ]),
-    )
+    // exact content: no patch more, no patch less (only the order between unrelated collections is free)
+    expect(byPath(batches[0].patches)).toEqual([
+      { op: 'add', path: '/labels/red', value: 'red', after: null },
+      { op: 'add', path: '/scores/art', value: 1, after: 'math' },
+      { op: 'add', path: '/scores/math', value: 3, after: null },
+    ])
     c.step((r: any) => { r.scores.delete('math'); r.labels.delete('red') })
-    expect(batches[1].patches).toEqual(
-      expect.arrayContaining([
-        { op: 'remove', path: '/scores/math' },
-        { op: 'remove', path: '/labels/red' },
-      ]),
-    )
+    expect(byPath(batches[1].patches)).toEqual([
+      { op: 'remove', path: '/labels/red' },
+      { op: 'remove', path: '/scores/math' },
+    ])
     expect(Array.from(root.scores.keys())).toEqual(['art'])
   })
 
@@ -138,6 +138,10 @@ describe('accepted steps and batches', () => {
     const ops = batches[0].patches.map((p: any) => p.op)
     expect(ops.every((o: string) => o === 'move')).toBe(true)
     expect(JSON.stringify(batches[0].patches)).toContain('$limbo')
+    // exactly the two moved nodes: each goes to the limbo and comes back, nothing else
+    expect(batches[0].patches).toHaveLength(4)
+    expect(batches[0].patches.filter((p: any) => String(p.path).startsWith('/$limbo/'))).toHaveLength(2)
+    expect(batches[0].patches.filter((p: any) => String(p.from).startsWith('/$limbo/'))).toHaveLength(2)
     expectBatchReplays(before, wireOf(c), batches[0].patches)
   })
 })
@@ -301,7 +305,7 @@ describe('snapshots, hydration, ids', () => {
 describe('replica: applyBatch', () => {
   function pair() {
     const p = boardRig({ origin: 'p' })
-    const replica: any = createContainer(Board, { hydration: JSON.parse(JSON.stringify(p.c.getHydration())), origin: 'r' })
+    const replica: any = replicaOf(Board, p.c)
     const heard: any[] = []
     replica.subscribe((b: any) => heard.push(b))
     return { p, replica, heard }
@@ -350,11 +354,105 @@ describe('replica: applyBatch', () => {
     expect(p.c.batchId).toBe(0)
   })
 
-  it('a replica can write locally in its own steps with its own origin', () => {
-    const { replica } = pair()
-    replica.step((r: any) => { r.name = 'local' })
-    expect(replica.root.name).toBe('local')
+  it('a replica is read-only: a local step throws REPLICA_READ_ONLY and changes nothing, only applyBatch writes', () => {
+    const { p, replica, heard } = pair()
+    let ran = false
+    expectCode(() => replica.step(() => { ran = true; replica.root.name = 'local' }), 'REPLICA_READ_ONLY')
+    expect(ran).toBe(false)
+    expect(replica.root.name).toBe('b')
+    expect(replica.batchId).toBe(0)
+    expect(heard).toHaveLength(0)
+    expectCode(() => { replica.root.name = 'local' }, 'WRITE_OUTSIDE_STEP')
+    // the single writer keeps the clock: batch 1 of the primary still applies, there is no gap
+    p.c.step(() => { p.root.name = 'from the writer' })
+    replica.applyBatch(copyOf(p.batches[0]))
+    expect(replica.root.name).toBe('from the writer')
     expect(replica.batchId).toBe(1)
+  })
+
+  it('a container built from a hydration without `replica: true` stays writable (a server restarted from a snapshot)', () => {
+    const p = boardRig({ origin: 'p' })
+    const restarted: any = createContainer(Board, { hydration: copyOf(p.c.getHydration()), origin: 'q' })
+    restarted.step((r: any) => { r.name = 'back' })
+    expect(restarted.root.name).toBe('back')
+    expect(restarted.batchId).toBe(1)
+  })
+
+  it('every instance that survives a batch keeps its identity on the replica; the ones that left are dead', () => {
+    const { p, replica } = pair()
+    const before = boardTable(replica.root)
+    p.c.step(() => {
+      const moved = p.root.todos.at(0)
+      p.root.archive.push(moved) // moved to another list
+      p.root.todos.swap(0, 1) // reordered inside a list
+      p.root.pinned = p.root.todos.at(1) // moved into a nullable field
+      p.root.todos.splice(0, 1) // one removed for good
+    })
+    feed(replica, p.batches[0])
+    expectSameIdentities(before, boardTable(replica.root))
+    expect(replica.getSnapshot()).toEqual(p.c.getSnapshot())
+  })
+
+  it('an add that carries the id of an instance that died earlier is accepted: a new instance, the id back in the index', () => {
+    const { p, replica } = pair()
+    const deadId = idOf(replica.root.todos.at(1))
+    const old = replica.root.todos.at(1)
+    p.c.step(() => { p.root.todos.splice(1, 1) })
+    feed(replica, p.batches[0])
+    expect(isAlive(old)).toBe(false)
+    // the primary never reuses an id, so this batch is written by hand (an application-level undo, or a replay)
+    replica.applyBatch({
+      id: 2,
+      origin: 'p',
+      patches: [{ op: 'add', path: `/todos/${deadId}`, value: { $id: deadId, title: 'back', done: true }, after: null }],
+    })
+    const back = replica.root.todos.at(0)
+    expect(idOf(back)).toBe(deadId)
+    expect(back.title).toBe('back')
+    expect(back).not.toBe(old)
+    expect(isAlive(back)).toBe(true)
+    expect(isAlive(old)).toBe(false)
+    // and the index knows it again: a later patch can address it by id
+    replica.applyBatch({ id: 3, origin: 'p', patches: [{ op: 'replace', path: `/todos/${deadId}/title`, value: 'again' }] })
+    expect(back.title).toBe('again')
+  })
+})
+
+describe('ids are never reused', () => {
+  it('an id minted inside a refused step is never minted again', () => {
+    const { c, root } = boardRig()
+    const minted: string[] = []
+    expect(() => c.step(() => {
+      const a = c.create(Todo, todo('a'))
+      const b = c.create(Todo, todo('b'))
+      minted.push(idOf(a), idOf(b))
+      root.todos.push(a, b)
+      throw new Error('refused')
+    })).toThrow()
+    const later: string[] = []
+    c.step(() => {
+      for (let i = 0; i < 4; i++) {
+        const t = c.create(Todo, todo(`t${i}`))
+        later.push(idOf(t))
+        root.todos.push(t)
+      }
+    })
+    expect(new Set(minted).size).toBe(2)
+    for (const id of minted) expect(later).not.toContain(id)
+    expect(new Set(later).size).toBe(4)
+  })
+
+  it('an id minted for an instance that dies at commit (created, never attached) is not minted again either', () => {
+    const { c } = boardRig()
+    let ghost = ''
+    c.step(() => { ghost = idOf(c.create(Todo, todo('ghost'))) })
+    let next = ''
+    c.step((r: any) => {
+      const t = c.create(Todo, todo('real'))
+      next = idOf(t)
+      r.todos.push(t)
+    })
+    expect(next).not.toBe(ghost)
   })
 })
 

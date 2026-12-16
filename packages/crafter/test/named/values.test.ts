@@ -286,3 +286,177 @@ describe('custom', () => {
     expect(d.root.x).toBeNull()
   })
 })
+
+describe('custom: the signal is a write that wakes the readers of the field', () => {
+  it('a signal that changes the state wakes an autorun that reads the field, once per commit', () => {
+    const { c, root } = rig()
+    const seen: number[] = []
+    c.autorun(() => { seen.push(root.counter.n) })
+    c.step(() => { root.counter.set(4); root.counter.set(5) })
+    expect(seen).toEqual([3, 5])
+  })
+
+  it('a signal outside any step: the implicit root step commits and wakes the readers too', () => {
+    const { c, root } = rig()
+    const seen: number[] = []
+    c.autorun(() => { seen.push(root.counter.n) })
+    root.counter.set(6)
+    expect(seen).toEqual([3, 6])
+  })
+
+  it('a signal that ends on the same state wakes nobody', () => {
+    const { c, root } = rig()
+    let runs = 0
+    c.autorun(() => { runs++; void root.counter })
+    c.step(() => { root.counter.set(3) })
+    c.step(() => { root.counter.set(8); root.counter.set(3) })
+    expect(runs).toBe(1)
+  })
+
+  it('a silent internal write wakes nobody (nothing was signalled)', () => {
+    const { c, root } = rig()
+    let runs = 0
+    c.autorun(() => { runs++; void root.counter })
+    c.step(() => { root.counter.setSilently(9) })
+    expect(runs).toBe(1)
+  })
+
+  it('a reader of another field is not woken by the signal', () => {
+    const { c, root } = rig()
+    let runs = 0
+    c.autorun(() => { runs++; void root.title })
+    c.step(() => { root.counter.set(7) })
+    expect(runs).toBe(1)
+  })
+
+  it('a replacement by an object that signals the same state emits nothing and wakes nobody', () => {
+    const { c, root, batches } = rig()
+    let runs = 0
+    c.autorun(() => { runs++; void root.counter })
+    const twin = new CounterObj()
+    c.step(() => {
+      root.counter = twin
+      twin.set(3)
+    })
+    expect(root.counter).toBe(twin)
+    expect(batches).toHaveLength(0)
+    expect(runs).toBe(1)
+  })
+
+  it('a replica wakes its readers after the batch that carries the signal', () => {
+    const { c, root, batches } = rig()
+    const replica: any = createContainer(Doc, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r', replica: true })
+    let runs = 0
+    replica.autorun(() => { runs++; void replica.root.counter })
+    c.step(() => { root.counter.set(12) })
+    replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
+    expect(runs).toBe(2)
+    expect(replica.root.counter.n).toBe(12)
+  })
+})
+
+describe('custom: replaced objects and the wake phase', () => {
+  it('a refused step that replaced the object gives the previous one back and calls hydrate(previous state) on it', () => {
+    const { c, root, batches } = rig()
+    const old = root.counter
+    old.hydrated.length = 0
+    const fresh = new CounterObj()
+    expect(() => c.step(() => {
+      root.counter = fresh
+      fresh.set(40)
+      throw new Error('no')
+    })).toThrow()
+    expect(root.counter).toBe(old)
+    expect(batches).toHaveLength(0)
+    expect(old.hydrated).toEqual([{ n: 3 }])
+    expect(old.n).toBe(3)
+    expect(c.getSnapshot().counter).toEqual({ $custom: 'Counter', etat: { n: 3 } })
+    // the restored object is wired again: its signal reaches the container
+    old.set(4)
+    expect(c.getSnapshot().counter.etat.n).toBe(4)
+    expect(batches).toHaveLength(1)
+  })
+
+  it('a refused step that signalled and replaced: the replaced one is hydrated back with the state of before the step', () => {
+    const { c, root } = rig()
+    const old = root.counter
+    const fresh = new CounterObj()
+    expect(() => c.step(() => {
+      old.set(11)
+      root.counter = fresh
+      fresh.set(12)
+      throw new Error('no')
+    })).toThrow()
+    expect(root.counter).toBe(old)
+    expect(old.n).toBe(3)
+    expect(c.getSnapshot().counter.etat.n).toBe(3)
+  })
+
+  it('a signal from the previous object after its replacement is ignored: no write, no step, no batch, nobody woken', () => {
+    const { c, root, batches } = rig()
+    const old = root.counter
+    const fresh = new CounterObj()
+    c.step(() => {
+      root.counter = fresh
+      fresh.set(21)
+    })
+    expect(batches).toHaveLength(1)
+    let runs = 0
+    c.autorun(() => { runs++; void root.counter })
+    old.set(99) // outside a step: would open an implicit step if it were still wired
+    expect(batches).toHaveLength(1)
+    expect(c.batchId).toBe(1)
+    expect(c.getSnapshot().counter.etat.n).toBe(21)
+    expect(runs).toBe(1)
+  })
+
+  it('a signal from the previous object inside the same step as its replacement is ignored too', () => {
+    const { c, root, batches } = rig()
+    const old = root.counter
+    const fresh = new CounterObj()
+    c.step(() => {
+      root.counter = fresh
+      fresh.set(30)
+      old.set(31)
+    })
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 30 } } }])
+    expect(c.getSnapshot().counter.etat.n).toBe(30)
+  })
+
+  it('a signal emitted while observers wake is queued: it runs after the wake phase as a new root step with its own batch', () => {
+    const { c, root, batches } = rig()
+    const seenInside: number[] = []
+    c.autorun(() => {
+      if (root.title === 'go') {
+        root.counter.set(9)
+        seenInside.push(c.getSnapshot().counter.etat.n) // the implicit step has not run yet
+      }
+    })
+    c.step(() => { root.title = 'go' })
+    expect(seenInside).toEqual([3])
+    expect(c.getSnapshot().counter.etat.n).toBe(9)
+    expect(root.counter.n).toBe(9)
+    expect(batches.map((b: any) => b.id)).toEqual([1, 2])
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'go' }])
+    expect(batches[1].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 9 } } }])
+  })
+
+  it('a queued signal that fails goes to onError and leaves the container usable', () => {
+    const errors: any[] = []
+    const c: any = createContainer(Doc, {
+      input: { title: 't', counter: { $custom: 'Counter', etat: { n: 3 } } } as any,
+      onError: (e: unknown) => errors.push(e),
+    })
+    c.autorun(() => {
+      if (c.root.title === 'go') {
+        c.step(() => { c.root.counter.set(5); throw new Error('queued failure') })
+      }
+    })
+    c.step(() => { c.root.title = 'go' })
+    expect(errors).toHaveLength(1)
+    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(c.root.counter.n).toBe(3)
+    c.root.counter.set(6)
+    expect(c.getSnapshot().counter.etat.n).toBe(6)
+  })
+})

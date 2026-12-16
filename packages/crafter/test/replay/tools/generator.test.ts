@@ -63,7 +63,7 @@ describe('case generator', () => {
     for (let seed = 0; seed < 60; seed++) genCase(seed, 50).steps.forEach(s => visit(s.ops))
     for (const k of [
       'setPrim', 'setNullModel', 'setFrozen', 'setOpaque', 'signalCustom', 'replaceCustom',
-      'listPush', 'listInsert', 'listRemove', 'listMove', 'listSwap', 'listSet',
+      'listPush', 'listInsert', 'listRemove', 'listMove', 'listSwap', 'listSet', 'listSetSame', 'readComputed',
       'replaceByCopy', 'moveAcross', 'addThenRemove', 'addThenFill',
       'mapSet', 'mapDelete', 'mapReinsert', 'setAdd', 'setDelete',
       'refSet', 'refNull', 'deleteTarget', 'nested', 'autorunCreate', 'autorunDispose', 'readDead',

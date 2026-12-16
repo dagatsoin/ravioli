@@ -1,6 +1,10 @@
 /** Attach, detach, move, death at commit, and the collection APIs (spec/API.md sections 4 and 5). */
 import { createContainer, idOf, isAlive, list, model, nullable, set, str } from '../../src'
-import { boardRig, expectBatchReplays, expectCode, idsOf, Pair, rigOf, Todo, todo, Tree, wireOf } from './fixtures'
+import { applyPatches, fingerprint } from '../replay/tools/applier'
+import {
+  Board, boardRig, boardTable, expectBatchReplays, expectCode, expectSameIdentities, feed, idsOf, Pair, replicaOf,
+  rigOf, Todo, todo, Tree, wireOf,
+} from './fixtures'
 
 describe('death at commit', () => {
   it('an element removed for good is alive during the step and dead after the commit; reads and writes throw', () => {
@@ -65,6 +69,7 @@ describe('death at commit', () => {
     expect(ops).not.toContain('add')
     expect(ops).not.toContain('remove')
     expect(ops).toContain('move')
+    expect(batches[0].patches).toHaveLength(2) // to the limbo and back, nothing else
   })
 
   it('a refused step that removed an element leaves it alive', () => {
@@ -119,6 +124,81 @@ describe('moves keep the instance', () => {
     expect(root.todos.length).toBe(2)
     expect(isAlive(old)).toBe(false)
     expect(isAlive(mover)).toBe(true)
+  })
+
+  describe('set(i, x) with x taken from the same list is a move (plan Q3: list[0] = list[2])', () => {
+    const four = (): any => {
+      const rig = boardRig({ inverse: true })
+      rig.c.step(() => { rig.root.todos.push(rig.c.create(Todo, todo('t3'))) })
+      rig.batches.length = 0
+      return rig
+    }
+    const titles = (root: any): string[] => root.todos.toArray().map((t: any) => t.title)
+
+    it('from a later slot: the occupant dies, the source slot disappears, x ends at index i', () => {
+      const { c, root, batches } = four()
+      const [a, b, , d] = root.todos.toArray()
+      const before = wireOf(c)
+      c.step(() => { root.todos.set(0, root.todos.at(3)) })
+      expect(titles(root)).toEqual(['t3', 't1', 't2'])
+      expect(root.todos.at(0)).toBe(d)
+      expect(root.todos.at(1)).toBe(b)
+      expect(isAlive(a)).toBe(false)
+      expect(isAlive(d)).toBe(true)
+      expect(root.todos.length).toBe(3)
+      expectBatchReplays(before, wireOf(c), batches[0].patches)
+      expect(batches[0].patches.some((p: any) => p.op === 'add')).toBe(false) // the moved node is not re-added
+    })
+
+    it('from an earlier slot: x ends at index i - 1', () => {
+      const { c, root, batches } = four()
+      const [a, b, c2, d] = root.todos.toArray()
+      const before = wireOf(c)
+      c.step(() => { root.todos.set(3, root.todos.at(0)) })
+      expect(root.todos.length).toBe(3)
+      expect(root.todos.at(0)).toBe(b)
+      expect(root.todos.at(1)).toBe(c2)
+      expect(root.todos.at(2)).toBe(a)
+      expect(isAlive(d)).toBe(false)
+      expect(isAlive(a)).toBe(true)
+      expectBatchReplays(before, wireOf(c), batches[0].patches)
+    })
+
+    it('the list of the plan example: list[0] = list[2] on [a, b, c] gives [c, b]', () => {
+      const { c, root } = boardRig()
+      const [a, b, c2] = root.todos.toArray()
+      c.step(() => { root.todos.set(0, root.todos.at(2)) })
+      expect(root.todos.length).toBe(2)
+      expect(root.todos.at(0)).toBe(c2)
+      expect(root.todos.at(1)).toBe(b)
+      expect(isAlive(a)).toBe(false)
+    })
+
+    it('set(i, at(i)) is no change: no batch, nothing dies', () => {
+      const { c, root, batches } = four()
+      const second = root.todos.at(1)
+      c.step(() => { root.todos.set(1, root.todos.at(1)) })
+      expect(batches).toHaveLength(0)
+      expect(isAlive(second)).toBe(true)
+      expect(root.todos.length).toBe(4)
+    })
+
+    it('the replica keeps the identity of the moved node and sees the occupant die', () => {
+      const rig = four()
+      const replica = replicaOf(Board, rig.c)
+      const before = boardTable(replica.root)
+      rig.c.step(() => { rig.root.todos.set(1, rig.root.todos.at(3)) })
+      feed(replica, rig.batches[0])
+      expectSameIdentities(before, boardTable(replica.root))
+      expect(replica.getSnapshot()).toEqual(rig.c.getSnapshot())
+    })
+
+    it('the inverse gives the previous list back, ids and order included', () => {
+      const { c, root, batches } = four()
+      const before = wireOf(c)
+      c.step(() => { root.todos.set(0, root.todos.at(3)) })
+      expect(fingerprint(applyPatches(wireOf(c), batches[0].inverse))).toBe(fingerprint(before))
+    })
   })
 
   it('a move between a list, a nullable field and a map keeps the instance', () => {
@@ -202,11 +282,15 @@ describe('structure errors', () => {
     expect(a.kids.at(0)).toBe(a1)
   })
 
-  it('ALREADY_IN_LIST: inserting an instance into the list that already holds it', () => {
+  it('ALREADY_IN_LIST: push, unshift, insert and splice of an instance the same list already holds (set is a move)', () => {
     const { c, root } = boardRig()
-    expectCode(() => c.step(() => { root.todos.push(root.todos.at(0)) }), 'ALREADY_IN_LIST')
-    expectCode(() => c.step(() => { root.todos.set(1, root.todos.at(0)) }), 'ALREADY_IN_LIST')
+    const first = root.todos.at(0)
+    expectCode(() => c.step(() => { root.todos.push(first) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.step(() => { root.todos.unshift(root.todos.at(1)) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.step(() => { root.todos.insert(2, first) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.step(() => { root.todos.splice(1, 0, first) }), 'ALREADY_IN_LIST')
     expect(root.todos.length).toBe(3)
+    expect(root.todos.at(0)).toBe(first)
   })
 
   it('CROSS_CONTAINER_MOVE: an instance of another container cannot be attached', () => {

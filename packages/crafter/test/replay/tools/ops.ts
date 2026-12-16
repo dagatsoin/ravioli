@@ -8,11 +8,11 @@ import { genSchema, SchemaSpec } from './schema'
 
 export type OpKind =
   | 'setPrim' | 'setNullModel' | 'setFrozen' | 'setOpaque' | 'signalCustom' | 'replaceCustom'
-  | 'listPush' | 'listInsert' | 'listRemove' | 'listMove' | 'listSwap' | 'listSet'
+  | 'listPush' | 'listInsert' | 'listRemove' | 'listMove' | 'listSwap' | 'listSet' | 'listSetSame'
   | 'replaceByCopy' | 'moveAcross' | 'addThenRemove' | 'addThenFill'
   | 'mapSet' | 'mapDelete' | 'mapReinsert' | 'setAdd' | 'setDelete'
   | 'refSet' | 'refNull' | 'deleteTarget'
-  | 'nested' | 'autorunCreate' | 'autorunDispose' | 'readDead'
+  | 'nested' | 'autorunCreate' | 'autorunDispose' | 'readDead' | 'readComputed'
 
 export interface Op {
   k: OpKind
@@ -43,11 +43,11 @@ export interface Case {
 
 const WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [
   ['setPrim', 14], ['setNullModel', 6], ['setFrozen', 4], ['setOpaque', 4], ['signalCustom', 4], ['replaceCustom', 2],
-  ['listPush', 8], ['listInsert', 4], ['listRemove', 6], ['listMove', 5], ['listSwap', 3], ['listSet', 3],
+  ['listPush', 8], ['listInsert', 4], ['listRemove', 6], ['listMove', 5], ['listSwap', 3], ['listSet', 3], ['listSetSame', 3],
   ['replaceByCopy', 3], ['moveAcross', 9], ['addThenRemove', 2], ['addThenFill', 3],
   ['mapSet', 5], ['mapDelete', 4], ['mapReinsert', 2], ['setAdd', 3], ['setDelete', 2],
   ['refSet', 6], ['refNull', 3], ['deleteTarget', 4],
-  ['nested', 3], ['autorunCreate', 2], ['autorunDispose', 1], ['readDead', 1],
+  ['nested', 3], ['autorunCreate', 2], ['autorunDispose', 1], ['readDead', 1], ['readComputed', 3],
 ]
 
 const BIG = 1000000
