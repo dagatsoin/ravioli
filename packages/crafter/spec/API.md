@@ -553,3 +553,12 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 33. **`IdentifiedType` carries a member that distinguishes it from `Type`** (section 8). Reason: with an empty body it is
     structurally equal to `Type`, and the `@ts-expect-error` lines of `test/types/recursion.ts` (a `reference` to a bare
     `Type` annotation is refused) could only pass if the core adds a mark.
+34. **A computed whose function throws** (tests in `test/named/computed.test.ts`, "a function that throws"). `get()`
+    rethrows the error of the function; the computed keeps no value (the previous good value is not returned and no
+    error is cached): every `get()` re-runs `fn` while it still throws; once the cause is fixed the next `get()`
+    recomputes and returns the right value. A computed that reads a failing computed fails the same way and recovers
+    with it. An autorun that reads it and throws reports its error to `onError` (default `console.error`), does not
+    undo the commit, does not stop the other observers, and **keeps the sources it read before throwing**, so it
+    runs again when they change. Reason: a computed is a pure read of the state, so the faithful result is the
+    error itself, not a stale value; caching the error would hide the correction of its cause; and an observer
+    that fails must not silence itself for good, nor harm its neighbours.

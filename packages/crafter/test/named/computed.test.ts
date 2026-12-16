@@ -3,6 +3,7 @@
  * Lazy, cached, revalidated by stamp, compared by Object.is, readable inside a step, rolled back with the step.
  * Every test counts the runs of the function it gives to `computed`.
  */
+import { createContainer } from '../../src'
 import { Board, boardRig, expectCode, feed, replicaOf, Todo, todo } from './fixtures'
 
 /** A computed over `name` and the number of tags, with a run counter. */
@@ -324,6 +325,121 @@ describe('computed: on a replica', () => {
     expectCode(() => replica.applyBatch({ id: 1, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'half' }, { op: 'remove', path: '/todos/none' }] }), 'BAD_PATCH')
     expect(comp.get()).toBe('b')
     expect(runs).toBe(1)
+  })
+})
+
+describe('computed: a function that throws (choice 34)', () => {
+  /** A computed that throws while `root.name` is 'bad', with a run counter. */
+  function fragile(c: any, root: any): { comp: { get(): string }; runs: () => number } {
+    let runs = 0
+    const comp = c.computed(() => {
+      runs++
+      if (root.name === 'bad') throw new Error('cannot compute')
+      return `ok:${root.name}`
+    })
+    return { comp, runs: () => runs }
+  }
+
+  it('get rethrows the error of the function, and every get re-runs it while the cause stays', () => {
+    const { c, root } = boardRig()
+    const { comp, runs } = fragile(c, root)
+    expect(comp.get()).toBe('ok:b')
+    c.step(() => { root.name = 'bad' })
+    expect(() => comp.get()).toThrow('cannot compute')
+    expect(runs()).toBe(2)
+    expect(() => comp.get()).toThrow('cannot compute') // no value kept: nothing cached to return
+    expect(runs()).toBe(3)
+  })
+
+  it('it keeps no value: the previous good value is not returned after a failure', () => {
+    const { c, root } = boardRig()
+    const { comp } = fragile(c, root)
+    comp.get()
+    c.step(() => { root.name = 'bad' })
+    let got: unknown = 'untouched'
+    try { got = comp.get() } catch (e) { /* expected */ }
+    expect(got).toBe('untouched')
+  })
+
+  it('once the cause is fixed, the next get recomputes and returns the right value', () => {
+    const { c, root } = boardRig()
+    const { comp, runs } = fragile(c, root)
+    c.step(() => { root.name = 'bad' })
+    expect(() => comp.get()).toThrow()
+    c.step(() => { root.name = 'fixed' })
+    expect(comp.get()).toBe('ok:fixed')
+    expect(comp.get()).toBe('ok:fixed')
+    expect(runs()).toBe(2) // the failed first read, then one good run, cached
+  })
+
+  it('a failure on the very first get leaves it usable', () => {
+    const { c, root } = boardRig()
+    c.step(() => { root.name = 'bad' })
+    const { comp } = fragile(c, root)
+    expect(() => comp.get()).toThrow('cannot compute')
+    c.step(() => { root.name = 'good' })
+    expect(comp.get()).toBe('ok:good')
+  })
+
+  it('a computed that reads a failing computed fails the same way, and recovers with it', () => {
+    const { c, root } = boardRig()
+    const { comp } = fragile(c, root)
+    const outer = c.computed(() => comp.get().toUpperCase())
+    expect(outer.get()).toBe('OK:B')
+    c.step(() => { root.name = 'bad' })
+    expect(() => outer.get()).toThrow('cannot compute')
+    c.step(() => { root.name = 'z' })
+    expect(outer.get()).toBe('OK:Z')
+  })
+
+  it('an autorun that reads it and throws does not break the other observers, and the commit stands', () => {
+    const errors: unknown[] = []
+    const { c: c0 } = boardRig()
+    const c: any = c0
+    const root = c.root
+    const { comp } = fragile(c, root)
+    const healthy: string[] = []
+    const failing: string[] = []
+    c.autorun(() => { failing.push(comp.get()) })
+    c.autorun(() => { healthy.push(root.name) })
+    const original = console.error
+    console.error = (e: unknown) => { errors.push(e) }
+    try {
+      c.step(() => { root.name = 'bad' })
+      expect(root.name).toBe('bad') // the commit is not undone by an observer
+      expect(healthy).toEqual(['b', 'bad']) // the other observer woke normally
+      c.step(() => { root.name = 'back' })
+    } finally {
+      console.error = original
+    }
+    expect(healthy).toEqual(['b', 'bad', 'back'])
+    expect(failing).toEqual(['ok:b', 'ok:back']) // the failing autorun is woken again once it can succeed
+    expect(errors.length).toBeGreaterThan(0) // reported to onError (default console.error)
+  })
+
+  it('the failure of an autorun is reported to onError when one is given', () => {
+    const errors: unknown[] = []
+    const c2: any = createContainer(Board, { input: { name: 'b', todos: [], archive: [], tags: [] } as any, onError: (e: unknown) => errors.push(e) })
+    const { comp } = fragile(c2, c2.root)
+    c2.autorun(() => { comp.get() })
+    c2.step(() => { c2.root.name = 'bad' })
+    expect(errors).toHaveLength(1)
+    expect((errors[0] as Error).message).toBe('cannot compute')
+    expect(c2.root.name).toBe('bad')
+  })
+
+  it('a refused step that made the computed throw inside gives the cache back', () => {
+    const { c, root } = boardRig()
+    const { comp, runs } = fragile(c, root)
+    comp.get()
+    expect(() => c.step(() => {
+      root.name = 'bad'
+      try { comp.get() } catch (e) { /* the error is the computed's */ }
+      throw new Error('refused')
+    })).toThrow('refused')
+    expect(runs()).toBe(2)
+    expect(comp.get()).toBe('ok:b')
+    expect(runs()).toBe(2)
   })
 })
 
