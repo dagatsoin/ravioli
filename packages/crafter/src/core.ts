@@ -7,6 +7,7 @@
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
 import { Cell, Chan, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, Node, primOk, RefSlot, SetNode } from './nodes'
 import { Autorun, Computed, Obs } from './observe'
+import { CRec, deepFreeze, esc, GAP, jsonOk, leafType, leafWire, lis, refNullable, RRec, sameLeaf } from './leaf'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
 export type { Node }
@@ -26,96 +27,6 @@ export type { Obs } from './observe'
 
 // ---------------------------------------------------------------------------------------------------
 // helpers
-
-/** Gap between the order labels of consecutive cells when a collection is built or appended to. */
-const GAP = 1024
-
-const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1')
-
-/** Pure JSON only: plain objects, arrays, string, finite number, boolean, null. */
-function jsonOk(v: any): boolean {
-  if (v === null || typeof v === 'string' || typeof v === 'boolean') return true
-  if (typeof v === 'number') return Number.isFinite(v)
-  if (Array.isArray(v)) return v.every(jsonOk)
-  if (typeof v === 'object') {
-    const p = Object.getPrototypeOf(v)
-    if (p !== Object.prototype && p !== null) return false
-    return Object.keys(v).every(k => jsonOk(v[k]))
-  }
-  return false
-}
-
-function deepFreeze<T>(v: T): T {
-  if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {
-    Object.freeze(v)
-    for (const k of Object.keys(v as any)) deepFreeze((v as any)[k])
-  }
-  return v
-}
-
-/** Slot content of a `custom` field: the live object and the last known state (immutable record). */
-class CRec {
-  constructor(readonly obj: any, readonly state: any) {}
-}
-
-/** Slot content of a `reference` field: the id, and the target instance (null only while a received batch is applied). */
-class RRec {
-  constructor(readonly id: string, public target: ModelNode | null) {}
-}
-
-/** A reference accepts `null` when it is `nullify` (or wrapped in `nullable`). */
-function refNullable(r: RT): boolean {
-  r = resolve(r)
-  return r.kind === 'nullable' || r.options?.onDelete === 'nullify'
-}
-
-/** The type of a leaf field with `nullable` removed. */
-function leafType(r: RT): RT {
-  r = resolve(r)
-  return r.kind === 'nullable' ? resolve(r.inner) : r
-}
-
-/** Net equality of two values of a leaf field (frozen with `compare: 'content'` compares the JSON). */
-function sameLeaf(r: RT, a: any, b: any): boolean {
-  if (Object.is(a, b)) return true
-  const l = leafType(r)
-  if (l.kind === 'reference') return a instanceof RRec && b instanceof RRec && a.id === b.id
-  if (l.kind === 'custom') return a instanceof CRec && b instanceof CRec && JSON.stringify(a.state) === JSON.stringify(b.state)
-  return l.kind === 'frozen' && l.options?.compare === 'content' && JSON.stringify(a) === JSON.stringify(b)
-}
-
-/** The wire form (and user snapshot) of a leaf value. */
-function leafWire(r: RT, v: any): any {
-  const l = leafType(r)
-  if (l.kind === 'reference') return v === null ? null : { $ref: v.id }
-  if (l.kind === 'opaque') return v === null ? null : { $opaque: l.name }
-  if (l.kind === 'custom') return v === null ? null : { $custom: l.name, etat: v.state }
-  return v
-}
-
-function lis(a: number[]): Set<number> {
-  // indexes (in a) of a longest increasing subsequence
-  const tails: number[] = []
-  const prev: number[] = new Array(a.length).fill(-1)
-  for (let i = 0; i < a.length; i++) {
-    let lo = 0
-    let hi = tails.length
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (a[tails[mid]] < a[i]) lo = mid + 1
-      else hi = mid
-    }
-    if (lo > 0) prev[i] = tails[lo - 1]
-    tails[lo] = i
-  }
-  const out = new Set<number>()
-  let k = tails.length ? tails[tails.length - 1] : -1
-  while (k >= 0) {
-    out.add(k)
-    k = prev[k]
-  }
-  return out
-}
 
 // ---------------------------------------------------------------------------------------------------
 // views (before / after)
