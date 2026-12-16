@@ -1636,6 +1636,16 @@ export class Core {
       }
       let oldArr: Cell[] | null = null
       let newArr: Cell[] | null = null
+      if (orderDiff && c.$item.kind !== 'model' && c.$chans.has('order')) {
+        // primitive items have no identity: the order is the sequence of what an iteration reads
+        const byKey = c.$kind !== 'list'
+        const a = this.beforeView.cells(c)
+        const b = this.afterView.cells(c)
+        orderDiff = a.length !== b.length || a.some((t, i) => {
+          const u = b[i]
+          return !Object.is(this.beforeView.val(t), this.afterView.val(u)) || (byKey && t.key !== u.key)
+        })
+      }
       for (const [name, ch] of c.$chans) {
         let diff = false
         if (name === 'len') diff = c.$olen !== c.$len
@@ -1653,7 +1663,10 @@ export class Core {
           const i = Number(name.slice(1))
           const a = oldArr[i]
           const b = newArr[i]
-          diff = !(a === b && (a === undefined || Object.is(this.beforeView.val(a), this.afterView.val(b))))
+          // the occupant of a position: same instance, or same primitive (a fresh cell holding an equal primitive is no change)
+          diff = a === undefined || b === undefined
+            ? a !== b
+            : !Object.is(this.beforeView.val(a), this.afterView.val(b))
         }
         if (diff) changed.add(ch)
       }
@@ -1759,12 +1772,8 @@ export class Core {
             },
           })
         } else {
-          let gone = false
-          let anc: Node | null = ld.p
-          while (anc) {
-            if (!this.pub(A, anc)) { gone = true; break }
-            anc = D.link(anc).p
-          }
+          // implied by the removal of its parent; if the parent stays in the tree (even moved), the removal is its own
+          const gone = ld.p !== null && !this.pub(A, ld.p)
           if (!gone) detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
         }
       } else if (pa && !pd) {
