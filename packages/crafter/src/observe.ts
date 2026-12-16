@@ -1,0 +1,193 @@
+/**
+ * Observers: computed values and autoruns.
+ *
+ * A source is a channel (stamped at each net write) or a computed value. An observer keeps its sources in a map
+ * (value seen); the registration at the source is a separate matter:
+ * - an autorun is registered at all its sources while it lives;
+ * - a computed value is registered at its sources only while it has dependents (`active`); otherwise it is revalidated
+ *   by timestamps (`stale`), and it is not retained by anybody. The channels it reads are only pinned (`watch`), so a
+ *   key or position channel is not freed under it.
+ */
+import type { Core } from './core'
+import { Chan } from './nodes'
+
+export interface Obs {
+  sources: Map<Chan | Computed, any>
+  dependents?: Set<Obs>
+}
+
+interface ComputedState {
+  has: boolean
+  value: any
+  clock: number
+  sources: Map<Chan | Computed, any>
+  cstep: number
+}
+
+export class Computed implements Obs {
+  sources = new Map<Chan | Computed, any>()
+  dependents = new Set<Obs>()
+  has = false
+  value: any
+  clock = 0
+  cstep = -1
+  constructor(private c: Core, private fn: () => any) {}
+
+  private stale(): boolean {
+    if (!this.has) return true
+    for (const [src, seen] of this.sources) {
+      if (src instanceof Chan) {
+        if (src.stamp > this.clock) return true
+      } else if (!Object.is(src.peek(), seen)) return true
+    }
+    return false
+  }
+
+  /** Revalidates without tracking. */
+  peek(): any {
+    if (this.stale()) this.recompute()
+    return this.value
+  }
+
+  /** Reads the value; the reader (autorun or computed) registers it as a source when it ends. */
+  get(): any {
+    const v = this.peek()
+    const o = this.c.current
+    if (o) o.sources.set(this, v)
+    return v
+  }
+
+  private recompute(): void {
+    const c = this.c
+    if (c.depth > 0 && this.cstep !== c.stepNo) {
+      // first recomputation of the step: the old state is kept once (restored by Core.rollback)
+      c.compLog.push({ comp: this, has: this.has, value: this.value, clock: this.clock, sources: new Map(this.sources), cstep: this.cstep })
+      this.cstep = c.stepNo
+    }
+    const old = this.sources
+    this.sources = new Map()
+    const prev = c.current
+    c.current = this
+    this.clock = c.clock
+    let ok = false
+    try {
+      this.value = this.fn()
+      this.has = true
+      ok = true
+    } finally {
+      c.current = prev
+      if (!ok) {
+        // a throwing function leaves no source: the next read computes again
+        for (const s of old.keys()) this.unlink(s)
+        this.sources = new Map()
+        this.has = false
+      }
+    }
+    for (const s of old.keys()) if (!this.sources.has(s)) this.unlink(s)
+    for (const s of this.sources.keys()) if (!old.has(s)) this.link(s)
+  }
+
+  get active(): boolean {
+    return this.dependents.size > 0
+  }
+
+  private link(src: Chan | Computed): void {
+    if (src instanceof Chan) {
+      this.c.pin(src)
+      if (this.active) this.c.addObs(src, this)
+    } else if (this.active) src.addDependent(this)
+  }
+  private unlink(src: Chan | Computed): void {
+    if (src instanceof Chan) {
+      this.c.unpin(src)
+      if (this.active) this.c.delObs(src, this)
+    } else if (this.active) src.removeDependent(this)
+  }
+
+  /** A dependent appears: the first one registers this value at its sources. */
+  addDependent(d: Obs): void {
+    const was = this.active
+    this.dependents.add(d)
+    if (!was) {
+      for (const s of this.sources.keys()) {
+        if (s instanceof Chan) this.c.addObs(s, this)
+        else s.addDependent(this)
+      }
+    }
+  }
+  /** A dependent leaves: the last one unregisters this value from its sources. */
+  removeDependent(d: Obs): void {
+    if (this.dependents.delete(d) && this.dependents.size === 0) {
+      for (const s of this.sources.keys()) {
+        if (s instanceof Chan) this.c.delObs(s, this)
+        else s.removeDependent(this)
+      }
+    }
+  }
+
+  /** Rollback: gives back the sources and the value kept at the first recomputation of the step. */
+  restore(s: ComputedState): void {
+    this.has = s.has
+    this.value = s.value
+    this.clock = s.clock
+    this.cstep = s.cstep
+    const cur = this.sources
+    this.sources = s.sources
+    for (const k of cur.keys()) if (!s.sources.has(k)) this.unlink(k)
+    for (const k of s.sources.keys()) if (!cur.has(k)) this.link(k)
+  }
+}
+
+export class Autorun implements Obs {
+  sources = new Map<Chan | Computed, any>()
+  disposed = false
+  constructor(private c: Core, private fn: () => void, readonly seq: number) {}
+
+  private register(s: Chan | Computed): void {
+    if (s instanceof Chan) this.c.addObs(s, this)
+    else s.addDependent(this)
+  }
+  private deregister(s: Chan | Computed): void {
+    if (s instanceof Chan) this.c.delObs(s, this)
+    else s.removeDependent(this)
+  }
+
+  unsubscribe(): void {
+    for (const s of this.sources.keys()) this.deregister(s)
+    this.sources = new Map()
+  }
+
+  /** Runs the function; only the sources that appear or disappear are (de)registered. */
+  run(): void {
+    const old = this.sources
+    this.sources = new Map()
+    const prev = this.c.current
+    this.c.current = this
+    let ok = false
+    try {
+      this.fn()
+      ok = true
+    } finally {
+      this.c.current = prev
+      // a throwing autorun is not subscribed any more
+      if (!ok) for (const s of old.keys()) this.deregister(s)
+    }
+    for (const s of old.keys()) if (!this.sources.has(s)) this.deregister(s)
+    for (const s of this.sources.keys()) if (!old.has(s)) this.register(s)
+  }
+
+  dirty(changed: Set<Chan>): boolean {
+    for (const [s, seen] of this.sources) {
+      if (s instanceof Chan) {
+        if (changed.has(s)) return true
+      } else if (!Object.is(s.peek(), seen)) return true
+    }
+    return false
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.unsubscribe()
+    this.c.sweepIfIdle()
+  }
+}

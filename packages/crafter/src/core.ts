@@ -6,6 +6,7 @@
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
 import { Cell, Chan, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, Node, primOk, RefSlot, SetNode } from './nodes'
+import { Autorun, Computed, Obs } from './observe'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
 export type { Node }
@@ -20,134 +21,14 @@ export interface Batch { id: number; origin: string; patches: Patch[]; inverse?:
 // ---------------------------------------------------------------------------------------------------
 // observers
 
-export interface Obs {
-  sources: Map<Chan | Computed, any>
-  dependents?: Set<Obs>
-}
-
-export class Computed implements Obs {
-  sources = new Map<Chan | Computed, any>()
-  dependents = new Set<Obs>()
-  has = false
-  value: any
-  clock = 0
-  cstep = -1
-  constructor(private c: Core, private fn: () => any) {}
-
-  private stale(): boolean {
-    if (!this.has) return true
-    for (const [src, seen] of this.sources) {
-      if (src instanceof Chan) {
-        if (src.stamp > this.clock) return true
-      } else if (!Object.is(src.peek(), seen)) return true
-    }
-    return false
-  }
-
-  /** Revalidates without tracking. */
-  peek(): any {
-    if (this.stale()) this.recompute()
-    return this.value
-  }
-
-  get(): any {
-    const v = this.peek()
-    const o = this.c.current
-    if (o) {
-      o.sources.set(this, v)
-      this.dependents.add(o)
-    }
-    return v
-  }
-
-  private recompute(): void {
-    const c = this.c
-    if (c.depth > 0 && this.cstep !== c.stepNo) {
-      // first recomputation of the step: the old state is kept once (restored by Core.rollback)
-      c.compLog.push({ comp: this, has: this.has, value: this.value, clock: this.clock, sources: new Map(this.sources), cstep: this.cstep })
-      this.cstep = c.stepNo
-    }
-    for (const src of this.sources.keys()) this.unlink(src)
-    this.sources = new Map()
-    const prev = c.current
-    c.current = this
-    this.clock = c.clock
-    try {
-      this.value = this.fn()
-      this.has = true
-    } finally {
-      c.current = prev
-    }
-    for (const src of this.sources.keys()) this.link(src)
-  }
-
-  private link(src: Chan | Computed): void {
-    if (src instanceof Chan) (src.observers ||= new Set()).add(this)
-    else src.dependents.add(this)
-  }
-  private unlink(src: Chan | Computed): void {
-    if (src instanceof Chan) src.observers?.delete(this)
-    else src.dependents.delete(this)
-  }
-  /** Rollback: gives back the sources and the value kept at the first recomputation of the step. */
-  restore(s: { has: boolean; value: any; clock: number; sources: Map<Chan | Computed, any>; cstep: number }): void {
-    this.has = s.has
-    this.value = s.value
-    this.clock = s.clock
-    this.cstep = s.cstep
-    this.setSources(s.sources)
-  }
-  private setSources(next: Map<Chan | Computed, any>): void {
-    for (const s of this.sources.keys()) this.unlink(s)
-    this.sources = next
-    for (const s of next.keys()) this.link(s)
-  }
-}
-
-class Autorun implements Obs {
-  sources = new Map<Chan | Computed, any>()
-  disposed = false
-  constructor(private c: Core, private fn: () => void, readonly seq: number) {}
-
-  unsubscribe(): void {
-    for (const s of this.sources.keys()) {
-      if (s instanceof Chan) s.observers?.delete(this)
-      else s.dependents.delete(this)
-    }
-    this.sources = new Map()
-  }
-
-  run(): void {
-    this.unsubscribe()
-    const prev = this.c.current
-    this.c.current = this
-    try {
-      this.fn()
-    } finally {
-      this.c.current = prev
-    }
-    for (const s of this.sources.keys()) {
-      if (s instanceof Chan) (s.observers ||= new Set()).add(this)
-    }
-  }
-
-  dirty(changed: Set<Chan>): boolean {
-    for (const [s, seen] of this.sources) {
-      if (s instanceof Chan) {
-        if (changed.has(s)) return true
-      } else if (!Object.is(s.peek(), seen)) return true
-    }
-    return false
-  }
-
-  dispose(): void {
-    this.disposed = true
-    this.unsubscribe()
-  }
-}
+export { Computed } from './observe'
+export type { Obs } from './observe'
 
 // ---------------------------------------------------------------------------------------------------
 // helpers
+
+/** Gap between the order labels of consecutive cells when a collection is built or appended to. */
+const GAP = 1024
 
 const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1')
 
@@ -355,22 +236,79 @@ export class Core {
 
   // ---- channels --------------------------------------------------------------------------------------
 
-  chanOf(owner: { $chans: Map<string, Chan> | null; $hasP: boolean }, name: string): Chan {
+  chanOf(owner: { $chans: Map<string, Chan> | null }, name: string): Chan {
     const m = (owner.$chans ||= new Map())
     let ch = m.get(name)
-    if (!ch) {
-      m.set(name, (ch = new Chan()))
-      if (name.charCodeAt(0) === 112 && /^p\d+$/.test(name)) owner.$hasP = true
-    }
+    if (!ch) m.set(name, (ch = new Chan()))
     return ch
   }
 
-  track(owner: { $chans: Map<string, Chan> | null; $hasP: boolean }, name: string): void {
+  /** The reader registers the source; it is registered at the source when the observer ends (see observe.ts). */
+  track(owner: { $chans: Map<string, Chan> | null }, name: string): void {
+    const o = this.current
+    if (o) o.sources.set(this.chanOf(owner, name), undefined)
+  }
+
+  /** Reads the cell of a key (map, set): its own channel, kept by key. */
+  trackKey(c: Coll, key: string): void {
     const o = this.current
     if (!o) return
-    const ch = this.chanOf(owner, name)
+    const m = (c.$kch ||= new Map())
+    let ch = m.get(key)
+    if (!ch) {
+      m.set(key, (ch = new Chan()))
+      ch.owner = c
+      ch.kind = 1
+      ch.hkey = key
+    }
     o.sources.set(ch, undefined)
-    if (o instanceof Computed) (ch.observers ||= new Set()).add(o)
+  }
+
+  /** Reads the occupant of a position (list): its own channel, kept by index, apart from the keyed ones. */
+  trackPos(c: Coll, i: number): void {
+    const o = this.current
+    if (!o || !Number.isInteger(i) || i < 0) return
+    const m = (c.$pch ||= new Map())
+    let ch = m.get(i)
+    if (!ch) {
+      // positions written earlier in this step were not recorded: the commit compares the whole list
+      if (m.size === 0 && c.$hs === this.stepNo) c.$punt = true
+      m.set(i, (ch = new Chan()))
+      ch.owner = c
+      ch.kind = 2
+      ch.hkey = i
+      if (i > c.$pmax) c.$pmax = i
+    }
+    o.sources.set(ch, undefined)
+  }
+
+  // ---- registration of the observers at their sources -----------------------------------------------
+
+  /** Key and position channels left without observer are freed at the next quiet moment (never while an observer runs). */
+  freeCand: Chan[] = []
+
+  addObs(ch: Chan, o: Obs): void {
+    ;(ch.observers ||= new Set()).add(o)
+  }
+  delObs(ch: Chan, o: Obs): void {
+    if (ch.observers && ch.observers.delete(o) && ch.owner && ch.observers.size === 0 && ch.watch === 0) this.freeCand.push(ch)
+  }
+  pin(ch: Chan): void {
+    ch.watch++
+  }
+  unpin(ch: Chan): void {
+    if (--ch.watch === 0 && ch.owner && (!ch.observers || ch.observers.size === 0)) this.freeCand.push(ch)
+  }
+  sweepIfIdle(): void {
+    if (this.current === null && !this.waking && this.depth === 0) this.sweep()
+  }
+  sweep(): void {
+    const cand = this.freeCand
+    if (cand.length === 0) return
+    this.freeCand = []
+    for (const ch of cand) {
+      if (ch.listed && ch.watch === 0 && (!ch.observers || ch.observers.size === 0)) ch.owner!.$drop(ch)
+    }
   }
 
   bump(owner: { $chans: Map<string, Chan> | null }, name: string): void {
@@ -670,6 +608,10 @@ export class Core {
     c.$oh = c.$head
     c.$ot = c.$tail
     c.$olen = c.$len
+    c.$plo = Infinity
+    c.$phi = -1
+    c.$pre = null
+    c.$punt = false
     this.collsTouched.push(c)
   }
 
@@ -690,10 +632,7 @@ export class Core {
     if (!c.$pos) {
       const a: Cell[] = new Array(c.$len)
       let i = 0
-      for (let t = c.$head; t; t = t.next) {
-        t.i = i
-        a[i++] = t
-      }
+      for (let t = c.$head; t; t = t.next) a[i++] = t
       c.$pos = a
     }
     return c.$pos
@@ -716,14 +655,67 @@ export class Core {
     return this.posArr(c)[i]
   }
 
+  /** Index of a live cell in the position index (binary search on the order labels, which grow along the list). */
+  private posIdx(a: Cell[], cell: Cell): number {
+    let lo = 0
+    let hi = a.length - 1
+    const o = cell.ord
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1
+      const x = a[m].ord
+      if (x === o) return a[m] === cell ? m : -1
+      if (x < o) lo = m + 1
+      else hi = m - 1
+    }
+    return -1
+  }
+
   posOf(c: Coll, cell: Cell): number {
-    this.posArr(c)
-    return cell.i
+    return this.posIdx(this.posArr(c), cell)
+  }
+
+  /**
+   * Records, for the commit, that the positions [lo, hi] of a list changed; `pre` is the cell at position lo - 1
+   * (null when lo is 0), identical before and after. Only done while a position channel exists.
+   */
+  notePos(c: Coll, lo: number, hi: number, pre: Cell | null): void {
+    if (lo < c.$plo) {
+      c.$plo = lo
+      c.$pre = pre
+    }
+    if (hi > c.$phi) c.$phi = hi
+    const m = c.$pch!
+    if (lo > c.$pmax) return
+    const top = Math.min(hi, c.$pmax)
+    if (top - lo + 1 <= m.size) {
+      for (let i = lo; i <= top; i++) {
+        const ch = m.get(i)
+        if (ch) this.bumpChan(ch)
+      }
+    } else {
+      for (const [i, ch] of m) if (i >= lo && i <= top) this.bumpChan(ch)
+    }
+  }
+
+  /** A write of the value of a live cell (position unchanged). */
+  noteAt(c: Coll, cell: Cell): void {
+    this.touchHead(c)
+    if (!c.$hasP) {
+      c.$punt = true
+      return
+    }
+    const i = this.posOf(c, cell)
+    this.notePos(c, i, i, cell.prev)
   }
 
   private unlinkCell(c: Coll, cell: Cell): void {
     const p = cell.prev
     const n = cell.next
+    if (c.$pos) {
+      const i = this.posIdx(c.$pos, cell)
+      if (i >= 0) c.$pos.splice(i, 1)
+      else c.$pos = null
+    }
     if (p) {
       this.touchCell(c, p)
       p.next = n
@@ -732,8 +724,6 @@ export class Core {
       this.touchCell(c, n)
       n.prev = p
     } else c.$tail = p
-    if (c.$pos && !n) c.$pos.pop()
-    else c.$pos = null
     c.$len--
     cell.prev = null
     cell.next = null
@@ -742,6 +732,11 @@ export class Core {
   /** `cell` must have been touched. */
   private linkAfter(c: Coll, cell: Cell, after: Cell | null): void {
     const next = after ? after.next : c.$head
+    if (c.$pos) {
+      const i = after ? this.posIdx(c.$pos, after) + 1 : 0
+      if (i > 0 || !after) c.$pos.splice(i, 0, cell)
+      else c.$pos = null
+    }
     if (after) this.touchCell(c, after)
     if (next) this.touchCell(c, next)
     cell.prev = after
@@ -752,27 +747,58 @@ export class Core {
     else c.$tail = cell
     cell.live = true
     c.$len++
-    if (c.$pos && !next) {
-      cell.i = c.$pos.length
-      c.$pos.push(cell)
-    } else c.$pos = null
     const lo = after ? after.ord : null
     const hi = next ? next.ord : null
     if (lo === null && hi === null) cell.ord = 0
-    else if (lo === null) cell.ord = hi! - 1
-    else if (hi === null) cell.ord = lo + 1
+    else if (lo === null) cell.ord = hi! - GAP
+    else if (hi === null) cell.ord = lo + GAP
     else {
-      cell.ord = (lo + hi) / 2
-      if (!(cell.ord > lo && cell.ord < hi)) this.relabel(c)
+      const mid = Math.floor((lo + hi) / 2)
+      if (mid > lo && mid < hi) cell.ord = mid
+      else this.relabel(c, cell)
     }
   }
 
-  /** The gaps between order labels are used up: renumbers the whole chain (rare, O(size), journaled). */
-  private relabel(c: Coll): void {
-    let i = 0
-    for (let t = c.$head; t; t = t.next) {
-      this.touchCell(c, t)
-      t.ord = i++ * 1024
+  /**
+   * The gap between the labels around a new cell is used up: renumbers a window of cells around it, the smallest one
+   * (doubling from 4 cells) where the labels have room to be spread again (O(window), journaled).
+   */
+  private relabel(c: Coll, cell: Cell): void {
+    let l = cell
+    let r = cell
+    let count = 1
+    let size = 4
+    for (;;) {
+      while (count < size && (l.prev || r.next)) {
+        if (l.prev) {
+          l = l.prev
+          count++
+        }
+        if (count < size && r.next) {
+          r = r.next
+          count++
+        }
+      }
+      const lf = l.prev ? l.prev.ord : null
+      const rf = r.next ? r.next.ord : null
+      let first: number
+      let step = GAP
+      if (lf !== null && rf !== null) {
+        step = Math.floor((rf - lf) / (count + 1))
+        if (step < GAP / 16) {
+          size *= 2
+          continue
+        }
+        first = lf + step
+      } else if (lf !== null) first = lf + GAP
+      else if (rf !== null) first = rf - GAP * count
+      else first = 0
+      let t: Cell | null = l
+      for (let k = 0; k < count; k++, t = t!.next) {
+        this.touchCell(c, t!)
+        t!.ord = first + k * step
+      }
+      return
     }
   }
 
@@ -785,45 +811,56 @@ export class Core {
     this.touchCell(c, cell)
     cell.v = v
     c.$idx.set(key, cell)
-    const lo = c.$hasP ? (after ? this.posOf(c, after) + 1 : 0) : 0
+    const hasP = c.$hasP
+    const lo = hasP ? (after ? this.posOf(c, after) + 1 : 0) : 0
     this.linkAfter(c, cell, after)
-    this.bumpColl(c, { keys: [key], len: true, lo, hi: Infinity })
+    this.bumpColl(c, { key, len: true })
+    if (hasP) this.notePos(c, lo, Infinity, after)
+    else c.$punt = true
     return cell
   }
 
   removeCell(c: Coll, cell: Cell): Cell {
-    const lo = c.$hasP ? this.posOf(c, cell) : 0
+    this.touchHead(c)
+    const hasP = c.$hasP
+    const lo = hasP ? this.posOf(c, cell) : 0
+    const pre = cell.prev
     this.touchCell(c, cell)
     this.unlinkCell(c, cell)
     cell.live = false
     c.$idx.delete(cell.key)
     c.$gone.set(cell.key, cell)
     if (isModel(cell.v)) this.setLink(cell.v, null, null)
-    this.bumpColl(c, { keys: [cell.key], len: true, lo, hi: Infinity })
+    this.bumpColl(c, { key: cell.key, len: true })
+    if (hasP) this.notePos(c, lo, Infinity, pre)
+    else c.$punt = true
     return cell
   }
 
   /** Moves a live cell after `after` (null = at the head). */
   relink(c: Coll, cell: Cell, after: Cell | null): void {
-    const p0 = c.$hasP ? this.posOf(c, cell) : 0
+    this.touchHead(c)
+    const hasP = c.$hasP
+    const p0 = hasP ? this.posOf(c, cell) : 0
+    const pre = cell.prev
     this.touchCell(c, cell)
     this.unlinkCell(c, cell)
     this.linkAfter(c, cell, after)
-    const p1 = c.$hasP ? this.posOf(c, cell) : 0
-    this.bumpColl(c, { lo: Math.min(p0, p1), hi: Math.max(p0, p1) })
+    this.bumpColl(c, {})
+    if (hasP) {
+      const p1 = this.posOf(c, cell)
+      this.notePos(c, Math.min(p0, p1), Math.max(p0, p1), p1 < p0 ? after : pre)
+    } else c.$punt = true
   }
 
-  /** Stamps the channels of a collection after a structural write (position channels p<i> for i in [lo, hi]). */
-  bumpColl(c: Coll, o: { keys?: string[]; len?: boolean; vals?: boolean; lo?: number; hi?: number }): void {
+  /** Stamps the named channels and the channel of the key of a collection after a write. */
+  bumpColl(c: Coll, o: { key?: string; len?: boolean; vals?: boolean }): void {
     this.bump(c, 'order')
     if (o.len) this.bump(c, 'len')
     if (o.vals) this.bump(c, 'vals')
-    if (!c.$chans) return
-    for (const name of c.$chans.keys()) {
-      if (c.$hasP && name.charCodeAt(0) === 112 && /^p\d+$/.test(name)) {
-        const i = Number(name.slice(1))
-        if (o.lo !== undefined && i >= o.lo && i <= (o.hi ?? Infinity)) this.bump(c, name)
-      } else if (name.startsWith('k:') && o.keys && o.keys.includes(name.slice(2))) this.bump(c, name)
+    if (o.key !== undefined && c.$kch) {
+      const ch = c.$kch.get(o.key)
+      if (ch) this.bumpChan(ch)
     }
   }
 
@@ -857,7 +894,6 @@ export class Core {
     n.$t = t
     n.$id = this.newId()
     this.ids.set(n.$id, n)
-    n.$born = bornStep
     if (bornStep >= 0) {
       n.$linkStep = this.stepNo
       this.linkTouched.push(n)
@@ -942,7 +978,7 @@ export class Core {
   rawPush(c: Coll, key: string, v: any): void {
     const cell = new Cell(key, v)
     cell.live = true
-    cell.ord = c.$len
+    cell.ord = c.$len * GAP
     cell.prev = c.$tail
     if (c.$tail) c.$tail.next = cell
     else c.$head = cell
@@ -1002,7 +1038,6 @@ export class Core {
     n.$id = w.$id
     if (this.ids.has(w.$id)) throw new CrafterError('BAD_PATCH', `id "${w.$id}" already exists`)
     this.ids.set(w.$id, n)
-    n.$born = bornStep
     if (bornStep >= 0) {
       n.$linkStep = this.stepNo
       this.linkTouched.push(n)
@@ -1329,10 +1364,10 @@ export class Core {
             if (parent.$kind === 'set' || parent.$item.kind === 'model') bad('replace never applies to a node or a set value')
             if (!primOk(parent.$item, p.value)) bad('invalid value')
             if (!Object.is(cell!.v, p.value)) {
-              const i = parent.$hasP ? this.posOf(parent, cell!) : 0
+              this.noteAt(parent, cell!)
               this.touchCell(parent, cell!)
               cell!.v = p.value
-              this.bumpColl(parent, { keys: [t.seg], vals: true, lo: i, hi: i })
+              this.bumpColl(parent, { key: t.seg, vals: true })
             }
           }
           break
@@ -1521,14 +1556,17 @@ export class Core {
     }
   }
 
-  release(o: { $chans: Map<string, Chan> | null }): void {
-    if (!o.$chans) return
-    for (const ch of o.$chans.values()) {
+  /** A node dies: its channels let go of their observers (O(channels of the node)). */
+  release(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
+    const let_go = (ch: Chan): void => {
       if (ch.observers) {
         for (const ob of ch.observers) ob.sources.delete(ch)
         ch.observers.clear()
       }
     }
+    if (o.$chans) for (const ch of o.$chans.values()) let_go(ch)
+    if (o.$kch) for (const ch of o.$kch.values()) let_go(ch)
+    if (o.$pch) for (const ch of o.$pch.values()) let_go(ch)
   }
 
   seal(batch: Batch | null): void {
@@ -1567,7 +1605,10 @@ export class Core {
     } finally {
       this.waking = outer
     }
-    if (!outer) this.drain()
+    if (!outer) {
+      this.drain()
+      this.sweep()
+    }
   }
 
   guard(fn: () => void): void {
@@ -1606,7 +1647,10 @@ export class Core {
       } finally {
         this.waking = outer
       }
-      if (!outer) this.drain()
+      if (!outer) {
+        this.drain()
+        this.sweep()
+      }
     }
     return () => a.dispose()
   }
@@ -1623,6 +1667,14 @@ export class Core {
       }
     }
     for (const c of this.collsTouched) {
+      if (c.$kch) {
+        // keyed channels: straight to the cells that were touched
+        for (const t of c.$cells) {
+          const ch = c.$kch.get(t.key)
+          if (ch && (t.ol !== t.live || (t.ol && !Object.is(t.ov, t.v)))) changed.add(ch)
+        }
+      }
+      if (c.$pch && c.$pch.size > 0) this.positionsChanged(c)
       if (!c.$chans) continue
       const isList = c.$kind === 'list'
       let orderDiff = false
@@ -1637,8 +1689,6 @@ export class Core {
           }
         }
       }
-      let oldArr: Cell[] | null = null
-      let newArr: Cell[] | null = null
       if (orderDiff && c.$item.kind !== 'model' && c.$chans.has('order')) {
         // primitive items have no identity: the order is the sequence of what an iteration reads
         const byKey = c.$kind !== 'list'
@@ -1654,25 +1704,47 @@ export class Core {
         if (name === 'len') diff = c.$olen !== c.$len
         else if (name === 'order') diff = orderDiff
         else if (name === 'vals') diff = valsDiff
-        else if (name.startsWith('k:')) {
-          const k = name.slice(2)
-          const t = c.$idx.get(k) ?? c.$gone.get(k)
-          if (t && t.cs === this.stepNo) {
-            diff = t.ol !== t.live || (t.ol && !Object.is(t.ov, t.v))
-          }
-        } else if (/^p\d+$/.test(name)) {
-          oldArr ||= this.beforeView.cells(c)
-          newArr ||= this.afterView.cells(c)
-          const i = Number(name.slice(1))
-          const a = oldArr[i]
-          const b = newArr[i]
-          // the occupant of a position: same instance, or same primitive (a fresh cell holding an equal primitive is no change)
-          diff = a === undefined || b === undefined
-            ? a !== b
-            : !Object.is(this.beforeView.val(a), this.afterView.val(b))
-        }
         if (diff) changed.add(ch)
       }
+    }
+  }
+
+  /**
+   * Position channels of a list: only the positions the step touched are compared (the hull [$plo, $phi], walked from
+   * the cell before it, in both views). The occupant of a position is the same instance, or the same primitive (a fresh
+   * cell holding an equal primitive is no change).
+   */
+  private positionsChanged(c: Coll): void {
+    const pm = c.$pch!
+    const changed = this.changed
+    const s = this.stepNo
+    const differs = (a: Cell | null | undefined, b: Cell | null | undefined): boolean =>
+      !a || !b ? a !== b : !Object.is(this.beforeView.val(a), this.afterView.val(b))
+    if (c.$punt) {
+      // a write of this step was not recorded (a channel appeared in the middle of it): compare the whole list
+      const oldArr = this.beforeView.cells(c)
+      const newArr = this.afterView.cells(c)
+      for (const [i, ch] of pm) if (differs(oldArr[i], newArr[i])) changed.add(ch)
+      return
+    }
+    const lo = c.$plo
+    const top = Math.min(c.$phi, c.$pmax)
+    if (top < lo) return
+    let max = -1
+    if (top - lo + 1 <= pm.size) {
+      for (let i = lo; i <= top; i++) if (pm.has(i)) max = i
+    } else {
+      for (const i of pm.keys()) if (i >= lo && i <= top && i > max) max = i
+    }
+    if (max < 0) return
+    const pre = c.$pre
+    let nt: Cell | null = pre ? pre.next : c.$head
+    let ot: Cell | null = pre ? (pre.cs === s ? pre.on : pre.next) : c.$hs === s ? c.$oh : c.$head
+    for (let i = lo; i <= max && (nt || ot); i++) {
+      const ch = pm.get(i)
+      if (ch && differs(ot, nt)) changed.add(ch)
+      if (nt) nt = nt.next
+      if (ot) ot = ot.cs === s ? ot.on : ot.next
     }
   }
 

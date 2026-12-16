@@ -46,7 +46,6 @@ class ContainerImpl {
     } else {
       core.root = core.fromInput(t, options.input ?? {}, -1)
     }
-    core.root.$root = true
   }
   get root(): any { return this.core.root }
   get batchId(): number { return this.core.batchId }

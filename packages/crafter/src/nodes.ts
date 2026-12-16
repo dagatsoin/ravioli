@@ -3,7 +3,8 @@
  * A collection keeps a header (head, tail, length), a local index key -> cell, and copy-on-write state per cell and
  * per header (see Core.touchCell / touchHead): a write costs O(what it changes), not O(size).
  */
-import type { Core, Obs } from './core'
+import type { Core } from './core'
+import type { Obs } from './observe'
 import { CrafterError, RT } from './schema'
 
 export class Chan {
@@ -12,35 +13,38 @@ export class Chan {
   bstep = -1
   /** The stamp before the first bump of the step (given back by a rollback). */
   ostamp = 0
+  /** Number of computed values that hold this channel as a source (they are not in `observers` while idle). */
+  watch = 0
+  /** Key (kind 1) and position (kind 2) channels of a collection are listed in it and freed when unused. */
+  owner: Coll | null = null
+  kind = 0
+  hkey: string | number = ''
+  listed = true
 }
-
-let uid = 0
 
 export class ModelNode {
   $c!: Core
   $t!: RT
   $id!: string
+  /** Resolved type of each field, shared by the instances of a type (filled lazily, see Core.fieldOf). */
+  declare $fr: Record<string, RT>
   $parent: Node | null = null
   $pkey: string | null = null
   $live = true
-  $root = false
   $v: Record<string, any> = {}
   $old: Record<string, any> = {}
   $touched: string[] = []
   $vstep = -1
   $chans: Map<string, Chan> | null = null
-  $hasP = false
   $linkStep = -1
   $oldParent: Node | null = null
   $oldPkey: string | null = null
-  $born = -1
   /** Inverse index: the reference slots that point at this node (kept in the notebook through the journal). */
   $refs: Set<RefSlot> | null = null
   /** The reference slots held by this node, one object per prop (created lazily). */
   $rs: Map<string, RefSlot> | null = null
   /** Number of the step in which the commit already scanned this node as dying. */
   $dstep = -1
-  readonly $uid = ++uid
 
   $check(): void {
     if (!this.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
@@ -64,7 +68,6 @@ export class Cell {
   ov: any = undefined
   ol = false
   oo = 0
-  i = -1
   constructor(readonly key: string, public v: any) {}
 }
 
@@ -86,10 +89,36 @@ export abstract class Coll {
   $oh: Cell | null = null
   $ot: Cell | null = null
   $olen = 0
-  /** Lazy position index; valid only while not null. */
+  /**
+   * Lazy position index, kept in list order by the structural writes while it exists (`null` = not built; a rollback
+   * drops it). A cell is found in it by binary search on its order label.
+   */
   $pos: Cell[] | null = null
+  /** Named channels: `len`, `order`, `vals`. */
   $chans: Map<string, Chan> | null = null
-  $hasP = false
+  /** Key channels (by key) and position channels (by index), held apart and freed when nobody observes them. */
+  $kch: Map<string, Chan> | null = null
+  $pch: Map<number, Chan> | null = null
+  /** Highest index of a position channel (a bound for the scans). */
+  $pmax = -1
+  /** Positions changed in the current step: the hull [$plo, $phi] and the cell before $plo, as it was and is. */
+  $plo = Infinity
+  $phi = -1
+  $pre: Cell | null = null
+  /** A structural write of the step was not recorded in the hull (position channel created mid-step). */
+  $punt = false
+  get $hasP(): boolean {
+    return this.$pch !== null && this.$pch.size > 0
+  }
+  /** Removes an unused key or position channel from its map. */
+  $drop(ch: Chan): void {
+    ch.listed = false
+    if (ch.kind === 1) this.$kch?.delete(ch.hkey as string)
+    else {
+      this.$pch?.delete(ch.hkey as number)
+      if (this.$pch && this.$pch.size === 0) this.$pmax = -1
+    }
+  }
   get $live(): boolean {
     return this.$owner.$live
   }
@@ -119,7 +148,7 @@ export class ListNode extends Coll {
   }
   at(i: number): any {
     const c = this.rd()
-    c.track(this, `p${i}`)
+    c.trackPos(this, i)
     return c.cellAt(this, i)?.v
   }
   indexOf(x: any): number {
@@ -223,9 +252,10 @@ export class ListNode extends Coll {
     const cur = c.cellAt(this, index)!
     if (!isModel(e.v)) {
       if (Object.is(cur.v, e.v)) return
+      c.noteAt(this, cur)
       c.touchCell(this, cur)
       cur.v = e.v
-      c.bumpColl(this, { keys: [cur.key], lo: index, hi: index })
+      c.bumpColl(this, { key: cur.key })
       return
     }
     if (cur.v === e.v) return
@@ -281,11 +311,11 @@ export class MapNode extends Coll {
     return this.$len
   }
   get(k: string): any {
-    this.rd().track(this, `k:${k}`)
+    this.rd().trackKey(this, k)
     return this.$idx.get(k)?.v
   }
   has(k: string): boolean {
-    this.rd().track(this, `k:${k}`)
+    this.rd().trackKey(this, k)
     return this.$idx.has(k)
   }
   keys(): IterableIterator<string> {
@@ -336,7 +366,7 @@ export class MapNode extends Coll {
         c.setLink(again.v, null, null)
         c.touchCell(this, again)
         again.v = x
-        c.bumpColl(this, { keys: [k], vals: true })
+        c.bumpColl(this, { key: k, vals: true })
       } else c.insertCell(this, k, x, this.$tail)
       return this
     }
@@ -345,7 +375,7 @@ export class MapNode extends Coll {
       if (Object.is(cur.v, x)) return this
       c.touchCell(this, cur)
       cur.v = x
-      c.bumpColl(this, { keys: [k], vals: true })
+      c.bumpColl(this, { key: k, vals: true })
     } else c.insertCell(this, k, x, this.$tail)
     return this
   }
@@ -372,7 +402,7 @@ export class SetNode extends Coll {
     return this.$len
   }
   has(v: any): boolean {
-    this.rd().track(this, `k:${String(v)}`)
+    this.rd().trackKey(this, String(v))
     return this.$idx.has(String(v))
   }
   values(): IterableIterator<any> {
