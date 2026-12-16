@@ -1,0 +1,397 @@
+# Crafter core: public API contract
+
+Status: written by the test author (TDD phase 1) from `CRAFTER-PLAN.md`. The core in `src/index.ts` must
+satisfy this contract; the tests in `test/` are the executable form of it and must not be edited by the
+core author. Where the plan does not decide, the choice is listed in the last section ("Choices made by
+the test author") for Daniel to validate.
+
+Everything is exported from `packages/crafter/src/index.ts`. All text, names and error messages are English.
+
+## 1. Vocabulary
+
+- **Container**: owns one model tree (the root instance), the step engine, the batch counter, the observers.
+- **Step**: the unit of atomic change. All writes happen inside a step. A step is accepted (commit) or
+  refused (rollback: state, identities, observers and counters are as before).
+- **Batch**: the patches of one accepted root step, numbered. An empty net change produces no batch and
+  consumes no number.
+- **Instance**: a live node (model, list, map, set). Models, and list/map items that are models, have an id.
+- **Dead**: an instance removed for good at commit. Any read or write on it throws `DEAD_INSTANCE`.
+- **Wire form**: the JSON form with ids that patches and hydration use (section 6). **User snapshot**: the
+  same data without ids (section 5).
+
+## 2. Schema constructors
+
+```ts
+str: Type<string, string, string>
+num: Type<number, number, number>
+bool: Type<boolean, boolean, boolean>
+
+model<N extends string, P extends Props>(name: N, props: P): ModelType<N, P>
+list<T extends Type>(item: T): Type<List<Value<T>>, Snapshot<T>[], Input<T>[]>   // Input optional in a model
+map<T extends Type>(item: T): Type<Map<string, Value<T>>, Record<string, Snapshot<T>>, Record<string, Input<T>>>
+set<P extends PrimitiveType>(item: P): Type<Set<Value<P>>, Value<P>[], Value<P>[]>
+nullable<T extends Type>(t: T): Type<Value<T> | null, Snapshot<T> | null, Input<T> | null>  // Input optional in a model
+frozen<T extends Json>(initial: T, options?: { compare?: 'reference' | 'content' }): Type<DeepReadonly<T>, T, T>
+opaque<N extends string, T>(name: N, create: () => T): Type<T, { $opaque: N }, never>   // Snapshot also `| null` when null extends T
+custom<N extends string, C extends CustomObject<any>>(name: N, cls: new (...args: any[]) => C,
+        options?: { create?: () => C }): Type<C, { $custom: N; etat: StateOf<C> }, { $custom: N; etat: StateOf<C> }>
+reference<T extends ModelType>(target: T): Type<Value<T>, { $ref: string }, { $ref: string }>
+reference<T extends ModelType>(target: T, options: { onDelete: 'nullify' }):
+        Type<Value<T> | null, { $ref: string } | null, { $ref: string } | null>
+late<T extends Type>(fn: () => T): T
+```
+
+`Type<V, S, I>` is the base interface (three phantom types, section 8). `Json` is
+`string | number | boolean | null | Json[] | { [k: string]: Json }`. `PrimitiveType` is `str | num | bool`.
+
+Rules:
+- `Props` is a record `name -> Type`. A prop name must not start with `$` (reserved by the wire form):
+  `SCHEMA_ERROR` when the model is built.
+- **List and map items** are a primitive (`str`, `num`, `bool`) or a `model` (or a `late` type that resolves to one).
+  Anything else is a `SCHEMA_ERROR` at runtime (no list of lists, no list of nullable, no list of references in this
+  first version). The compiler does not reject it, so that a `late` annotated as `Type<V, S, I>` is accepted as an item.
+- **Set items** are `str`, `num` or `bool` only. Compile-time error otherwise (negative type test).
+- **`reference(target)`**: `target` must be a `model` (the only identified type). A reference is a leaf holding the id of
+  its target. Plain `reference(T)` is never null; with `{ onDelete: 'nullify' }` it is `T | null`.
+- **`nullable(t)`**: Value never `undefined`. Input of a nullable field may be omitted (defaults to `null`).
+- **`custom`**: `cls` is called with no argument (`new cls()`) unless `options.create` is given. If `cls.length > 0`
+  and there is no `create`, and the field is not `nullable`, building the container throws `SCHEMA_ERROR`.
+- **`opaque`**: `create()` builds the initial value and the value a replica makes when it receives a marker. A
+  factory returning `null` is the way to declare "null on receipt".
+- **`late(() => T)`**: for recursion. TypeScript needs an explicit annotation on the const (section 8).
+
+### Optional / required in `Input`
+
+In `InputOf<model>`, these keys are optional: `nullable(...)`, `list`, `map`, `set`, `frozen`, `opaque` (never present
+in Input; see section 8) and `reference(..., nullify)`. Primitive, nested model, plain `reference` and
+`custom` keys are required. Omitted list/map/set = empty, omitted frozen = its `initial`, omitted nullable = `null`.
+
+## 3. Container
+
+```ts
+createContainer<M extends ModelType>(schema: M, options?: ContainerOptions<M>): Container<M>
+
+interface ContainerOptions<M> {
+  input?: InputOf<M>            // build the initial tree from an input (fresh ids)
+  hydration?: Hydration         // or from a hydration snapshot (ids kept); not both
+  origin?: string               // id prefix, default "o"; two containers with different origins never mint the same id
+  inverse?: boolean             // when true, every batch also carries `inverse`
+  onError?: (e: unknown) => void // errors of queued steps and observers; default console.error
+}
+
+interface Container<M> {
+  readonly root: Instance<M>
+  readonly batchId: number                    // number of the last batch (0 before the first)
+  step<R>(fn: (root: Instance<M>) => R): R    // see section 4
+  create<T extends Type>(type: T, input: InputOf<T>): Instance<T>   // detached instance, only inside a step
+  getSnapshot(): SnapshotOf<M>
+  getHydration(): Hydration
+  subscribe(listener: (batch: Batch) => void): () => void
+  applyBatch(batch: Batch): void
+  autorun(fn: () => void): () => void         // returns the disposer
+}
+
+getSnapshot(node): any     // user snapshot of any instance (model, list, map, set), alive
+idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a dead one
+isAlive(node): boolean     // never throws
+class CrafterError extends Error { readonly code: ErrorCode }
+```
+
+`createContainer` without `input` and `hydration` builds the defaults; it throws `SCHEMA_ERROR` when a required
+key has no default (primitive, nested model, plain reference, custom).
+
+`Hydration` is `{ batch: number; state: Wire }`. A container created from a hydration starts with
+`batchId === hydration.batch`.
+
+`Batch` is `{ id: number; origin: string; patches: Patch[]; inverse?: Patch[] }`; `origin` is the producing
+container's origin.
+
+`subscribe`: the listener is called once per sealed batch, after the commit, before observers wake. A refused
+step calls nobody. Patches may be computed lazily only when a subscriber exists, but **the number advances for
+every non-empty net change even with no subscriber**.
+
+`applyBatch(batch)` makes the container a replica of the producer: it applies the patches in one root step that
+produces no batch of its own, wakes observers as for a commit, then calls its own subscribers with the received
+batch **as is** (same object content, same id). `batch.id !== batchId + 1` throws `BATCH_GAP` and changes nothing.
+An invalid patch (unknown path, slot occupied, ...) throws `BAD_PATCH` and changes nothing (rollback). The
+receiver resolves ids with its own index. A received `$opaque` marker becomes `create()`; a received `$custom`
+state is given to the existing object by `hydrate(etat)` (never a signal back); a created `custom` object is
+`new cls()` or `create()` then `hydrate`.
+
+## 4. Steps
+
+`container.step(fn)` runs `fn(root)` as a root step and returns what `fn` returns.
+
+- Writes outside a step throw `WRITE_OUTSIDE_STEP`. Reads are always allowed.
+- **Accepted**: `fn` returned and the commit checks pass. The net change (before the step against after the step)
+  is sealed as one batch (none if the net change is empty), then observers wake.
+- **Refused**: `fn` threw, or a commit check failed. Everything is rolled back (values, ids, instances, parents,
+  `custom` states and objects, reference indexes), nothing is emitted, no observer runs, no number is consumed, and
+  `step` rethrows the error of `fn` or throws the commit error (a `CrafterError`).
+- **Nested steps**: calling `container.step` inside a step runs inline in the root step (one carnet, one batch).
+  If the inner `fn` throws, the error propagates from the inner call, and **the root step is doomed even if the
+  outer function catches it**: the root step is rolled back and throws `STEP_DOOMED`.
+- A `CrafterError` raised by a mutator (invalid value, cycle, ...) dooms the root step in the same way.
+- **Commit checks** (judged on the net result of the step; a removal followed by a re-insertion is a move, not a
+  deletion):
+  - a required slot (non-nullable model field) left empty by a move: `REQUIRED_SLOT_VACATED`;
+  - a published reference whose target is not published after the step (removed, or never attached):
+    `DANGLING_REFERENCE`, unless the field is `nullify` (then it becomes `null`, an ordinary write of the step);
+  - a created instance never attached is simply dead after the commit (no error).
+- **Observers and steps**: `container.step` called while observers are waking is **queued** and runs after the
+  current wake phase as a new root step (it returns `undefined`). A queued step that fails is rolled back and its
+  error goes to `options.onError`.
+- **Death**: an instance removed for good is dead after the commit, with its whole subtree. Before the commit it is
+  alive and may come back (re-inserted in the same step = move). Observers of dead instances are released and never
+  wake again.
+- **Moves**: assigning, inserting or setting an instance that is attached elsewhere in the same container **moves**
+  it: same instance, same id, descendants kept, observers kept. The old slot is vacated: a list or map slot is
+  removed, a nullable model field becomes `null`, a required model field is checked at commit. Doing this to an
+  instance of another container throws `CROSS_CONTAINER_MOVE`; moving a node into its own subtree throws `CYCLE`;
+  inserting into the very list that already contains it throws `ALREADY_IN_LIST` (use `move` or `swap`).
+- Writing a reference: `inst.ref = target` writes the id (no move). The target must be alive.
+
+## 5. Instances
+
+**Model instance**: one accessor per prop. Read returns the Value; write (inside a step) takes the Value.
+Writing a wrong runtime type throws `INVALID_VALUE`. Writing `undefined` throws `INVALID_VALUE`. Writing `null` to a
+non-nullable field throws `INVALID_VALUE`. Writing the value a leaf already holds (`Object.is`) is not a change.
+Assigning a node (model, list, map) to a node field: the old node is detached (dies at commit unless re-attached).
+
+**List<T>**:
+
+```ts
+interface List<T> extends Iterable<T> {
+  readonly length: number
+  at(index: number): T | undefined            // 0 <= index < length, else undefined
+  indexOf(item: T): number
+  toArray(): T[]
+  push(...items: T[]): number
+  pop(): T | undefined
+  shift(): T | undefined
+  unshift(...items: T[]): number
+  insert(index: number, ...items: T[]): void  // 0 <= index <= length
+  splice(start: number, deleteCount?: number, ...items: T[]): T[]
+  set(index: number, item: T): void           // 0 <= index < length
+  move(from: number, to: number): void        // `to` is the final index of the moved element
+  swap(i: number, j: number): void
+  clear(): void
+}
+```
+
+Removed elements returned by `pop`, `shift`, `splice` are detached, alive until commit. `set` on a list of primitives
+replaces the leaf **in place** (same element id; patch `replace`); on a list of models it detaches the old one and
+attaches the new one. Out of range indexes throw `INVALID_VALUE`.
+
+**Map**: `Map<string, V>` semantics (`get`, `set`, `delete`, `has`, `clear`, `size`, `keys`, `values`, `entries`,
+`forEach`, iteration in insertion order). `set` of an existing key replaces the occupant (primitive: in place;
+model: detach old, attach new). Re-inserting a key after deleting it in the same step puts it at the end.
+**Set**: `Set<P>` semantics, insertion order, values are their own keys; adding an object throws `INVALID_VALUE`.
+
+**User snapshot** (`getSnapshot`): model = plain object of prop snapshots; list = array; map = record; set = array;
+`frozen` = the value itself (shared, frozen); `opaque` = `{ $opaque: name }` (or `null`); `custom` =
+`{ $custom: name, etat }` built from the last known state without calling the object; `reference` = `{ $ref: id }`
+(or `null`); nullable = value or `null`. No ids except those inside `$ref`. A snapshot is a deep, immutable-by-contract
+JSON value; asking again with no change in between returns an equal value.
+
+**Frozen**: JSON only (plain objects, arrays, string, finite number, boolean, `null`; no `undefined`, no class
+instance, no `Date`, no `NaN`/`Infinity`): else `INVALID_VALUE`. Deep-frozen in place at assignment (and the initial
+value at build); a write inside throws (a `TypeError`). `compare: 'reference'` (default): assigning the same
+reference is not a change. `'content'`: JSON-serialized content compared; equal content is not a change.
+
+**Opaque**: stored as given (no copy, no check, no freeze). Only reassignment is tracked: `Object.is` comparison;
+the same object is not a change; a different one is a change that emits `replace <path> {"$opaque": name}`
+(the inverse patch carries the same marker). Writes inside the object are invisible and not rolled back. Rollback
+gives back the previous reference. A replica never receives the value: it gets `create()`.
+
+**Custom**: the object implements `hydrate(etat)` and the change signal:
+
+```ts
+interface CustomObject<S> {
+  hydrate(state: S): void
+  onChange?: ((state: S) => void) | undefined   // assigned by Crafter when the object is attached to a field
+}
+```
+
+Crafter keeps the last known state per `custom` field (a leaf: copy-on-write, restored by a rollback). The object calls
+`this.onChange?.(wholeState)` after an internal change. That is a write of the current step; **outside a step it opens
+an implicit root step** holding that one write. At commit, if the state differs (deep JSON equality) from the last
+known state: `replace <path> {"$custom": name, "etat": state}` (inverse: the previous state). `hydrate` calls made by
+Crafter (reception, rollback) never cause a signal back (`onChange` is not invoked, or its result is ignored).
+Assigning a **new object** to the field is tracked like any replacement; the known state becomes the state that
+object signals (the new object must signal its state in the same step; until then the known state stays the previous
+one, and the divergence is the type's contract). Rollback restores the previous object **and** calls
+`hydrate(previous known state)` on it.
+
+**Autorun**: `container.autorun(fn)` runs `fn` once now (outside a step; inside a step, after the commit, see below) and
+tracks every slot it reads through the instances. It re-runs after a commit, **at most once per commit**, **only if
+something it read has a different net value** (leaf: `Object.is`; the occupant of a list position: same instance
+or same primitive; list length; ordering of the elements it iterated; the id held by a reference field). A move of
+a node that the autorun read through a fixed path to its leaf does not wake it unless what it reads at the end of
+that path changed. It never runs on a refused step, never runs during a step, and its first run, when created inside
+a step, happens after that step's commit (if that step is refused, it never runs and is disposed). Observers of
+a replica wake after `applyBatch` like after a commit.
+
+**Dead instance**: reading or writing any member throws `DEAD_INSTANCE`; `isAlive` returns `false`.
+
+## 6. Wire form, patches, batches
+
+### Wire form (the JSON with ids)
+
+- leaf (`str`, `num`, `bool`, `null`, `frozen` value): as is;
+- `opaque`: `{ "$opaque": "<name>" }` (or `null`); `custom`: `{ "$custom": "<name>", "etat": {...} }`;
+  reference: `{ "$ref": "<id>" }` (or `null`);
+- model: `{ "$id": "<id>", "<prop>": <wire>, ... }`;
+- list: `{ "$list": [ { "$id": "<id>", "value": <wire> }, ... ] }` (for a model item `value.$id === $id`);
+- map: `{ "$map": [ { "$key": "<key>", "value": <wire> }, ... ] }` in insertion order;
+- set: `{ "$set": [ <primitive>, ... ] }` in insertion order.
+
+`getHydration().state` is the wire form of the root. The user snapshot is the wire form with `$id` removed and
+the collection wrappers unwrapped (the reference tool `toUserSnapshot` in `test/replay/tools/applier.ts` is normative).
+Ids are opaque non-empty strings, unique in the whole container, never reused, never parsed by anyone.
+
+### Paths
+
+JSON Pointer (RFC 6901 escaping `~0`, `~1`). A segment is the **key of the element**: the prop name in a model, the
+element id in a list, the key in a map, `String(value)` in a set. Positions never appear in a path. The temporary
+holding zone is `/$limbo/<n>` (`n` any distinct non-negative integer within one batch); it exists only inside a batch
+and is empty again at its end.
+
+### Patches
+
+```ts
+type Patch =
+  | { op: 'add';     path: string; value: Wire; after?: string | null }
+  | { op: 'remove';  path: string }
+  | { op: 'replace'; path: string; value: Wire }
+  | { op: 'move';    from: string; path: string; after?: string | null }
+```
+
+- `after` is mandatory for `add` and `move` into a list, a map or a set (`null` = at the head, else the key/id of
+  the left neighbour, which exists at that point of the batch); it is absent otherwise.
+- `add` puts a **node** (model, list, map, set wire) or a collection element at `path`. The target model field must be
+  empty (`null`) or the collection must not hold that key. `add` of a leaf into a model field is never emitted:
+  leaves use `replace`.
+- `remove` of a collection element deletes it; `remove` of a **model field** that holds a node leaves the field
+  `null` (a transient state inside the batch; a later `add`/`move` refills it).
+- `replace` sets a leaf (model field of a leaf type, or the `value` of a primitive list/map element). It is never used on
+  a node. A reference or custom or opaque change is a `replace`. A reference set to `null` by `nullify` is
+  `replace <path> null`.
+- `move` takes the node at `from` (or `/$limbo/n`) and puts it at `path` (or `/$limbo/n`), keeping its identity.
+- A set element: `add /<set>/<String(value)>` with `value` the primitive, `after`; `remove`.
+
+### Emission rule (normative; from the plan)
+
+For one sealed batch, with the "tree before" and the "tree after" (published nodes only):
+
+1. **Detach**, from the deepest to the shallowest node of the tree before: a node that is moved gets
+   `move <old path> -> /$limbo/<n>`; a node that leaves the tree for good gets `remove <old path>`.
+2. **Attach**, from the shallowest to the deepest node of the tree after: a node held in the limbo gets
+   `move /$limbo/<n> -> <final path>`; a node born in this step and published gets `add <final path>` with its final
+   wire (nested ids included); in a list, map or set, left to right with `after: <left neighbour key>` (`null` at the head).
+3. **Values**: `replace <final path> <value>` for each leaf whose net value changed (and was published before and after).
+4. **Nothing** for what is published neither before nor after, nor for what lies under an `add` (the `add` carries the
+   final state). An empty result is no batch and no number.
+
+A node that is only reordered inside the same collection is a move (via the limbo). A list element whose neighbours
+changed but which did not move gets nothing. A reference value is sent as `replace` in phase 3 (after its target
+is placed); moving a target emits nothing for its referrers.
+
+The **inverse** (`batch.inverse`, only when `inverse: true`) is the same rule with "before" and "after" swapped:
+applied to the state after the step, it gives back the state before, ids and positions included, on a JSON copy.
+
+## 7. Errors
+
+`CrafterError` carries `code`:
+
+| code | raised when |
+|---|---|
+| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step |
+| `DEAD_INSTANCE` | any access to a dead instance |
+| `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range |
+| `ALREADY_IN_LIST` | inserting an instance into the list that already holds it |
+| `CYCLE` | moving a node into its own subtree |
+| `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
+| `REQUIRED_SLOT_VACATED` | commit: a non-nullable model field left empty by a move |
+| `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
+| `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned |
+| `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
+| `BAD_PATCH` | `applyBatch` with a patch that does not apply |
+| `SCHEMA_ERROR` | invalid declaration (reserved prop name, bad item type, unusable custom class, missing default) |
+
+A refused step leaves the container usable and unchanged.
+
+## 8. Types (typing by construction)
+
+```ts
+interface Type<Value, Snapshot, Input> { /* phantom */ }
+type Instance<T>   // the Value of T
+type SnapshotOf<T> // the Snapshot of T
+type InputOf<T>    // the Input of T
+interface List<T> { ... }    // exported (section 5)
+```
+
+| Type | Value | Snapshot | Input |
+|---|---|---|---|
+| `str` / `num` / `bool` | `string` / `number` / `boolean` | same | same |
+| `model(n, props)` | `{ [K in keyof props]: Value<props[K]> }` | mapped Snapshot | mapped Input (optional keys, section 2) |
+| `list(item)` | `List<Value<item>>` | `Snapshot<item>[]` | `Input<item>[]` |
+| `map(item)` | `Map<string, Value<item>>` | `Record<string, Snapshot<item>>` | `Record<string, Input<item>>` |
+| `set(p)` | `Set<P>` | `P[]` | `P[]` |
+| `frozen(initial)` | `DeepReadonly<T>` | `T` | `T` |
+| `opaque(name, create)` | `T` | `{ $opaque: Name }` (`| null` if `null extends T`) | not present |
+| `custom(name, Class)` | `InstanceType<Class>` | `{ $custom: Name; etat: S }` | same as Snapshot |
+| `reference(t)` | `Value<t>` | `{ $ref: string }` | `{ $ref: string }` |
+| `reference(t, nullify)` | `Value<t> \| null` | `{ $ref: string } \| null` | same |
+| `nullable(t)` | `Value<t> \| null` | `Snapshot<t> \| null` | `Input<t> \| null` |
+
+`S` is `Parameters<InstanceType<Class>['hydrate']>[0]`. Compile-time rejections (negative type tests):
+an object (model, frozen, ...) as a `set` item; a write into a `frozen` value; `reference` to a non-model type;
+`null` into a non-nullable field; `undefined` anywhere (Value, Snapshot, Input property types).
+
+Recursion: `late` needs an explicit annotation on the const, as in MobX State Tree:
+
+```ts
+interface TreeValue { name: string; children: List<TreeValue> }
+interface TreeSnapshot { name: string; children: TreeSnapshot[] }
+interface TreeInput { name: string; children?: TreeInput[] }
+const Tree: Type<TreeValue, TreeSnapshot, TreeInput> =
+  model('Tree', { name: str, children: list(late((): typeof Tree => Tree)) })
+```
+
+## 9. Reserved for later (not tested in this first piece)
+
+A step-scoped id generator, a retained carnet kept on request, and an inverse batch "on demand" per call are
+prepared by the plan for the optimistic layer; this contract only offers `inverse: true` on the container.
+Computed values are not part of this first piece.
+
+## 10. Choices made by the test author (for Daniel to validate)
+
+1. **Primitive names**: `str`, `num`, `bool` (not `string`, `number`, `boolean`, which shadow type keywords in imports).
+2. **Identified type** = `model`. Its instances (and only them) have ids. `reference` accepts only a `model`.
+3. **Two JSON forms**: the user snapshot has no ids (as the plan says); the **wire form** (hydration, `add` values) carries
+   them, with self-describing wrappers (`$id`, `$list`, `$map`, `$set`, `$key`) so the reference applier needs no schema.
+   Prop names starting with `$` are reserved.
+4. **List and map items** restricted to primitive or model, checked at runtime (`SCHEMA_ERROR`) so that `late` annotations
+   work; **set items** primitive, checked by the compiler and at runtime.
+5. **Move API in a list**: `move(from, to)` and `swap(i, j)`; inserting an instance already in the same list throws
+   `ALREADY_IN_LIST`, which removes any ambiguity of index arithmetic. `list[0] = list[2]` of the plan is expressed as
+   `list.set(0, list.at(2))` only when the source is attached elsewhere than this list.
+6. **`step(fn)` rethrows**; refusal is an exception, not a result object. A mutator error dooms the root step.
+7. **Batch**: `{ id, origin, patches, inverse? }`; `inverse` present only when the container was created with
+   `inverse: true`. The batch number advances even when nobody subscribes.
+8. **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin })` then `applyBatch`.
+9. **Model field `remove`**: removing a node held by a model field sets the field to `null` in the applier; a node field
+   is refilled by `add` or `move`. `replace` is for leaves only.
+10. **`opaque(name, create)`** requires the factory (`() => null` for "null on receipt"); the plan's "stays local without
+    factory" case is not offered.
+11. **`custom` signal**: the object receives an `onChange` property from Crafter; outside a step the signal opens an implicit
+    root step. `custom` Input is required (`{ $custom, etat }`) because Crafter cannot know the default state of a bare object.
+    The marker key is spelled `etat`, as in the plan.
+12. **`frozen(initial)`** takes a required initial value (type inferred from it); option `compare: 'content'`.
+13. **`reference` option** spelled `{ onDelete: 'nullify' }` as in the typing table of the plan.
+14. **Nested step failure** dooms the root step (`STEP_DOOMED`), the plan's "an internal failure condemns the root step".
+15. **Queued steps** return `undefined` and report failures to `onError`.
+16. **Created but never attached** instances are dead after the commit.
+17. **Autorun created in a refused step** never runs and is disposed.
+18. Set patches use `after` like a map (insertion order preserved).

@@ -7,6 +7,7 @@
   "scripts": {
     "build": "yarn workspace @warfog/ravioli build",
     "test": "yarn workspace @warfog/ravioli test",
+    "test:crafter": "yarn workspace @warfog/crafter test",
     "test:coverage": "yarn workspace @warfog/ravioli test:coverage",
     "test:production": "yarn workspace @warfog/ravioli test:production",
     "measure": "yarn workspace @warfog/ravioli measure",

@@ -1,0 +1,48 @@
+/**
+ * Random replay against the core (red until the core exists).
+ *
+ * Environment:
+ *   CRAFTER_SEEDS       number of seeds (default 200)
+ *   CRAFTER_STEPS       steps per seed (default 50)
+ *   CRAFTER_SEED_START  first seed (default 1)
+ *   CRAFTER_SEED        run this single seed only (to replay a failure)
+ *
+ * On a failure the seed is printed together with the case reduced to the shortest failing one.
+ */
+import * as crafter from '../../src'
+import { runCase } from './tools/exec'
+import { genCase } from './tools/ops'
+import { caseSize, shrinkCase } from './tools/shrink'
+
+const num = (name: string, fallback: number): number => {
+  const v = process.env[name]
+  return v === undefined || v === '' ? fallback : Number(v)
+}
+
+const SEEDS = num('CRAFTER_SEEDS', 200)
+const STEPS = num('CRAFTER_STEPS', 50)
+const START = num('CRAFTER_SEED_START', 1)
+const SINGLE = process.env.CRAFTER_SEED === undefined || process.env.CRAFTER_SEED === '' ? null : Number(process.env.CRAFTER_SEED)
+
+describe('random replay', () => {
+  const seeds = SINGLE !== null ? [SINGLE] : Array.from({ length: SEEDS }, (_, i) => START + i)
+
+  it(`${seeds.length} seed(s) of ${STEPS} steps: batches replay, inverses undo, refused steps leave no trace, autoruns obey`, () => {
+    for (const seed of seeds) {
+      const c = genCase(seed, STEPS)
+      const failure = runCase(c, crafter)
+      if (failure !== null) {
+        const small = shrinkCase(c, x => runCase(x, crafter) !== null)
+        const smallFailure = runCase(small, crafter)
+        throw new Error(
+          [
+            `REPLAY FAILURE, seed ${seed} (rerun with CRAFTER_SEED=${seed} CRAFTER_STEPS=${STEPS})`,
+            `first failure: ${failure}`,
+            `shrunk to ${small.steps.length} step(s), ${caseSize(small)} item(s): ${smallFailure}`,
+            `shrunk case: ${JSON.stringify(small)}`,
+          ].join('\n'),
+        )
+      }
+    }
+  })
+})

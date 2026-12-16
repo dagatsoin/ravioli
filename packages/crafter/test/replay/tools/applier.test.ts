@@ -1,0 +1,275 @@
+/**
+ * Tests of the reference applier, on batches written by hand (they do not depend on the core).
+ * The seven emission cases below are the difficult ones of the plan's emission rule: detach deepest first,
+ * attach shallowest first, then values; nothing for what is born and dies in the same step.
+ */
+import {
+  applyPatches, escapeSegment, fingerprint, fullPrint, parsePointer, Patch, pointer, toUserSnapshot, unescapeSegment,
+} from './applier'
+
+// ---- builders of wire forms -----------------------------------------------------------------------
+const list = (items: any[]): any => ({ $list: items.map(i => ({ $id: i.$id, value: i })) })
+const item = (id: string, n: number, kids: any[] = [], ref: any = null): any => ({ $id: id, n, ref, kids: list(kids) })
+const root = (parts: { a?: any[]; b?: any[]; opt?: any; dict?: any[]; tags?: any[] } = {}): any => ({
+  $id: 'r',
+  a: list(parts.a || []),
+  b: list(parts.b || []),
+  opt: parts.opt === undefined ? null : parts.opt,
+  dict: { $map: parts.dict || [] },
+  tags: { $set: parts.tags || [] },
+})
+const ids = (wire: any, field: string): string[] => wire[field].$list.map((c: any) => c.$id)
+
+describe('pointers', () => {
+  it('escapes and unescapes segments', () => {
+    expect(escapeSegment('a/b~c')).toBe('a~1b~0c')
+    expect(unescapeSegment('a~1b~0c')).toBe('a/b~c')
+    expect(pointer('a', 'b/c')).toBe('/a/b~1c')
+    expect(parsePointer('/a/b~1c')).toEqual(['a', 'b/c'])
+    expect(parsePointer('')).toEqual([])
+  })
+})
+
+describe('the six (plus one) hard cases of the emission rule', () => {
+  const x = (k: any[] = []): any[] => [item('x1', 1, k), item('x2', 2), item('x3', 3)]
+
+  it('1. swap of two list elements goes through the limbo, deepest detach first, left to right attach', () => {
+    const s0 = root({ a: x() })
+    const patches: Patch[] = [
+      { op: 'move', from: '/a/x1', path: '/$limbo/0' },
+      { op: 'move', from: '/a/x3', path: '/$limbo/1' },
+      { op: 'move', from: '/$limbo/1', path: '/a/x3', after: null },
+      { op: 'move', from: '/$limbo/0', path: '/a/x1', after: 'x2' },
+    ]
+    const s1 = applyPatches(s0, patches)
+    expect(ids(s1, 'a')).toEqual(['x3', 'x2', 'x1'])
+    expect(s1.a.$list[0].value).toEqual(s0.a.$list[2].value) // same node, content untouched
+  })
+
+  it('2. a node moved to another list and edited: the value patch uses the final path', () => {
+    const s0 = root({ a: x(), b: [item('y1', 1)] })
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/a/x2', path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: '/b/x2', after: 'y1' },
+      { op: 'replace', path: '/b/x2/n', value: 20 },
+    ])
+    expect(ids(s1, 'a')).toEqual(['x1', 'x3'])
+    expect(ids(s1, 'b')).toEqual(['y1', 'x2'])
+    expect(s1.b.$list[1].value.n).toBe(20)
+  })
+
+  it('3. a child leaves its parent, then the parent is removed: child detached first, then the parent', () => {
+    const s0 = root({ a: x([item('k1', 5)]), b: [item('y1', 1)] })
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/a/x1/kids/k1', path: '/$limbo/0' },
+      { op: 'remove', path: '/a/x1' },
+      { op: 'move', from: '/$limbo/0', path: '/b/k1', after: 'y1' },
+    ])
+    expect(ids(s1, 'a')).toEqual(['x2', 'x3'])
+    expect(ids(s1, 'b')).toEqual(['y1', 'k1'])
+  })
+
+  it('4. add then fill in one step: one add carrying the final state, nothing else; add then remove: nothing', () => {
+    const s0 = root({ a: x() })
+    const z1 = item('z1', 9, [item('z2', 4)])
+    const s1 = applyPatches(s0, [{ op: 'add', path: '/a/z1', value: z1, after: 'x3' }])
+    expect(ids(s1, 'a')).toEqual(['x1', 'x2', 'x3', 'z1'])
+    expect(s1.a.$list[3].value.kids.$list[0].$id).toBe('z2')
+    expect(applyPatches(s0, [])).toEqual(s0)
+  })
+
+  it('5. a node and its descendant both move: descendant leaves first, ancestor placed first', () => {
+    const s0 = root({ a: x([item('k1', 5)]), b: [item('y1', 1)] })
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/a/x1/kids/k1', path: '/$limbo/0' },
+      { op: 'move', from: '/a/x1', path: '/$limbo/1' },
+      { op: 'move', from: '/$limbo/1', path: '/opt' },
+      { op: 'move', from: '/$limbo/0', path: '/b/k1', after: 'y1' },
+    ])
+    expect(s1.opt.$id).toBe('x1')
+    expect(s1.opt.kids.$list).toEqual([])
+    expect(ids(s1, 'b')).toEqual(['y1', 'k1'])
+  })
+
+  it('6. references: a moved target emits nothing for its referrers; nullify is a replace after the removal; a born target comes first', () => {
+    const s0 = root({ a: x(), b: [item('y1', 1, [], { $ref: 'x2' })] })
+    // (a) the target moves, the reference is untouched
+    const moved = applyPatches(s0, [
+      { op: 'move', from: '/a/x2', path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: '/b/x2', after: 'y1' },
+    ])
+    expect(moved.b.$list[0].value.ref).toEqual({ $ref: 'x2' })
+    // (b) nullify: the target is removed, the reference becomes null with a replace
+    const nullified = applyPatches(s0, [
+      { op: 'remove', path: '/a/x2' },
+      { op: 'replace', path: '/b/y1/ref', value: null },
+    ])
+    expect(nullified.b.$list[0].value.ref).toBeNull()
+    expect(ids(nullified, 'a')).toEqual(['x1', 'x3'])
+    // (c) a born target is added, then the reference is replaced
+    const born = applyPatches(s0, [
+      { op: 'add', path: '/a/z1', value: item('z1', 0), after: 'x3' },
+      { op: 'replace', path: '/b/y1/ref', value: { $ref: 'z1' } },
+    ])
+    expect(born.b.$list[0].value.ref).toEqual({ $ref: 'z1' })
+  })
+
+  it('7. a node moves into a node that moves too: the container is placed first, then its new content', () => {
+    const s0 = root({ a: x(), b: [item('y1', 1)] })
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/a/x1', path: '/$limbo/0' },
+      { op: 'move', from: '/a/x2', path: '/$limbo/1' },
+      { op: 'move', from: '/$limbo/1', path: '/b/x2', after: 'y1' },
+      { op: 'move', from: '/$limbo/0', path: '/b/x2/kids/x1', after: null },
+    ])
+    expect(ids(s1, 'a')).toEqual(['x3'])
+    expect(s1.b.$list[1].value.kids.$list[0].$id).toBe('x1')
+  })
+})
+
+describe('applier: operations', () => {
+  it('does not mutate its input', () => {
+    const s0 = root({ a: [item('x1', 1)] })
+    const frozen = JSON.stringify(s0)
+    applyPatches(s0, [{ op: 'replace', path: '/a/x1/n', value: 3 }])
+    expect(JSON.stringify(s0)).toBe(frozen)
+  })
+
+  it('add into a list honours after (head and neighbour)', () => {
+    const s0 = root({ a: [item('x1', 1), item('x2', 2)] })
+    const s1 = applyPatches(s0, [
+      { op: 'add', path: '/a/h', value: item('h', 0), after: null },
+      { op: 'add', path: '/a/m', value: item('m', 0), after: 'x1' },
+    ])
+    expect(ids(s1, 'a')).toEqual(['h', 'x1', 'm', 'x2'])
+  })
+
+  it('replace sets a leaf, including the value of a primitive list element and of a map entry', () => {
+    const s0 = root({ dict: [{ $key: 'k', value: 1 }] })
+    s0.a = { $list: [{ $id: 'p1', value: 'a' }] }
+    const s1 = applyPatches(s0, [
+      { op: 'replace', path: '/a/p1', value: 'b' },
+      { op: 'replace', path: '/dict/k', value: 2 },
+    ])
+    expect(s1.a.$list[0]).toEqual({ $id: 'p1', value: 'b' })
+    expect(s1.dict.$map[0]).toEqual({ $key: 'k', value: 2 })
+  })
+
+  it('replaces markers as leaves: $opaque, $custom, $ref', () => {
+    const s0 = root({ a: [item('x1', 1, [], { $ref: 'x1' })] })
+    s0.o = { $opaque: 'Sock' }
+    s0.c = { $custom: 'Counter', etat: { n: 1 } }
+    const s1 = applyPatches(s0, [
+      { op: 'replace', path: '/o', value: { $opaque: 'Sock' } },
+      { op: 'replace', path: '/c', value: { $custom: 'Counter', etat: { n: 2 } } },
+      { op: 'replace', path: '/a/x1/ref', value: null },
+    ])
+    expect(s1.c.etat.n).toBe(2)
+    expect(s1.a.$list[0].value.ref).toBeNull()
+  })
+
+  it('remove of a model field holding a node leaves null; add refills it', () => {
+    const s0 = root({ opt: item('o1', 1) })
+    const s1 = applyPatches(s0, [{ op: 'remove', path: '/opt' }])
+    expect(s1.opt).toBeNull()
+    const s2 = applyPatches(s0, [
+      { op: 'remove', path: '/opt' },
+      { op: 'add', path: '/opt', value: item('o2', 2) },
+    ])
+    expect(s2.opt.$id).toBe('o2')
+  })
+
+  it('handles map keys and set values with escaping and insertion order', () => {
+    const s0 = root({ dict: [{ $key: 'k0', value: 1 }], tags: [1, 2] })
+    const s1 = applyPatches(s0, [
+      { op: 'add', path: '/dict/a~1b~0c', value: 7, after: 'k0' },
+      { op: 'add', path: '/dict/first', value: 8, after: null },
+      { op: 'add', path: '/tags/3', value: 3, after: '1' },
+      { op: 'remove', path: '/tags/2' },
+    ])
+    expect(s1.dict.$map.map((c: any) => c.$key)).toEqual(['first', 'k0', 'a/b~c'])
+    expect(s1.tags.$set).toEqual([1, 3])
+  })
+
+  it('moves a map entry to the end (delete and re-set)', () => {
+    const s0 = root({ dict: [{ $key: 'k0', value: item('m0', 0) }, { $key: 'k1', value: item('m1', 1) }] })
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/dict/k0', path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: '/dict/k0', after: 'k1' },
+    ])
+    expect(s1.dict.$map.map((c: any) => c.$key)).toEqual(['k1', 'k0'])
+    expect(s1.dict.$map[1].value.$id).toBe('m0')
+  })
+
+  it('moves a node between a list and a map; the path decides the key, the node keeps its id', () => {
+    const s0 = root({ a: [item('x1', 1)] })
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/a/x1', path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: '/dict/named', after: null },
+    ])
+    expect(s1.dict.$map[0].$key).toBe('named')
+    expect(s1.dict.$map[0].value.$id).toBe('x1')
+  })
+
+  it('violations throw: the applier is strict', () => {
+    const s0 = root({ a: [item('x1', 1), item('x2', 2)], opt: item('o', 0) })
+    const bad = (patches: Patch[]): void => expect(() => applyPatches(s0, patches)).toThrow()
+    bad([{ op: 'move', from: '/a/nope', path: '/$limbo/0' }]) // unknown source
+    bad([{ op: 'move', from: '/a/x1', path: '/$limbo/0' }]) // limbo not empty at the end
+    bad([{ op: 'move', from: '/$limbo/0', path: '/a/x1', after: null }]) // empty limbo slot
+    bad([{ op: 'add', path: '/a/x1', value: item('x1', 1), after: null }]) // duplicate id
+    bad([{ op: 'add', path: '/a/z', value: item('z', 1) }]) // after is mandatory in a list
+    bad([{ op: 'add', path: '/a/z', value: item('z', 1), after: 'ghost' }]) // unknown neighbour
+    bad([{ op: 'add', path: '/a/z', value: item('other', 1), after: null }]) // id differs from the path segment
+    bad([{ op: 'add', path: '/opt', value: item('o2', 1) }]) // field not empty
+    bad([{ op: 'replace', path: '/opt', value: null }]) // replace never applies to a node
+    bad([{ op: 'replace', path: '/a/x1', value: item('x1', 9) }]) // nor to a list element that is a node
+    bad([{ op: 'remove', path: '/a/x1/n' }]) // leaves use replace
+    bad([{ op: 'replace', path: '/a/x1/ghost', value: 1 }]) // unknown field
+    bad([{ op: 'replace', path: '/a/x1/$id', value: 'z' }]) // reserved key
+    bad([{ op: 'move', from: '/a/x1', path: '/$limbo/0' }, { op: 'move', from: '/a/x2', path: '/$limbo/0' }]) // limbo slot reused
+    bad([{ op: 'replace', path: '', value: 1 }]) // root
+  })
+})
+
+describe('toUserSnapshot', () => {
+  it('drops ids and unwraps collections, keeps leaves and markers', () => {
+    const wire = root({
+      a: [item('x1', 1, [item('k1', 2)], { $ref: 'x1' })],
+      dict: [{ $key: 'k', value: 4 }],
+      tags: ['p', 'q'],
+      opt: item('o', 0),
+    })
+    wire.cfg = { a: [1, 2] }
+    wire.sock = { $opaque: 'Sock' }
+    expect(toUserSnapshot(wire)).toEqual({
+      a: [{ n: 1, ref: { $ref: 'x1' }, kids: [{ n: 2, ref: null, kids: [] }] }],
+      b: [],
+      opt: { n: 0, ref: null, kids: [] },
+      dict: { k: 4 },
+      tags: ['p', 'q'],
+      cfg: { a: [1, 2] },
+      sock: { $opaque: 'Sock' },
+    })
+  })
+})
+
+describe('fingerprint', () => {
+  it('is independent of key order and sensitive to list order and ids', () => {
+    const a = { $id: 'r', x: 1, y: { $list: [{ $id: '1', value: 1 }, { $id: '2', value: 2 }] } }
+    const sameButKeys = { y: { $list: [{ value: 1, $id: '1' }, { value: 2, $id: '2' }] }, x: 1, $id: 'r' }
+    const reordered = { $id: 'r', x: 1, y: { $list: [{ $id: '2', value: 2 }, { $id: '1', value: 1 }] } }
+    const otherId = { $id: 'r', x: 1, y: { $list: [{ $id: '1', value: 1 }, { $id: '3', value: 2 }] } }
+    expect(fingerprint(a)).toBe(fingerprint(sameButKeys))
+    expect(fingerprint(a)).not.toBe(fingerprint(reordered))
+    expect(fingerprint(a)).not.toBe(fingerprint(otherId))
+  })
+
+  it('ignores opaque markers (and only them): the marker name is out, a null stays null, other values count', () => {
+    const base = { $id: 'r', sock: { $opaque: 'A' }, n: 1 }
+    expect(fingerprint(base)).toBe(fingerprint({ $id: 'r', sock: { $opaque: 'B' }, n: 1 }))
+    expect(fingerprint(base)).not.toBe(fingerprint({ $id: 'r', sock: null, n: 1 }))
+    expect(fingerprint(base)).not.toBe(fingerprint({ $id: 'r', sock: { $opaque: 'A' }, n: 2 }))
+    expect(fullPrint(base)).not.toBe(fullPrint({ $id: 'r', sock: { $opaque: 'B' }, n: 1 }))
+  })
+})

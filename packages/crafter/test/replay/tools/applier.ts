@@ -1,0 +1,264 @@
+/**
+ * Reference applier: applies the Crafter patch format (see spec/API.md, section 6) to a JSON copy of the
+ * wire form. It is deliberately strict: anything the emission rule forbids throws, so a wrong batch is
+ * caught here and not silently repaired. It needs no schema: the wire form is self-describing.
+ *
+ * It does not import the core.
+ */
+
+export type Wire = any
+
+export type Patch =
+  | { op: 'add'; path: string; value: Wire; after?: string | null }
+  | { op: 'remove'; path: string }
+  | { op: 'replace'; path: string; value: Wire }
+  | { op: 'move'; from: string; path: string; after?: string | null }
+
+export class PatchError extends Error {}
+
+// ---------------------------------------------------------------------------------------------------
+// pointers
+
+export function escapeSegment(s: string): string {
+  return s.replace(/~/g, '~0').replace(/\//g, '~1')
+}
+
+export function unescapeSegment(s: string): string {
+  return s.replace(/~1/g, '/').replace(/~0/g, '~')
+}
+
+export function pointer(...segments: string[]): string {
+  return segments.map(s => '/' + escapeSegment(s)).join('')
+}
+
+export function parsePointer(path: string): string[] {
+  if (path === '') return []
+  if (path[0] !== '/') throw new PatchError(`path must start with "/": ${path}`)
+  return path.slice(1).split('/').map(unescapeSegment)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// wire kinds
+
+const isObj = (v: any): boolean => v !== null && typeof v === 'object' && !Array.isArray(v)
+export const isModelWire = (v: any): boolean => isObj(v) && typeof v.$id === 'string'
+export const isListWire = (v: any): boolean => isObj(v) && Array.isArray(v.$list)
+export const isMapWire = (v: any): boolean => isObj(v) && Array.isArray(v.$map)
+export const isSetWire = (v: any): boolean => isObj(v) && Array.isArray(v.$set)
+/** A node is something that has an identity of its own and is attached or detached as a whole. */
+export const isNodeWire = (v: any): boolean =>
+  isModelWire(v) || isListWire(v) || isMapWire(v) || isSetWire(v)
+
+const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)))
+
+function fail(message: string): never {
+  throw new PatchError(message)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// navigation
+
+function child(parent: Wire, seg: string, where: string): Wire {
+  if (isModelWire(parent)) {
+    if (seg[0] === '$' || !Object.prototype.hasOwnProperty.call(parent, seg)) fail(`no field "${seg}" at ${where}`)
+    return parent[seg]
+  }
+  if (isListWire(parent)) {
+    const cell = parent.$list.find((c: any) => c.$id === seg)
+    if (!cell) fail(`no list element "${seg}" at ${where}`)
+    return cell.value
+  }
+  if (isMapWire(parent)) {
+    const cell = parent.$map.find((c: any) => c.$key === seg)
+    if (!cell) fail(`no map key "${seg}" at ${where}`)
+    return cell.value
+  }
+  return fail(`cannot descend into a leaf or a set with "${seg}" at ${where}`)
+}
+
+function descend(root: Wire, segs: string[]): Wire {
+  let cur = root
+  segs.forEach((seg, i) => {
+    cur = child(cur, seg, '/' + segs.slice(0, i).join('/'))
+  })
+  return cur
+}
+
+function indexAfter(items: any[], keyOf: (x: any) => any, after: string | null | undefined, where: string): number {
+  if (after === undefined) fail(`"after" is required when inserting into a collection (${where})`)
+  if (after === null) return 0
+  const i = items.findIndex(x => String(keyOf(x)) === after)
+  if (i < 0) fail(`"after" element "${after}" is not in the collection (${where})`)
+  return i + 1
+}
+
+/** Puts `value` in the slot `seg` of `parent`. The slot must be empty (a model field holding null, or an absent key). */
+function place(parent: Wire, seg: string, value: Wire, after: string | null | undefined, where: string): void {
+  if (isModelWire(parent)) {
+    if (seg[0] === '$' || !Object.prototype.hasOwnProperty.call(parent, seg)) fail(`no field "${seg}" at ${where}`)
+    if (parent[seg] !== null) fail(`field "${seg}" is not empty at ${where}`)
+    if (!isNodeWire(value)) fail(`only a node can be added to a model field, got a leaf at ${where}/${seg}`)
+    parent[seg] = value
+    return
+  }
+  if (after !== undefined && after !== null && typeof after !== 'string') fail(`bad "after" at ${where}`)
+  if (isListWire(parent)) {
+    if (parent.$list.some((c: any) => c.$id === seg)) fail(`list element "${seg}" already exists at ${where}`)
+    if (isModelWire(value) && value.$id !== seg) fail(`id mismatch: path says "${seg}", node says "${value.$id}"`)
+    parent.$list.splice(indexAfter(parent.$list, c => c.$id, after, where), 0, { $id: seg, value })
+    return
+  }
+  if (isMapWire(parent)) {
+    if (parent.$map.some((c: any) => c.$key === seg)) fail(`map key "${seg}" already exists at ${where}`)
+    parent.$map.splice(indexAfter(parent.$map, c => c.$key, after, where), 0, { $key: seg, value })
+    return
+  }
+  if (isSetWire(parent)) {
+    if (parent.$set.some((v: any) => String(v) === seg)) fail(`set value "${seg}" already exists at ${where}`)
+    if (isObj(value) || Array.isArray(value) || String(value) !== seg) fail(`set value ${JSON.stringify(value)} does not match segment "${seg}"`)
+    parent.$set.splice(indexAfter(parent.$set, v => v, after, where), 0, value)
+    return
+  }
+  fail(`cannot add into a leaf at ${where}`)
+}
+
+/** Takes the content of slot `seg` out of `parent` and returns it. */
+function take(parent: Wire, seg: string, where: string): Wire {
+  if (isModelWire(parent)) {
+    const v = child(parent, seg, where)
+    if (!isNodeWire(v)) fail(`cannot remove or move a leaf field "${seg}" at ${where} (leaves use replace)`)
+    parent[seg] = null
+    return v
+  }
+  if (isListWire(parent)) {
+    const i = parent.$list.findIndex((c: any) => c.$id === seg)
+    if (i < 0) fail(`no list element "${seg}" at ${where}`)
+    return parent.$list.splice(i, 1)[0].value
+  }
+  if (isMapWire(parent)) {
+    const i = parent.$map.findIndex((c: any) => c.$key === seg)
+    if (i < 0) fail(`no map key "${seg}" at ${where}`)
+    return parent.$map.splice(i, 1)[0].value
+  }
+  if (isSetWire(parent)) {
+    const i = parent.$set.findIndex((v: any) => String(v) === seg)
+    if (i < 0) fail(`no set value "${seg}" at ${where}`)
+    return parent.$set.splice(i, 1)[0]
+  }
+  return fail(`cannot take from a leaf at ${where}`)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// public
+
+/** Applies the patches to a deep copy of `wire` and returns the copy. Throws PatchError on any violation. */
+export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
+  const root = clone(wire)
+  const limbo = new Map<string, Wire>()
+
+  const split = (path: string): { parentSegs: string[]; seg: string; limbo: boolean } => {
+    const segs = parsePointer(path)
+    if (segs.length === 0) fail('the root cannot be patched')
+    if (segs[0] === '$limbo') {
+      if (segs.length !== 2) fail(`bad limbo path ${path}`)
+      return { parentSegs: [], seg: segs[1], limbo: true }
+    }
+    return { parentSegs: segs.slice(0, -1), seg: segs[segs.length - 1], limbo: false }
+  }
+
+  const putAt = (path: string, value: Wire, after: string | null | undefined): void => {
+    const t = split(path)
+    if (t.limbo) {
+      if (limbo.has(t.seg)) fail(`limbo slot ${t.seg} is already used`)
+      limbo.set(t.seg, value)
+      return
+    }
+    place(descend(root, t.parentSegs), t.seg, value, after, '/' + t.parentSegs.join('/'))
+  }
+
+  const takeAt = (path: string): Wire => {
+    const t = split(path)
+    if (t.limbo) {
+      if (!limbo.has(t.seg)) fail(`limbo slot ${t.seg} is empty`)
+      const v = limbo.get(t.seg)
+      limbo.delete(t.seg)
+      return v
+    }
+    return take(descend(root, t.parentSegs), t.seg, '/' + t.parentSegs.join('/'))
+  }
+
+  for (const p of patches) {
+    switch (p.op) {
+      case 'add': {
+        if (split(p.path).limbo) fail('add into the limbo')
+        putAt(p.path, clone(p.value), p.after)
+        break
+      }
+      case 'remove': {
+        if (split(p.path).limbo) fail('remove from the limbo')
+        takeAt(p.path)
+        break
+      }
+      case 'move': {
+        putAt(p.path, takeAt(p.from), p.after)
+        break
+      }
+      case 'replace': {
+        const t = split(p.path)
+        if (t.limbo) fail('replace in the limbo')
+        const parent = descend(root, t.parentSegs)
+        const where = '/' + t.parentSegs.join('/')
+        const current = child(parent, t.seg, where)
+        if (isNodeWire(current) || isNodeWire(p.value)) fail(`replace never applies to a node (${p.path}); use remove then add`)
+        if (isModelWire(parent)) parent[t.seg] = clone(p.value)
+        else if (isListWire(parent)) parent.$list.find((c: any) => c.$id === t.seg).value = clone(p.value)
+        else if (isMapWire(parent)) parent.$map.find((c: any) => c.$key === t.seg).value = clone(p.value)
+        else fail(`cannot replace inside ${where}`)
+        break
+      }
+      default:
+        fail(`unknown op ${(p as any).op}`)
+    }
+  }
+  if (limbo.size > 0) fail(`limbo is not empty at the end of the batch: ${Array.from(limbo.keys()).join(', ')}`)
+  return root
+}
+
+/** Wire form to user snapshot: no ids, collections unwrapped. Leaves (including markers) are kept as they are. */
+export function toUserSnapshot(wire: Wire): any {
+  if (isModelWire(wire)) {
+    const out: any = {}
+    for (const k of Object.keys(wire)) if (k !== '$id') out[k] = toUserSnapshot(wire[k])
+    return out
+  }
+  if (isListWire(wire)) return wire.$list.map((c: any) => toUserSnapshot(c.value))
+  if (isMapWire(wire)) {
+    const out: any = {}
+    for (const c of wire.$map) out[c.$key] = toUserSnapshot(c.value)
+    return out
+  }
+  if (isSetWire(wire)) return wire.$set.slice()
+  return wire
+}
+
+function canonical(v: any, ignoreOpaque: boolean): any {
+  if (Array.isArray(v)) return v.map(x => canonical(x, ignoreOpaque))
+  if (v !== null && typeof v === 'object') {
+    const keys = Object.keys(v)
+    if (ignoreOpaque && keys.length === 1 && keys[0] === '$opaque') return { $opaque: '*' }
+    const out: any = {}
+    for (const k of keys.sort()) out[k] = canonical(v[k], ignoreOpaque)
+    return out
+  }
+  return v
+}
+
+/** Canonical string of a wire form. `$opaque` markers are replaced by a constant: opaque fields are out of the fingerprint. */
+export function fingerprint(wire: Wire): string {
+  return JSON.stringify(canonical(wire, true))
+}
+
+/** Same canonical string but opaque markers kept (used with the identity tags of the harness). */
+export function fullPrint(wire: Wire): string {
+  return JSON.stringify(canonical(wire, false))
+}

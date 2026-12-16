@@ -1,0 +1,323 @@
+/** Attach, detach, move, death at commit, and the collection APIs (spec/API.md sections 4 and 5). */
+import { createContainer, idOf, isAlive, list, model, nullable, set, str } from '../../src'
+import { boardRig, expectBatchReplays, expectCode, idsOf, Pair, rigOf, Todo, todo, Tree, wireOf } from './fixtures'
+
+describe('death at commit', () => {
+  it('an element removed for good is alive during the step and dead after the commit; reads and writes throw', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(1)
+    let aliveInside = false
+    c.step(() => {
+      root.todos.splice(1, 1)
+      aliveInside = isAlive(t)
+      expect(t.title).toBe('t1') // still readable before the commit
+    })
+    expect(aliveInside).toBe(true)
+    expect(isAlive(t)).toBe(false)
+    expectCode(() => t.title, 'DEAD_INSTANCE')
+    expectCode(() => idOf(t), 'DEAD_INSTANCE')
+    expectCode(() => c.step(() => { t.title = 'x' }), 'DEAD_INSTANCE')
+  })
+
+  it('the whole subtree dies with its root', () => {
+    const rig = rigOf(Tree, { name: 'root', kids: [{ name: 'a', kids: [{ name: 'a1' }] }, { name: 'b' }] })
+    const a = rig.root.kids.at(0)
+    const a1 = a.kids.at(0)
+    rig.c.step(() => { rig.root.kids.shift() })
+    expect(isAlive(a)).toBe(false)
+    expect(isAlive(a1)).toBe(false)
+    expectCode(() => a1.name, 'DEAD_INSTANCE')
+    expectCode(() => a1.kids.length, 'DEAD_INSTANCE')
+  })
+
+  it('an element replaced by an equal copy: the old one dies, the copy has a new id, patches are remove then add', () => {
+    const { c, root, batches } = boardRig()
+    const old = root.todos.at(0)
+    const oldId = idOf(old)
+    c.step(() => { root.todos.set(0, c.create(Todo, c.getSnapshot().todos[0])) })
+    const copy = root.todos.at(0)
+    expect(copy).not.toBe(old)
+    expect(idOf(copy)).not.toBe(oldId)
+    expect(isAlive(old)).toBe(false)
+    expect(batches[0].patches.map((p: any) => p.op)).toEqual(['remove', 'add'])
+  })
+
+  it('a created instance that is never attached is dead after the commit and produces no batch', () => {
+    const { c, batches } = boardRig()
+    let ghost: any
+    c.step(() => { ghost = c.create(Todo, todo('ghost')) })
+    expect(isAlive(ghost)).toBe(false)
+    expect(batches).toHaveLength(0)
+  })
+
+  it('removed and re-inserted in the same step is a move: same instance, still alive, no add, no remove', () => {
+    const { c, root, batches } = boardRig()
+    const t = root.todos.at(0)
+    const id = idOf(t)
+    c.step(() => {
+      const removed = root.todos.shift()
+      root.archive.push(removed)
+    })
+    expect(isAlive(t)).toBe(true)
+    expect(idOf(t)).toBe(id)
+    expect(root.archive.at(1)).toBe(t)
+    const ops = batches[0].patches.map((p: any) => p.op)
+    expect(ops).not.toContain('add')
+    expect(ops).not.toContain('remove')
+    expect(ops).toContain('move')
+  })
+
+  it('a refused step that removed an element leaves it alive', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(2)
+    expect(() => c.step(() => { root.todos.pop(); throw new Error('x') })).toThrow()
+    expect(isAlive(t)).toBe(true)
+    expect(root.todos.at(2)).toBe(t)
+  })
+})
+
+describe('moves keep the instance', () => {
+  it('between two lists: same instance, same id, children and values kept; the old list is shorter', () => {
+    const rig = rigOf(Tree, { name: 'root', kids: [{ name: 'a', kids: [{ name: 'a1' }] }, { name: 'b' }] })
+    const a = rig.root.kids.at(0)
+    const a1 = a.kids.at(0)
+    const bId = idOf(rig.root.kids.at(1))
+    const before = wireOf(rig.c)
+    rig.c.step(() => { rig.root.kids.at(1).kids.push(rig.root.kids.at(0)) })
+    expect(rig.root.kids.length).toBe(1)
+    expect(rig.root.kids.at(0).name).toBe('b')
+    expect(idOf(rig.root.kids.at(0))).toBe(bId)
+    expect(rig.root.kids.at(0).kids.at(0)).toBe(a)
+    expect(a.kids.at(0)).toBe(a1)
+    expect(isAlive(a)).toBe(true)
+    expect(isAlive(a1)).toBe(true)
+    expectBatchReplays(before, wireOf(rig.c), rig.batches[0].patches)
+    expect(rig.batches[0].patches.some((p: any) => p.op === 'add' || p.op === 'remove')).toBe(false)
+  })
+
+  it('a node moved to another list keeps its observers; they wake on later writes, not on the move', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(0)
+    let runs = 0
+    c.autorun(() => { runs++; void t.title })
+    expect(runs).toBe(1)
+    c.step(() => { root.archive.push(root.todos.shift()) })
+    expect(runs).toBe(1)
+    c.step(() => { t.title = 'renamed' })
+    expect(runs).toBe(2)
+    c.step(() => { root.archive.push(root.archive.shift()) })
+    c.step(() => { root.archive.move(0, 1) })
+    expect(runs).toBe(2)
+  })
+
+  it('list.set with an instance of another list moves it and shrinks the source', () => {
+    const { c, root } = boardRig()
+    const old = root.archive.at(0)
+    const mover = root.todos.at(2)
+    c.step(() => { root.archive.set(0, mover) })
+    expect(root.archive.at(0)).toBe(mover)
+    expect(root.todos.length).toBe(2)
+    expect(isAlive(old)).toBe(false)
+    expect(isAlive(mover)).toBe(true)
+  })
+
+  it('a move between a list, a nullable field and a map keeps the instance', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(0)
+    c.step(() => { root.pinned = t })
+    expect(root.pinned).toBe(t)
+    expect(root.todos.length).toBe(2)
+    c.step(() => { root.byKey.set('k', root.pinned) })
+    expect(root.pinned).toBeNull()
+    expect(root.byKey.get('k')).toBe(t)
+    c.step(() => { root.todos.insert(1, root.byKey.get('k')) })
+    expect(root.byKey.size).toBe(0)
+    expect(root.todos.at(1)).toBe(t)
+    expect(isAlive(t)).toBe(true)
+  })
+
+  it('assigning an instance held by a nullable field to another nullable field empties the first', () => {
+    const Holder = model('Holder', { left: nullable(Todo), right: nullable(Todo) })
+    const c: any = createContainer(Holder, { input: { left: todo('l') } as any })
+    const l = c.root.left
+    c.step(() => { c.root.right = c.root.left })
+    expect(c.root.left).toBeNull()
+    expect(c.root.right).toBe(l)
+    expect(isAlive(l)).toBe(true)
+  })
+})
+
+describe('required slots and moves', () => {
+  const mk = (): any => rigOf(Pair, { a: todo('A'), b: todo('B') })
+
+  it('moving the content of a required field away without refilling it is refused: REQUIRED_SLOT_VACATED, state intact', () => {
+    const rig = mk()
+    const a = rig.root.a
+    const b = rig.root.b
+    expectCode(() => rig.c.step(() => { rig.root.b = rig.root.a }), 'REQUIRED_SLOT_VACATED')
+    expect(rig.root.a).toBe(a)
+    expect(rig.root.b).toBe(b)
+    expect(isAlive(b)).toBe(true)
+    expect(rig.batches).toHaveLength(0)
+  })
+
+  it('a swap through a temporary is accepted: both slots filled at the end, same two instances', () => {
+    const rig = mk()
+    const a = rig.root.a
+    const b = rig.root.b
+    rig.c.step(() => {
+      const t = rig.root.a
+      rig.root.a = rig.root.b
+      rig.root.b = t
+    })
+    expect(rig.root.a).toBe(b)
+    expect(rig.root.b).toBe(a)
+    expect(isAlive(a)).toBe(true)
+    expect(isAlive(b)).toBe(true)
+    expect(rig.batches[0].patches.every((p: any) => p.op === 'move')).toBe(true)
+  })
+
+  it('replacing the content of a required field with a new node kills the old one', () => {
+    const rig = mk()
+    const a = rig.root.a
+    rig.c.step(() => { rig.root.a = rig.c.create(Todo, todo('A2')) })
+    expect(isAlive(a)).toBe(false)
+    expect(rig.root.a.title).toBe('A2')
+    expect(rig.batches[0].patches.map((p: any) => p.op)).toEqual(['remove', 'add'])
+  })
+
+  it('null is not accepted in a required node field', () => {
+    const rig = mk()
+    expectCode(() => rig.c.step(() => { rig.root.a = null }), 'INVALID_VALUE')
+  })
+})
+
+describe('structure errors', () => {
+  it('CYCLE: moving a node into its own subtree', () => {
+    const rig = rigOf(Tree, { name: 'root', kids: [{ name: 'a', kids: [{ name: 'a1' }] }] })
+    const a = rig.root.kids.at(0)
+    const a1 = a.kids.at(0)
+    expectCode(() => rig.c.step(() => { a1.kids.push(a) }), 'CYCLE')
+    expect(rig.root.kids.at(0)).toBe(a)
+    expect(a.kids.at(0)).toBe(a1)
+  })
+
+  it('ALREADY_IN_LIST: inserting an instance into the list that already holds it', () => {
+    const { c, root } = boardRig()
+    expectCode(() => c.step(() => { root.todos.push(root.todos.at(0)) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.step(() => { root.todos.set(1, root.todos.at(0)) }), 'ALREADY_IN_LIST')
+    expect(root.todos.length).toBe(3)
+  })
+
+  it('CROSS_CONTAINER_MOVE: an instance of another container cannot be attached', () => {
+    const one = boardRig()
+    const two = boardRig()
+    expectCode(() => one.c.step(() => { one.root.archive.push(two.root.todos.at(0)) }), 'CROSS_CONTAINER_MOVE')
+    expect(two.root.todos.length).toBe(3)
+  })
+
+  it('SCHEMA_ERROR: reserved prop name, bad list item type, object in a set', () => {
+    // the error may be raised by model() or by createContainer(): both are inside the callback
+    expectCode(() => createContainer(model('Bad1', { $x: str } as any) as any), 'SCHEMA_ERROR')
+    expectCode(() => createContainer(model('Bad2', { l: list(list(str) as any) }) as any), 'SCHEMA_ERROR')
+    expectCode(() => createContainer(model('Bad3', { s: set(Todo as any) }) as any), 'SCHEMA_ERROR')
+  })
+})
+
+describe('list API', () => {
+  const rigWithTags = (): any => {
+    const rig = boardRig()
+    rig.c.step(() => { rig.root.tags.clear(); rig.root.tags.push('a', 'b', 'c', 'd') })
+    return rig
+  }
+
+  it('push, pop, shift, unshift, insert, at, indexOf, length, iteration', () => {
+    const { c, root } = rigWithTags()
+    const t = root.tags
+    expect(t.length).toBe(4)
+    expect(t.at(0)).toBe('a')
+    expect(t.at(4)).toBeUndefined()
+    expect(t.indexOf('c')).toBe(2)
+    expect(t.indexOf('zz')).toBe(-1)
+    c.step(() => {
+      expect(t.push('e', 'f')).toBe(6)
+      expect(t.pop()).toBe('f')
+      expect(t.shift()).toBe('a')
+      expect(t.unshift('x', 'y')).toBe(6)
+      t.insert(2, 'm')
+    })
+    expect(t.toArray()).toEqual(['x', 'y', 'm', 'b', 'c', 'd', 'e'])
+    expect(Array.from(t)).toEqual(t.toArray())
+  })
+
+  it('splice, move, swap, set, clear', () => {
+    const { c, root } = rigWithTags()
+    const t = root.tags
+    c.step(() => { expect(t.splice(1, 2, 'p', 'q', 'r')).toEqual(['b', 'c']) })
+    expect(t.toArray()).toEqual(['a', 'p', 'q', 'r', 'd'])
+    c.step(() => { t.move(0, 3) })
+    expect(t.toArray()).toEqual(['p', 'q', 'r', 'a', 'd'])
+    c.step(() => { t.swap(0, 4) })
+    expect(t.toArray()).toEqual(['d', 'q', 'r', 'a', 'p'])
+    c.step(() => { t.set(2, 'Z') })
+    expect(t.toArray()).toEqual(['d', 'q', 'Z', 'a', 'p'])
+    c.step(() => { t.clear() })
+    expect(t.length).toBe(0)
+  })
+
+  it('out of range indexes throw INVALID_VALUE and doom nothing when not swallowed', () => {
+    const { c, root } = rigWithTags()
+    expectCode(() => c.step(() => { root.tags.set(9, 'x') }), 'INVALID_VALUE')
+    expectCode(() => c.step(() => { root.tags.insert(9, 'x') }), 'INVALID_VALUE')
+    expectCode(() => c.step(() => { root.tags.move(0, 9) }), 'INVALID_VALUE')
+    expect(root.tags.length).toBe(4)
+  })
+})
+
+describe('map and set API', () => {
+  it('Map: get, set, has, delete, size, order; delete then set puts the key at the end', () => {
+    const { c, root } = boardRig()
+    c.step(() => { root.scores.set('a', 1); root.scores.set('b', 2); root.scores.set('c', 3) })
+    expect(Array.from(root.scores.keys())).toEqual(['a', 'b', 'c'])
+    expect(root.scores.get('b')).toBe(2)
+    expect(root.scores.has('z')).toBe(false)
+    c.step(() => { root.scores.delete('a'); root.scores.set('a', 9) })
+    expect(Array.from(root.scores.entries())).toEqual([['b', 2], ['c', 3], ['a', 9]])
+    c.step(() => { root.scores.set('b', 5) })
+    expect(Array.from(root.scores.keys())).toEqual(['b', 'c', 'a'])
+    expect(root.scores.size).toBe(3)
+  })
+
+  it('Map of models: replacing a key kills the old model, moving it between keys keeps it', () => {
+    const { c, root } = boardRig()
+    c.step(() => { root.byKey.set('x', c.create(Todo, todo('X'))) })
+    const x = root.byKey.get('x')
+    c.step(() => { root.byKey.set('y', root.byKey.get('x')) })
+    expect(root.byKey.has('x')).toBe(false)
+    expect(root.byKey.get('y')).toBe(x)
+    const y = c.step(() => { const old = root.byKey.get('y'); root.byKey.set('y', c.create(Todo, todo('Y2'))); return old })
+    expect(isAlive(y)).toBe(false)
+    expect(root.byKey.get('y').title).toBe('Y2')
+  })
+
+  it('Set: add, has, delete, size, insertion order; an object is refused with INVALID_VALUE', () => {
+    const { c, root } = boardRig()
+    c.step(() => { root.labels.add('b'); root.labels.add('a'); root.labels.add('b') })
+    expect(Array.from(root.labels)).toEqual(['b', 'a'])
+    expect(root.labels.size).toBe(2)
+    expect(root.labels.has('a')).toBe(true)
+    c.step(() => { root.labels.delete('b') })
+    expect(Array.from(root.labels)).toEqual(['a'])
+    expectCode(() => c.step(() => { root.labels.add({} as any) }), 'INVALID_VALUE')
+    expectCode(() => c.step(() => { root.labels.add(1 as any) }), 'INVALID_VALUE')
+  })
+
+  it('ids of list elements are stable: after other elements change, an element keeps its id and path', () => {
+    const { c, root, batches } = boardRig()
+    const ids = idsOf(root.todos)
+    c.step(() => { root.todos.shift(); root.todos.push(c.create(Todo, todo('new'))) })
+    expect(idsOf(root.todos).slice(0, 2)).toEqual([ids[1], ids[2]])
+    c.step(() => { root.todos.at(0).title = 'edited' })
+    expect(batches[1].patches).toEqual([{ op: 'replace', path: `/todos/${ids[1]}/title`, value: 'edited' }])
+  })
+})
