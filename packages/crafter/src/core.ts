@@ -282,7 +282,7 @@ export class Core {
     this.origin = options.origin ?? 'o'
     this.replica = options.replica ?? false
     this.inverse = options.inverse ?? false
-    this.onError = options.onError ?? ((e: unknown) => console.error(e))
+    this.onError = options.onError ?? ((e: unknown) => (globalThis as any).console.error(e))
     this.afterView = {
       link: n => (n instanceof ModelNode ? { p: n.$parent, k: n.$pkey } : { p: n.$owner, k: n.$prop }),
       entries: c => c.$entries,
