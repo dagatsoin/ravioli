@@ -11,6 +11,9 @@
 import type { Core } from './core'
 import { Chan } from './nodes'
 
+/** Marks, in a reader's sources, a computed value that was failing when read. */
+const FAILED = Symbol('failed')
+
 export interface Obs {
   sources: Map<Chan | Computed, any>
   dependents?: Set<Obs>
@@ -51,8 +54,15 @@ export class Computed implements Obs {
 
   /** Reads the value; the reader (autorun or computed) registers it as a source when it ends. */
   get(): any {
-    const v = this.peek()
     const o = this.c.current
+    let v: any
+    try {
+      v = this.peek()
+    } catch (e) {
+      // the reader keeps this failing value as a source: it runs again when the value can be computed again
+      if (o) o.sources.set(this, FAILED)
+      throw e
+    }
     if (o) o.sources.set(this, v)
     return v
   }
@@ -76,15 +86,12 @@ export class Computed implements Obs {
       ok = true
     } finally {
       c.current = prev
-      if (!ok) {
-        // a throwing function leaves no source: the next read computes again
-        for (const s of old.keys()) this.unlink(s)
-        this.sources = new Map()
-        this.has = false
-      }
+      // a throwing function keeps no value (the next read computes again) but keeps the sources read before the
+      // error, so an observer that depends on it is woken when one of them changes
+      if (!ok) this.has = false
+      for (const s of old.keys()) if (!this.sources.has(s)) this.unlink(s)
+      for (const s of this.sources.keys()) if (!old.has(s)) this.link(s)
     }
-    for (const s of old.keys()) if (!this.sources.has(s)) this.unlink(s)
-    for (const s of this.sources.keys()) if (!old.has(s)) this.link(s)
   }
 
   get active(): boolean {
@@ -169,18 +176,23 @@ export class Autorun implements Obs {
       ok = true
     } finally {
       this.c.current = prev
-      // a throwing autorun is not subscribed any more
-      if (!ok) for (const s of old.keys()) this.deregister(s)
+      // even when it throws, the sources read before the error stay subscribed; the others are released
+      for (const s of old.keys()) if (!this.sources.has(s)) this.deregister(s)
+      for (const s of this.sources.keys()) if (!old.has(s)) this.register(s)
     }
-    for (const s of old.keys()) if (!this.sources.has(s)) this.deregister(s)
-    for (const s of this.sources.keys()) if (!old.has(s)) this.register(s)
   }
 
   dirty(changed: Set<Chan>): boolean {
     for (const [s, seen] of this.sources) {
       if (s instanceof Chan) {
         if (changed.has(s)) return true
-      } else if (!Object.is(s.peek(), seen)) return true
+      } else {
+        try {
+          if (!Object.is(s.peek(), seen)) return true
+        } catch {
+          return true
+        }
+      }
     }
     return false
   }
