@@ -3,7 +3,7 @@
  * Lazy, cached, revalidated by stamp, compared by Object.is, readable inside a step, rolled back with the step.
  * Every test counts the runs of the function it gives to `computed`.
  */
-import { Board, boardRig, feed, replicaOf, Todo, todo } from './fixtures'
+import { Board, boardRig, expectCode, feed, replicaOf, Todo, todo } from './fixtures'
 
 /** A computed over `name` and the number of tags, with a run counter. */
 function counted(c: any, root: any): { comp: { get(): string }; runs: () => number } {
@@ -321,7 +321,7 @@ describe('computed: on a replica', () => {
     let runs = 0
     const comp = replica.computed(() => { runs++; return replica.root.name })
     comp.get()
-    expect(() => replica.applyBatch({ id: 1, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'half' }, { op: 'remove', path: '/todos/none' }] })).toThrow()
+    expectCode(() => replica.applyBatch({ id: 1, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'half' }, { op: 'remove', path: '/todos/none' }] }), 'BAD_PATCH')
     expect(comp.get()).toBe('b')
     expect(runs).toBe(1)
   })

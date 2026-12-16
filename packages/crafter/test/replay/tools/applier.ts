@@ -200,10 +200,18 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
       for (const k of Object.keys(wire)) if (k !== '$custom' && k !== 'etat') idsIn(wire[k], into)
     }
   }
-  const underAdded = (path: string): boolean => addedPaths.some(a => path === a || path.startsWith(a + '/'))
+  // A node that waited in the limbo and was placed by a move is not part of what an `add` carries (the add holds
+  // the final state without the waiting nodes): patches at or under its final path are legitimate, even when that
+  // path lies under a node added by the same batch.
+  const carved: string[] = []
+  const covers = (root: string, path: string): boolean => path === root || path.startsWith(root + '/')
+  const underAdded = (path: string): boolean =>
+    addedPaths.some(a => covers(a, path) && !carved.some(c => c.startsWith(a + '/') && covers(c, path)))
 
   for (const p of patches) {
-    for (const touched of p.op === 'move' ? [p.from, p.path] : [p.path]) {
+    // the destination of a move out of the limbo is the one place where something may enter a newborn node
+    const fromLimbo = p.op === 'move' && parsePointer(p.from)[0] === '$limbo'
+    for (const touched of p.op === 'move' ? (fromLimbo ? [p.from] : [p.from, p.path]) : [p.path]) {
       if (underAdded(touched)) fail(`${p.op} at or under a node added by the same batch: ${touched}`)
     }
     switch (p.op) {
@@ -232,6 +240,7 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
       }
       case 'move': {
         putAt(p.path, takeAt(p.from), p.after)
+        if (fromLimbo) carved.push(p.path)
         break
       }
       case 'replace': {

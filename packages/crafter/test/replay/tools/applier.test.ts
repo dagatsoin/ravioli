@@ -275,7 +275,59 @@ describe('applier: identity rules of a batch (a lost identity or a redundant pat
     bad([add, { op: 'add', path: '/b/z1/kids/z3', value: item('z3', 0), after: 'z2' }])
     bad([add, { op: 'remove', path: '/b/z1/kids/z2' }])
     bad([add, { op: 'move', from: '/b/z1/kids/z2', path: '/$limbo/0' }, { op: 'move', from: '/$limbo/0', path: '/b/z2', after: 'z1' }])
-    bad([{ op: 'move', from: '/a/x2', path: '/$limbo/0' }, add, { op: 'move', from: '/$limbo/0', path: '/b/z1/kids/x2', after: null }])
+    // moving something OUT of a newborn node is as redundant as any other patch under it
+    bad([{ op: 'move', from: '/a/x2', path: '/$limbo/0' }, add, { op: 'move', from: '/b/z1/kids/z2', path: '/$limbo/1' }, { op: 'move', from: '/$limbo/1', path: '/a/z2', after: 'x1' }])
+  })
+
+  it('a node waiting in the limbo may be placed under a node added by the same batch (the add holds no waiting node)', () => {
+    const z = item('z1', 0, [item('z2', 1)])
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/a/x2', path: '/$limbo/0' },
+      { op: 'add', path: '/b/z1', value: z, after: 'y1' },
+      { op: 'move', from: '/$limbo/0', path: '/b/z1/kids/x2', after: 'z2' },
+    ])
+    expect(ids(s1, 'a')).toEqual(['x1'])
+    expect(s1.b.$list[1].value.kids.$list.map((c: any) => c.$id)).toEqual(['z2', 'x2'])
+  })
+
+  it('what happens to the moved node afterwards is legitimate, what happens to its newborn host is still refused', () => {
+    const z = item('z1', 0)
+    const attach: Patch[] = [
+      { op: 'move', from: '/a/x2', path: '/$limbo/0' },
+      { op: 'add', path: '/b/z1', value: z, after: 'y1' },
+      { op: 'move', from: '/$limbo/0', path: '/b/z1/kids/x2', after: null },
+    ]
+    const s1 = applyPatches(s0, [
+      ...attach,
+      { op: 'replace', path: '/b/z1/kids/x2/n', value: 9 }, // a value of the moved node (final path)
+      { op: 'add', path: '/b/z1/kids/x2/kids/n1', value: item('n1', 0), after: null }, // a newborn under the moved node
+    ])
+    expect(s1.b.$list[1].value.kids.$list[0].value.n).toBe(9)
+    expect(s1.b.$list[1].value.kids.$list[0].value.kids.$list.map((c: any) => c.$id)).toEqual(['n1'])
+    const badUnder = (patches: Patch[]): void => expect(() => applyPatches(s0, patches)).toThrow(/added by the same batch/)
+    // the host z1 itself stays closed
+    badUnder([...attach, { op: 'replace', path: '/b/z1/n', value: 9 }])
+    // a newborn under a newborn that sits under the moved node is carried by its own add: closed again
+    badUnder([...attach, { op: 'add', path: '/b/z1/kids/x2/kids/n1', value: item('n1', 0), after: null }, { op: 'replace', path: '/b/z1/kids/x2/kids/n1/n', value: 3 }])
+    // only a move out of the limbo may enter a newborn: any other move at or under the add is refused
+    badUnder([
+      { op: 'add', path: '/b/z1', value: z, after: 'y1' },
+      { op: 'move', from: '/b/z1', path: '/a/z1', after: 'x1' },
+    ])
+  })
+
+  it('a descendant of a moved node waits too: both leave the limbo under the newborn host, ancestor first', () => {
+    const s = root({ a: [item('x1', 1, [item('k1', 2)])], b: [item('y1', 1)] })
+    const s1 = applyPatches(s, [
+      { op: 'move', from: '/a/x1/kids/k1', path: '/$limbo/0' },
+      { op: 'move', from: '/a/x1', path: '/$limbo/1' },
+      { op: 'add', path: '/b/z1', value: item('z1', 0), after: 'y1' },
+      { op: 'move', from: '/$limbo/1', path: '/b/z1/kids/x1', after: null },
+      { op: 'move', from: '/$limbo/0', path: '/b/z1/kids/x1/kids/k1', after: null },
+    ])
+    expect(ids(s1, 'a')).toEqual([])
+    const x1 = s1.b.$list[1].value.kids.$list[0].value
+    expect(x1.kids.$list.map((c: any) => c.$id)).toEqual(['k1'])
   })
 
   it('a patch next to an added node (a sibling, a prefix of the same text) is fine', () => {

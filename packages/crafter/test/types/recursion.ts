@@ -97,6 +97,16 @@ export type ReferenceToRecursive = [
   Expect<Equal<InputOf<typeof Pointer>['at'], { $ref: string }>>,
 ]
 
+// `IdentifiedType` carries a member that `Type` does not have (section 8): the two are not structurally equal.
+export type IdentifiedIsDistinct = [
+  Expect<Equal<IdentifiedType<TreeValue, TreeSnapshot, TreeInput> extends Type<TreeValue, TreeSnapshot, TreeInput> ? true : false, true>>,
+  Expect<Equal<Type<TreeValue, TreeSnapshot, TreeInput> extends IdentifiedType<TreeValue, TreeSnapshot, TreeInput> ? true : false, false>>,
+  Expect<Equal<typeof str extends IdentifiedType<string, string, string> ? true : false, false>>,
+  Expect<Equal<ReturnType<typeof list> extends IdentifiedType<any, any, any> ? true : false, false>>,
+]
+// @ts-expect-error a primitive type is not an identified type
+export const notIdentified: IdentifiedType<string, string, string> = str
+
 // A bare `Type<V, S, I>` annotation is not identified: `reference` to it does not compile (the contract of section 8).
 export const PlainAnnotated: Type<TreeValue, TreeSnapshot, TreeInput> = Tree // control: widening is fine
 // @ts-expect-error a plain Type annotation is not known to be identified

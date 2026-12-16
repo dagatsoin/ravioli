@@ -127,8 +127,11 @@ A received `$opaque` marker becomes `create()`; a received `$custom` state is gi
 `hydrate(etat)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`.
 A replica accepts an `add` that carries the id of an instance that died earlier (the id is no longer in its index):
 a new instance is created for it. Within one batch the applier-side rule is stricter: a node id removed and added
-again in the same batch, or a patch placed under (or moving) a node added by the same batch, is `BAD_PATCH`
-(the emission rule never produces it; the only legitimate way to keep an id is a `move`).
+again in the same batch, or a patch placed at or under (or moving something out of) a node added by the same batch,
+is `BAD_PATCH` (the emission rule never produces it; the only legitimate way to keep an id is a `move`). One exception
+that the emission rule needs: a `move` whose `from` is `/$limbo/<n>` may take as destination a path under a node
+added by the same batch (an existing node moved under a newborn one), and what concerns the node so placed, or
+what is born under it, is as legitimate as anywhere else.
 
 A **replica** is a container created with `replica: true` (usually from a hydration). A local `step` on it throws
 `REPLICA_READ_ONLY` and changes nothing (no batch number, no state); `applyBatch` is the only writer. Writes outside a
@@ -147,7 +150,14 @@ after `applyBatch`.
   `step` rethrows the error of `fn` or throws the commit error (a `CrafterError`).
 - **Nested steps**: calling `container.step` inside a step runs inline in the root step (one carnet, one batch).
   If the inner `fn` throws, the error propagates from the inner call, and **the root step is doomed even if the
-  outer function catches it**: the root step is rolled back and throws `STEP_DOOMED`.
+  outer function catches it**: the root step is rolled back and throws `STEP_DOOMED`. If the outer function itself
+  throws, `step` rethrows that error (doomed or not), not `STEP_DOOMED`.
+- **A refusal has exactly one cause, judged on the net result**: the function threw (its error), a nested step or a
+  mutator failed (`STEP_DOOMED` / the mutator's code), or a commit check failed (below). Nothing else may refuse a
+  step: a core that refuses a step whose net result is valid is wrong, as is one that accepts a step that breaks a
+  commit check. If a step breaks several commit checks, any of their codes is acceptable.
+- **A required model field vacated by a move reads as `null` inside the step** (the commit then refuses with
+  `REQUIRED_SLOT_VACATED` unless the field was filled again).
 - A `CrafterError` raised by a mutator (invalid value, cycle, ...) dooms the root step in the same way.
 - **Commit checks** (judged on the net result of the step; a removal followed by a re-insertion is a move, not a
   deletion):
@@ -270,6 +280,12 @@ the elements of a list of models: an autorun that iterates `todos` and reads onl
 move, an insertion or a removal, and not by the write of `todos[i].title`. `length` subscribes to the length only;
 `at(i)` to the occupant of position `i` (and nothing else).
 
+**Snapshots read inside an observer.** `getSnapshot()` (of the container or of a node) called inside an autorun or a
+computed **subscribes to everything it reads: the whole subtree of the node, every slot, the order and the length of
+every collection in it** (as if the observer had read each of them one by one). That is the subtree channel of the plan
+in its simplest form, and it is why the tests of the order channel and of leaf wake-ups never use a snapshot as a
+lightweight read: a snapshot read in an observer is woken by any change under the node.
+
 **Computed**: `container.computed(fn)` returns `{ get() }`.
 - **Lazy and cached**: `fn` is not run at creation; `get()` runs it the first time and caches the value. Two
   `get()` calls with no write to a source in between run `fn` once. Nothing evaluates a computed that nobody reads.
@@ -351,7 +367,10 @@ For one sealed batch, with the "tree before" and the "tree after" (published nod
    wire (nested ids included); in a list, map or set, left to right with `after: <left neighbour key>` (`null` at the head).
 3. **Values**: `replace <final path> <value>` for each leaf whose net value changed (and was published before and after).
 4. **Nothing** for what is published neither before nor after, nor for what lies under an `add` (the `add` carries the
-   final state). An empty result is no batch and no number.
+   final state, **without the existing nodes that wait in the limbo**: those are placed by phase 2, one `move` each,
+   after the `add` that holds their new parent, since the attach is top-down; a model field of the newborn that will
+   receive a waiting node is `null` in the `add` value, and a list or map that will receive one simply lacks it). An empty result is no batch and no
+   number.
 
 A node that is only reordered inside the same collection is a move (via the limbo). A list element whose neighbours
 changed but which did not move gets nothing. A reference value is sent as `replace` in phase 3 (after its target
@@ -412,9 +431,16 @@ an object (model, frozen, ...) as a `set` item; a write into a `frozen` value; `
 `undefined` pushed into a list, set into a map or added to a set.
 
 ```ts
-interface IdentifiedType<V, S, I> extends Type<V, S, I> { /* a Type that is identified: what `model` returns */ }
+interface IdentifiedType<V, S, I> extends Type<V, S, I> { readonly identified: true /* the marker, see below */ }
 // model(...) returns ModelType<N, P>, which is an IdentifiedType
 ```
+
+`IdentifiedType` **carries a member that `Type` does not have** (here the marker `readonly identified: true`; the name
+is the core's to choose, but it must exist as a type-level member, which `Type` lacks). Without it the two interfaces
+would be structurally equal and `reference(PlainAnnotated)` could not be refused. Every `Type` that is not a `model`
+(`str`, `list(...)`, `frozen(...)`, a bare `Type<V, S, I>` annotation, ...) is not assignable to `IdentifiedType`; every
+`IdentifiedType` is assignable to `Type`. The member is phantom for the user: it never has to exist at runtime beyond
+what the core needs.
 
 A recursive model is annotated `IdentifiedType<V, S, I>` (not `Type<V, S, I>`) when a `reference` must point at it.
 A plain `Type<V, S, I>` annotation is still enough for `late`, lists and nullable fields, but `reference` to it is a
@@ -486,9 +512,15 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 22. **`applyBatch` resolves references at the end of the batch** and judges dangling ones then (`BAD_PATCH`).
     Reason: the emission order puts a reference after its target, but a producer may place the target later in the same
     batch; a patch-by-patch check would depend on field declaration order.
-23. **Stricter applier**: an id removed then added in one batch, and any patch placed under a node added by the same batch,
-    are rejected (`BAD_PATCH` for the core, `PatchError` for the test applier). Reason: the emission rule never produces
-    them, so a core that does is losing an identity (remove + add instead of move) or emitting redundant patches.
+23. **Stricter applier**: an id removed then added in one batch, and any patch placed at or under a node added by the same
+    batch, are rejected (`BAD_PATCH` for the core, `PatchError` for the test applier). Reason: the emission rule never
+    produces them, so a core that does is losing an identity (remove + add instead of move) or emitting redundant
+    patches. **Exception (second Opus check)**: a `move` out of `/$limbo/<n>` may land under a node added by the same
+    batch, because an existing node moved under a newborn one has no other valid batch: the `add` of the newborn carries
+    its final state without the waiting nodes (plan, emission rule), then the node leaves the limbo by a `move` under
+    it. Patches about the node so placed (its values at its final path, a newborn under it, a deeper waiting node) are
+    legitimate; patches about the newborn host itself or what its `add` carries stay refused. Named test: case 8 of
+    `test/named/emission.test.ts`; applier tests in `test/replay/tools/applier.test.ts`.
 24. **Computed values** (review point 9): `container.computed(fn)` returns `{ get() }`; lazy, cached, revalidated by
     stamp, net-value compared with `Object.is`, readable inside a step, rolled back with the step. Reason: the plan puts
     them in the kernel, the review found no test for them. API shape chosen as the smallest one that fits the
@@ -506,5 +538,18 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 29. **The replay checks every operation against its expected effect** (postconditions evaluated inside the step) and
     the replica's id-to-instance table before and after every batch. A core that ignores an operation, or loses an
     identity, fails the replay. Reason: review point 3 and 4 (a core whose mutators do nothing used to pass).
-30. **Out of scope, confirmed**: the subtree channel and the option "always write the patches" (section 9). Choice 10
-    (mandatory `opaque` factory) narrows plan Q2, kept as a compatible restriction.
+30. **Out of scope, confirmed**: the subtree channel as a public observer API and the option "always write the patches"
+    (section 9). Choice 10 (mandatory `opaque` factory) narrows plan Q2, kept as a compatible restriction.
+31. **A snapshot read inside an observer subscribes to the whole subtree it covers** (section 5, "Snapshots read inside an
+    observer"). Reason: the simplest rule, the snapshot is a read of everything it contains (no dedicated channel needed,
+    so choice 30 still holds); the alternative (forbidding it) would make a legal-looking read fail at run time. The test
+    that used the snapshot as a "light" read in an autorun (`values.test.ts`, queued signal) now reads `container.batchId`.
+32. **Refusal is "if and only if"** (section 4): the replay predicts, from the live state at the end of the step function,
+    the refusal that the commit owes (empty required field, published non-nullify reference without a published target),
+    plus the thrown error and `STEP_DOOMED`, and demands a refusal exactly then, with that code; it also demands a minimal
+    share of accepted steps (30%) and of steps that emit a batch (15%) over a large run (thresholds not yet calibrated
+    on a running core). A required field vacated by a move reads as `null` in the step. When the outer function throws
+    after a failed nested step, its own error is the one rethrown.
+33. **`IdentifiedType` carries a member that distinguishes it from `Type`** (section 8). Reason: with an empty body it is
+    structurally equal to `Type`, and the `@ts-expect-error` lines of `test/types/recursion.ts` (a `reference` to a bare
+    `Type` annotation is refused) could only pass if the core adds a mark.

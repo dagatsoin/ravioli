@@ -1,6 +1,6 @@
 /** Observers (autorun): wake rules, creation inside a step, writes at wake-up (spec/API.md section 5 and plan "Observers"). */
 import { createContainer, idOf, isAlive, list, model, num } from '../../src'
-import { Board, boardRig, feed, replicaOf, rigOf, Todo, todo } from './fixtures'
+import { Board, boardRig, expectCode, feed, replicaOf, rigOf, Todo, todo } from './fixtures'
 
 describe('autorun basics', () => {
   it('runs once at creation outside a step', () => {
@@ -217,7 +217,7 @@ describe('autoruns on a replica', () => {
     c.step(() => { root.todos.at(0).title = 'T0' })
     feed(replica, batches[1])
     expect(log.slice(5)).toEqual(['todo0:T0'])
-    expect(() => replica.applyBatch({ id: 3, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'x' }, { op: 'remove', path: '/todos/none' }] })).toThrow()
+    expectCode(() => replica.applyBatch({ id: 3, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'x' }, { op: 'remove', path: '/todos/none' }] }), 'BAD_PATCH')
     expect(log.slice(6)).toEqual([])
   })
 
@@ -367,7 +367,7 @@ describe('dead instances and replicas', () => {
     const replica: any = createContainer(Board, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
     let runs = 0
     replica.autorun(() => { runs++; void replica.root.name })
-    expect(() => replica.applyBatch({ id: 1, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'q' }, { op: 'remove', path: '/todos/none' }] })).toThrow()
+    expectCode(() => replica.applyBatch({ id: 1, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'q' }, { op: 'remove', path: '/todos/none' }] }), 'BAD_PATCH')
     expect(runs).toBe(1)
     expect(replica.root.name).toBe('b')
   })

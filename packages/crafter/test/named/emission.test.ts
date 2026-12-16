@@ -155,3 +155,51 @@ describe('case 7: a node moves into a node that moves too', () => {
     expect(table.get(ids.c).kids.length).toBe(2)
   })
 })
+
+describe('case 8: an existing node moves under a node born in the same step', () => {
+  it('the add of the newborn carries its state WITHOUT the waiting node, which then leaves the limbo by a move', () => {
+    let a1: any, n: any, ids: Record<string, string> = {}
+    const { patches, rig, replica } = play(({ root, c }: any) => {
+      const a = kid(root, 'a')
+      a1 = kid(a, 'a1')
+      n = c.create(Tree, { name: 'n' })
+      root.kids.push(n)
+      n.kids.push(a1) // an existing node enters a node that does not exist yet for the replica
+      ids = { a: idOf(a), a1: idOf(a1), n: idOf(n), c: idOf(kid(root, 'c')) }
+    })
+    expect(patches).toEqual([
+      { op: 'move', from: `/kids/${ids.a}/kids/${ids.a1}`, path: '/$limbo/L0' },
+      { op: 'add', path: `/kids/${ids.n}`, value: { $id: ids.n, name: 'n', kids: { $list: [] } }, after: ids.c },
+      { op: 'move', from: '/$limbo/L0', path: `/kids/${ids.n}/kids/${ids.a1}`, after: null },
+    ])
+    expect(kid(kid(rig.root, 'n'), 'a1')).toBe(a1) // same instance on the primary
+    expect(isAlive(a1)).toBe(true)
+    const table = treeTable(replica.root)
+    expect(table.get(ids.a1)).not.toBe(undefined)
+    expect(table.get(ids.n).kids.length).toBe(1)
+    expect(table.get(ids.a).kids.length).toBe(1) // a2 stayed
+  })
+
+  it('an existing node that keeps its own subtree, and a newborn child of the newborn, are still carried as they are', () => {
+    let a: any, ids: Record<string, string> = {}
+    const { patches, rig, replica } = play(({ root, c }: any) => {
+      a = kid(root, 'a')
+      const n = c.create(Tree, { name: 'n', kids: [{ name: 'n1' }] })
+      root.kids.push(n)
+      n.kids.push(a) // a (with a1, a2) goes under n, next to n's own newborn child
+      ids = { a: idOf(a), n: idOf(n), n1: idOf(n.kids.at(0)), c: idOf(kid(root, 'c')) }
+    })
+    expect(patches).toEqual([
+      { op: 'move', from: `/kids/${ids.a}`, path: '/$limbo/L0' },
+      {
+        op: 'add',
+        path: `/kids/${ids.n}`,
+        value: { $id: ids.n, name: 'n', kids: { $list: [{ $id: ids.n1, value: { $id: ids.n1, name: 'n1', kids: { $list: [] } } }] } },
+        after: ids.c,
+      },
+      { op: 'move', from: '/$limbo/L0', path: `/kids/${ids.n}/kids/${ids.a}`, after: ids.n1 },
+    ])
+    expect(kid(kid(rig.root, 'n'), 'a')).toBe(a)
+    expect(treeTable(replica.root).get(ids.a).kids.length).toBe(2)
+  })
+})

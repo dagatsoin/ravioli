@@ -423,17 +423,44 @@ describe('custom: replaced objects and the wake phase', () => {
     expect(c.getSnapshot().counter.etat.n).toBe(30)
   })
 
+  it('a signal from the object that a rollback removed from the field is ignored: no write, no implicit step, no batch', () => {
+    const { c, root, batches } = rig()
+    const old = root.counter
+    const fresh = new CounterObj()
+    expect(() => c.step(() => {
+      root.counter = fresh
+      fresh.set(21)
+      throw new Error('refused')
+    })).toThrow()
+    expect(root.counter).toBe(old) // the previous object is back
+    expect(batches).toHaveLength(0)
+    let runs = 0
+    c.autorun(() => { runs++; void root.counter.n })
+    fresh.set(77) // outside a step: it would open an implicit step if it were still wired
+    expect(batches).toHaveLength(0)
+    expect(c.batchId).toBe(0)
+    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(root.counter.n).toBe(3)
+    expect(runs).toBe(1)
+    // and the same inside a later step: ignored too
+    c.step(() => { fresh.set(78); root.title = 'later' })
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'later' }])
+    expect(c.getSnapshot().counter.etat.n).toBe(3)
+  })
+
   it('a signal emitted while observers wake is queued: it runs after the wake phase as a new root step with its own batch', () => {
     const { c, root, batches } = rig()
     const seenInside: number[] = []
+    const obj = root.counter // taken outside: the autorun reads the title only, so the queued write does not wake it
     c.autorun(() => {
       if (root.title === 'go') {
-        root.counter.set(9)
-        seenInside.push(c.getSnapshot().counter.etat.n) // the implicit step has not run yet
+        obj.set(9)
+        seenInside.push(c.batchId) // the implicit step has not run yet: still the batch of the title
       }
     })
     c.step(() => { root.title = 'go' })
-    expect(seenInside).toEqual([3])
+    expect(seenInside).toEqual([1])
     expect(c.getSnapshot().counter.etat.n).toBe(9)
     expect(root.counter.n).toBe(9)
     expect(batches.map((b: any) => b.id)).toEqual([1, 2])

@@ -7,6 +7,9 @@
  *    (postconditions: a core whose mutators do nothing, or do the wrong thing, fails here);
  *  - the batch replayed on the previous state gives the new state (reference applier, strict about identities);
  *  - the inverse batch gives the previous state back;
+ *  - a step is refused if and only if its final state calls for it, and with the expected code: the function threw
+ *    (that very error), a nested step failed (STEP_DOOMED), a required model field is empty (REQUIRED_SLOT_VACATED),
+ *    a published non-nullify reference points at an unpublished node (DANGLING_REFERENCE); nothing else may refuse;
  *  - a refused step emits nothing and keeps state, user snapshot, identities (models, custom objects) and the
  *    agreement between a custom object and its known state;
  *  - an unchanged step emits nothing (and a changed one emits a batch);
@@ -48,6 +51,8 @@ interface Collected {
   lists: Array<{ coll: any; item: ItemSpec; owner: any; field: string }>
   maps: Array<{ coll: any; item: ItemSpec; owner: any; field: string }>
   sets: Array<{ coll: any; item: Prim; owner: any; field: string }>
+  /** required model fields of a published model that are empty right now */
+  vacated: Slot[]
 }
 
 function walk(schema: SchemaSpec, inst: any, spec: ModelSpec, via: Slot | null, out: Collected): void {
@@ -59,7 +64,9 @@ function walk(schema: SchemaSpec, inst: any, spec: ModelSpec, via: Slot | null, 
       case 'model': {
         const slot: Slot = { kind: 'req', owner: inst, field: f.name, target: s.name }
         out.slots.push(slot)
-        walk(schema, v, modelOf(schema, s.name), slot, out)
+        // a required field vacated by a move reads as null inside the step (spec/API.md section 4): the commit refuses
+        if (v === null || v === undefined) out.vacated.push(slot)
+        else walk(schema, v, modelOf(schema, s.name), slot, out)
         break
       }
       case 'nullModel': {
@@ -90,13 +97,13 @@ function walk(schema: SchemaSpec, inst: any, spec: ModelSpec, via: Slot | null, 
 }
 
 function collect(schema: SchemaSpec, root: any): Collected {
-  const out: Collected = { models: [], slots: [], lists: [], maps: [], sets: [] }
+  const out: Collected = { models: [], slots: [], lists: [], maps: [], sets: [], vacated: [] }
   walk(schema, root, schema.models[0], null, out)
   return out
 }
 
 function subtreeOf(schema: SchemaSpec, node: ModelNode): Set<any> {
-  const out: Collected = { models: [], slots: [], lists: [], maps: [], sets: [] }
+  const out: Collected = { models: [], slots: [], lists: [], maps: [], sets: [], vacated: [] }
   walk(schema, node.inst, node.spec, null, out)
   return new Set(out.models.map(m => m.inst))
 }
@@ -182,7 +189,7 @@ function readPlan(schema: SchemaSpec, api: any, root: any, ints: number[]): stri
     let target: string | null = null
     let node: any = null
     if (s.k === 'model' || s.k === 'nullModel' || s.k === 'ref') {
-      if (v === null) {
+      if (v === null || v === undefined) {
         out.push('null')
         break
       }
@@ -247,15 +254,44 @@ interface AutorunRecord {
 // ---------------------------------------------------------------------------------------------------
 // the run
 
-export function runCase(c: Case, api: any): string | null {
+/** What happened to the steps of one or several runs: the replay test asks for a minimal share of accepted steps. */
+export interface ReplayStats {
+  steps: number
+  accepted: number
+  /** accepted steps that emitted a batch */
+  batches: number
+  /** refusals, by the error that was expected and received: a code, or 'boom' for the thrown error of the step */
+  refused: Record<string, number>
+}
+
+export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {} })
+
+export function runCase(c: Case, api: any, stats?: ReplayStats): string | null {
   try {
-    return run(c, api)
+    return run(c, api, stats)
   } catch (e: any) {
     return `unexpected exception outside the checks: ${e && e.stack ? e.stack : e}`
   }
 }
 
-function run(c: Case, api: any): string | null {
+/** The refusal that the commit must raise, read from the live state at the end of the step function (null: none). */
+function predictCommit(schema: SchemaSpec, root: any): string[] | null {
+  const col = collect(schema, root)
+  const codes: string[] = []
+  if (col.vacated.length > 0) codes.push('REQUIRED_SLOT_VACATED')
+  const published = new Set(col.models.map(m => m.inst))
+  const dangling = col.models.some(m =>
+    m.spec.fields.some(f => {
+      if (f.spec.k !== 'ref' || f.spec.nullify) return false // a nullify reference becomes null: an ordinary write
+      const target = m.inst[f.name]
+      return target !== null && target !== undefined && !published.has(target)
+    }),
+  )
+  if (dangling) codes.push('DANGLING_REFERENCE')
+  return codes.length > 0 ? codes : null
+}
+
+function run(c: Case, api: any, stats?: ReplayStats): string | null {
   const schema = c.schema
   const { types, root: rootType } = buildSchema(schema, api)
   const input = genInput(schema, schema.models[0].name, new Rng(c.init), 0, () => undefined)
@@ -579,13 +615,20 @@ function run(c: Case, api: any): string | null {
         const v = m.via
         if (v.kind === 'list') {
           const at = v.coll.indexOf(m.inst)
+          const was = v.coll.toArray()
           v.coll.set(at, copy)
           check(v.coll.at(at) === copy, 'replaceByCopy: the copy is not in the slot of the original')
+          const expected = was.slice()
+          expected[at] = copy
+          sameArray(`replaceByCopy(${at}): the whole list`, v.coll.toArray(), expected)
         } else if (v.kind === 'map') {
-          const entry = (Array.from(v.coll.entries()) as any[]).find(([, x]) => x === m.inst)
+          const entries = Array.from(v.coll.entries()) as any[]
+          const entry = entries.find(([, x]) => x === m.inst)
           if (entry) {
             v.coll.set(entry[0], copy)
             check(v.coll.get(entry[0]) === copy, 'replaceByCopy: the copy is not in the slot of the original')
+            sameKeys('replaceByCopy: the keys', v.coll, entries.map(([k]) => k))
+            for (const [k, x] of entries) if (k !== entry[0]) check(v.coll.get(k) === x, `replaceByCopy: the value under map key ${k} changed`)
           }
         } else {
           v.owner[v.field] = copy
@@ -603,23 +646,40 @@ function run(c: Case, api: any): string | null {
         const from = src.via
         const sameMap = dst.kind === 'map' && from.kind === 'map' && dst.coll === from.coll
         let key = ''
+        const fromListWas: any[] | null = from.kind === 'list' ? from.coll.toArray() : null
+        const fromKeysWas: string[] | null = from.kind === 'map' ? (Array.from(from.coll.keys()) as string[]) : null
+        const holdersWas: string[] = from.kind === 'map' ? (Array.from(from.coll.entries()) as any[]).filter(([, x]) => x === src.inst).map(([k]) => k) : []
         if (dst.kind === 'list') {
+          const was = dst.coll.toArray()
           const at = op.c % (dst.coll.length + 1)
           dst.coll.insert(at, src.inst)
           check(dst.coll.at(at) === src.inst, 'moveAcross: the moved instance is not at the insertion index')
+          const expected = was.slice()
+          expected.splice(at, 0, src.inst)
+          sameArray(`moveAcross: destination list after insert(${at})`, dst.coll.toArray(), expected)
+          check(dst.coll.length === was.length + 1, `moveAcross: destination length ${dst.coll.length}, expected ${was.length + 1}`)
         } else if (dst.kind === 'map') {
+          const keysWas = Array.from(dst.coll.keys()) as string[]
+          const valuesWas = new Map<string, any>(keysWas.map(k => [k, dst.coll.get(k)]))
           key = `k${op.c % 5}`
           dst.coll.set(key, src.inst)
           check(dst.coll.get(key) === src.inst, 'moveAcross: the moved instance is not under the map key')
+          // set() on an existing key keeps its place, a new key goes last; inside the same map the old key then disappears
+          const withKey = keysWas.includes(key) ? keysWas : keysWas.concat(key)
+          sameKeys('moveAcross: destination map', dst.coll, sameMap ? withKey.filter(k => k === key || !holdersWas.includes(k)) : withKey)
+          if (!sameMap) for (const k of keysWas) if (k !== key) check(dst.coll.get(k) === valuesWas.get(k), `moveAcross: the value under map key ${k} changed`)
         } else {
           dst.owner[dst.field] = src.inst
           check(dst.owner[dst.field] === src.inst, 'moveAcross: the moved instance is not in the field')
         }
         // the old slot is vacated (a required field is judged at commit, nothing to read there)
-        if (from.kind === 'list') check(from.coll.indexOf(src.inst) === -1, 'moveAcross: the instance is still in its old list')
-        else if (from.kind === 'map') {
+        if (from.kind === 'list' && fromListWas) {
+          check(from.coll.indexOf(src.inst) === -1, 'moveAcross: the instance is still in its old list')
+          sameArray('moveAcross: source list', from.coll.toArray(), fromListWas.filter(x => x !== src.inst))
+        } else if (from.kind === 'map' && fromKeysWas) {
           const holders = (Array.from(from.coll.entries()) as any[]).filter(([, x]) => x === src.inst).map(([k]) => k)
           check(sameMap ? holders.length === 1 && holders[0] === key : holders.length === 0, 'moveAcross: the instance is still under its old map key')
+          if (!sameMap) sameKeys('moveAcross: source map', from.coll, fromKeysWas.filter(k => !holdersWas.includes(k)))
         } else if (from.kind === 'null') {
           check(from.owner[from.field] !== src.inst, 'moveAcross: the instance is still in its old nullable field')
         }
@@ -750,14 +810,18 @@ function run(c: Case, api: any): string | null {
         if (!m || !m.via) break
         const v = m.via
         if (v.kind === 'list') {
-          const n = v.coll.length
-          v.coll.splice(v.coll.indexOf(m.inst), 1)
-          check(v.coll.length === n - 1 && v.coll.indexOf(m.inst) === -1, 'deleteTarget: the element is still in the list')
+          const was = v.coll.toArray()
+          const at = v.coll.indexOf(m.inst)
+          v.coll.splice(at, 1)
+          check(v.coll.length === was.length - 1 && v.coll.indexOf(m.inst) === -1, 'deleteTarget: the element is still in the list')
+          sameArray('deleteTarget: the list', v.coll.toArray(), was.filter((_: any, i: number) => i !== at))
         } else if (v.kind === 'map') {
+          const keysWas = Array.from(v.coll.keys()) as string[]
           const entry = (Array.from(v.coll.entries()) as any[]).find(([, x]) => x === m.inst)
           if (entry) {
             v.coll.delete(entry[0])
             check(!v.coll.has(entry[0]), 'deleteTarget: the key is still in the map')
+            sameKeys('deleteTarget: the keys', v.coll, keysWas.filter(k => k !== entry[0]))
           }
         } else {
           v.owner[v.field] = null
@@ -766,11 +830,18 @@ function run(c: Case, api: any): string | null {
         break
       }
       case 'nested': {
+        let threw = false
         try {
           primary.step(() => runOps(op.ops || [], op.throws ? (op.ops || []).length : null))
-        } catch (e) {
+        } catch (e: any) {
+          threw = true
+          // only the error that the replay threw itself may come out of an inner step: anything else is a core fault
+          if (!op.throws || !(e instanceof Error) || e.message !== 'boom' || e instanceof api.CrafterError) {
+            failures.push(`nested step: ${op.throws ? '' : 'a step that must succeed '}raised ${e && e.code ? e.code : e && e.message}${e && e.stack ? `\n${e.stack}` : ''}`)
+          }
           expectRefuse = true
         }
+        if (op.throws && !threw) failures.push('nested step: a step that throws did not propagate the error')
         break
       }
       case 'autorunCreate': {
@@ -868,18 +939,37 @@ function run(c: Case, api: any): string | null {
     batches.length = 0
     expectRefuse = false
     let error: any = null
+    let predicted: string[] | null = null // the commit refusals that the final state of the step function calls for
     try {
       primary.step(() => {
         runOps(step.ops, step.throwAfter)
+        predicted = predictCommit(schema, primary.root)
         for (let i = 0; i < aliveBefore; i++) if (autoruns[i].runs !== runsBefore[i]) failures.push(`autorun ${i} ran during a step`)
       })
     } catch (e) {
       error = e
     }
     const accepted = error === null
-    const refusedExpected = step.throwAfter !== null || expectRefuse
-    if (refusedExpected && accepted) return `${at}: a step that must be refused (throw or failed nested step) was accepted`
+    // The refusal expected, and nothing else: a step is refused if and only if one of these holds.
+    //  - the function threw (throwAfter): `step` rethrows that very error, whatever happened before
+    //  - a nested step failed and the function returned: STEP_DOOMED
+    //  - the net result breaks a commit check: one of the predicted codes
+    const calledFor = predicted as string[] | null // assigned in the closure above
+    let wanted: string
+    if (step.throwAfter !== null) wanted = 'the error thrown by the step function'
+    else if (expectRefuse) wanted = 'STEP_DOOMED'
+    else if (calledFor !== null) wanted = calledFor.join(' or ')
+    else wanted = ''
+    const got = accepted ? '' : error instanceof api.CrafterError ? error.code : error instanceof Error && error.message === 'boom' ? 'the error thrown by the step function' : `an unexpected error: ${error && error.stack ? error.stack : error}`
     if (failures.length > 0) return `${at}: ${failures.join('; ')}`
+    if (wanted === '' && !accepted) return `${at}: the step was refused with ${got} although nothing in its final state calls for a refusal`
+    if (wanted !== '' && accepted) return `${at}: the step was accepted although it must be refused with ${wanted}`
+    if (wanted !== '' && !wanted.split(' or ').includes(got)) return `${at}: the step was refused with ${got}, expected ${wanted}`
+    if (stats) {
+      stats.steps++
+      if (accepted) stats.accepted++
+      else stats.refused[got] = (stats.refused[got] || 0) + 1
+    }
 
     const after = snapshotState()
     if (after.problems.length > 0) return `${at}: after the step: ${after.problems.join('; ')}`
@@ -924,6 +1014,7 @@ function run(c: Case, api: any): string | null {
     if (!changed && batches.length === 1) return `${at}: nothing changed but a batch was emitted: ${JSON.stringify(batches[0].patches)}`
 
     if (batches.length === 1) {
+      if (stats) stats.batches++
       const b = batches[0]
       if (b.id !== before.batch + 1 || primary.batchId !== b.id) return `${at}: batch id ${b.id}, expected ${before.batch + 1}`
       if (b.origin !== 'p') return `${at}: batch origin ${b.origin}`
