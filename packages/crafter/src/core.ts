@@ -611,10 +611,12 @@ export class Core {
 
   /** Moves a live cell after `after` (null = at the head). */
   relink(c: Coll, cell: Cell, after: Cell | null): void {
+    const p0 = c.$hasP ? this.posOf(c, cell) : 0
     this.touchCell(c, cell)
     this.unlinkCell(c, cell)
     this.linkAfter(c, cell, after)
-    this.bumpColl(c, { lo: 0, hi: Infinity })
+    const p1 = c.$hasP ? this.posOf(c, cell) : 0
+    this.bumpColl(c, { lo: Math.min(p0, p1), hi: Math.max(p0, p1) })
   }
 
   /** Stamps the channels of a collection after a structural write (position channels p<i> for i in [lo, hi]). */
