@@ -170,6 +170,11 @@ function deepFreeze<T>(v: T): T {
   return v
 }
 
+/** Slot content of a `custom` field: the live object and the last known state (immutable record). */
+class CRec {
+  constructor(readonly obj: any, readonly state: any) {}
+}
+
 /** The type of a leaf field with `nullable` removed. */
 function leafType(r: RT): RT {
   r = resolve(r)
@@ -180,6 +185,7 @@ function leafType(r: RT): RT {
 function sameLeaf(r: RT, a: any, b: any): boolean {
   if (Object.is(a, b)) return true
   const l = leafType(r)
+  if (l.kind === 'custom') return a instanceof CRec && b instanceof CRec && JSON.stringify(a.state) === JSON.stringify(b.state)
   return l.kind === 'frozen' && l.options?.compare === 'content' && JSON.stringify(a) === JSON.stringify(b)
 }
 
@@ -187,6 +193,7 @@ function sameLeaf(r: RT, a: any, b: any): boolean {
 function leafWire(r: RT, v: any): any {
   const l = leafType(r)
   if (l.kind === 'opaque') return v === null ? null : { $opaque: l.name }
+  if (l.kind === 'custom') return v === null ? null : { $custom: l.name, etat: v.state }
   return v
 }
 
@@ -389,7 +396,47 @@ export class Core {
   readSlot(n: ModelNode, prop: string): any {
     n.$check()
     this.track(n, prop)
-    return n.$v[prop]
+    const v = n.$v[prop]
+    return v instanceof CRec ? v.obj : v
+  }
+
+  // ---- custom objects ------------------------------------------------------------------------------
+
+  hydrating = 0
+
+  /** Builds the object of a `custom` field from a known state (`hydrate` is called without signal back). */
+  makeCustom(owner: ModelNode, prop: string, l: RT, etat: any): CRec {
+    const obj = l.options?.create ? l.options.create() : new l.cls()
+    this.hydrate(obj, etat)
+    return this.wireCustom(owner, prop, obj, etat)
+  }
+
+  wireCustom(owner: ModelNode, prop: string, obj: any, state: any): CRec {
+    obj.onChange = (s: any) => this.signal(owner, prop, obj, s)
+    return new CRec(obj, state)
+  }
+
+  hydrate(obj: any, etat: any): void {
+    this.hydrating++
+    try {
+      obj.hydrate(etat)
+    } finally {
+      this.hydrating--
+    }
+  }
+
+  /** The change signal of a custom object: a write of the step (an implicit root step outside any step). */
+  signal(n: ModelNode, prop: string, obj: any, state: any): void {
+    if (this.hydrating > 0 || this.replica) return
+    const write = (): void => {
+      const cur = n.$v[prop]
+      if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
+      if (JSON.stringify(cur.state) === JSON.stringify(state)) return
+      this.putSlot(n, prop, new CRec(obj, JSON.parse(JSON.stringify(state))))
+    }
+    if (this.depth > 0) write()
+    else if (this.waking) this.queue.push(() => this.rootStep(write))
+    else this.rootStep(write)
   }
 
   /** Writes a slot value (journal, stamp). */
@@ -449,6 +496,15 @@ export class Core {
     }
     if (leafRT.kind === 'opaque') {
       if (!Object.is(n.$v[prop], value)) this.putSlot(n, prop, value)
+      return
+    }
+    if (leafRT.kind === 'custom') {
+      if (value === null || typeof value !== 'object' || !(value instanceof leafRT.cls)) {
+        this.fail('INVALID_VALUE', `"${prop}" expects an instance of its custom class`)
+      }
+      const cur = n.$v[prop]
+      if (cur instanceof CRec && cur.obj === value) return
+      this.putSlot(n, prop, this.wireCustom(n, prop, value, cur instanceof CRec ? cur.state : null))
       return
     }
     if (leafRT.kind === 'frozen') {
@@ -758,6 +814,11 @@ export class Core {
       }
       case 'opaque':
         return r.create()
+      case 'custom':
+        if (!has || given === null || typeof given !== 'object' || given.$custom !== r.name) {
+          throw new CrafterError('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", etat } in the input`)
+        }
+        return this.makeCustom(owner, prop, r, given.etat)
       default:
         throw new CrafterError('SCHEMA_ERROR', `type "${r.kind}" is not supported yet`)
     }
@@ -900,6 +961,9 @@ export class Core {
         return deepFreeze(x)
       case 'opaque':
         return x === null || x === undefined ? null : r.create()
+      case 'custom':
+        if (x === null || typeof x !== 'object' || x.$custom !== r.name) throw new CrafterError('BAD_PATCH', `"${prop}" needs a $custom state`)
+        return this.makeCustom(owner, prop, r, x.etat)
       default:
         if (strict && !(isPrimRT(r) && primOk(r, x))) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
         return x
@@ -1114,6 +1178,20 @@ export class Core {
               const next = p.value === null ? null : inner.create()
               if (p.value !== null && !(typeof p.value === 'object' && p.value.$opaque === inner.name)) bad('invalid opaque marker')
               if (!Object.is(parent.$v[t.seg], next) || next !== null) this.putSlot(parent, t.seg, next)
+            } else if (inner.kind === 'custom') {
+              const cur = parent.$v[t.seg]
+              if (p.value === null) {
+                if (r.kind !== 'nullable') bad('null is not valid here')
+                if (cur !== null) this.putSlot(parent, t.seg, null)
+              } else {
+                if (typeof p.value !== 'object' || p.value.$custom !== inner.name) bad('invalid custom state')
+                if (cur instanceof CRec) {
+                  this.hydrate(cur.obj, p.value.etat)
+                  if (JSON.stringify(cur.state) !== JSON.stringify(p.value.etat)) {
+                    this.putSlot(parent, t.seg, new CRec(cur.obj, p.value.etat))
+                  }
+                } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.etat))
+              }
             } else if (inner.kind === 'frozen') {
               if (!jsonOk(p.value)) bad('invalid value')
               if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, deepFreeze(p.value))
@@ -1184,6 +1262,19 @@ export class Core {
 
   rollback(): void {
     for (let i = this.journal.length - 1; i >= 0; i--) this.journal[i]()
+    // a refused step gives the previous custom objects back and hydrates them with the state they had before
+    for (const n of this.modelsTouched) {
+      for (const prop of n.$touched) {
+        const old = n.$old[prop]
+        if (old instanceof CRec) {
+          try {
+            this.hydrate(old.obj, old.state)
+          } catch (e) {
+            this.onError(e)
+          }
+        }
+      }
+    }
     this.clearColls()
     for (const n of this.born) n.$live = false
     for (const a of this.pending) a.dispose()

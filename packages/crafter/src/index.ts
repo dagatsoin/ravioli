@@ -71,7 +71,13 @@ function validate(t: RT, seen: Set<RT>): void {
   seen.add(t)
   switch (t.kind) {
     case 'model':
-      for (const k of t.keys as string[]) validate(t.props[k], seen)
+      for (const k of t.keys as string[]) {
+        const f = resolve(t.props[k])
+        if (f.kind === 'custom' && f.cls.length > 0 && !f.options?.create) {
+          throw new CrafterError('SCHEMA_ERROR', `custom "${k}": its class needs constructor arguments, give \`create\` or make it nullable`)
+        }
+        validate(t.props[k], seen)
+      }
       break
     case 'nullable':
       validate(t.inner, seen)
