@@ -6,7 +6,7 @@ import {
 export type ErrorCode =
   | 'WRITE_OUTSIDE_STEP' | 'DEAD_INSTANCE' | 'INVALID_VALUE' | 'ALREADY_IN_LIST' | 'CYCLE' | 'CROSS_CONTAINER_MOVE'
   | 'REQUIRED_SLOT_VACATED' | 'DANGLING_REFERENCE' | 'STEP_DOOMED' | 'BATCH_GAP' | 'BAD_PATCH' | 'REPLICA_READ_ONLY'
-  | 'SCHEMA_ERROR'
+  | 'SCHEMA_ERROR' | 'CUSTOM_ALREADY_ATTACHED' | 'DUPLICATE_ID'
 
 export class CrafterError extends Error {
   readonly code: ErrorCode
