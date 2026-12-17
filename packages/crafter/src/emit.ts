@@ -40,6 +40,68 @@ export const EmitOps = {
     return d
   },
 
+  /**
+   * "Count" mode of the emission, used when nobody subscribes: true as soon as the step has a net change, which is
+   * exactly when `emit` would return at least one patch (same cases, no strings, no objects).
+   */
+  hasNet(this: Core, D: View, A: View): boolean {
+    if (this.linkTouched.length > 0) {
+      for (const m of this.linkTouched) {
+        const pd = this.pub(D, m)
+        const pa = this.pub(A, m)
+        if (pd) {
+          // out of the tree: a removal (its own or an ancestor's, one patch at least); still in it: a move if it changed place
+          if (!pa) return true
+          const ld = D.link(m)
+          const la = A.link(m)
+          if (ld.p !== la.p || ld.k !== la.k) return true
+        } else if (pa) {
+          const p = A.link(m).p
+          const own = p instanceof ModelNode ? p : (p as Coll).$owner
+          if (this.pub(D, own)) return true
+        }
+      }
+    }
+    for (const c of this.collsTouched) {
+      if (!this.pub(D, c) || !this.pub(A, c)) continue
+      const prim = c.$item.kind !== 'model'
+      let stays: Cell[] | null = null
+      for (const t of c.$cells) {
+        const inD = D.live(t)
+        const inA = A.live(t)
+        if (prim && inD !== inA) return true
+        if (inD && inA && (prim || D.val(t) === A.val(t))) {
+          if (prim && c.$kind !== 'set' && !Object.is(D.val(t), A.val(t))) return true
+          ;(stays ||= []).push(t)
+        }
+      }
+      if (stays !== null && stays.length > 1) {
+        // a move exists when the touched cells that stay do not keep their relative order
+        const byD = stays.slice().sort((x, y) => D.ord(x) - D.ord(y))
+        const byA = stays.slice().sort((x, y) => A.ord(x) - A.ord(y))
+        for (let i = 0; i < byD.length; i++) if (byD[i] !== byA[i]) return true
+      }
+    }
+    // leaves only (no link, no collection touched): every touched model is in the tree before and after the step, and a
+    // model-typed field cannot have changed (that would have touched a link), so nothing to look up
+    const leaves = this.linkTouched.length === 0 && this.collsTouched.length === 0
+    for (const n of this.modelsTouched) {
+      const props = n.$t.props
+      for (const prop of n.$touched) {
+        const ov = D.leaf(n, prop)
+        const nv = A.leaf(n, prop)
+        if (Object.is(ov, nv)) continue
+        if (!leaves) {
+          if (!this.pub(D, n) || !this.pub(A, n)) break
+          const r = this.fieldOf(n, prop)
+          if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
+        }
+        if (!sameLeaf(props[prop], ov, nv)) return true
+      }
+    }
+    return false
+  },
+
   emit(this: Core, D: View, A: View): Patch[] {
     interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
     const detach: Item[] = []

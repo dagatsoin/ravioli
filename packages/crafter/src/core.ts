@@ -73,6 +73,8 @@ export class Core {
   onError: (e: unknown) => void
   idCounter = 0
   batchId = 0
+  /** The step in progress has a net change but nobody listens: the number advances, no batch is built. */
+  net = false
   clock = 0
   stepNo = 0
   depth = 0
@@ -317,23 +319,26 @@ export class Core {
     this.stepNo++
     this.depth = 1
     this.doomed = false
-    this.pending = []
-    this.unresolved = []
+    this.net = false
+    if (this.pending.length > 0) this.pending = []
+    if (this.unresolved.length > 0) this.unresolved = []
   }
 
   /** Empties the lists of what the step touched (commit and rollback), so nothing is retained until the next step. */
   private clearTouched(): void {
-    for (const c of this.collsTouched) {
-      c.$cells = []
-      c.$gone.clear()
+    if (this.collsTouched.length > 0) {
+      for (const c of this.collsTouched) {
+        c.$cells = []
+        if (c.$gone.size > 0) c.$gone.clear()
+      }
+      this.collsTouched.length = 0
     }
-    this.linkTouched.length = 0
-    this.collsTouched.length = 0
-    this.modelsTouched.length = 0
-    this.born.length = 0
-    this.chansTouched.length = 0
-    this.refLog.length = 0
-    this.compLog.length = 0
+    if (this.linkTouched.length > 0) this.linkTouched.length = 0
+    if (this.modelsTouched.length > 0) this.modelsTouched.length = 0
+    if (this.born.length > 0) this.born.length = 0
+    if (this.chansTouched.length > 0) this.chansTouched.length = 0
+    if (this.refLog.length > 0) this.refLog.length = 0
+    if (this.compLog.length > 0) this.compLog.length = 0
   }
 
   /** Gives every slot its old state, from what it kept at its first write: O(slots touched). */
@@ -421,8 +426,8 @@ export class Core {
   prepare(received?: Batch): Batch | null {
     for (const n of this.modelsTouched) {
       for (const prop of n.$touched) {
-        const r = this.fieldOf(n, prop)
-        if (r.kind === 'model' && n.$v[prop] === null && this.pub(this.afterView, n)) {
+        if (n.$v[prop] !== null) continue
+        if (this.fieldOf(n, prop).kind === 'model' && this.pub(this.afterView, n)) {
           throw new CrafterError('REQUIRED_SLOT_VACATED', `required field "${prop}" was left empty`)
         }
       }
@@ -441,10 +446,15 @@ export class Core {
     this.computeChanged()
     let batch: Batch | null = received ?? null
     if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsTouched.length > 0)) {
-      const patches = this.emit(this.beforeView, this.afterView)
-      if (patches.length > 0) {
-        batch = { id: this.batchId + 1, origin: this.origin, patches }
-        if (this.inverse) batch.inverse = this.emit(this.afterView, this.beforeView)
+      if (this.subscribers.length > 0) {
+        const patches = this.emit(this.beforeView, this.afterView)
+        if (patches.length > 0) {
+          batch = { id: this.batchId + 1, origin: this.origin, patches }
+          if (this.inverse) batch.inverse = this.emit(this.afterView, this.beforeView)
+        }
+      } else if (this.hasNet(this.beforeView, this.afterView)) {
+        // nobody listens: the number advances all the same, no patch is written
+        this.net = true
       }
     }
     for (const n of this.linkTouched) {
@@ -487,15 +497,27 @@ export class Core {
     const pending = this.pending
     const changed = this.changed
     this.clearTouched()
-    this.changed = new Set()
+    if (changed.size > 0) this.changed = new Set()
     this.depth = 0
-    this.pending = []
+    if (pending.length > 0) this.pending = []
     if (batch) this.batchId = batch.id
+    else if (this.net) {
+      this.net = false
+      this.batchId++
+    }
     this.wake(batch, pending, changed)
   }
 
   wake(batch: Batch | null, pending: Autorun[], changed: Set<Chan>): void {
     const outer = this.waking
+    if (batch === null && pending.length === 0 && changed.size === 0) {
+      // nothing to tell and nobody to wake
+      if (!outer) {
+        if (this.queue.length > 0) this.drain()
+        this.sweep()
+      }
+      return
+    }
     this.waking = true
     try {
       if (batch) for (const s of this.subscribers.slice()) this.guard(() => s(batch))
