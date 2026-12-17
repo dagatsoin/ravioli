@@ -215,6 +215,26 @@ export const ApplyOps = {
           if (fromLimbo) carved.add(p.path)
           break
         }
+        case 'reorder': {
+          const t = split(p.path)
+          if (t.limbo) bad('reorder in the limbo')
+          const target = descend(t.segs)
+          if (!(target instanceof Coll)) return bad('reorder applies to a list, a map or a set')
+          const order: unknown = p.order
+          if (!Array.isArray(order) || order.length !== target.$len) bad('order must hold exactly the keys of the collection')
+          const cells: Cell[] = new Array(target.$len)
+          const seen = new Set<string>()
+          for (let i = 0; i < cells.length; i++) {
+            const k = (order as unknown[])[i]
+            if (typeof k !== 'string' || seen.has(k)) bad('order must hold each key of the collection once')
+            seen.add(k as string)
+            const cell = target.$idx.get(k as string)
+            if (!cell) bad(`order names "${k}", which is not in the collection`)
+            cells[i] = cell!
+          }
+          this.reorder(target, cells)
+          break
+        }
         case 'replace': {
           const t = split(p.path)
           if (t.limbo) bad('replace in the limbo')

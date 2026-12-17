@@ -32,6 +32,7 @@ export type Patch =
   | { op: 'remove'; path: string }
   | { op: 'replace'; path: string; value: any }
   | { op: 'move'; from: string; path: string; after?: string | null }
+  | { op: 'reorder'; path: string; order: string[] }
 export interface Batch { id: number; origin: string; patches: Patch[]; inverse?: Patch[] }
 
 // ---------------------------------------------------------------------------------------------------
@@ -51,6 +52,7 @@ export interface View {
   link(n: Node): Link
   leaf(n: ModelNode, prop: string): any
   cells(c: Coll): Cell[]
+  len(c: Coll): number
   live(t: Cell): boolean
   prev(t: Cell): Cell | null
   ord(t: Cell): number
@@ -70,6 +72,7 @@ const AFTER_VIEW: View = {
     for (let t = c.$head; t; t = t.next) out.push(t)
     return out
   },
+  len: c => c.$len,
   live: t => t.live,
   prev: t => t.prev,
   ord: t => t.ord,
@@ -95,6 +98,9 @@ class BeforeView implements View {
     }
     for (let t = c.$oh; t; t = t.cs === s ? t.on : t.next) out.push(t)
     return out
+  }
+  len(c: Coll): number {
+    return c.$hs === this.k.stepNo ? c.$olen : c.$len
   }
   live(t: Cell): boolean {
     return t.cs === this.k.stepNo ? t.ol : t.live

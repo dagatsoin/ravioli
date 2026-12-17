@@ -4,7 +4,7 @@
  */
 import { resolve } from './schema'
 import { Cell, Coll, isModel, ModelNode, Node } from './nodes'
-import { esc, leafWire, sameLeaf, wlis } from './leaf'
+import { esc, leafWire, lis, sameLeaf, wlis } from './leaf'
 import type { Core, Patch, View } from './core'
 
 export const EmitOps = {
@@ -125,6 +125,8 @@ export const EmitOps = {
     const detach: Item[] = []
     const attach: Item[] = []
     const values: Patch[] = []
+    const cellValues: Patch[] = []
+    const reorders: Patch[] = []
     let limbo = 0
     const collIds = new Map<Coll, number>()
     const collId = (c: Coll | null): number => {
@@ -221,9 +223,11 @@ export const EmitOps = {
       // touched cell that stays in the collection (a resident or not: a model replaced by another one at a key counts)
       // or at the head: one cell of each run joins the order, with a weight that forces it to be kept.
       let reps: Set<Cell> | null = null
+      let arrivals = 0
       for (const t of c.$cells) {
         const inD = D.live(t)
         const inA = A.live(t)
+        if (inA && !(inD && (prim || D.val(t) === A.val(t)))) arrivals++
         if (inD && inA && t.next && t.next.cs !== this.stepNo) (reps || (reps = new Set<Cell>())).add(t.next)
         if (prim && inD && !inA) {
           detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'remove', path: `${base}/${esc(t.key)}` }) })
@@ -238,7 +242,7 @@ export const EmitOps = {
         } else if (inD && inA && (prim || D.val(t) === A.val(t))) {
           stays.push(t)
           if (prim && c.$kind !== 'set' && !Object.is(D.val(t), A.val(t))) {
-            values.push({ op: 'replace', path: `${baseA}/${esc(t.key)}`, value: A.val(t) })
+            cellValues.push({ op: 'replace', path: `${baseA}/${esc(t.key)}`, value: A.val(t) })
           }
         }
       }
@@ -253,15 +257,39 @@ export const EmitOps = {
         byA.forEach((t, i) => {
           if (!keep.has(i) && !(reps && reps.has(t))) movers.push(t)
         })
-        for (const t of movers) {
-          const slot = limbo++
-          detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'move', from: `${base}/${esc(t.key)}`, path: `/$limbo/${slot}` }) })
-          attach.push({
-            depth: ac,
-            coll: collId(c),
-            ord: A.ord(t),
-            patch: () => ({ op: 'move', from: `/$limbo/${slot}`, path: `${baseA}/${esc(t.key)}`, after: afterOf(c, t.key) }),
-          })
+        // `movers.length` is at least `m` (the untouched cells kept in place and the kept ones form a common subsequence
+        // of the residents): the exact `m` is only read when this count reaches the threshold of the `reorder` form.
+        const n = movers.length
+        let asReorder = false
+        let order: Cell[] | null = null
+        if (n >= 3 && 8 * n > A.len(c) - arrivals) {
+          order = A.cells(c)
+          const seq: number[] = []
+          let d = 0
+          for (const t of order) {
+            if (!(D.live(t) && (prim || D.val(t) === A.val(t)))) continue
+            const o = D.ord(t)
+            if (seq.length > 0 && seq[seq.length - 1] > o) d++
+            seq.push(o)
+          }
+          // each cell taken out removes at most one descent, so m >= d; otherwise the exact m is r - k
+          const r = seq.length
+          const m = d >= 3 && 8 * d > r ? d : r - lis(seq).size
+          asReorder = m >= 3 && 8 * m > r
+        }
+        if (asReorder) {
+          reorders.push({ op: 'reorder', path: baseA, order: order!.map(t => t.key) })
+        } else {
+          for (const t of movers) {
+            const slot = limbo++
+            detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'move', from: `${base}/${esc(t.key)}`, path: `/$limbo/${slot}` }) })
+            attach.push({
+              depth: ac,
+              coll: collId(c),
+              ord: A.ord(t),
+              patch: () => ({ op: 'move', from: `/$limbo/${slot}`, path: `${baseA}/${esc(t.key)}`, after: afterOf(c, t.key) }),
+            })
+          }
         }
       }
     }
@@ -282,7 +310,7 @@ export const EmitOps = {
 
     detach.sort((a, b) => b.depth - a.depth)
     attach.sort((a, b) => a.depth - b.depth || a.coll - b.coll || a.ord - b.ord)
-    return [...detach.map(i => i.patch()), ...attach.map(i => i.patch()), ...values]
+    return [...detach.map(i => i.patch()), ...attach.map(i => i.patch()), ...reorders, ...values, ...cellValues]
   },
 }
 export type EmitOps = typeof EmitOps
