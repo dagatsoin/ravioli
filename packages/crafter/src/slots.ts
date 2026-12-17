@@ -123,21 +123,44 @@ export const SlotOps = {
 
   /** Attaches `obj` to the field: one object, one field; Crafter subscribes to it (the record keeps the unsubscribe). */
   wireCustom(this: Core, owner: ModelNode, prop: string, obj: any, state: any): CRec {
-    const rec = new CRec(obj, state)
-    this.subscribeRec(rec, owner, prop)
+    // a state signalled during `subscribe` is the known state of the new record
+    const sub = this.subscribeObj(obj, owner, prop, false)
+    const rec = new CRec(obj, sub.has ? sub.state : state)
+    rec.unsub = sub.un
     return rec
   },
 
+  /** Subscribes again a record that is given back by a rollback: a state signalled during `subscribe` is absorbed. */
   subscribeRec(this: Core, rec: CRec, owner: ModelNode, prop: string): void {
-    const obj = rec.obj
+    rec.unsub = this.subscribeObj(rec.obj, owner, prop, true).un
+  },
+
+  /**
+   * Subscribes to `obj`. A state it signals synchronously during `subscribe` is not a change of the step: it is
+   * returned (`has`, `state`) to be the known state of the record, or dropped when `absorb`.
+   */
+  subscribeObj(this: Core, obj: any, owner: ModelNode, prop: string, absorb: boolean): { un: () => void; has: boolean; state: any } {
     if (typeof obj.subscribe !== 'function' || typeof obj.hydrate !== 'function') {
-      throw new CrafterError('SCHEMA_ERROR', `"${prop}": a custom object needs hydrate(state) and subscribe(listener)`)
+      this.fail('SCHEMA_ERROR', `"${prop}": a custom object needs hydrate(state) and subscribe(listener)`)
     }
-    if (attachedObjects.has(obj)) this.fail('CUSTOM_ALREADY_ATTACHED', `"${prop}": this custom object is already attached to a field`)
-    const un = obj.subscribe((s: any) => this.signal(owner, prop, obj, s))
-    if (typeof un !== 'function') throw new CrafterError('SCHEMA_ERROR', `"${prop}": subscribe must return the unsubscribe function`)
+    if (attachedObjects.has(obj)) {
+      this.fail(
+        'CUSTOM_ALREADY_ATTACHED',
+        `"${prop}": this custom object is already attached to a field; to share it, put it in a model that holds the custom field and share that model through a reference`,
+      )
+    }
+    const pre = { on: true, has: false, state: null as any }
+    const un = obj.subscribe((s: any) => {
+      if (!pre.on) return this.signal(owner, prop, obj, s)
+      if (!absorb && this.hydrating === 0) {
+        pre.has = true
+        pre.state = JSON.parse(JSON.stringify(s))
+      }
+    })
+    pre.on = false
+    if (typeof un !== 'function') this.fail('SCHEMA_ERROR', `"${prop}": subscribe must return the unsubscribe function`)
     attachedObjects.add(obj)
-    rec.unsub = un
+    return { un, has: pre.has, state: pre.state }
   },
 
   /** The object leaves its field: Crafter unsubscribes (once). */
@@ -173,7 +196,7 @@ export const SlotOps = {
 
   /** The change signal of a custom object: a write of the step (an implicit root step outside any step). */
   signal(this: Core, n: ModelNode, prop: string, obj: any, state: any): void {
-    if (this.hydrating > 0 || this.replica) return
+    if (this.hydrating > 0) return
     const write = (): void => {
       const cur = n.$v[prop]
       if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
