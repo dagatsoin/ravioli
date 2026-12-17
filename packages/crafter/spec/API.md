@@ -711,8 +711,12 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 41. **A throwing autorun: the error stays visible** (choice 34 completed). `onError` if present (one call per error);
     else rethrown to the caller of the step after all observers ran, commit standing, one error as is, several as an
     `AggregateError`. Test-author readings, to validate: this is the container's `onError` (not a per-autorun option);
-    errors of queued steps keep going to `onError`/`console.error`; the rule on `applyBatch` of a replica, on the
+    errors of queued steps keep going to `onError`/`console.error`; the rule on the
     first run of an autorun created outside a step, and on an autorun created in a step are not specified nor tested.
+    Completed (Opus review R2, defect 1; tests: `test/named/review-r2.test.ts`): **on a replica, an observer error of
+    `applyBatch` follows the same rule**: the batch is acquired (`batchId` advanced, state applied, subscribers
+    called), the error is rethrown as is (several: `AggregateError`) once every observer has run, never as
+    `BAD_PATCH`; with `onError` it goes there and `applyBatch` does not throw; the next batch is accepted.
 
 ### Added with decision (A) of Daniel, 2026-12-17: deterministic ids (tests: `test/named/deterministic-ids.test.ts`, `test/types/step-key.ts`)
 
