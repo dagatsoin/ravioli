@@ -7,6 +7,40 @@ import { Cell, Coll, isModel, ModelNode, Node } from './nodes'
 import { esc, leafWire, lis, sameLeaf, wlis } from './leaf'
 import type { Core, Patch, View } from './core'
 
+/**
+ * The order after of a collection whose change of order is certain to take the `reorder` form (choice 52), or null.
+ * Kept small and apart from `emit` on purpose: V8 optimizes a small function after a few calls, a large one only after
+ * many, and a bulk change of order is one call that runs a loop over every cell.
+ *
+ * The form needs `m >= 3` and `8 * m > r` (`r` residents, `m` of them to move). Only the touched residents can move, so
+ * `m <= stays` (counted over the touched cells only): the collection is read, in the order after, only when `stays`
+ * reaches the threshold (`r < 8 * stays`, so the read is O(m)). Taking one resident out removes at most one descent of
+ * the ranks before read in the order after: `m >= d`, which is enough for a reverse or a sort. Anything less sure
+ * (an exact `m` is then needed) is left to the caller.
+ */
+function bulkOrder(D: View, A: View, c: Coll, prim: boolean): Cell[] | null {
+  let stays = 0
+  let arrivals = 0
+  for (const t of c.$cells) {
+    if (!A.live(t)) continue
+    if (D.live(t) && (prim || D.val(t) === A.val(t))) stays++
+    else arrivals++
+  }
+  if (stays < 3 || 8 * stays <= A.len(c) - arrivals) return null
+  const order = A.cells(c)
+  let r = 0
+  let d = 0
+  let last = 0
+  for (const t of order) {
+    if (!D.live(t) || !(prim || D.val(t) === A.val(t))) continue
+    const o = D.ord(t)
+    if (r > 0 && last > o) d++
+    last = o
+    r++
+  }
+  return d >= 3 && 8 * d > r ? order : null
+}
+
 export const EmitOps = {
   // ---- emission of patches ---------------------------------------------------------------------------
 
@@ -218,17 +252,17 @@ export const EmitOps = {
       const baseA = this.path(A, c)
       const dc = this.depthOf(D, c) + 1
       const ac = this.depthOf(A, c) + 1
+      // A bulk change of order (reverse, sort...) is decided by a small function first: no patch of its own for the
+      // cells of a collection of models (their arrivals and leavers come from the links), and nothing else to decide.
+      const bulk = bulkOrder(D, A, c, prim)
+      if (bulk) reorders.push({ op: 'reorder', path: baseA, order: bulk.map(t => t.key) })
+      if (bulk && !prim) continue
       const stays: Cell[] = []
-      // Untouched cells never change relative order, and each run of them is glued in both views. A run starts after a
-      // touched cell that stays in the collection (a resident or not: a model replaced by another one at a key counts)
-      // or at the head: one cell of each run joins the order, with a weight that forces it to be kept.
-      let reps: Set<Cell> | null = null
       let arrivals = 0
       for (const t of c.$cells) {
         const inD = D.live(t)
         const inA = A.live(t)
         if (inA && !(inD && (prim || D.val(t) === A.val(t)))) arrivals++
-        if (inD && inA && t.next && t.next.cs !== this.stepNo) (reps || (reps = new Set<Cell>())).add(t.next)
         if (prim && inD && !inA) {
           detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'remove', path: `${base}/${esc(t.key)}` }) })
         } else if (prim && !inD && inA) {
@@ -246,48 +280,39 @@ export const EmitOps = {
           }
         }
       }
-      if (c.$head && c.$head.cs !== this.stepNo) (reps || (reps = new Set<Cell>())).add(c.$head)
-      // The `reorder` form needs `m >= 3` and `8 * m > r`. Only touched residents can move, so `m <= stays.length`: the
-      // collection is read (once, in the order after) only when that bound reaches the threshold, which keeps the
-      // decision O(touched cells) for a small change and O(m) for a large one (`r < 8 * stays.length`).
-      let order: Cell[] | null = null
-      let seq: number[] | null = null
-      let asReorder = false
-      if (stays.length >= 3 && 8 * stays.length > A.len(c) - arrivals) {
-        order = A.cells(c)
-        seq = []
-        let d = 0
-        for (const t of order) {
-          if (!(D.live(t) && (prim || D.val(t) === A.val(t)))) continue
-          const o = D.ord(t)
-          if (seq.length > 0 && seq[seq.length - 1] > o) d++
-          seq.push(o)
+      if (bulk) continue
+      if (stays.length > 1) {
+        // Untouched cells never change relative order, and each run of them is glued in both views. A run starts after a
+        // touched cell that stays in the collection (a resident or not: a model replaced by another one at a key counts)
+        // or at the head: one cell of each run joins the order, with a weight that forces it to be kept.
+        const reps = new Set<Cell>()
+        for (const t of c.$cells) {
+          if (t.next && t.next.cs !== this.stepNo && D.live(t) && A.live(t)) reps.add(t.next)
         }
-        // taking one cell out removes at most one descent of the sequence of ranks: m >= d, enough for reverse and sort
-        asReorder = d >= 3 && 8 * d > seq.length
-      }
-      if (asReorder) {
-        reorders.push({ op: 'reorder', path: baseA, order: order!.map(t => t.key) })
-      } else if (stays.length + (reps ? reps.size : 0) > 1) {
-        const all = reps ? stays.concat(Array.from(reps)) : stays
+        if (c.$head && c.$head.cs !== this.stepNo) reps.add(c.$head)
+        const all = reps.size ? stays.concat(Array.from(reps)) : stays
         const dRank = new Map<Cell, number>()
         all.slice().sort((x, y) => D.ord(x) - D.ord(y)).forEach((t, i) => dRank.set(t, i))
         const byA = all.slice().sort((x, y) => A.ord(x) - A.ord(y))
-        const keep = wlis(byA.map(t => dRank.get(t)!), byA.map(t => (reps && reps.has(t) ? stays.length + 1 : 1)))
+        const keep = wlis(byA.map(t => dRank.get(t)!), byA.map(t => (reps.has(t) ? stays.length + 1 : 1)))
         const movers: Cell[] = []
         byA.forEach((t, i) => {
-          if (!keep.has(i) && !(reps && reps.has(t))) movers.push(t)
+          if (!keep.has(i) && !reps.has(t)) movers.push(t)
         })
         // `movers.length` is at least `m` (the untouched cells kept in place and the kept ones form a common subsequence
         // of the residents): the exact `m` (r - k, longest increasing subsequence of the ranks) is only computed when
-        // this count reaches the threshold.
+        // this count reaches the threshold of the `reorder` form (`m >= 3` and `8 * m > r`).
         const n = movers.length
-        if (seq && n >= 3 && 8 * n > seq.length) {
+        let order: Cell[] | null = null
+        if (n >= 3 && 8 * n > A.len(c) - arrivals) {
+          order = A.cells(c)
+          const seq: number[] = []
+          for (const t of order) if (D.live(t) && (prim || D.val(t) === A.val(t))) seq.push(D.ord(t))
           const m = seq.length - lis(seq).size
-          asReorder = m >= 3 && 8 * m > seq.length
+          if (m < 3 || 8 * m <= seq.length) order = null
         }
-        if (asReorder) {
-          reorders.push({ op: 'reorder', path: baseA, order: order!.map(t => t.key) })
+        if (order) {
+          reorders.push({ op: 'reorder', path: baseA, order: order.map(t => t.key) })
         } else {
           for (const t of movers) {
             const slot = limbo++
