@@ -256,12 +256,13 @@ describe('decision 2: opaque without a factory', () => {
     const a = hubRig()
     const b = copyOf(a.c)
     const mine = new Socket(5)
-    b.step(() => { b.root.maybeBare = mine })
+    b.step(() => { b.root.maybeBare = mine; b.root.title = 's' }) // local batch 1 of b
     expect(b.root.maybeBare).toBe(mine)
-    a.c.step(() => { a.root.maybeBare = new Socket(6) })
-    b.applyBatch(wire(a.batches[0]))
+    a.c.step(() => { a.root.title = 's' }) // batch 1 of a, not applied on b: the batch ids stay aligned
+    a.c.step(() => { a.root.maybeBare = new Socket(6) }) // batch 2 carries the marker
+    b.applyBatch(wire(a.batches[1]))
     expect(b.root.maybeBare).toBeNull()
-    expect(b.batchId).toBe(1)
+    expect(b.batchId).toBe(2)
   })
 
   it('a hydration gives null to a nullable field without factory even if the producer held an object', () => {
@@ -275,15 +276,16 @@ describe('decision 2: opaque without a factory', () => {
     const a = hubRig()
     const b = copyOf(a.c)
     const mine = new Socket(5)
-    b.step(() => { b.root.bare = mine })
-    a.c.step(() => { a.root.bare = new Socket(6) })
-    expect(() => b.applyBatch(wire(a.batches[0]))).not.toThrow()
+    b.step(() => { b.root.bare = mine; b.root.title = 's' }) // local batch 1 of b
+    a.c.step(() => { a.root.title = 's' }) // batch 1 of a, not applied on b: the batch ids stay aligned
+    a.c.step(() => { a.root.bare = new Socket(6) }) // batch 2 carries the marker
+    expect(() => b.applyBatch(wire(a.batches[1]))).not.toThrow()
     expect(b.root.bare).toBe(mine) // not the producer's, not a new one: the local value
-    expect(b.batchId).toBe(1)
+    expect(b.batchId).toBe(2)
     expect(a.root.bare).not.toBe(b.root.bare) // instances may differ
     // a second patch changes nothing either, and the applier is not broken
     a.c.step(() => { a.root.title = 'u' })
-    b.applyBatch(wire(a.batches[1]))
+    b.applyBatch(wire(a.batches[2]))
     expect(b.root.title).toBe('u')
     expect(b.root.bare).toBe(mine)
   })
