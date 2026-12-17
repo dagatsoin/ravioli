@@ -57,6 +57,59 @@ export interface View {
   val(t: Cell): any
 }
 
+/**
+ * The two views are built once per process, not per container: the same function objects for every container, so the
+ * hot paths that call them (`pub`, `hasNet`, `emit`...) see one call target. The after view is stateless; the before
+ * view reads the step number of its container.
+ */
+const AFTER_VIEW: View = {
+  link: n => (n instanceof ModelNode ? { p: n.$parent, k: n.$pkey } : { p: n.$owner, k: n.$prop }),
+  leaf: (n, prop) => n.$v[prop],
+  cells: c => {
+    const out: Cell[] = []
+    for (let t = c.$head; t; t = t.next) out.push(t)
+    return out
+  },
+  live: t => t.live,
+  prev: t => t.prev,
+  ord: t => t.ord,
+  val: t => t.v,
+}
+
+class BeforeView implements View {
+  constructor(private readonly k: { stepNo: number }) {}
+  link(n: Node): Link {
+    return n instanceof ModelNode
+      ? n.$linkStep === this.k.stepNo ? { p: n.$oldParent, k: n.$oldPkey } : { p: n.$parent, k: n.$pkey }
+      : { p: n.$owner, k: n.$prop }
+  }
+  leaf(n: ModelNode, prop: string): any {
+    return n.$vstep === this.k.stepNo && n.$touched.includes(prop) ? n.$old[prop] : n.$v[prop]
+  }
+  cells(c: Coll): Cell[] {
+    const s = this.k.stepNo
+    const out: Cell[] = []
+    if (c.$hs !== s) {
+      for (let t = c.$head; t; t = t.next) out.push(t)
+      return out
+    }
+    for (let t = c.$oh; t; t = t.cs === s ? t.on : t.next) out.push(t)
+    return out
+  }
+  live(t: Cell): boolean {
+    return t.cs === this.k.stepNo ? t.ol : t.live
+  }
+  prev(t: Cell): Cell | null {
+    return t.cs === this.k.stepNo ? t.op : t.prev
+  }
+  ord(t: Cell): number {
+    return t.cs === this.k.stepNo ? t.oo : t.ord
+  }
+  val(t: Cell): any {
+    return t.cs === this.k.stepNo ? t.ov : t.v
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------
 // the container core
 
@@ -124,40 +177,8 @@ export class Core {
     this.alwaysEmit = options.alwaysEmit === true
     this.hasOnError = options.onError !== undefined
     this.onError = options.onError ?? ((e: unknown) => (globalThis as any).console.error(e))
-    this.afterView = {
-      link: n => (n instanceof ModelNode ? { p: n.$parent, k: n.$pkey } : { p: n.$owner, k: n.$prop }),
-      leaf: (n, prop) => n.$v[prop],
-      cells: c => {
-        const out: Cell[] = []
-        for (let t = c.$head; t; t = t.next) out.push(t)
-        return out
-      },
-      live: t => t.live,
-      prev: t => t.prev,
-      ord: t => t.ord,
-      val: t => t.v,
-    }
-    const s = (): number => this.stepNo
-    this.beforeView = {
-      link: n =>
-        n instanceof ModelNode
-          ? n.$linkStep === s() ? { p: n.$oldParent, k: n.$oldPkey } : { p: n.$parent, k: n.$pkey }
-          : { p: n.$owner, k: n.$prop },
-      leaf: (n, prop) => (n.$vstep === s() && n.$touched.includes(prop) ? n.$old[prop] : n.$v[prop]),
-      cells: c => {
-        const out: Cell[] = []
-        if (c.$hs !== s()) {
-          for (let t = c.$head; t; t = t.next) out.push(t)
-          return out
-        }
-        for (let t = c.$oh; t; t = t.cs === s() ? t.on : t.next) out.push(t)
-        return out
-      },
-      live: t => (t.cs === s() ? t.ol : t.live),
-      prev: t => (t.cs === s() ? t.op : t.prev),
-      ord: t => (t.cs === s() ? t.oo : t.ord),
-      val: t => (t.cs === s() ? t.ov : t.v),
-    }
+    this.afterView = AFTER_VIEW
+    this.beforeView = new BeforeView(this)
   }
 
   // ---- errors and guards ---------------------------------------------------------------------------
