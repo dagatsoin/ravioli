@@ -159,10 +159,13 @@ what is born under it, is as legitimate as anywhere else.
 
 A **replica** is a plain container, usually created from a hydration. There is no read-only mode (decision of Daniel,
 fifth set, 2026-12-17: the `replica: true` option and the `REPLICA_READ_ONLY` error are removed): any container may run
-a local `step`, which produces a batch and advances `batchId` like anywhere. The single writer is Ravioli's layer, not
-the core's. The safety net is `BATCH_GAP`: a container that stepped locally expects a number the server does not send,
-so `applyBatch` of the server's next batch throws `BATCH_GAP` and changes nothing (state, `batchId`, snapshot,
-subscribers). Writes outside a step still throw `WRITE_OUTSIDE_STEP`. Autoruns and computed values work on a replica
+a local `step`, which produces a batch and advances `batchId` like anywhere. A client writing locally in its copy is
+intended (prediction). The core neither enforces a single writer nor blocks nor resynchronises: `BATCH_GAP` is only
+a check of the batch number. A container that stepped locally expects a number the server does not send, so
+`applyBatch` of the server's next batch throws `BATCH_GAP` and changes nothing (state, `batchId`, snapshot,
+subscribers). The divergence is handled outside the core, by the rollback of the optimistic layer: the client takes
+back its local steps before applying the server's batch, and the numbering realigns (decision of Daniel,
+2026-12-17). Writes outside a step still throw `WRITE_OUTSIDE_STEP`. Autoruns and computed values work on a replica
 as on any container, and wake after `applyBatch`.
 
 ## 4. Steps
@@ -631,7 +634,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     `i`, `i - 1` if before; the occupant dies; `set(i, at(i))` is no change. Reason: the plan says `list[0] = list[2]` is
     a move; the first draft contradicted it.
 20. **SUPERSEDED by Daniel's decision (fifth set, 2026-12-17): no read-only replica, no `replica` option, no
-    `REPLICA_READ_ONLY`; any container may step locally and `BATCH_GAP` is the safety net (section 3; tests:
+    `REPLICA_READ_ONLY`; any container may step locally; `BATCH_GAP` is only a check of the batch number, the
+    divergence being handled by the optimistic layer (section 3; tests:
     `steps.test.ts` "no read-only replica", "BATCH_GAP").** Former text: **A replica is read-only** through an explicit option `replica: true` (error `REPLICA_READ_ONLY`), not guessed from
     `hydration`: a server restarted from a snapshot must stay writable. Reason: single writer (plan); the
     previous `batchId === 1` assertion on a local step of a replica contradicted "batch number = clock of the server".
