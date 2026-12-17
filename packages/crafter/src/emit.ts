@@ -20,14 +20,14 @@ export const EmitOps = {
   },
 
   path(this: Core, v: View, n: Node): string {
-    let s = ''
+    const segs: string[] = []
     let cur: Node = n
     while (cur !== this.root) {
       const l = v.link(cur)
-      s = '/' + esc(l.k!) + s
+      segs.push(esc(l.k!))
       cur = l.p!
     }
-    return s
+    return segs.reverse().map(s => '/' + s).join('')
   },
 
   depthOf(this: Core, v: View, n: Node): number {
@@ -102,25 +102,6 @@ export const EmitOps = {
   },
 
   emit(this: Core, D: View, A: View): Patch[] {
-    // leaves only (no link, no collection touched): a model is in the tree before iff after, so only `replace` patches,
-    // in the order of the touched models; no closure, no Map, no sort
-    if (this.linkTouched.length === 0 && this.collsTouched.length === 0) {
-      const out: Patch[] = []
-      for (const n of this.modelsTouched) {
-        if (!this.pub(A, n)) continue
-        let base: string | null = null
-        for (const prop of n.$touched) {
-          const r = this.fieldOf(n, prop)
-          if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
-          const ov = D.leaf(n, prop)
-          const nv = A.leaf(n, prop)
-          if (sameLeaf(n.$t.props[prop], ov, nv)) continue
-          if (base === null) base = this.path(A, n)
-          out.push({ op: 'replace', path: base + '/' + esc(prop), value: leafWire(n.$t.props[prop], nv) })
-        }
-      }
-      return out
-    }
     interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
     const detach: Item[] = []
     const attach: Item[] = []
