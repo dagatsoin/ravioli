@@ -65,21 +65,20 @@ export const EmitOps = {
     for (const c of this.collsTouched) {
       if (!this.pub(D, c) || !this.pub(A, c)) continue
       const prim = c.$item.kind !== 'model'
-      let stays: Cell[] | null = null
       for (const t of c.$cells) {
         const inD = D.live(t)
         const inA = A.live(t)
         if (prim && inD !== inA) return true
         if (inD && inA && (prim || D.val(t) === A.val(t))) {
           if (prim && c.$kind !== 'set' && !Object.is(D.val(t), A.val(t))) return true
-          ;(stays ||= []).push(t)
+          // a move exists as soon as a cell that stays has another left neighbour among the cells that stay
+          // (an untouched cell keeps its neighbour, so only touched cells can differ)
+          let pd = D.prev(t)
+          while (pd !== null && !(D.live(pd) && A.live(pd) && (prim || D.val(pd) === A.val(pd)))) pd = D.prev(pd)
+          let pa = A.prev(t)
+          while (pa !== null && !(D.live(pa) && A.live(pa) && (prim || D.val(pa) === A.val(pa)))) pa = A.prev(pa)
+          if (pd !== pa) return true
         }
-      }
-      if (stays !== null && stays.length > 1) {
-        // a move exists when the touched cells that stay do not keep their relative order
-        const byD = stays.slice().sort((x, y) => D.ord(x) - D.ord(y))
-        const byA = stays.slice().sort((x, y) => A.ord(x) - A.ord(y))
-        for (let i = 0; i < byD.length; i++) if (byD[i] !== byA[i]) return true
       }
     }
     // leaves only (no link, no collection touched): every touched model is in the tree before and after the step, and a
