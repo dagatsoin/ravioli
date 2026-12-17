@@ -217,9 +217,14 @@ export const EmitOps = {
       const dc = this.depthOf(D, c) + 1
       const ac = this.depthOf(A, c) + 1
       const stays: Cell[] = []
+      // Untouched cells never change relative order, and each run of them is glued in both views. A run starts after a
+      // touched cell that stays in the collection (a resident or not: a model replaced by another one at a key counts)
+      // or at the head: one cell of each run joins the order, with a weight that forces it to be kept.
+      let reps: Set<Cell> | null = null
       for (const t of c.$cells) {
         const inD = D.live(t)
         const inA = A.live(t)
+        if (inD && inA && t.next && t.next.cs !== this.stepNo) (reps || (reps = new Set<Cell>())).add(t.next)
         if (prim && inD && !inA) {
           detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'remove', path: `${base}/${esc(t.key)}` }) })
         } else if (prim && !inD && inA) {
@@ -237,19 +242,18 @@ export const EmitOps = {
           }
         }
       }
-      if (stays.length > 1) {
-        // Untouched cells never move: one of each run of them joins the order, with a weight that forces it to be kept,
-        // so that the cells kept in place agree with them (the rest of the run is glued to it, in both views).
-        const reps = new Set<Cell>()
-        for (const t of stays) if (t.next && t.next.cs !== this.stepNo) reps.add(t.next)
-        if (c.$head && c.$head.cs !== this.stepNo) reps.add(c.$head)
-        const all = reps.size ? stays.concat(Array.from(reps)) : stays
+      if (c.$head && c.$head.cs !== this.stepNo) (reps || (reps = new Set<Cell>())).add(c.$head)
+      if (stays.length + (reps ? reps.size : 0) > 1) {
+        const all = reps ? stays.concat(Array.from(reps)) : stays
         const dRank = new Map<Cell, number>()
         all.slice().sort((x, y) => D.ord(x) - D.ord(y)).forEach((t, i) => dRank.set(t, i))
         const byA = all.slice().sort((x, y) => A.ord(x) - A.ord(y))
-        const keep = wlis(byA.map(t => dRank.get(t)!), byA.map(t => (reps.has(t) ? stays.length + 1 : 1)))
+        const keep = wlis(byA.map(t => dRank.get(t)!), byA.map(t => (reps && reps.has(t) ? stays.length + 1 : 1)))
+        const movers: Cell[] = []
         byA.forEach((t, i) => {
-          if (keep.has(i) || reps.has(t)) return
+          if (!keep.has(i) && !(reps && reps.has(t))) movers.push(t)
+        })
+        for (const t of movers) {
           const slot = limbo++
           detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'move', from: `${base}/${esc(t.key)}`, path: `/$limbo/${slot}` }) })
           attach.push({
@@ -258,7 +262,7 @@ export const EmitOps = {
             ord: A.ord(t),
             patch: () => ({ op: 'move', from: `/$limbo/${slot}`, path: `${baseA}/${esc(t.key)}`, after: afterOf(c, t.key) }),
           })
-        })
+        }
       }
     }
 
