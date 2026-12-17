@@ -1,0 +1,73 @@
+06:07:42 load 0.67 START hot-main-n2000 baseline p1
+06:07:54 END hot-main-n2000 baseline p1 rc=0
+06:07:54 load 0.88 START hot-main-n2000 ec3be56 p1
+06:08:05 END hot-main-n2000 ec3be56 p1 rc=0
+06:08:05 load 0.98 START hot-main-n2000 final p1
+06:08:15 END hot-main-n2000 final p1 rc=0
+06:08:15 load 1.27 START hot-sort-n2000 baseline p1
+06:08:16 END hot-sort-n2000 baseline p1 rc=0
+06:08:16 load 1.27 START hot-sort-n2000 ec3be56 p1
+06:08:17 END hot-sort-n2000 ec3be56 p1 rc=0
+06:08:17 load 1.33 START hot-sort-n2000 final p1
+06:08:19 END hot-sort-n2000 final p1 rc=0
+06:08:19 load 1.33 START hot-sort-n50000 baseline p1
+06:08:33 END hot-sort-n50000 baseline p1 rc=0
+06:08:33 load 1.26 START hot-sort-n50000 ec3be56 p1
+06:08:38 END hot-sort-n50000 ec3be56 p1 rc=0
+06:08:38 load 1.24 START hot-sort-n50000 final p1
+06:08:43 END hot-sort-n50000 final p1 rc=0
+06:08:43 load 1.38 START hot-main-n50000 baseline p1
+06:09:14 END hot-main-n50000 baseline p1 rc=0
+06:09:14 load 2.19 START hot-main-n50000 ec3be56 p1
+06:09:43 END hot-main-n50000 ec3be56 p1 rc=0
+06:09:43 load 2.73 START hot-main-n50000 final p1
+06:10:11 END hot-main-n50000 final p1 rc=0
+06:10:11 load 3.01 START hot-main-n2000 baseline p2
+06:10:24 END hot-main-n2000 baseline p2 rc=0
+06:10:24 load 3.09 START hot-main-n2000 ec3be56 p2
+06:10:34 END hot-main-n2000 ec3be56 p2 rc=0
+06:10:34 load 3.14 START hot-main-n2000 final p2
+06:10:44 END hot-main-n2000 final p2 rc=0
+06:10:44 load 2.81 START hot-sort-n2000 baseline p2
+06:10:46 END hot-sort-n2000 baseline p2 rc=0
+06:10:46 load 2.81 START hot-sort-n2000 ec3be56 p2
+06:10:47 END hot-sort-n2000 ec3be56 p2 rc=0
+06:10:47 load 2.66 START hot-sort-n2000 final p2
+06:10:48 END hot-sort-n2000 final p2 rc=0
+06:10:48 load 2.66 START hot-sort-n50000 baseline p2
+06:11:02 END hot-sort-n50000 baseline p2 rc=0
+06:11:02 load 2.29 START hot-sort-n50000 ec3be56 p2
+06:11:08 END hot-sort-n50000 ec3be56 p2 rc=0
+06:11:08 load 2.19 START hot-sort-n50000 final p2
+06:11:13 END hot-sort-n50000 final p2 rc=0
+06:11:13 load 2.09 START hot-main-n50000 baseline p2
+06:11:47 END hot-main-n50000 baseline p2 rc=0
+06:11:47 load 2.33 START hot-main-n50000 ec3be56 p2
+06:12:21 END hot-main-n50000 ec3be56 p2 rc=0
+06:12:21 load 3.31 START hot-main-n50000 final p2
+06:12:57 END hot-main-n50000 final p2 rc=0
+06:12:57 load 3.87 START hot-main-n2000 baseline p3
+06:13:11 END hot-main-n2000 baseline p3 rc=0
+06:13:11 load 3.58 START hot-main-n2000 ec3be56 p3
+06:13:23 END hot-main-n2000 ec3be56 p3 rc=0
+06:13:23 load 3.22 START hot-main-n2000 final p3
+06:13:35 END hot-main-n2000 final p3 rc=0
+06:13:35 load 3.35 START hot-sort-n2000 baseline p3
+06:13:37 END hot-sort-n2000 baseline p3 rc=0
+06:13:37 load 3.32 START hot-sort-n2000 ec3be56 p3
+06:13:39 END hot-sort-n2000 ec3be56 p3 rc=0
+06:13:39 load 3.32 START hot-sort-n2000 final p3
+06:13:40 END hot-sort-n2000 final p3 rc=0
+06:13:40 load 3.32 START hot-sort-n50000 baseline p3
+06:13:57 END hot-sort-n50000 baseline p3 rc=0
+06:13:57 load 3.03 START hot-sort-n50000 ec3be56 p3
+06:14:05 END hot-sort-n50000 ec3be56 p3 rc=0
+06:14:05 load 3.02 START hot-sort-n50000 final p3
+06:14:11 END hot-sort-n50000 final p3 rc=0
+06:14:11 load 3.26 START hot-main-n50000 baseline p3
+06:14:49 END hot-main-n50000 baseline p3 rc=0
+06:14:49 load 4.10 START hot-main-n50000 ec3be56 p3
+06:15:23 END hot-main-n50000 ec3be56 p3 rc=0
+06:15:23 load 4.37 START hot-main-n50000 final p3
+06:15:59 END hot-main-n50000 final p3 rc=0
+06:15:59 ALL DONE
