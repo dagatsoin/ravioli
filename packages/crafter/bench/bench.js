@@ -2,7 +2,17 @@
 //
 //   node bench/bench.js [--steps 1000] [--nodes 50000] [--json file] [--lib both|crafter|mobx]
 //        [--readers 0,1000] [--only "root field,list reverse"] [--sort-steps N]
-//        [--crafter <path to the compiled index.js>] [--no-stop] [--stop-ratio 2]
+//        [--crafter <build folder or its index.js>] [--no-stop] [--stop-ratio 2]
+//        [--warm 6] [--windows 1] [--rotate]
+//
+// Two protocols, same code:
+//   cold (default)  --warm 6 --windows 1, variants always in the same order: the historical protocol,
+//                   kept as is for continuity with the earlier results.
+//   warm            e.g. --warm 3000 --windows 7 --rotate (run with node --expose-gc): every variant gets
+//                   --warm steps of warm-up, then --windows windows of --steps steps each; the figure is the
+//                   median of the windows. --rotate turns the order of the variants from one window and
+//                   one case to the next, so no variant is always first. global.gc() runs before every
+//                   window when node has --expose-gc. Same numbers for the three variants.
 //
 // Run it through the heavy-job wrapper: ~/dev/_perf-ravioli/lourd.sh node bench/bench.js ...
 // (bench/median.sh does that for the 5-pass median.)
@@ -39,7 +49,10 @@ const ONLY = opt("--only", undefined) ? opt("--only").split(",").map((s) => s.tr
 const CRAFTER_PATH = path.resolve(opt("--crafter", path.join(__dirname, ".build", "index.js")));
 const STOP = !has("--no-stop");
 const STOP_RATIO = Number(opt("--stop-ratio", 2));
-const WARMUP = 6; // even: the first measured step is a push / unshift / move-out, never a pop of a reader's element
+const WARMUP = Number(opt("--warm", 6)); // even: the first measured step is a push / unshift / move-out, never a pop of a reader's element
+const WINDOWS = Math.max(1, Number(opt("--windows", 1)));
+const ROTATE = has("--rotate");
+const GC = typeof global.gc === "function" ? () => global.gc() : () => {};
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const fmt = (ms) => (ms === undefined || ms === null ? "-" : ms < 1 ? `${(ms * 1000).toFixed(1)} us` : `${ms.toFixed(2)} ms`);
@@ -91,7 +104,13 @@ function crafterAdapter(C, withSubscriber) {
       if (withSubscriber) c.subscribe((batch) => { sink += batch.patches.length; });
       let fresh = 1e9;
       const root = c.root;
+      const nativeReverse = typeof root.list.reverse === "function";
+      const nativeSort = typeof root.list.sort === "function";
+      const byN = (a, b) => a.n - b.n;
       return {
+        can: { sort: nativeSort },
+        reverseKind: nativeReverse ? "native reverse()" : "n/2 swap",
+        sortKind: nativeSort ? "native sort(cmp)" : "n/a",
         autorun: (fn) => c.autorun(fn),
         items: () => root.list.toArray(),
         mapItems: () => Array.from(root.byId.values()),
@@ -107,12 +126,17 @@ function crafterAdapter(C, withSubscriber) {
         }),
         renameMapItem: (k, v) => c.step((r) => { r.byId.get(k).name = v; }),
         toggleSet: (s) => c.step((r) => { if (s % 2) r.party.delete(7); else r.party.add(7); }),
-        // No sort method in the API: reverse = n/2 swaps.
+        // Rotating key: the same key is deleted then added back, the key moves every two steps.
+        toggleSetRotating: (s) => c.step((r) => { const k = (s >> 1) % 1000; if (s % 2) r.party.add(k); else r.party.delete(k); }),
+        // Native reverse when the list has one, else n/2 swaps (bench.reverseKind says which).
         reverse: () => c.step((r) => {
           const l = r.list;
+          if (nativeReverse) { l.reverse(); return; }
           const n = l.length;
           for (let i = 0; i < n >> 1; i++) l.swap(i, n - 1 - i);
         }),
+        // Ascending on even steps, descending on odd steps, on the field n.
+        sort: nativeSort ? (s) => c.step((r) => { r.list.sort(s % 2 === 0 ? byN : (a, b) => b.n - a.n); }) : undefined,
         unshiftOrShift: (s) => c.step((r) => {
           if (s % 2 === 0) r.list.unshift(c.create(Item, itemInput(fresh++)));
           else r.list.shift();
@@ -140,6 +164,9 @@ function mobxAdapter() {
       });
       let fresh = 1e9;
       return {
+        can: { sort: true },
+        reverseKind: "replace(slice().reverse())",
+        sortKind: "replace(slice().sort(cmp))",
         autorun: (fn) => autorun(fn),
         items: () => state.list.slice(),
         mapItems: () => Array.from(state.byId.values()),
@@ -155,7 +182,12 @@ function mobxAdapter() {
         }),
         renameMapItem: (k, v) => runInAction(() => { state.byId.get(k).name = v; }),
         toggleSet: (s) => runInAction(() => { if (s % 2) state.party.delete(7); else state.party.add(7); }),
+        toggleSetRotating: (s) => runInAction(() => { const k = (s >> 1) % 1000; if (s % 2) state.party.add(k); else state.party.delete(k); }),
         reverse: () => runInAction(() => { state.list.replace(state.list.slice().reverse()); }),
+        sort: (s) => runInAction(() => {
+          const cmp = s % 2 === 0 ? (a, b) => a.n - b.n : (a, b) => b.n - a.n;
+          state.list.replace(state.list.slice().sort(cmp));
+        }),
         unshiftOrShift: (s) => runInAction(() => {
           if (s % 2 === 0) state.list.unshift(itemInput(fresh++));
           else state.list.shift();
@@ -180,8 +212,10 @@ const CASES = [
   ["push / pop", STEPS, (h, s) => h.pushOrPop(s)],
   ["map value", STEPS, (h, s) => h.renameMapItem(`k${s % Math.min(50, M0)}`, `y${s}`)],
   ["set member", STEPS, (h, s) => h.toggleSet(s)],
+  ["set member (rotating)", STEPS, (h, s) => h.toggleSetRotating(s)],
   ["step without change", STEPS, (h) => h.noChange()],
   ["list reverse", SORT_STEPS, (h) => h.reverse()],
+  ["list sort", SORT_STEPS, (h, s) => h.sort(s), "sort"],
   ["insert at head", STEPS, (h, s) => h.unshiftOrShift(s)],
   ["move one element", STEPS, (h, s) => h.moveItem(s)],
 ].filter(([name]) => !ONLY || ONLY.includes(name));
@@ -208,12 +242,48 @@ function setup(adapter, readers) {
   return { h, wakes, readerCount };
 }
 
-function run(handle, op, steps, wakes) {
-  for (let s = 0; s < WARMUP; s++) op(handle, s);
-  wakes.n = 0;
+// One rig keeps its own step counter across windows (push / pop parity and so on continue).
+function warmUp(rig, op) {
+  rig.step = 0;
+  for (; rig.step < WARMUP; rig.step++) op(rig.h, rig.step);
+}
+
+function window_(rig, op, steps) {
+  GC();
+  rig.wakes.n = 0;
   const start = now();
-  for (let s = WARMUP; s < WARMUP + steps; s++) op(handle, s);
-  return { ms: (now() - start) / steps, wakes: wakes.n };
+  const end = rig.step + steps;
+  for (; rig.step < end; rig.step++) op(rig.h, rig.step);
+  return { ms: (now() - start) / steps, wakes: rig.wakes.n };
+}
+
+const medianOf = (xs) => { xs = [...xs].sort((a, b) => a - b); return xs[Math.floor(xs.length / 2)]; };
+
+// All variants of one case: windows in turn, the variants inside a window in a fixed or rotated order.
+function runCase(rigs, op, steps, caseIndex, key, out) {
+  const res = new Map(rigs.map((r) => [r, { ms: [], wakes: undefined, error: undefined }]));
+  for (let w = 0; w < WINDOWS; w++) {
+    const shift = ROTATE ? (caseIndex + w) % rigs.length : 0;
+    for (let i = 0; i < rigs.length; i++) {
+      const rig = rigs[(i + shift) % rigs.length];
+      const r = res.get(rig);
+      if (r.error) continue;
+      try {
+        if (w === 0) warmUp(rig, op);
+        const m = window_(rig, op, steps);
+        r.ms.push(m.ms);
+        if (w === 0) r.wakes = m.wakes;
+      } catch (e) {
+        r.error = String(e.message).split("\n")[0];
+      }
+    }
+  }
+  for (const rig of rigs) {
+    const r = res.get(rig);
+    out.cases[key][rig.a.name] = r.error ? null : medianOf(r.ms);
+    out.wakes[key][rig.a.name] = r.error ? `error: ${r.error}` : r.wakes;
+    if (!r.error && r.ms.length > 1) (out.windows[key] ||= {})[rig.a.name] = r.ms;
+  }
 }
 
 function main() {
@@ -230,11 +300,23 @@ function main() {
     sortSteps: SORT_STEPS,
     mobx: adapters.find((a) => a.name === "mobx")?.version,
     crafter: !!C,
+    crafterPath: C ? CRAFTER_PATH : undefined,
+    warm: WARMUP,
+    windows: WINDOWS,
+    rotate: ROTATE,
+    gc: typeof global.gc === "function",
+    reverse: undefined,
+    sort: undefined,
     cases: {},
     wakes: {},
     creation: {},
   };
+  out.windows = {};
+  const crafterAd = adapters.find((a) => a.name === "crafter");
+  if (crafterAd) { const probe = crafterAd.create(Math.min(NODES, 200)); out.reverse = probe.reverseKind; out.sort = probe.sortKind; }
   console.log(`crafter bench: ${NODES} nodes, ${STEPS} steps per case, node ${process.version}, libs: ${adapters.map((a) => a.name).join(", ")}`);
+  console.log(`  protocol: warm ${WARMUP}, ${WINDOWS} window(s), order ${ROTATE ? "rotated" : "fixed"}, gc ${out.gc ? "before each window" : "off (no --expose-gc)"}`);
+  if (crafterAd) console.log(`  crafter reverse: ${out.reverse}; sort: ${out.sort}; build: ${CRAFTER_PATH}`);
 
   let stopped;
   const save = () => { if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ ...out, stopped }, null, 2)); };
@@ -251,29 +333,23 @@ function main() {
   for (const readers of READERS) {
     const rigs = adapters.map((a) => ({ a, ...setup(a, readers) }));
     const label = rigs[0].readerCount ? `${rigs[0].readerCount} readers` : "0 readers";
-    for (const [name, steps, op] of CASES) {
+    CASES.forEach(([name, steps, op, needs], caseIndex) => {
       const key = `${name} [${label}]`;
       out.cases[key] = {};
       out.wakes[key] = {};
-      for (const rig of rigs) {
-        try {
-          const r = run(rig.h, op, steps, rig.wakes);
-          out.cases[key][rig.a.name] = r.ms;
-          out.wakes[key][rig.a.name] = r.wakes;
-        } catch (e) {
-          out.cases[key][rig.a.name] = null;
-          out.wakes[key][rig.a.name] = `error: ${String(e.message).split("\n")[0]}`;
-        }
-      }
+      // A variant that lacks the operation is marked n/a and left out of the timing.
+      const able = rigs.filter((r) => !needs || r.h.can[needs]);
+      for (const rig of rigs) if (!able.includes(rig)) { out.cases[key][rig.a.name] = null; out.wakes[key][rig.a.name] = "n/a"; }
+      runCase(able, op, steps, caseIndex, key, out);
       const c = out.cases[key];
-      console.log(`  ${key}: ${adapters.map((a) => `${a.name} ${fmt(c[a.name])}`).join("  |  ")}`);
+      console.log(`  ${key}: ${adapters.map((a) => `${a.name} ${out.wakes[key][a.name] === "n/a" ? "n/a" : fmt(c[a.name])}`).join("  |  ")}`);
       if (STOP && c.mobx && c.crafter && c.crafter > STOP_RATIO * c.mobx) {
         stopped = `${key}: crafter ${fmt(c.crafter)} is more than ${STOP_RATIO}x mobx ${fmt(c.mobx)}`;
         console.log(`STOP: ${stopped}`);
         save();
         process.exit(3);
       }
-    }
+    });
     save();
   }
   save();

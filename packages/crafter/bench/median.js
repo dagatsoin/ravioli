@@ -13,10 +13,11 @@ const median = (xs) => {
 };
 const fmt = (ms) => (ms === undefined ? "-" : ms < 1 ? `${(ms * 1000).toFixed(1)} us` : `${ms.toFixed(2)} ms`);
 const ratio = (a, b) => (a === undefined || b === undefined || b === 0 ? "-" : `${(a / b).toFixed(2)}x`);
-// Target for Ravioli: at most 1.2x the reference above 20 us, at most +2 us below; sort at most 1.5x.
+// Target for Ravioli: at most 1.2x the reference above 20 us, at most +2 us below; sort and reverse at most 1.5x.
 const verdict = (name, crafter, mobx) => {
+  if (mobx !== undefined && crafter === undefined && name.startsWith("list sort")) return "n/a";
   if (crafter === undefined || mobx === undefined) return "-";
-  const limit = name.startsWith("list reverse") ? mobx * 1.5 : mobx >= 0.02 ? mobx * 1.2 : mobx + 0.002;
+  const limit = name.startsWith("list reverse") || name.startsWith("list sort") ? mobx * 1.5 : mobx >= 0.02 ? mobx * 1.2 : mobx + 0.002;
   return crafter <= limit ? "ok" : "over";
 };
 
@@ -37,7 +38,8 @@ const lines = [];
 lines.push(`# Crafter against MobX: ${first.nodes} nodes, ${first.steps} steps per case, median of ${runs.length} passes`);
 lines.push("");
 lines.push(`node ${first.node}, mobx ${first.mobx || "?"}, crafter loaded: ${first.crafter}. Time per step.`);
-lines.push("Target (Ravioli): crafter <= 1.2x mobx above 20 us, <= mobx + 2 us below, list reverse <= 1.5x.");
+lines.push(`Protocol: warm ${first.warm ?? 6}, ${first.windows ?? 1} window(s) per pass, order ${first.rotate ? "rotated" : "fixed"}, gc ${first.gc ? "on" : "off"}. Crafter reverse: ${first.reverse ?? "n/2 swap (older run)"}; sort: ${first.sort ?? "n/a"}.`);
+lines.push("Target (Ravioli): crafter <= 1.2x mobx above 20 us, <= mobx + 2 us below, list reverse and list sort <= 1.5x.");
 if (stopped.length) lines.push(`\nSTOPPED in ${stopped.length} pass(es): ${stopped[0]}`);
 lines.push("");
 // Wake counts (autorun re-runs over the timed steps) come from the first pass; they are deterministic.
