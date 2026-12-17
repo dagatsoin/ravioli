@@ -83,6 +83,8 @@ interface ContainerOptions<M> {
   origin?: string               // id prefix, default "o"; two containers with different origins never mint the same id
                                  // (any string, escaped inside the id: section 6 "Ids")
   inverse?: boolean             // when true, every batch also carries `inverse`
+  alwaysEmit?: boolean          // when true, every step that changes something builds its batch even with no subscriber
+                                 // (readable through `lastBatch`); default false
   onError?: (e: unknown) => void // errors of queued steps and of observers; default: queued steps console.error,
                                  // observers rethrown to the caller of the step (section 5, "Autorun errors")
 }
@@ -90,6 +92,7 @@ interface ContainerOptions<M> {
 interface Container<M> {
   readonly root: Instance<M>
   readonly batchId: number                    // number of the last batch (0 before the first)
+  readonly lastBatch: Batch | undefined       // last batch built (section 3, "alwaysEmit"); always undefined without the option
   step<R>(fn: (root: Instance<M>) => R, options?: StepOptions): R    // see section 4
   // StepOptions = { key?: string | number }   the step key of the ids minted by a root step (section 6 "Ids")
   create<T extends Type>(type: T, input: InputOf<T>): Instance<T>   // detached instance, only inside a step
@@ -125,6 +128,15 @@ container's origin.
 `subscribe`: the listener is called once per sealed batch, after the commit, before observers wake. A refused
 step calls nobody. Patches may be computed lazily only when a subscriber exists, but **the number advances for
 every non-empty net change even with no subscriber**.
+
+**`alwaysEmit: true`** (choice 51): every step that changes something builds its batch even when nobody subscribes,
+and `container.lastBatch` (read-only) returns the last one: `undefined` before the first batch, replaced at every
+batch, never changed by a refused step or a step with no net change. It is the batch a subscriber of a twin container
+would receive (same `id`, `origin`, `patches`, and `inverse` when the `inverse` option is set), and `batchId` is
+unchanged by the option. With a subscriber too, the subscriber receives that very object (`batch === lastBatch`). A
+batch received by `applyBatch` is not a batch the container built: `lastBatch` is not touched by it. Without the
+option nothing is built while nobody subscribes (the lazy rule above) and `lastBatch` is always `undefined`, with or
+without a subscriber.
 
 `applyBatch(batch)` makes the container a replica of the producer: it applies the patches in one root step that
 produces no batch of its own, wakes observers as for a commit, then calls its own subscribers with the received
@@ -767,3 +779,13 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     of the technical director, to be validated by Daniel. Test: `test/named/decisions-dec17.test.ts`, "decision 4".
 50. **A computed that holds a dead node by closure throws `DEAD_INSTANCE`** instead of returning its cached value
     (section 5, "Dead nodes"). Test: `test/named/decisions-dec17.test.ts`, "decision 5".
+
+### Added with the request for Jared, 2026-12-17 (tests: `test/named/always-emit.test.ts`, `test/types/always-emit.ts`)
+
+51. **Provisional, Daniel to validate.** **Creation option `alwaysEmit: true` and read-only `container.lastBatch`**
+    (section 3). With the option, every step that changes something builds its batch even with no subscriber, and
+    `lastBatch` holds the last one (`undefined` before the first; same shape as a batch received by a subscriber,
+    `inverse` included when `inverse: true`; the subscriber, if any, receives the same object). Without the option
+    `lastBatch` exists and is always `undefined` (simplest: one type, no conditional property). Test-author readings:
+    `applyBatch` does not set `lastBatch` (the container built nothing); the option changes no number, no state, no
+    wake-up.
