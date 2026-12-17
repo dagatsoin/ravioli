@@ -105,9 +105,9 @@ export const BuildOps = {
       }
       case 'custom':
         if (!has || given === null || typeof given !== 'object' || given.$custom !== r.name) {
-          throw new CrafterError('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", etat } in the input`)
+          throw new CrafterError('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", state } in the input`)
         }
-        return this.makeCustom(owner, prop, r, given.etat)
+        return this.makeCustom(owner, prop, r, given.state)
       default:
         throw new CrafterError('SCHEMA_ERROR', `type "${r.kind}" is not supported yet`)
     }
@@ -265,7 +265,7 @@ export const BuildOps = {
       }
       case 'custom':
         if (x === null || typeof x !== 'object' || x.$custom !== r.name) throw new CrafterError('BAD_PATCH', `"${prop}" needs a $custom state`)
-        return this.makeCustom(owner, prop, r, x.etat)
+        return this.makeCustom(owner, prop, r, x.state)
       default:
         if (strict && !(isPrimRT(r) && primOk(r, x))) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
         return x

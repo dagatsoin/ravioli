@@ -66,7 +66,7 @@ export function leafWire(r: RT, v: any): any {
   const l = leafType(r)
   if (l.kind === 'reference') return v === null ? null : { $ref: v.id }
   if (l.kind === 'opaque') return v === null ? null : { $opaque: l.name }
-  if (l.kind === 'custom') return v === null ? null : { $custom: l.name, etat: v.state }
+  if (l.kind === 'custom') return v === null ? null : { $custom: l.name, state: v.state }
   return v
 }
 

@@ -87,7 +87,7 @@ export function custom<N extends string, C extends CustomObject<StateOf<C>>>(
   name: N,
   cls: new (...args: any[]) => C,
   options?: { create?: () => C },
-): Type<C, { $custom: N; etat: StateOf<C> }, { $custom: N; etat: StateOf<C> }> {
+): Type<C, { $custom: N; state: StateOf<C> }, { $custom: N; state: StateOf<C> }> {
   return rt({ kind: 'custom', name, cls, options })
 }
 

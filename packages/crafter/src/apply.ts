@@ -250,13 +250,13 @@ export const ApplyOps = {
               } else {
                 if (typeof p.value !== 'object' || p.value.$custom !== inner.name) bad('invalid custom state')
                 if (cur instanceof CRec) {
-                  this.hydrate(cur.obj, p.value.etat)
-                  if (JSON.stringify(cur.state) !== JSON.stringify(p.value.etat)) {
-                    const rec = new CRec(cur.obj, p.value.etat)
+                  this.hydrate(cur.obj, p.value.state)
+                  if (JSON.stringify(cur.state) !== JSON.stringify(p.value.state)) {
+                    const rec = new CRec(cur.obj, p.value.state)
                     this.handOver(cur, rec)
                     this.putSlot(parent, t.seg, rec)
                   }
-                } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.etat))
+                } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.state))
               }
             } else if (inner.kind === 'frozen') {
               if (!jsonOk(p.value)) bad('invalid value')

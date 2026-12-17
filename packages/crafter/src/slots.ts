@@ -115,10 +115,10 @@ export const SlotOps = {
   // ---- custom objects ------------------------------------------------------------------------------
 
   /** Builds the object of a `custom` field from a known state (`hydrate` is called without signal back). */
-  makeCustom(this: Core, owner: ModelNode, prop: string, l: RT, etat: any): CRec {
+  makeCustom(this: Core, owner: ModelNode, prop: string, l: RT, state: any): CRec {
     const obj = l.options?.create ? l.options.create() : new l.cls()
-    this.hydrate(obj, etat)
-    return this.wireCustom(owner, prop, obj, etat)
+    this.hydrate(obj, state)
+    return this.wireCustom(owner, prop, obj, state)
   },
 
   /** Attaches `obj` to the field: one object, one field; Crafter subscribes to it (the record keeps the unsubscribe). */
@@ -185,10 +185,10 @@ export const SlotOps = {
     } else this.unsubscribeRec(prev)
   },
 
-  hydrate(this: Core, obj: any, etat: any): void {
+  hydrate(this: Core, obj: any, state: any): void {
     this.hydrating++
     try {
-      obj.hydrate(etat)
+      obj.hydrate(state)
     } finally {
       this.hydrating--
     }
