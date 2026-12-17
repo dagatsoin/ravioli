@@ -21,9 +21,12 @@ export const ApplyOps = {
     if (batch.id !== this.batchId + 1) {
       throw new CrafterError('BATCH_GAP', `expected batch ${this.batchId + 1}, received ${batch.id}`)
     }
+    const expected = this.batchId
     try {
       this.rootStep(() => this.applyPatches(batch.patches), batch)
     } catch (e) {
+      // the batch is acquired (its number advanced): what comes out is the error of an observer, as it is
+      if (this.batchId !== expected) throw e
       if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
       throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
     }
