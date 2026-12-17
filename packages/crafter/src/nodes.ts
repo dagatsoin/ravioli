@@ -71,6 +71,48 @@ export class Cell {
   constructor(readonly key: string, public v: any) {}
 }
 
+const DEAD: any = { dead: true }
+
+/**
+ * Key -> cell index of a collection. A removed key stays in the Map under a marker: a key that is deleted and set again
+ * leaves a growing chain of holes in V8's Map. The Map is rebuilt when the markers outnumber the live keys by 16.
+ */
+export class Idx {
+  private m = new Map<string, any>()
+  private dead = 0
+  private live = 0
+  get(k: string): Cell | undefined {
+    const o = this.m.get(k)
+    return o === DEAD ? undefined : o
+  }
+  has(k: string): boolean {
+    const o = this.m.get(k)
+    return o !== undefined && o !== DEAD
+  }
+  set(k: string, v: Cell): this {
+    const o = this.m.get(k)
+    if (o === DEAD) this.dead--
+    if (o === undefined || o === DEAD) this.live++
+    this.m.set(k, v)
+    return this
+  }
+  delete(k: string): boolean {
+    const o = this.m.get(k)
+    if (o === undefined || o === DEAD) return false
+    this.m.set(k, DEAD)
+    this.live--
+    this.dead++
+    if (this.dead > this.live + 16) this.sweep()
+    return true
+  }
+  private sweep(): void {
+    const n = new Map<string, any>()
+    for (const [k, v] of this.m) if (v !== DEAD) n.set(k, v)
+    this.m = n
+    this.dead = 0
+  }
+}
+
 export abstract class Coll {
   $c!: Core
   $kind!: 'list' | 'map' | 'set'
@@ -80,7 +122,7 @@ export abstract class Coll {
   $head: Cell | null = null
   $tail: Cell | null = null
   $len = 0
-  $idx = new Map<string, Cell>()
+  $idx = new Idx()
   /** Cells removed during the current step (a re-added key takes its cell back). */
   $gone = new Map<string, Cell>()
   /** Cells touched during the current step. */
