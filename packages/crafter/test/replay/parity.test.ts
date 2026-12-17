@@ -357,11 +357,9 @@ describe('parity: with and without a subscriber', () => {
    * Known defect of the emission on the core at the time of writing (not a parity problem: the container with a
    * subscriber alone is wrong): some batches do not replay on the previous state, e.g. CRAFTER_PARITY_START=66
    * CRAFTER_PARITY_SEEDS=1, step 20 (items taken out into another list and put back at the end of the first, with a
-   * new item between). The test is skipped by default so that the suite stays green; run it with
-   * CRAFTER_PARITY_REPLAY=1, and make it unconditional once the emission is fixed.
+   * new item between). The test is unconditional: it is red until the emission of the core is fixed.
    */
-  const replayIt = process.env.CRAFTER_PARITY_REPLAY === '1' ? it : it.skip
-  replayIt(`every delivered batch replays on the previous state, its inverse gives it back, and the replica of a late subscriber follows`, () => {
+  it(`KNOWN CORE DEFECT (seed 66, step 20): every delivered batch replays on the previous state, its inverse gives it back, and the replica of a late subscriber follows`, () => {
     const { stats } = runAll()
     expect(stats.replay.slice(0, 3)).toEqual([])
   })

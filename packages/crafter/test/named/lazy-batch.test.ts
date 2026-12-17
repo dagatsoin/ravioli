@@ -186,13 +186,10 @@ describe('lazy batch: swap', () => {
 /**
  * Known defect of the emission on the core at the time of writing (seen by the parity test, seed 66, with a subscriber
  * alone): elements taken out of a list into another list and put back at the end, after a new element, are emitted
- * with patches that do not rebuild the final order. Skipped by default so that the suite stays green; run it with
- * CRAFTER_KNOWN_DEFECTS=1 and make it unconditional once fixed.
+ * with patches that do not rebuild the final order. Unconditional: red until the core is fixed.
  */
-const knownDefect = process.env.CRAFTER_KNOWN_DEFECTS === '1' ? it : it.skip
-
 describe('lazy batch: known defect of the emission (list elements out and back)', () => {
-  knownDefect('two items out to another list and back at the end of the first, after a new one: the batch replays', () => {
+  it('KNOWN CORE DEFECT: two items out to another list and back at the end of the first, after a new one: the batch replays', () => {
     const t = twins(Board, { ...BOARD_INPUT(), todos: [todo('a'), todo('b'), todo('c'), todo('d'), todo('e'), todo('f'), todo('g'), todo('h')] })
     subscribeLate(t)
     probe(t, (root, cc) => {
