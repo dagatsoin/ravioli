@@ -66,7 +66,7 @@ describe('R2 defect 1: observer error on a replica', () => {
     src.step((r: any) => { r.name = 'boom' })
     let thrown: any
     try { rep.applyBatch(copyOf(sentBatch(src))) } catch (e) { thrown = e }
-    expect(thrown).toBeInstanceOf(AggregateError)
+    expect(thrown.constructor.name).toBe('AggregateError')
     expect(thrown.errors.map((e: Error) => e.message)).toEqual(['one', 'two'])
     expect(rep.batchId).toBe(1)
   })
@@ -75,7 +75,8 @@ describe('R2 defect 1: observer error on a replica', () => {
 /** The last batch the producer sealed (recorded by the subscriber installed in `replicaRig`). */
 const lastBatches = new WeakMap<object, any[]>()
 function sentBatch(src: any): any {
-  return lastBatches.get(src)!.at(-1)
+  const all = lastBatches.get(src)!
+  return all[all.length - 1]
 }
 
 interface State { n: number }
@@ -143,7 +144,7 @@ describe('R2 defect 2: a custom object that signals synchronously during subscri
     })).toThrow('refused')
     expect(root.a).toBe(A)
     expect(knownN(c)).toBe(1)
-    expect(A.hydrateCalls.at(-1)).toEqual({ n: 1 })
+    expect(A.hydrateCalls[A.hydrateCalls.length - 1]).toEqual({ n: 1 })
     expect(A.n).toBe(1)
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)

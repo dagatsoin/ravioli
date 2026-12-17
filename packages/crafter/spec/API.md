@@ -752,7 +752,12 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     an object replaced inside a step that later commits happens at the commit (not before) or at the assignment, both
     are accepted by the tests (they check the count after the step); an object attached to two fields is refused with
     **`CUSTOM_ALREADY_ATTACHED`** (provisional code, chosen by the test author: Daniel asked for a code to be chosen
-    and noted); a third-party class goes through a wrapper.
+    and noted); a third-party class goes through a wrapper. Completed (Opus review R2, defect 2; tests:
+    `test/named/review-r2.test.ts`): an object that signals its state synchronously inside `subscribe` is tracked
+    like any signal. At assignment and at construction the state it signals is the known state (assignment: one
+    `replace` in the batch); at reception the same, with no outgoing patch; at a rollback that resubscribes the
+    previous object, a state signalled during that `subscribe` writes nothing (known state = the old state,
+    `hydrate(old state)` called last, no batch).
 49. **`__proto__` is a reserved prop name** (`SCHEMA_ERROR` at `model()`), next to the `$` prefix. Provisional choice
     of the technical director, to be validated by Daniel. Test: `test/named/decisions-dec17.test.ts`, "decision 4".
 50. **A computed that holds a dead node by closure throws `DEAD_INSTANCE`** instead of returning its cached value
