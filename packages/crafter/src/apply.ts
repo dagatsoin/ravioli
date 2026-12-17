@@ -238,13 +238,18 @@ export const ApplyOps = {
               const cur = parent.$v[t.seg]
               if (p.value === null) {
                 if (r.kind !== 'nullable') bad('null is not valid here')
-                if (cur !== null) this.putSlot(parent, t.seg, null)
+                if (cur !== null) {
+                  this.handOver(cur, null)
+                  this.putSlot(parent, t.seg, null)
+                }
               } else {
                 if (typeof p.value !== 'object' || p.value.$custom !== inner.name) bad('invalid custom state')
                 if (cur instanceof CRec) {
                   this.hydrate(cur.obj, p.value.etat)
                   if (JSON.stringify(cur.state) !== JSON.stringify(p.value.etat)) {
-                    this.putSlot(parent, t.seg, new CRec(cur.obj, p.value.etat))
+                    const rec = new CRec(cur.obj, p.value.etat)
+                    this.handOver(cur, rec)
+                    this.putSlot(parent, t.seg, rec)
                   }
                 } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.etat))
               }

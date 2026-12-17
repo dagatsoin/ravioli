@@ -7,6 +7,9 @@ import { Coll, isModel, isPrimRT, ModelNode, Node, primOk, RefSlot } from './nod
 import { CRec, deepFreeze, jsonOk, leafType, refNullable, RRec, sameLeaf } from './leaf'
 import type { Core } from './core'
 
+/** The custom objects attached to a field (of any container): an object is attached to one field at a time. */
+const attachedObjects = new WeakSet<object>()
+
 export const SlotOps = {
   // ---- model slots -----------------------------------------------------------------------------------
 
@@ -118,9 +121,45 @@ export const SlotOps = {
     return this.wireCustom(owner, prop, obj, etat)
   },
 
+  /** Attaches `obj` to the field: one object, one field; Crafter subscribes to it (the record keeps the unsubscribe). */
   wireCustom(this: Core, owner: ModelNode, prop: string, obj: any, state: any): CRec {
-    obj.onChange = (s: any) => this.signal(owner, prop, obj, s)
-    return new CRec(obj, state)
+    const rec = new CRec(obj, state)
+    this.subscribeRec(rec, owner, prop)
+    return rec
+  },
+
+  subscribeRec(this: Core, rec: CRec, owner: ModelNode, prop: string): void {
+    const obj = rec.obj
+    if (typeof obj.subscribe !== 'function' || typeof obj.hydrate !== 'function') {
+      throw new CrafterError('SCHEMA_ERROR', `"${prop}": a custom object needs hydrate(state) and subscribe(listener)`)
+    }
+    if (attachedObjects.has(obj)) this.fail('CUSTOM_ALREADY_ATTACHED', `"${prop}": this custom object is already attached to a field`)
+    const un = obj.subscribe((s: any) => this.signal(owner, prop, obj, s))
+    if (typeof un !== 'function') throw new CrafterError('SCHEMA_ERROR', `"${prop}": subscribe must return the unsubscribe function`)
+    attachedObjects.add(obj)
+    rec.unsub = un
+  },
+
+  /** The object leaves its field: Crafter unsubscribes (once). */
+  unsubscribeRec(this: Core, rec: CRec): void {
+    const un = rec.unsub
+    if (un === null) return
+    rec.unsub = null
+    attachedObjects.delete(rec.obj)
+    try {
+      un()
+    } catch (e) {
+      this.onError(e)
+    }
+  },
+
+  /** `next` takes the place of `prev` in a slot: the same object keeps its subscription, another one is released. */
+  handOver(this: Core, prev: any, next: any): void {
+    if (!(prev instanceof CRec) || prev.unsub === null) return
+    if (next instanceof CRec && next.obj === prev.obj) {
+      next.unsub = prev.unsub
+      prev.unsub = null
+    } else this.unsubscribeRec(prev)
   },
 
   hydrate(this: Core, obj: any, etat: any): void {
@@ -139,7 +178,9 @@ export const SlotOps = {
       const cur = n.$v[prop]
       if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
       if (JSON.stringify(cur.state) === JSON.stringify(state)) return
-      this.putSlot(n, prop, new CRec(obj, JSON.parse(JSON.stringify(state))))
+      const rec = new CRec(obj, JSON.parse(JSON.stringify(state)))
+      this.handOver(cur, rec)
+      this.putSlot(n, prop, rec)
     }
     if (this.depth > 0) write()
     else if (this.waking) this.queue.push(() => this.rootStep(write))
@@ -205,7 +246,10 @@ export const SlotOps = {
       return
     }
     if (value === null && (kind === 'nullable' || leafRT.kind === 'opaque')) {
-      if (n.$v[prop] !== null) this.putSlot(n, prop, null)
+      if (n.$v[prop] !== null) {
+        this.handOver(n.$v[prop], null)
+        this.putSlot(n, prop, null)
+      }
       return
     }
     if (leafRT.kind === 'opaque') {
@@ -218,7 +262,9 @@ export const SlotOps = {
       }
       const cur = n.$v[prop]
       if (cur instanceof CRec && cur.obj === value) return
-      this.putSlot(n, prop, this.wireCustom(n, prop, value, cur instanceof CRec ? cur.state : null))
+      const rec = this.wireCustom(n, prop, value, cur instanceof CRec ? cur.state : null)
+      this.handOver(cur, rec)
+      this.putSlot(n, prop, rec)
       return
     }
     if (leafRT.kind === 'frozen') {

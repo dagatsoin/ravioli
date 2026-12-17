@@ -359,7 +359,12 @@ export class Core {
       n.$linkStep = -1
     }
     for (const n of this.modelsTouched) {
-      for (const prop of n.$touched) n.$v[prop] = n.$old[prop]
+      for (const prop of n.$touched) {
+        const cur = n.$v[prop]
+        const old = n.$old[prop]
+        if (cur instanceof CRec) this.handOver(cur, old)
+        n.$v[prop] = old
+      }
       n.$vstep = -1
     }
     for (const c of this.collsTouched) {
@@ -384,6 +389,14 @@ export class Core {
       for (const prop of n.$touched) {
         const old = n.$old[prop]
         if (old instanceof CRec) {
+          // the previous object is subscribed again (unless it kept its subscription through a hand-over)
+          if (old.unsub === null) {
+            try {
+              this.subscribeRec(old, n, prop)
+            } catch (e) {
+              this.onError(e)
+            }
+          }
           try {
             this.hydrate(old.obj, old.state)
           } catch (e) {
@@ -393,6 +406,10 @@ export class Core {
       }
     }
     for (const n of this.born) {
+      for (const prop of n.$t.keys as string[]) {
+        const v = n.$v[prop]
+        if (v instanceof CRec) this.unsubscribeRec(v)
+      }
       n.$live = false
       if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
     }
@@ -478,7 +495,8 @@ export class Core {
       const v = n.$v[prop]
       if (v instanceof RRec) {
         if (v.target) this.unlinkRef(n, prop, v.target)
-      } else if (v instanceof ModelNode) this.kill(v)
+      } else if (v instanceof CRec) this.unsubscribeRec(v)
+      else if (v instanceof ModelNode) this.kill(v)
       else if (v instanceof Coll) {
         this.release(v)
         for (let t = v.$head; t; t = t.next) if (t.v instanceof ModelNode) this.kill(t.v)

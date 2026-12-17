@@ -30,6 +30,8 @@ export function deepFreeze<T>(v: T): T {
 
 /** Slot content of a `custom` field: the live object and the last known state (immutable record). */
 export class CRec {
+  /** The function `subscribe` returned while Crafter is subscribed to `obj` through this record, else null. */
+  unsub: (() => void) | null = null
   constructor(readonly obj: any, readonly state: any) {}
 }
 

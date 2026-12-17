@@ -83,7 +83,7 @@ export function opaque<N extends string, T>(
   return rt({ kind: 'opaque', name, create })
 }
 
-export function custom<N extends string, C extends CustomObject<any>>(
+export function custom<N extends string, C extends CustomObject<StateOf<C>>>(
   name: N,
   cls: new (...args: any[]) => C,
   options?: { create?: () => C },

@@ -50,7 +50,7 @@ export interface List<T> extends Iterable<T> {
 
 export interface CustomObject<S> {
   hydrate(state: S): void
-  onChange?: ((state: S) => void) | undefined
+  subscribe(listener: (state: S) => void): () => void
 }
 
 export type StateOf<C extends CustomObject<any>> = Parameters<C['hydrate']>[0]
