@@ -1,7 +1,7 @@
 /**
  * The batch number does not depend on the presence of a subscriber (spec/API.md sections 3 and 5): reorders with no net
  * effect advance nothing, a real reorder advances by one, in the mode with a subscriber and in the mode without one.
- * Also: a Set `delete` then `add` of the same value in one step is no change, and an instance created but never attached
+ * Also: a Set `delete` then `add` of the first value in one step moves it to the end (a real order change, one batch), and an instance created but never attached
  * behaves the same in both modes.
  */
 import { createContainer, isAlive, list, model, num, set, str } from '../../src'
@@ -81,17 +81,17 @@ describe.each(MODES)('batch number, %s', mode => {
     expect(c.batchId).toBe(1)
   })
 
-  it('a Set delete then add of the same value in one step: no change, no batch', () => {
+  it('a Set delete then add of the FIRST value in one step moves it to the end: one batch', () => {
     const { c, root, batches } = rig(mode)
     c.step(() => { root.tags.delete('x'); root.tags.add('x') })
-    expect(c.batchId).toBe(0)
-    expect(batches).toHaveLength(0)
-    expect(Array.from(root.tags)).toEqual(expect.arrayContaining(['x', 'y']))
+    expect(c.batchId).toBe(1)
+    expect(batches).toHaveLength(mode === 'subscribed' ? 1 : 0)
+    expect(Array.from(root.tags)).toEqual(['y', 'x'])
     expect(root.tags.size).toBe(2)
     c.step(() => { root.tags.add('z'); root.tags.delete('z') })
-    expect(c.batchId).toBe(0)
-    c.step(() => { root.tags.delete('x'); root.tags.add('x'); root.tags.add('w') })
     expect(c.batchId).toBe(1)
+    c.step(() => { root.tags.delete('x'); root.tags.add('x'); root.tags.add('w') })
+    expect(c.batchId).toBe(2)
   })
 
   it('a Set delete then add of the LAST value (insertion order really unchanged): no change, no batch', () => {
@@ -149,6 +149,6 @@ describe('the two modes agree', () => {
       expect(b.c.batchId).toBe(a.c.batchId)
       expect(JSON.stringify(b.c.getHydration())).toBe(JSON.stringify(a.c.getHydration()))
     }
-    expect(a.c.batchId).toBe(4)
+    expect(a.c.batchId).toBe(5)
   })
 })
