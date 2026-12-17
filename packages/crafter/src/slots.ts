@@ -154,7 +154,7 @@ export const SlotOps = {
       n.$touched = []
       this.modelsTouched.push(n)
     }
-    if (!(prop in n.$old)) {
+    if (!n.$touched.includes(prop)) {
       n.$old[prop] = n.$v[prop]
       n.$touched.push(prop)
     }
@@ -237,7 +237,9 @@ export const SlotOps = {
   /** The resolved type of a field, kept per type (a `late` type is not unwrapped at every write). */
   fieldOf(this: Core, n: ModelNode, prop: string): RT {
     const m = n.$fr
-    return m[prop] || (m[prop] = resolve(n.$t.props[prop]))
+    const r = m[prop]
+    // a resolved type is an object; what Object.prototype offers under a field's name (toString, valueOf...) is not
+    return typeof r === 'object' && r !== null ? r : (m[prop] = resolve(n.$t.props[prop]))
   },
 
   sameModelType(this: Core, r: RT, v: ModelNode): boolean {

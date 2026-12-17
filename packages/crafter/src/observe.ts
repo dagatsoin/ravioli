@@ -40,8 +40,15 @@ export class Computed implements Obs {
     if (!this.has) return true
     for (const [src, seen] of this.sources) {
       if (src instanceof Chan) {
-        if (src.stamp > this.clock) return true
-      } else if (!Object.is(src.peek(), seen)) return true
+        if (src.stamp > this.clock || !src.listed) return true
+      } else {
+        // a source that throws is stale (as in `Autorun.dirty`): the reader runs again and decides for itself
+        try {
+          if (!Object.is(src.peek(), seen)) return true
+        } catch {
+          return true
+        }
+      }
     }
     return false
   }
@@ -100,13 +107,15 @@ export class Computed implements Obs {
 
   private link(src: Chan | Computed): void {
     if (src instanceof Chan) {
-      this.c.pin(src)
+      // a key or position channel (it has an owner) is held only while somebody depends on this value: an idle value
+      // revalidates a channel that was freed meanwhile as stale (see `stale`)
+      if (src.owner === null || this.active) this.c.pin(src)
       if (this.active) this.c.addObs(src, this)
     } else if (this.active) src.addDependent(this)
   }
   private unlink(src: Chan | Computed): void {
     if (src instanceof Chan) {
-      this.c.unpin(src)
+      if (src.owner === null || this.active) this.c.unpin(src)
       if (this.active) this.c.delObs(src, this)
     } else if (this.active) src.removeDependent(this)
   }
@@ -117,8 +126,10 @@ export class Computed implements Obs {
     this.dependents.add(d)
     if (!was) {
       for (const s of this.sources.keys()) {
-        if (s instanceof Chan) this.c.addObs(s, this)
-        else s.addDependent(this)
+        if (s instanceof Chan) {
+          if (s.owner !== null) this.c.pin(s)
+          this.c.addObs(s, this)
+        } else s.addDependent(this)
       }
     }
   }
@@ -126,8 +137,10 @@ export class Computed implements Obs {
   removeDependent(d: Obs): void {
     if (this.dependents.delete(d) && this.dependents.size === 0) {
       for (const s of this.sources.keys()) {
-        if (s instanceof Chan) this.c.delObs(s, this)
-        else s.removeDependent(this)
+        if (s instanceof Chan) {
+          if (s.owner !== null) this.c.unpin(s)
+          this.c.delObs(s, this)
+        } else s.removeDependent(this)
       }
     }
   }

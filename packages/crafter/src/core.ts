@@ -128,7 +128,7 @@ export class Core {
         n instanceof ModelNode
           ? n.$linkStep === s() ? { p: n.$oldParent, k: n.$oldPkey } : { p: n.$parent, k: n.$pkey }
           : { p: n.$owner, k: n.$prop },
-      leaf: (n, prop) => (n.$vstep === s() && prop in n.$old ? n.$old[prop] : n.$v[prop]),
+      leaf: (n, prop) => (n.$vstep === s() && n.$touched.includes(prop) ? n.$old[prop] : n.$v[prop]),
       cells: c => {
         const out: Cell[] = []
         if (c.$hs !== s()) {
