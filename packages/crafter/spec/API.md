@@ -11,8 +11,9 @@ Everything is exported from `packages/crafter/src/index.ts`. All text, names and
 
 - **Container**: owns one model tree (the root instance), the step engine, the batch counter, the observers.
 - **Step**: the unit of atomic change. All writes happen inside a step. A step is accepted (commit) or
-  refused (rollback: state, identities, observers and the batch counter are as before; **the id minter never
-  goes back**: an id minted inside a refused step is never minted again).
+  refused (rollback: state, identities, observers and the batch counter are as before; **a refused step leaves no
+  trace, ids included**: ids are a pure function of origin, step key and creation rank, section 6 "Ids", so nothing
+  is minted for good by a step that did not commit).
 - **Batch**: the patches of one accepted root step, numbered. An empty net change produces no batch and
   consumes no number.
 - **Instance**: a live node (model, list, map, set). Models, and list/map items that are models, have an id.
@@ -79,6 +80,7 @@ interface ContainerOptions<M> {
   input?: InputOf<M>            // build the initial tree from an input (fresh ids)
   hydration?: Hydration         // or from a hydration snapshot (ids kept); not both
   origin?: string               // id prefix, default "o"; two containers with different origins never mint the same id
+                                 // (any string, escaped inside the id: section 6 "Ids")
   replica?: boolean             // default false. A replica is read-only: only `applyBatch` writes it (single writer)
   inverse?: boolean             // when true, every batch also carries `inverse`
   onError?: (e: unknown) => void // errors of queued steps and of observers; default: queued steps console.error,
@@ -88,7 +90,8 @@ interface ContainerOptions<M> {
 interface Container<M> {
   readonly root: Instance<M>
   readonly batchId: number                    // number of the last batch (0 before the first)
-  step<R>(fn: (root: Instance<M>) => R): R    // see section 4
+  step<R>(fn: (root: Instance<M>) => R, options?: StepOptions): R    // see section 4
+  // StepOptions = { key?: string | number }   the step key of the ids minted by a root step (section 6 "Ids")
   create<T extends Type>(type: T, input: InputOf<T>): Instance<T>   // detached instance, only inside a step
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
@@ -105,6 +108,10 @@ idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a 
 isAlive(node): boolean     // never throws
 class CrafterError extends Error { readonly code: ErrorCode }
 ```
+
+A container created from a hydration keeps the ids of the hydration and mints nothing; there is no id counter to
+restore afterwards (the old `reserveIds` step after hydration disappears with the counter). Its next default step key
+is `batchId + 1`, so a hydrated container of the same origin continues exactly as the source would have.
 
 `createContainer` without `input` and `hydration` builds the defaults; it throws `SCHEMA_ERROR` when a required
 key has no default (primitive, nested model, plain reference, custom).
@@ -145,7 +152,12 @@ after `applyBatch`.
 
 ## 4. Steps
 
-`container.step(fn)` runs `fn(root)` as a root step and returns what `fn` returns.
+`container.step(fn, options?)` runs `fn(root)` as a root step and returns what `fn` returns.
+
+- **Step key**: `options.key` (a string or a finite number) is the key of the root step, used in the ids of the
+  instances it creates (section 6 "Ids"). Without it the key is the number of the next batch, `batchId + 1`. Any other
+  type (boolean, object, `NaN`, infinity, `undefined` given explicitly is "absent") throws `INVALID_VALUE` before `fn`
+  runs, and nothing changes. The key of a nested step is ignored: nested steps share the root step's key and rank.
 
 - Writes outside a step throw `WRITE_OUTSIDE_STEP`. Reads are always allowed.
 - **Accepted**: `fn` returned and the commit checks pass. The net change (before the step against after the step)
@@ -361,7 +373,38 @@ lightweight read: a snapshot read in an observer is woken by any change under th
 the collection wrappers unwrapped. The core reads the wire form **with the schema** (so a `frozen` value that holds
 `$id`, `$ref` or `$opaque` keys is plain data). The test tool `toUserSnapshot` in `test/replay/tools/applier.ts` is
 normative only for the schemas the replay generates (no `$` key inside `frozen` values); it reads keys without a schema.
-Ids are opaque non-empty strings, unique in the whole container, never reused, never parsed by anyone.
+Ids are non-empty strings, unique among the instances alive in the container, and **deterministic** (decision (A) of
+Daniel, 2026-12-17). Consumers never parse them; the exact form below is normative only so that the same step
+recreates the same ids.
+
+### Ids
+
+- **Form**: `<origin>:<key>:<rank>`. `origin` is the container option (default `o`), `key` is the step key
+  (`String(key)`, so `1` and `'1'` give the same id), `rank` is a decimal integer from 0 without leading zeros.
+  In `origin` and in `key`, `\` is written `\\` and `:` is written `\:`, so two different triples never give the same
+  id. Example: origin `a:b`, key `k\1`, rank 2 gives `a\:b:k\\1:2`.
+- **Rank**: counter of the ids minted by one root step, restarting at 0 at each root step. A nested step shares the
+  root step's key and counter. Every id the step mints takes the next rank in creation order: each `create` (the
+  instance first, then the models nested in its input, so the ranks of one `create` are contiguous) and each cell
+  of a primitive list item the step adds. The rank is not a count of live instances: a created instance that is
+  never attached or that later dies still used its rank.
+- **Key**: `step(fn, { key })`, else `batchId + 1` at the start of the root step. An empty step consumes no batch
+  number, so two consecutive steps may share a default key; that is harmless as long as the first left no live
+  instance (a step that created something kept has a batch, so the key moved on).
+- **Construction**: the tree built by `createContainer` from an `input` (or from the defaults) is minted like a step
+  with key `0` (the root has rank 0); a default key is never 0 (batch numbers start at 1), a caller may give 0 and
+  take the consequence below. A hydration mints nothing.
+- **No trace**: a refused step leaves nothing: no counter moves, no id is retired. The next step with the same key
+  (a replay after a refusal, or a later step given the same key) mints the same ids again, without conflict. In a
+  nested step that fails the root step is doomed (section 4), so the ranks it used are gone with it.
+- **Duplicate**: `create` throws `DUPLICATE_ID` if the id it mints is the id of an instance still held by the
+  container (attached, or detached earlier in the step and not yet dead). This dooms the step like any mutator
+  error, so resending a step already accepted (same key, same creations) is refused, the state unchanged, no batch.
+- **Replica**: a replica never mints (`step` is refused, `create` needs a step). Its ids are those of the wire
+  forms and patches it receives, so they equal the source's, whatever its own origin.
+- **Origins**: two containers with different origins never share an id. Two containers with the same origin mint the
+  same ids for the same key and rank; that is wanted (replaying a proposal with the same key) and it is up to the
+  caller to give one origin to one writer.
 
 ### Paths
 
@@ -424,7 +467,8 @@ applied to the state after the step, it gives back the state before, ids and pos
 |---|---|
 | `WRITE_OUTSIDE_STEP` | a write or `create` outside a step |
 | `DEAD_INSTANCE` | any access to a dead instance |
-| `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range |
+| `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number |
+| `DUPLICATE_ID` | `create` mints an id that an instance still held by the container already has (a resent step); the step is refused |
 | `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice` of an instance the same list already holds (`set` of it is a move) |
 | `CYCLE` | moving a node into its own subtree |
 | `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
@@ -568,8 +612,7 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     at must be annotated with it (a bare `Type<V, S, I>` annotation makes `reference` a compile error). Reason: review
     point on `reference` to a recursive model; the alternative (accept any `Type`) would drop the negative test on
     non-identified types.
-27. **Ids are never reused, even after a rollback**: the minter is not part of the carnet. Reason: plan line "never reused";
-    the first draft said "counters are as before", which could be read as rewinding the minter.
+27. **(Withdrawn by choice 42.)** Was: ids are never reused, even after a rollback.
 28. **`add` carrying the id of a dead instance** is accepted by a replica (plan, open point 3); within one batch an id that
     is removed and added again is not (choice 23).
 29. **The replay checks every operation against its expected effect** (postconditions evaluated inside the step) and
@@ -636,3 +679,27 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     `AggregateError`. Test-author readings, to validate: this is the container's `onError` (not a per-autorun option);
     errors of queued steps keep going to `onError`/`console.error`; the rule on `applyBatch` of a replica, on the
     first run of an autorun created outside a step, and on an autorun created in a step are not specified nor tested.
+
+### Added with decision (A) of Daniel, 2026-12-17: deterministic ids (tests: `test/named/deterministic-ids.test.ts`, `test/types/step-key.ts`)
+
+42. **Id = origin + step key + creation rank in the root step; no counter, no "never reused"** (withdraws choice 27).
+    A refused step leaves no trace; a replay or a later step of the same key mints the same ids. Section 6 "Ids".
+43. **Exact form `<origin>:<key>:<rank>`, `\` and `:` escaped by a backslash** in origin and key (rank is digits only).
+    Reason: a separator inside a client key (`c1:7`) must not make two triples collide; the backslash escape is
+    injective and keeps the id a plain string for JSON Pointer (`/` is escaped as `~1` there anyway). The form is
+    normative so that two writers replaying one proposal agree; consumers still never parse it.
+44. **`key` is `string | number`** (finite), `String(key)` goes in the id, so `1` and `'1'` collide: pick one type.
+    Anything else is `INVALID_VALUE` before `fn` runs. The default is `batchId + 1`; construction uses key `0`.
+    A key on a nested step is ignored (nested steps share the root's key and rank), not an error.
+45. **Duplicate id: `DUPLICATE_ID`, raised by `create`** (not at commit), against any instance still held by the
+    container, including one removed earlier in the same step but not yet dead. It dooms the step like any mutator
+    error. Reason: the earliest moment the clash is known, and it refuses a resent accepted step without a batch.
+46. **Nested steps and refusals**: one rank counter for the root step. A failing nested step dooms the root step
+    (section 4), so nothing it minted survives; the rule "a refused nested step consumes no rank" cannot be observed
+    and is not specified. Ranks of an outer function that catches the failure are unobservable too (root refused).
+47. **Tests that assumed the counter without rollback are rewritten**: `steps.test.ts` ("ids are never reused":
+    two tests turn into "the same ids again after a refusal"), and the replay checker `test/replay/tools/exec.ts`
+    (it failed on an id minted twice across refused steps; now only a repeat inside one root step is a fault, the
+    live-id scan already catches a clash with a live node). The `reserveIds` after hydration goes with the counter.
+    Test-author readings to validate: construction key `0`; hydrated container of the same origin continues at
+    `batchId + 1`; empty steps share a default key; one origin per writer (two writers of one origin and key collide).

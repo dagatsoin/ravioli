@@ -20,7 +20,9 @@
  *  - opaque fields are out of the fingerprint (identity tags are only used for the "unchanged" test);
  *  - a replica fed with the batches stays equal, and keeps the identity of every instance that survives a batch
  *    (id to instance table compared before and after); a local step on a replica is refused;
- *  - ids are unique, never minted twice (also across refused steps); references resolve; dead instances throw.
+ *  - ids are unique within a root step (deterministic ids, spec section 6 "Ids": a refused step leaves no trace and a later
+ *    step may mint the same ids again; a clash with a live id is caught by the duplicate-id scan); references
+ *    resolve; dead instances throw.
  */
 import { applyPatches, fingerprint, fullPrint, toUserSnapshot } from './applier'
 import { Case, Op } from './ops'
@@ -419,7 +421,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
   const make = (col: Collected, name: string, rng: Rng, minimal = false): any => {
     const x = primary.create(types[name], genInput(schema, name, rng, 1, refIdFor(col, rng.int(1000)), minimal))
     const id = api.idOf(x)
-    if (minted.has(id)) failures.push(`id ${id} was minted twice (ids are never reused, even after a rollback)`)
+    if (minted.has(id)) failures.push(`id ${id} was minted twice in one root step (the creation rank must be unique)`)
     minted.add(id)
     return x
   }
@@ -649,7 +651,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
         const snap = api.getSnapshot(m.inst)
         const copy = primary.create(types[m.spec.name], snapshotToInput(schema, m.spec.name, snap))
         const id = api.idOf(copy)
-        if (minted.has(id)) failures.push(`id ${id} was minted twice (ids are never reused, even after a rollback)`)
+        if (minted.has(id)) failures.push(`id ${id} was minted twice in one root step (the creation rank must be unique)`)
         minted.add(id)
         const v = m.via
         if (v.kind === 'list') {
@@ -976,6 +978,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
     const twinLastBefore = twins.map(t => t.last)
     const aliveBefore = autoruns.length
     batches.length = 0
+    minted.clear() // decision (A): ids are minted again after a refusal; only a repeat inside one root step is a fault
     expectRefuse = false
     let error: any = null
     let predicted: string[] | null = null // the commit refusals that the final state of the step function calls for

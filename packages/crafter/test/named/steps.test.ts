@@ -418,8 +418,10 @@ describe('replica: applyBatch', () => {
   })
 })
 
-describe('ids are never reused', () => {
-  it('an id minted inside a refused step is never minted again', () => {
+// Decision (A), spec section 6 "Ids": ids are a function of origin, step key and creation rank. They used to be
+// "never reused, even after a rollback"; now a refused step leaves no trace and the same step mints the same ids.
+describe('ids are deterministic (formerly: never reused)', () => {
+  it('an id minted inside a refused step is minted again by the next step of the same key, with no conflict', () => {
     const { c, root } = boardRig()
     const minted: string[] = []
     expect(() => c.step(() => {
@@ -438,11 +440,11 @@ describe('ids are never reused', () => {
       }
     })
     expect(new Set(minted).size).toBe(2)
-    for (const id of minted) expect(later).not.toContain(id)
+    expect(later.slice(0, 2)).toEqual(minted) // the refused step left no trace: same key, same ranks
     expect(new Set(later).size).toBe(4)
   })
 
-  it('an id minted for an instance that dies at commit (created, never attached) is not minted again either', () => {
+  it('an instance that dies at commit (created, never attached) leaves its id free for the next step', () => {
     const { c } = boardRig()
     let ghost = ''
     c.step(() => { ghost = idOf(c.create(Todo, todo('ghost'))) })
@@ -452,7 +454,8 @@ describe('ids are never reused', () => {
       next = idOf(t)
       r.todos.push(t)
     })
-    expect(next).not.toBe(ghost)
+    // the first step had no net change: no batch number consumed, same default key, same rank, no live holder
+    expect(next).toBe(ghost)
   })
 })
 
