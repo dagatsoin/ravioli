@@ -43,6 +43,8 @@ export interface List<T> extends Iterable<T> {
   set(index: number, item: T): void
   move(from: number, to: number): void
   swap(i: number, j: number): void
+  reverse(): void
+  sort(compare: (a: T, b: T) => number): void
   clear(): void
 }
 

@@ -295,6 +295,23 @@ export class ListNode extends Coll {
       c.relink(this, b, aPrev)
     }
   }
+  reverse(): void {
+    const c = this.wr()
+    const a: Cell[] = new Array(this.$len)
+    let i = this.$len
+    for (let t = this.$head; t; t = t.next) a[--i] = t
+    c.reorder(this, a)
+  }
+  sort(compare: (a: any, b: any) => number): void {
+    const c = this.wr()
+    if (typeof compare !== 'function') c.fail('INVALID_VALUE', 'sort needs a comparator')
+    const a: Cell[] = new Array(this.$len)
+    let i = 0
+    for (let t = this.$head; t; t = t.next) a[i++] = t
+    // sorting a copy first: an error of the comparator leaves the list as it was
+    a.sort((x, y) => compare(x.v, y.v))
+    c.reorder(this, a)
+  }
   clear(): void {
     const c = this.wr()
     while (this.$tail) c.removeCell(this, this.$tail)

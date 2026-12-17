@@ -260,6 +260,38 @@ export const CollOps = {
     } else c.$punt = true
   },
 
+  /**
+   * Puts the cells of a list in a new order, in one pass: `cells` is a permutation of the live cells. Each cell is
+   * noted once (old state at the first write), the labels are redone (i * GAP), the position index is replaced, the
+   * order channel is bumped once. Nothing is touched when the order is already the one asked for.
+   */
+  reorder(this: Core, c: Coll, cells: Cell[]): void {
+    const n = cells.length
+    let same = true
+    let t = c.$head
+    for (let i = 0; i < n; i++, t = t!.next) {
+      if (t !== cells[i]) {
+        same = false
+        break
+      }
+    }
+    if (same) return
+    this.touchHead(c)
+    for (let i = 0; i < n; i++) this.touchCell(c, cells[i])
+    for (let i = 0; i < n; i++) {
+      const x = cells[i]
+      x.prev = i > 0 ? cells[i - 1] : null
+      x.next = i < n - 1 ? cells[i + 1] : null
+      x.ord = i * GAP
+    }
+    c.$head = cells[0]
+    c.$tail = cells[n - 1]
+    c.$pos = cells
+    this.bumpColl(c, {})
+    if (c.$hasP) this.notePos(c, 0, n - 1, null)
+    else c.$punt = true
+  },
+
   /** Stamps the named channels and the channel of the key of a collection after a write. */
   bumpColl(this: Core, c: Coll, o: { key?: string; len?: boolean; vals?: boolean }): void {
     this.bump(c, 'order')
