@@ -386,7 +386,10 @@ export class Core {
       }
     }
     // a refused step gives the previous custom objects back and hydrates them with the state they had before
+    // (a node born in the step dies with it: its objects are not subscribed again)
+    const bornSet = this.born.length > 0 ? new Set<ModelNode>(this.born) : null
     for (const n of this.modelsTouched) {
+      if (bornSet !== null && bornSet.has(n)) continue
       for (const prop of n.$touched) {
         const old = n.$old[prop]
         if (old instanceof CRec) {
