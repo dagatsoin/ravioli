@@ -101,30 +101,26 @@ export const EmitOps = {
     return false
   },
 
-  /**
-   * Leaves only (no link, no collection touched): a model is in the tree before iff after, so only `replace` patches,
-   * in the order of the touched models; no closure, no Map, no sort.
-   */
-  emitLeaves(this: Core, D: View, A: View): Patch[] {
-    const out: Patch[] = []
-    for (const n of this.modelsTouched) {
-      if (!this.pub(A, n)) continue
-      let base: string | null = null
-      for (const prop of n.$touched) {
-        const r = this.fieldOf(n, prop)
-        if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
-        const ov = D.leaf(n, prop)
-        const nv = A.leaf(n, prop)
-        if (sameLeaf(n.$t.props[prop], ov, nv)) continue
-        if (base === null) base = this.path(A, n)
-        out.push({ op: 'replace', path: base + '/' + esc(prop), value: leafWire(n.$t.props[prop], nv) })
-      }
-    }
-    return out
-  },
-
   emit(this: Core, D: View, A: View): Patch[] {
-    if (this.linkTouched.length === 0 && this.collsTouched.length === 0) return this.emitLeaves(D, A)
+    // leaves only (no link, no collection touched): a model is in the tree before iff after, so only `replace` patches,
+    // in the order of the touched models; no closure, no Map, no sort
+    if (this.linkTouched.length === 0 && this.collsTouched.length === 0) {
+      const out: Patch[] = []
+      for (const n of this.modelsTouched) {
+        if (!this.pub(A, n)) continue
+        let base: string | null = null
+        for (const prop of n.$touched) {
+          const r = this.fieldOf(n, prop)
+          if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
+          const ov = D.leaf(n, prop)
+          const nv = A.leaf(n, prop)
+          if (sameLeaf(n.$t.props[prop], ov, nv)) continue
+          if (base === null) base = this.path(A, n)
+          out.push({ op: 'replace', path: base + '/' + esc(prop), value: leafWire(n.$t.props[prop], nv) })
+        }
+      }
+      return out
+    }
     interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
     const detach: Item[] = []
     const attach: Item[] = []
