@@ -450,7 +450,7 @@ describe('the same net effect by different suites of calls gives the same batch'
     ['reverse() three times', root => { reversed(root); reversed(root); reversed(root) }],
     ['sort with a rank comparator', root => applyPerm(root.items, 'list', reversedPerm(N))],
     ['clear() then push the same instances reversed', root => { const xs: any[] = root.items.toArray(); root.items.clear(); root.items.push(...xs.reverse()) }],
-    ['splice of the whole list with the same instances reversed', root => { const xs: any[] = root.items.toArray(); root.items.splice(0, N, ...xs.reverse()) }],
+    ['splice out the whole list, then push the same instances reversed', root => { const xs: any[] = root.items.splice(0, N); root.items.push(...xs.reverse()) }],
     ['swaps of the ends', root => { for (let i = 0; i < N / 2; i++) root.items.swap(i, N - 1 - i) }],
     ['move of the last element to each position in turn', root => { for (let i = 0; i < N - 1; i++) root.items.move(N - 1, i) }],
     ['a sort that scrambles, then a sort that restores the target', root => {
@@ -472,7 +472,7 @@ describe('the same net effect by different suites of calls gives the same batch'
       const rig = bagRig({ items: N })
       const before = keysOf(rig.c, 'items')
       const { batch } = play(rig, root => step(root), true)
-      const rank = (p: any): any => ({ ...p, order: p.order.map((k: string) => before.indexOf(k)) })
+      const rank = (p: any): any => (Array.isArray(p.order) ? { ...p, order: p.order.map((k: string) => before.indexOf(k)) } : p)
       return JSON.stringify({ id: batch.id, patches: batch.patches.map(rank), inverse: batch.inverse.map(rank) })
     })
     shapes.forEach(s => expect(s).toBe(shapes[0]))
