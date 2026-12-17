@@ -71,6 +71,10 @@ export class Core {
   replica: boolean
   inverse: boolean
   onError: (e: unknown) => void
+  /** The caller gave an `onError`; without one, the errors of the observers of a step are rethrown to its caller. */
+  hasOnError: boolean
+  /** Errors of the observers of the wake phase in progress (only without `onError`). */
+  wakeErrors: unknown[] | null = null
   idCounter = 0
   batchId = 0
   /** The step in progress has a net change but nobody listens: the number advances, no batch is built. */
@@ -109,6 +113,7 @@ export class Core {
     this.origin = options.origin ?? 'o'
     this.replica = options.replica ?? false
     this.inverse = options.inverse ?? false
+    this.hasOnError = options.onError !== undefined
     this.onError = options.onError ?? ((e: unknown) => (globalThis as any).console.error(e))
     this.afterView = {
       link: n => (n instanceof ModelNode ? { p: n.$parent, k: n.$pkey } : { p: n.$owner, k: n.$prop }),
@@ -549,6 +554,9 @@ export class Core {
       }
       return
     }
+    // without an `onError`, the errors of this wake phase are kept and rethrown once everything has run
+    const collect = !outer && !this.hasOnError && !this.draining && this.wakeErrors === null
+    if (collect) this.wakeErrors = []
     this.waking = true
     try {
       if (batch) for (const s of this.subscribers.slice()) this.guard(() => s(batch))
@@ -572,9 +580,17 @@ export class Core {
     } finally {
       this.waking = outer
     }
+    const errors = collect ? this.wakeErrors : null
+    if (collect) this.wakeErrors = null
     if (!outer) {
       this.drain()
       this.sweep()
+    }
+    if (errors !== null && errors.length > 0) {
+      const Agg = (globalThis as any).AggregateError
+      if (errors.length === 1) throw errors[0]
+      if (Agg) throw new Agg(errors, 'several observers failed')
+      throw Object.assign(new Error('several observers failed'), { errors })
     }
   }
 
@@ -582,7 +598,8 @@ export class Core {
     try {
       fn()
     } catch (e) {
-      this.onError(e)
+      if (this.wakeErrors !== null) this.wakeErrors.push(e)
+      else this.onError(e)
     }
   }
 

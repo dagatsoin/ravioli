@@ -78,7 +78,7 @@ export function frozen<T extends Json>(
 
 export function opaque<N extends string, T>(
   name: N,
-  create: () => T,
+  create?: () => T,
 ): Type<T, null extends T ? { $opaque: N } | null : { $opaque: N }, never, true> {
   return rt({ kind: 'opaque', name, create })
 }

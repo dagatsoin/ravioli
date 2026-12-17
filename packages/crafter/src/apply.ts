@@ -231,8 +231,10 @@ export const ApplyOps = {
               }
             } else if (inner.kind === 'opaque') {
               // a marker makes the replica build its own value
-              const next = p.value === null ? null : inner.create()
               if (p.value !== null && !(typeof p.value === 'object' && p.value.$opaque === inner.name)) bad('invalid opaque marker')
+              // the declared factory, else null for a nullable field, else the field keeps its local value
+              if (p.value !== null && !inner.create && r.kind !== 'nullable') break
+              const next = p.value === null || !inner.create ? null : inner.create()
               if (!Object.is(parent.$v[t.seg], next) || next !== null) this.putSlot(parent, t.seg, next)
             } else if (inner.kind === 'custom') {
               const cur = parent.$v[t.seg]

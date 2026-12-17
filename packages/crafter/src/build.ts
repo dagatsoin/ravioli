@@ -81,7 +81,7 @@ export const BuildOps = {
         return deepFreeze(v)
       }
       case 'opaque':
-        return r.create()
+        return r.create ? r.create() : null
       case 'reference': {
         if (!has || given === null) {
           if (refNullable(r)) return null
@@ -244,7 +244,7 @@ export const BuildOps = {
         if (!jsonOk(x)) throw new CrafterError('BAD_PATCH', `"${prop}" only holds pure JSON`)
         return deepFreeze(x)
       case 'opaque':
-        return x === null || x === undefined ? null : r.create()
+        return x === null || x === undefined || !r.create ? null : r.create()
       case 'reference': {
         if (x === null) {
           if (refNullable(r)) return null
