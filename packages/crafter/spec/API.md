@@ -595,7 +595,7 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 
 ## 10. Choices made by the test author (for Daniel to validate)
 
-A choice that opens with **Validated by Daniel (2026-12-17).** was approved by Daniel on the night of 2026-12-17 (fourth set of decisions of the plan); its content is unchanged. Validated: 1, 7, 8, 9, 12, 13, 16, 17, 18, 23, 24, 26, 29, 31, 35, 36, 37, 38. The others are still to be validated; in particular the `replica: true` option (choice 20) and the refusal to attach one `custom` object to two fields (choice 48) are still under discussion.
+A choice that opens with **Validated by Daniel (2026-12-17).** was approved by Daniel on the night of 2026-12-17 (fourth set of decisions of the plan); its content is unchanged. Validated: 1, 7, 8, 9, 12, 13, 16, 17, 18, 23, 24, 26, 29, 31, 35, 36, 37, 38; choice 51 (`lastBatch`) validated later the same day. The others are still to be validated; in particular the `replica: true` option (choice 20) and the refusal to attach one `custom` object to two fields (choice 48) are still under discussion.
 
 1. **Validated by Daniel (2026-12-17).** **Primitive names**: `str`, `num`, `bool` (not `string`, `number`, `boolean`, which shadow type keywords in imports).
 2. **Identified type** = `model`. Its instances (and only them) have ids. `reference` accepts only a `model`.
@@ -786,10 +786,11 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 
 ### Added with the request for Jared, 2026-12-17 (tests: `test/named/always-emit.test.ts`, `test/types/always-emit.ts`)
 
-51. **Provisional, Daniel to validate.** **Creation option `alwaysEmit: true` and read-only `container.lastBatch`**
+51. **Validated by Daniel (2026-12-17)**, both readings: `lastBatch` always exists and is `undefined` without the
+    option; a batch received through `applyBatch` never enters `lastBatch`. **Creation option `alwaysEmit: true` and read-only `container.lastBatch`**
     (section 3). With the option, every step that changes something builds its batch even with no subscriber, and
     `lastBatch` holds the last one (`undefined` before the first; same shape as a batch received by a subscriber,
     `inverse` included when `inverse: true`; the subscriber, if any, receives the same object). Without the option
-    `lastBatch` exists and is always `undefined` (simplest: one type, no conditional property). Test-author readings:
-    `applyBatch` does not set `lastBatch` (the container built nothing); the option changes no number, no state, no
+    `lastBatch` exists and is always `undefined` (simplest: one type, no conditional property). `applyBatch` does not
+    set `lastBatch` (the container built nothing). Test-author reading: the option changes no number, no state, no
     wake-up.
