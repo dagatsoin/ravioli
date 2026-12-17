@@ -12,7 +12,6 @@ export interface ContainerOptions<M extends AnyType> {
   input?: InputOf<M>
   hydration?: Hydration
   origin?: string
-  replica?: boolean
   inverse?: boolean
   onError?: (e: unknown) => void
 }

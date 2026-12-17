@@ -62,7 +62,6 @@ export interface View {
 
 export interface CoreOptions {
   origin?: string
-  replica?: boolean
   inverse?: boolean
   onError?: (e: unknown) => void
 }
@@ -72,7 +71,6 @@ export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, 
 export class Core {
   root!: ModelNode
   origin: string
-  replica: boolean
   inverse: boolean
   onError: (e: unknown) => void
   /** The caller gave an `onError`; without one, the errors of the observers of a step are rethrown to its caller. */
@@ -118,7 +116,6 @@ export class Core {
 
   constructor(options: CoreOptions) {
     this.origin = options.origin ?? 'o'
-    this.replica = options.replica ?? false
     this.inverse = options.inverse ?? false
     this.hasOnError = options.onError !== undefined
     this.onError = options.onError ?? ((e: unknown) => (globalThis as any).console.error(e))
@@ -295,7 +292,6 @@ export class Core {
   // ---- steps -----------------------------------------------------------------------------------------
 
   step(fn: (root: any) => any, options?: { key?: string | number }): any {
-    if (this.replica) throw new CrafterError('REPLICA_READ_ONLY', 'a replica is read-only')
     // the key of a nested step is ignored; the key of a root step is checked before `fn` runs
     const key = options?.key
     if (key !== undefined && this.depth === 0 && !(typeof key === 'string' || (typeof key === 'number' && Number.isFinite(key)))) {
