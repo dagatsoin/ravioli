@@ -631,12 +631,13 @@ describe('where they exist and where they do not', () => {
     expect(rig.batches).toHaveLength(0)
   })
 
-  it('on a replica they are refused: REPLICA_READ_ONLY', () => {
+  it('on a replica they run like anywhere (no read-only replica), and the next server batch is then a BATCH_GAP', () => {
     const rig = bagRig()
     const replica = replicaOf(Bag, rig.c)
-    expectCode(() => replica.step(() => { replica.root.items.reverse() }), 'REPLICA_READ_ONLY')
-    expectCode(() => replica.step(() => { replica.root.items.sort(byN) }), 'REPLICA_READ_ONLY')
-    expect(replica.getSnapshot()).toEqual(rig.c.getSnapshot())
+    replica.step(() => { replica.root.items.reverse() })
+    expect(replica.batchId).toBe(1)
+    rig.c.step(() => { rig.root.items.reverse() })
+    expectCode(() => feed(replica, rig.batches[0]), 'BATCH_GAP')
   })
 
   it('on a dead list (its owner left the tree): DEAD_INSTANCE', () => {

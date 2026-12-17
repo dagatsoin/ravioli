@@ -260,7 +260,7 @@ function runSeed(seed: number, stats: Stats, reorder = false): string | null {
         sub.broken = `${e && e.code}: ${e && e.message}`
       }
     })
-    sub.replica = createContainer(Hub, { hydration: JSON.parse(JSON.stringify(C.c.getHydration())), origin: 'r', replica: true })
+    sub.replica = createContainer(Hub, { hydration: JSON.parse(JSON.stringify(C.c.getHydration())), origin: 'r' })
     stats.subscriptions++
   }
 

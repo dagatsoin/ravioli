@@ -82,7 +82,6 @@ interface ContainerOptions<M> {
   hydration?: Hydration         // or from a hydration snapshot (ids kept); not both
   origin?: string               // id prefix, default "o"; two containers with different origins never mint the same id
                                  // (any string, escaped inside the id: section 6 "Ids")
-  replica?: boolean             // default false. A replica is read-only: only `applyBatch` writes it (single writer)
   inverse?: boolean             // when true, every batch also carries `inverse`
   onError?: (e: unknown) => void // errors of queued steps and of observers; default: queued steps console.error,
                                  // observers rethrown to the caller of the step (section 5, "Autorun errors")
@@ -146,10 +145,13 @@ that the emission rule needs: a `move` whose `from` is `/$limbo/<n>` may take as
 added by the same batch (an existing node moved under a newborn one), and what concerns the node so placed, or
 what is born under it, is as legitimate as anywhere else.
 
-A **replica** is a container created with `replica: true` (usually from a hydration). A local `step` on it throws
-`REPLICA_READ_ONLY` and changes nothing (no batch number, no state); `applyBatch` is the only writer. Writes outside a
-step still throw `WRITE_OUTSIDE_STEP`. Autoruns and computed values work on a replica as on any container, and wake
-after `applyBatch`.
+A **replica** is a plain container, usually created from a hydration. There is no read-only mode (decision of Daniel,
+fifth set, 2026-12-17: the `replica: true` option and the `REPLICA_READ_ONLY` error are removed): any container may run
+a local `step`, which produces a batch and advances `batchId` like anywhere. The single writer is Ravioli's layer, not
+the core's. The safety net is `BATCH_GAP`: a container that stepped locally expects a number the server does not send,
+so `applyBatch` of the server's next batch throws `BATCH_GAP` and changes nothing (state, `batchId`, snapshot,
+subscribers). Writes outside a step still throw `WRITE_OUTSIDE_STEP`. Autoruns and computed values work on a replica
+as on any container, and wake after `applyBatch`.
 
 ## 4. Steps
 
@@ -307,7 +309,9 @@ known state stays the previous one, and the divergence is the type's contract). 
 **and** calls `hydrate(previous known state)` on it.
 
 **One object, one field (provisional).** Attaching an object that is already attached to a field (the same one or
-another, of this container or another) is refused with `CUSTOM_ALREADY_ATTACHED`, at the attachment (the assignment
+another, of this container or another) is refused with `CUSTOM_ALREADY_ATTACHED` (forbidden, confirmed by Daniel,
+fifth set: the `{$custom, etat}` wire form has no identity, a replica would create two objects; **the error message
+tells to share the object through a `reference` to a `model` that holds the `custom` field**), at the attachment (the assignment
 throws, the step is doomed and rolls back). Re-assigning the object a field already holds is not an attachment (no
 error, no change). Reason: an ambiguous signal path. A third-party class that cannot get `subscribe`/`hydrate` (a
 `Decimal`) goes through a wrapper class that exposes them.
@@ -506,7 +510,6 @@ applied to the state after the step, it gives back the state before, ids and pos
 | `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned |
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
 | `BAD_PATCH` | `applyBatch` with a patch that does not apply, or a batch that ends with a dangling reference |
-| `REPLICA_READ_ONLY` | a local `step` on a container created with `replica: true` |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
 | `SCHEMA_ERROR` | invalid declaration (reserved prop name, bad item type, unusable custom class, missing default) |
 
@@ -593,8 +596,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 6. **`step(fn)` rethrows**; refusal is an exception, not a result object. A mutator error dooms the root step.
 7. **Validated by Daniel (2026-12-17).** **Batch**: `{ id, origin, patches, inverse? }`; `inverse` present only when the container was created with
    `inverse: true`. The batch number advances even when nobody subscribes.
-8. **Validated by Daniel (2026-12-17).** **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin, replica: true })` then
-   `applyBatch` (the read-only flag is choice 20).
+8. **Validated by Daniel (2026-12-17).** **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin })` then
+   `applyBatch` (no read-only flag: choice 20 is superseded).
 9. **Validated by Daniel (2026-12-17).** **Model field `remove`**: removing a node held by a model field sets the field to `null` in the applier; a node field
    is refilled by `add` or `move`. `replace` is for leaves only.
 10. **`opaque(name, create)`** required the factory. **Removed by decision of Daniel (2026-12-17), see choice 39**: the
@@ -615,7 +618,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 19. **`set(i, x)` from the same list is a move** (review point 1, plan Q3 validated). Final index: `i` if `x` was after
     `i`, `i - 1` if before; the occupant dies; `set(i, at(i))` is no change. Reason: the plan says `list[0] = list[2]` is
     a move; the first draft contradicted it.
-20. **A replica is read-only** through an explicit option `replica: true` (error `REPLICA_READ_ONLY`), not guessed from
+20. **SUPERSEDED by Daniel's decision (fifth set, 2026-12-17): no read-only replica, no `replica` option, no
+    `REPLICA_READ_ONLY`; any container may step locally and `BATCH_GAP` is the safety net (section 3; tests:
+    `steps.test.ts` "no read-only replica", "BATCH_GAP").** Former text: **A replica is read-only** through an explicit option `replica: true` (error `REPLICA_READ_ONLY`), not guessed from
     `hydration`: a server restarted from a snapshot must stay writable. Reason: single writer (plan); the
     previous `batchId === 1` assertion on a local step of a replica contradicted "batch number = clock of the server".
 21. **A `custom` signal wakes the readers of the field** and what a reader sees is the known state (deep JSON

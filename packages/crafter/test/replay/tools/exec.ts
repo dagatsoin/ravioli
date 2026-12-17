@@ -308,7 +308,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
   const { types, root: rootType } = buildSchema(schema, api)
   const input = genInput(schema, schema.models[0].name, new Rng(c.init), 0, () => undefined)
   const primary = api.createContainer(rootType, { input, origin: 'p', inverse: true })
-  const replica = api.createContainer(rootType, { hydration: clone(primary.getHydration()), origin: 'r', replica: true })
+  const replica = api.createContainer(rootType, { hydration: clone(primary.getHydration()), origin: 'r' })
 
   const batches: any[] = []
   primary.subscribe((b: any) => batches.push(b))
@@ -320,14 +320,9 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
   const minted = new Set<string>()
   let expectRefuse = false
 
-  // a replica is read-only: a local step is refused and changes nothing
-  try {
-    replica.step(() => undefined)
-    return 'a local step on a replica was accepted'
-  } catch (e: any) {
-    if (!(e instanceof api.CrafterError) || e.code !== 'REPLICA_READ_ONLY') return `a local step on a replica threw ${e && e.code}, expected REPLICA_READ_ONLY`
-  }
-  if (replica.batchId !== primary.batchId) return 'a refused local step on a replica moved its batch number'
+  // any container may run a local step (decision of Daniel, fifth set): an empty one changes nothing
+  replica.step(() => undefined)
+  if (replica.batchId !== primary.batchId) return 'an empty local step on a replica moved its batch number'
 
   const planOf = (host: any, rec: AutorunRecord): string =>
     `${readPlan(schema, api, host.root, rec.ints)}|${rec.comp ? readPlan(schema, api, host.root, rec.cints) : ''}`

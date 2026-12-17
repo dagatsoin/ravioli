@@ -74,9 +74,9 @@ export const wireOf = (c: any): any => JSON.parse(JSON.stringify(c.getHydration(
 
 export const copyOf = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
-/** A read-only replica of a container, built from its hydration (the single-writer setup of the plan). */
+/** A replica of a container, built from its hydration (a plain container: the single writer is Ravioli's layer, not the core's). */
 export function replicaOf(schema: any, source: any, origin = 'r'): any {
-  return createContainer(schema, { hydration: copyOf(source.getHydration()), origin, replica: true })
+  return createContainer(schema, { hydration: copyOf(source.getHydration()), origin })
 }
 
 /** Feeds a replica with a batch (copied, as if it had crossed a wire). */

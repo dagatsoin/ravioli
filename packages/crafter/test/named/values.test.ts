@@ -349,7 +349,7 @@ describe('custom: the signal is a write that wakes the readers of the field', ()
 
   it('a replica wakes its readers after the batch that carries the signal', () => {
     const { c, root, batches } = rig()
-    const replica: any = createContainer(Doc, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r', replica: true })
+    const replica: any = createContainer(Doc, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
     let runs = 0
     replica.autorun(() => { runs++; void replica.root.counter })
     c.step(() => { root.counter.set(12) })

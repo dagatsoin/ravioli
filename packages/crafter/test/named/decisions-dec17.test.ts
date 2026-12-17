@@ -300,7 +300,7 @@ describe('decision 2: opaque without a factory', () => {
 
   it('a replica (read-only) applies the same rule: no error on a marker for a field without factory', () => {
     const a = hubRig()
-    const r: any = createContainer(Hub, { hydration: JSON.parse(JSON.stringify(a.c.getHydration())), origin: 'r', replica: true })
+    const r: any = createContainer(Hub, { hydration: JSON.parse(JSON.stringify(a.c.getHydration())), origin: 'r' })
     a.c.step(() => { a.root.bare = new Socket(1); a.root.maybeBare = new Socket(2) })
     expect(() => r.applyBatch(wire(a.batches[0]))).not.toThrow()
     expect(r.root.maybeBare).toBeNull()

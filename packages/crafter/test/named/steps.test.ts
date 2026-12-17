@@ -354,23 +354,32 @@ describe('replica: applyBatch', () => {
     expect(p.c.batchId).toBe(0)
   })
 
-  it('a replica is read-only: a local step throws REPLICA_READ_ONLY and changes nothing, only applyBatch writes', () => {
-    const { p, replica, heard } = pair()
-    let ran = false
-    expectCode(() => replica.step(() => { ran = true; replica.root.name = 'local' }), 'REPLICA_READ_ONLY')
-    expect(ran).toBe(false)
-    expect(replica.root.name).toBe('b')
-    expect(replica.batchId).toBe(0)
-    expect(heard).toHaveLength(0)
-    expectCode(() => { replica.root.name = 'local' }, 'WRITE_OUTSIDE_STEP')
-    // the single writer keeps the clock: batch 1 of the primary still applies, there is no gap
-    p.c.step(() => { p.root.name = 'from the writer' })
-    replica.applyBatch(copyOf(p.batches[0]))
-    expect(replica.root.name).toBe('from the writer')
+  it('no read-only replica (fifth decision): a local step runs like anywhere, and it still needs a step to write', () => {
+    const { replica, heard } = pair()
+    replica.step((r: any) => { r.name = 'local' })
+    expect(replica.root.name).toBe('local')
     expect(replica.batchId).toBe(1)
+    expect(heard).toHaveLength(1)
+    expectCode(() => { replica.root.name = 'again' }, 'WRITE_OUTSIDE_STEP')
   })
 
-  it('a container built from a hydration without `replica: true` stays writable (a server restarted from a snapshot)', () => {
+  it('a container that stepped locally refuses the next batch of the server with BATCH_GAP and changes nothing', () => {
+    const { p, replica, heard } = pair()
+    replica.step((r: any) => { r.name = 'local' })
+    const snapshot = copyOf(replica.getSnapshot())
+    const wire = wireOf(replica)
+    expect(replica.batchId).toBe(1)
+    expect(heard).toHaveLength(1)
+    p.c.step(() => { p.root.name = 'from the server' }) // the server's batch 1: the replica expects 2
+    expectCode(() => replica.applyBatch(copyOf(p.batches[0])), 'BATCH_GAP')
+    expect(replica.batchId).toBe(1)
+    expect(replica.root.name).toBe('local')
+    expect(copyOf(replica.getSnapshot())).toEqual(snapshot)
+    expect(wireOf(replica)).toEqual(wire)
+    expect(heard).toHaveLength(1)
+  })
+
+  it('a container built from a hydration stays writable (a server restarted from a snapshot)', () => {
     const p = boardRig({ origin: 'p' })
     const restarted: any = createContainer(Board, { hydration: copyOf(p.c.getHydration()), origin: 'q' })
     restarted.step((r: any) => { r.name = 'back' })

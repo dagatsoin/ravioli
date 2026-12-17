@@ -5,7 +5,7 @@
  *     assignment, rollback, construction and reception (spec/API.md section 5, choice 41 completed, choice 48).
  * Public API only.
  */
-import { createContainer, custom, list, model, str } from '../../src'
+import { createContainer, CrafterError, custom, list, model, nullable, reference, str } from '../../src'
 import { Board, boardRig, copyOf, replicaOf } from './fixtures'
 
 describe('R2 defect 1: observer error on a replica', () => {
@@ -13,7 +13,7 @@ describe('R2 defect 1: observer error on a replica', () => {
     const { c: src, batches } = boardRig()
     lastBatches.set(src, batches)
     const rep: any = options.onError
-      ? createContainer(Board, { hydration: copyOf(src.getHydration()), origin: 'r', replica: true, onError: options.onError })
+      ? createContainer(Board, { hydration: copyOf(src.getHydration()), origin: 'r', onError: options.onError })
       : replicaOf(Board, src)
     const seen: any[] = []
     rep.subscribe((b: any) => seen.push(b))
@@ -179,5 +179,58 @@ describe('R2 defect 2: a custom object that signals synchronously during subscri
     expect(rep.batchId).toBe(1)
     expect(seen).toHaveLength(1)
     expect(seen[0].patches).toEqual(sent[0].patches)
+  })
+})
+
+describe('fifth decision: one custom object, one field; share through a reference to a model holding it', () => {
+  const Twin = model('Twin', { a: custom('Sync', Sync), b: nullable(custom('Sync', Sync)) })
+  const Gauge = model('Gauge', { probe: custom('Sync', Sync) })
+  const Dash = model('Dash', { gauges: list(Gauge), left: reference(Gauge, { onDelete: 'nullify' }), right: reference(Gauge, { onDelete: 'nullify' }) })
+  const dashRig = (): { c: any; root: any; batches: any[] } => {
+    const c: any = createContainer(Dash, { input: { gauges: [{ probe: stateOf(1) }] } as any })
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    return { c, root: c.root, batches }
+  }
+
+  it('the CUSTOM_ALREADY_ATTACHED message tells to share through a reference to a model holding the custom field', () => {
+    const c: any = createContainer(Twin, { input: { a: stateOf(1) } as any })
+    let thrown: any
+    try { c.step((r: any) => { r.b = r.a }) } catch (e) { thrown = e }
+    expect(thrown).toBeInstanceOf(CrafterError)
+    expect(thrown.code).toBe('CUSTOM_ALREADY_ATTACHED')
+    expect(thrown.message).toMatch(/reference/i)
+    expect(thrown.message).toMatch(/model/i)
+  })
+
+  it('two fields referencing one model that holds the custom field: one object, one subscription, one signal', () => {
+    const { c, root, batches } = dashRig()
+    const gauge = root.gauges.at(0)
+    c.step((r: any) => { r.left = gauge; r.right = gauge })
+    expect(root.left.probe).toBe(root.right.probe)
+    expect(Sync.all).toHaveLength(1)
+    const probe: Sync = gauge.probe
+    expect(probe.listeners.size).toBe(1)
+    const before = batches.length
+    c.step(() => { probe.set(4) })
+    expect(batches).toHaveLength(before + 1)
+    expect(batches[before].patches).toHaveLength(1)
+    expect(batches[before].patches[0].value).toEqual(stateOf(4))
+    expect(root.left.probe.n).toBe(4)
+    expect(root.right.probe.n).toBe(4)
+  })
+
+  it('a replica rebuilds one object for the shared model, and follows its signals', () => {
+    const { c, root, batches } = dashRig()
+    c.step((r: any) => { r.left = r.gauges.at(0); r.right = r.gauges.at(0) })
+    const rep = replicaOf(Dash, c)
+    expect(Sync.all).toHaveLength(2) // one on the source, one on the replica
+    expect(rep.root.left.probe).toBe(rep.root.right.probe)
+    expect(rep.root.left.probe.listeners.size).toBe(1)
+    c.step(() => { root.gauges.at(0).probe.set(6) })
+    rep.applyBatch(copyOf(batches[batches.length - 1]))
+    expect(Sync.all).toHaveLength(2)
+    expect(rep.root.left.probe.n).toBe(6)
+    expect(rep.root.right.probe).toBe(rep.root.left.probe)
   })
 })
