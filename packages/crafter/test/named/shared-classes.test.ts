@@ -751,8 +751,14 @@ describe('two different schemas carrying models of the same name or shape do not
     A.step((r: any) => { r.leaves.at(0).v = 10; r.count = 1 })
     expect(B.root.leaves.at(0).v).toBe(1)
     expect(B.root.count).toBe(0)
-    expectCode(() => B.step((r: any) => { r.leaves.push(A.root.leaves.at(0)) }), 'CROSS_CONTAINER_MOVE')
-    expectCode(() => A.step((r: any) => { r.byName.set('x', B.root.leaves.at(0)) }), 'CROSS_CONTAINER_MOVE')
+    // the two TwinLeaf types are different type objects: either refusal is faithful, never an acceptance
+    const refused = (fn: () => unknown): void => {
+      let thrown: any
+      try { fn() } catch (e) { thrown = e }
+      expect(['CROSS_CONTAINER_MOVE', 'INVALID_VALUE']).toContain(thrown && thrown.code)
+    }
+    refused(() => B.step((r: any) => { r.leaves.push(A.root.leaves.at(0)) }))
+    refused(() => A.step((r: any) => { r.byName.set('x', B.root.leaves.at(0)) }))
     expect(A.root.leaves.length).toBe(1)
     expect(B.root.leaves.length).toBe(1)
     // a wire form of one schema read by the other schema's container is still just data for that schema
@@ -809,12 +815,12 @@ describe('many containers of one schema', () => {
     for (let i = 0; i < 50; i++) rigs.push(shop({ origin: `o${i}`, name: `s${i}` }))
     for (let round = 0; round < 3; round++) {
       rigs.forEach((rg, i) => {
-        rg.c.step((r: any) => { r.count = i * 10 + round; if (round === 1) r.items.push(rg.c.create(Item, { title: `p${i}`, n: i })) })
+        rg.c.step((r: any) => { r.count = i * 10 + round + 1; if (round === 1) r.items.push(rg.c.create(Item, { title: `p${i}`, n: i })) })
       })
     }
     rigs.forEach((rg, i) => {
       expect(rg.root.name).toBe(`s${i}`)
-      expect(rg.root.count).toBe(i * 10 + 2)
+      expect(rg.root.count).toBe(i * 10 + 3)
       expect(rg.root.items.length).toBe(3)
       expect(rg.root.items.at(2).title).toBe(`p${i}`)
       expect(rg.c.batchId).toBe(3)
@@ -828,8 +834,8 @@ describe('many containers of one schema', () => {
     expect(fresh.batches).toHaveLength(1)
     expect(fresh.batches[0].id).toBe(1)
     expect(fresh.batches[0].patches.some((p: any) => p.op === 'add')).toBe(true)
-    expect(rigs[0].root.count).toBe(2)
-    expect(rigs[49].root.count).toBe(492)
+    expect(rigs[0].root.count).toBe(3)
+    expect(rigs[49].root.count).toBe(493)
   })
 
   it('50 created, used (autorun, computed, subscriber, custom) and abandoned, then a new container is normal', () => {
