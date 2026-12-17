@@ -19,6 +19,7 @@ import type { Core, Patch, View } from './core'
  * (an exact `m` is then needed) is left to the caller.
  */
 function bulkOrder(D: View, A: View, c: Coll, prim: boolean): Cell[] | null {
+  if (c.$cells.length < 3) return null
   let stays = 0
   let arrivals = 0
   for (const t of c.$cells) {
@@ -258,11 +259,10 @@ export const EmitOps = {
       if (bulk) reorders.push({ op: 'reorder', path: baseA, order: bulk.map(t => t.key) })
       if (bulk && !prim) continue
       const stays: Cell[] = []
-      let arrivals = 0
+      let replaced: Cell[] | null = null
       for (const t of c.$cells) {
         const inD = D.live(t)
         const inA = A.live(t)
-        if (inA && !(inD && (prim || D.val(t) === A.val(t)))) arrivals++
         if (prim && inD && !inA) {
           detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'remove', path: `${base}/${esc(t.key)}` }) })
         } else if (prim && !inD && inA) {
@@ -278,7 +278,7 @@ export const EmitOps = {
           if (prim && c.$kind !== 'set' && !Object.is(D.val(t), A.val(t))) {
             cellValues.push({ op: 'replace', path: `${baseA}/${esc(t.key)}`, value: A.val(t) })
           }
-        }
+        } else if (inD && inA) (replaced || (replaced = [])).push(t)
       }
       if (bulk) continue
       if (stays.length > 1) {
@@ -286,9 +286,8 @@ export const EmitOps = {
         // touched cell that stays in the collection (a resident or not: a model replaced by another one at a key counts)
         // or at the head: one cell of each run joins the order, with a weight that forces it to be kept.
         const reps = new Set<Cell>()
-        for (const t of c.$cells) {
-          if (t.next && t.next.cs !== this.stepNo && D.live(t) && A.live(t)) reps.add(t.next)
-        }
+        for (const t of stays) if (t.next && t.next.cs !== this.stepNo) reps.add(t.next)
+        if (replaced) for (const t of replaced) if (t.next && t.next.cs !== this.stepNo) reps.add(t.next)
         if (c.$head && c.$head.cs !== this.stepNo) reps.add(c.$head)
         const all = reps.size ? stays.concat(Array.from(reps)) : stays
         const dRank = new Map<Cell, number>()
@@ -304,6 +303,8 @@ export const EmitOps = {
         // this count reaches the threshold of the `reorder` form (`m >= 3` and `8 * m > r`).
         const n = movers.length
         let order: Cell[] | null = null
+        let arrivals = 0
+        if (n >= 3) for (const t of c.$cells) if (A.live(t) && !(D.live(t) && (prim || D.val(t) === A.val(t)))) arrivals++
         if (n >= 3 && 8 * n > A.len(c) - arrivals) {
           order = A.cells(c)
           const seq: number[] = []
