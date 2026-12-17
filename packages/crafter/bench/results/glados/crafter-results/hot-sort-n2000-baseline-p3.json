@@ -1,0 +1,77 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 100,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "crafterPath": "/home/glados/crafter-builds/build-baseline",
+  "warm": 200,
+  "windows": {
+    "list reverse [0 readers]": {
+      "mobx": [
+        0.05603477999567986,
+        0.06810873001813889,
+        0.052068119943141936,
+        0.05686651006340981,
+        0.0533254200220108
+      ],
+      "crafter": [
+        0.7688761200010776,
+        0.5100164699554444,
+        0.5469123101234437,
+        0.5280846600234509,
+        0.5068065200746059
+      ],
+      "crafterSub": [
+        0.6751863199472428,
+        0.535469200015068,
+        0.5081903301179409,
+        0.5233189000189304,
+        0.514234639853239
+      ]
+    },
+    "list sort [0 readers]": {
+      "mobx": [
+        0.11919339999556541,
+        0.12082981988787651,
+        0.12892703995108604,
+        0.1169982399046421,
+        0.12913417994976042
+      ]
+    }
+  },
+  "rotate": true,
+  "gc": true,
+  "reverse": "n/2 swap",
+  "sort": "n/a",
+  "cases": {
+    "list reverse [0 readers]": {
+      "mobx": 0.05603477999567986,
+      "crafter": 0.5280846600234509,
+      "crafterSub": 0.5233189000189304
+    },
+    "list sort [0 readers]": {
+      "crafter": null,
+      "crafterSub": null,
+      "mobx": 0.12082981988787651
+    }
+  },
+  "wakes": {
+    "list reverse [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "list sort [0 readers]": {
+      "crafter": "n/a",
+      "crafterSub": "n/a",
+      "mobx": 0
+    }
+  },
+  "creation": {
+    "mobx": 45.6659549921751,
+    "crafter": 5.589010000228882,
+    "crafterSub": 1.978074997663498
+  }
+}

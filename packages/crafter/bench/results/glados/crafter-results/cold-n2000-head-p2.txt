@@ -1,0 +1,26 @@
+crafter bench: 2000 nodes, 1000 steps per case, node v22.23.4, libs: mobx, crafter, crafterSub
+  protocol: warm 6, 1 window(s), order fixed, gc off (no --expose-gc)
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/build-head
+  creation: mobx 42.88 ms  |  crafter 4.37 ms  |  crafterSub 2.18 ms
+  root field [0 readers]: mobx 4.6 us  |  crafter 6.7 us  |  crafterSub 15.9 us
+  element field [0 readers]: mobx 10.7 us  |  crafter 8.6 us  |  crafterSub 23.6 us
+  push / pop [0 readers]: mobx 31.2 us  |  crafter 18.8 us  |  crafterSub 49.6 us
+  map value [0 readers]: mobx 8.6 us  |  crafter 11.4 us  |  crafterSub 26.5 us
+  set member [0 readers]: mobx 4.3 us  |  crafter 15.7 us  |  crafterSub 16.8 us
+  set member (rotating) [0 readers]: mobx 3.1 us  |  crafter 4.9 us  |  crafterSub 16.7 us
+  step without change [0 readers]: mobx 3.7 us  |  crafter 0.8 us  |  crafterSub 0.8 us
+  list reverse [0 readers]: mobx 50.3 us  |  crafter 64.8 us  |  crafterSub 370.8 us
+  list sort [0 readers]: mobx 111.0 us  |  crafter 57.3 us  |  crafterSub 277.0 us
+  insert at head [0 readers]: mobx 18.0 us  |  crafter 16.5 us  |  crafterSub 25.7 us
+  move one element [0 readers]: mobx 6.9 us  |  crafter 6.9 us  |  crafterSub 33.8 us
+  root field [500 readers]: mobx 1.3 us  |  crafter 8.0 us  |  crafterSub 15.3 us
+  element field [500 readers]: mobx 18.9 us  |  crafter 24.1 us  |  crafterSub 33.1 us
+  push / pop [500 readers]: mobx 28.4 us  |  crafter 23.6 us  |  crafterSub 42.3 us
+  map value [500 readers]: mobx 12.5 us  |  crafter 11.7 us  |  crafterSub 23.3 us
+  set member [500 readers]: mobx 2.5 us  |  crafter 4.5 us  |  crafterSub 14.8 us
+  set member (rotating) [500 readers]: mobx 1.0 us  |  crafter 5.4 us  |  crafterSub 17.1 us
+  step without change [500 readers]: mobx 2.2 us  |  crafter 0.9 us  |  crafterSub 0.9 us
+  list reverse [500 readers]: mobx 47.8 us  |  crafter 40.2 us  |  crafterSub 268.0 us
+  list sort [500 readers]: mobx 103.8 us  |  crafter 79.5 us  |  crafterSub 303.2 us
+  insert at head [500 readers]: mobx 18.0 us  |  crafter 8.9 us  |  crafterSub 23.8 us
+  move one element [500 readers]: mobx 6.7 us  |  crafter 4.2 us  |  crafterSub 26.2 us

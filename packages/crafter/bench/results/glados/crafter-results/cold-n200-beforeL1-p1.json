@@ -1,0 +1,244 @@
+{
+  "node": "v22.23.4",
+  "nodes": 200,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "crafterPath": "/home/glados/crafter-builds/build-beforeL1",
+  "warm": 6,
+  "windows": {},
+  "rotate": false,
+  "gc": false,
+  "reverse": "n/2 swap",
+  "sort": "n/a",
+  "cases": {
+    "root field [0 readers]": {
+      "mobx": 0.005240189000964165,
+      "crafter": 0.013153929993510246,
+      "crafterSub": 0.011762938000261784
+    },
+    "element field [0 readers]": {
+      "mobx": 0.009662643998861313,
+      "crafter": 0.027633092999458313,
+      "crafterSub": 0.027793599002063275
+    },
+    "push / pop [0 readers]": {
+      "mobx": 0.040833944998681544,
+      "crafter": 0.03522437000274658,
+      "crafterSub": 0.04546264499425888
+    },
+    "map value [0 readers]": {
+      "mobx": 0.008093040995299816,
+      "crafter": 0.022201296001672744,
+      "crafterSub": 0.019931680001318456
+    },
+    "set member [0 readers]": {
+      "mobx": 0.002145457997918129,
+      "crafter": 0.0233029870018363,
+      "crafterSub": 0.016878946997225284
+    },
+    "set member (rotating) [0 readers]": {
+      "mobx": 0.002973074994981289,
+      "crafter": 0.012799413003027438,
+      "crafterSub": 0.011247731998562813
+    },
+    "step without change [0 readers]": {
+      "mobx": 0.004518842995166778,
+      "crafter": 0.00425662499666214,
+      "crafterSub": 0.0021070399954915046
+    },
+    "list reverse [0 readers]": {
+      "mobx": 0.016854240000247954,
+      "crafter": 0.09533737299591302,
+      "crafterSub": 0.07325778999924659
+    },
+    "list sort [0 readers]": {
+      "crafter": null,
+      "crafterSub": null,
+      "mobx": 0.017308051995933056
+    },
+    "insert at head [0 readers]": {
+      "mobx": 0.036212708994746205,
+      "crafter": 0.026435896001756193,
+      "crafterSub": 0.03105554799735546
+    },
+    "move one element [0 readers]": {
+      "mobx": 0.00965497700124979,
+      "crafter": 0.02156352700293064,
+      "crafterSub": 0.010656116001307964
+    },
+    "root field [50 readers]": {
+      "mobx": 0.0035730030015110967,
+      "crafter": 0.010997920006513595,
+      "crafterSub": 0.013835842996835709
+    },
+    "element field [50 readers]": {
+      "mobx": 0.014653659999370575,
+      "crafter": 0.03650758299976587,
+      "crafterSub": 0.03593463999778032
+    },
+    "push / pop [50 readers]": {
+      "mobx": 0.04364647699892521,
+      "crafter": 0.03541040799766779,
+      "crafterSub": 0.03454971700161696
+    },
+    "map value [50 readers]": {
+      "mobx": 0.013913817003369331,
+      "crafter": 0.020032408997416495,
+      "crafterSub": 0.020222024999558927
+    },
+    "set member [50 readers]": {
+      "mobx": 0.0020302999988198282,
+      "crafter": 0.020962612003087997,
+      "crafterSub": 0.014919454999268054
+    },
+    "set member (rotating) [50 readers]": {
+      "mobx": 0.0029352739974856375,
+      "crafter": 0.00837236500531435,
+      "crafterSub": 0.01060793200135231
+    },
+    "step without change [50 readers]": {
+      "mobx": 0.0008260030001401901,
+      "crafter": 0.002131932996213436,
+      "crafterSub": 0.002827970005571842
+    },
+    "list reverse [50 readers]": {
+      "mobx": 0.012807537995278836,
+      "crafter": 0.07272065900266171,
+      "crafterSub": 0.049076361000537874
+    },
+    "list sort [50 readers]": {
+      "crafter": null,
+      "crafterSub": null,
+      "mobx": 0.013163474000990391
+    },
+    "insert at head [50 readers]": {
+      "mobx": 0.01720314399898052,
+      "crafter": 0.02284946099668741,
+      "crafterSub": 0.02221203500032425
+    },
+    "move one element [50 readers]": {
+      "mobx": 0.007621069006621838,
+      "crafter": 0.011640470005571842,
+      "crafterSub": 0.013302700996398926
+    }
+  },
+  "wakes": {
+    "root field [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "element field [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "push / pop [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "map value [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "set member [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "set member (rotating) [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "step without change [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "list reverse [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "list sort [0 readers]": {
+      "crafter": "n/a",
+      "crafterSub": "n/a",
+      "mobx": 0
+    },
+    "insert at head [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "move one element [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "root field [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "element field [50 readers]": {
+      "mobx": 1000,
+      "crafter": 1000,
+      "crafterSub": 1000
+    },
+    "push / pop [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "map value [50 readers]": {
+      "mobx": 1000,
+      "crafter": 1000,
+      "crafterSub": 1000
+    },
+    "set member [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "set member (rotating) [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "step without change [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "list reverse [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "list sort [50 readers]": {
+      "crafter": "n/a",
+      "crafterSub": "n/a",
+      "mobx": 0
+    },
+    "insert at head [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    },
+    "move one element [50 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0
+    }
+  },
+  "creation": {
+    "mobx": 4.379801005125046,
+    "crafter": 0.637473002076149,
+    "crafterSub": 0.5796680003404617
+  }
+}
