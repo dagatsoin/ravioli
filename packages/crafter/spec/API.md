@@ -156,6 +156,10 @@ is `BAD_PATCH` (the emission rule never produces it; the only legitimate way to 
 that the emission rule needs: a `move` whose `from` is `/$limbo/<n>` may take as destination a path under a node
 added by the same batch (an existing node moved under a newborn one), and what concerns the node so placed, or
 what is born under it, is as legitimate as anywhere else.
+A `reorder` (section 6, "Reordering inside a collection") follows the same rules: its `path` at or under a node added
+by the same batch is `BAD_PATCH` (with the same exception under a node placed from the limbo), and so is an `order`
+that is not exactly the keys the collection holds at that point. Applied, it creates and kills nothing: every element
+keeps its instance, and observers wake by the net change of order, as for the `move` patches it stands for.
 
 A **replica** is a plain container, usually created from a hydration. There is no read-only mode (decision of Daniel,
 fifth set, 2026-12-17: the `replica: true` option and the `REPLICA_READ_ONLY` error are removed): any container may run
@@ -256,9 +260,13 @@ interface List<T> extends Iterable<T> {
 - An error thrown by the comparator propagates to the caller **and leaves the list as it was** (order, identities,
   nothing half sorted). It does not doom the step: the step may go on and commit, or catch the error itself.
   A comparator that writes to the model is not supported (behaviour not guaranteed).
-- Patches: only the existing `move` operations through `/$limbo/<n>` (section 6), with as few moves as the net
-  change of order needs. No new operation exists. A list of length 0 or 1, a `sort` that leaves the order as it is,
-  and two `reverse()` in one step (net order unchanged) emit nothing (no batch, no batch number) and wake nobody.
+- Patches (section 6, "Reordering inside a collection"; choice 52, which revises choice 36): the form is chosen from
+  the net change of order at commit, never from the method called. When few elements must move (at most 2, or at
+  most one resident in 8): `move` operations through `/$limbo/<n>`, with as few moves as the net change of order
+  needs. Otherwise: one `reorder` operation that carries the new order of the list. So `reverse()` of 2 or 3 elements
+  gives 1 or 2 moves, and `reverse()` of 4 elements or more gives one `reorder`. A list of length 0 or 1, a `sort`
+  that leaves the order as it is, and two `reverse()` in one step (net order unchanged) emit nothing (no batch, no
+  batch number) and wake nobody.
   The test is on the **net order of the element ids** at commit, as for `move` and `swap`.
 - Wake-ups: the order channel of the list (iteration, `toArray`, spread) wakes if the net order changed; `length`
   never wakes (the length does not change); `at(i)` wakes only if the occupant of position `i` is not the same
@@ -469,7 +477,11 @@ type Patch =
   | { op: 'remove';  path: string }
   | { op: 'replace'; path: string; value: Wire }
   | { op: 'move';    from: string; path: string; after?: string | null }
+  | { op: 'reorder'; path: string; order: string[] }
 ```
+
+`reorder` is an operation of Crafter, outside RFC 6902 (plan, Q1: new operations are allowed); it is part of the
+published `Patch` type (choice 52).
 
 - `after` is mandatory for `add` and `move` into a list, a map or a set (`null` = at the head, else the key/id of
   the left neighbour, which exists at that point of the batch); it is absent otherwise.
@@ -483,6 +495,17 @@ type Patch =
   `replace <path> null`.
 - `move` takes the node at `from` (or `/$limbo/n`) and puts it at `path` (or `/$limbo/n`), keeping its identity.
 - A set element: `add /<set>/<String(value)>` with `value` the primitive, `after`; `remove`.
+- `reorder` gives the collection at `path` (a list, a map or a set) a new order. `order` holds the keys of **all** the
+  elements the collection holds at that point of the batch, each exactly once, in the new order: after the patch the
+  collection reads exactly as `order` says. A key is what the path segment of the element would be, **before** the
+  RFC 6901 escaping (as in `after`): the element id in a list (in a list of primitives, the id of the cell: the `$id`
+  of its wire entry), the key in a map, `String(value)` in a set. Nothing else changes: same elements, same
+  instances, same ids, same values, same length; nothing is created, nothing dies. It has no `from`, no `after`, no
+  `value`. `order` is a plain array that belongs to the batch (never a live view of the collection: a later step
+  does not change it).
+- `reorder` on a JSON copy of the wire form: the array under `$list`, `$map` or `$set` is rearranged so that its entry
+  number `i` is the entry whose key (`$id`, `$key`, `String(entry)`) is `order[i]`; the entries themselves are
+  untouched. A consumer that keeps the order of a collection as an array of keys replaces that array by `order`.
 
 ### Emission rule (normative; from the plan)
 
@@ -493,19 +516,133 @@ For one sealed batch, with the "tree before" and the "tree after" (published nod
 2. **Attach**, from the shallowest to the deepest node of the tree after: a node held in the limbo gets
    `move /$limbo/<n> -> <final path>`; a node born in this step and published gets `add <final path>` with its final
    wire (nested ids included); in a list, map or set, left to right with `after: <left neighbour key>` (`null` at the head).
-3. **Values**: `replace <final path> <value>` for each leaf whose net value changed (and was published before and after).
-4. **Nothing** for what is published neither before nor after, nor for what lies under an `add` (the `add` carries the
+3. **Order**: one `reorder <final path>` for each list, map or set whose change of order takes the `reorder` form
+   (next heading), with the keys of **all** its elements in the order of the tree after (residents and arrivals
+   alike). At that point every collection sits at its final path and holds exactly its final elements. These patches
+   concern different collections and do not depend on one another; their order among themselves is not specified.
+4. **Values**: `replace <final path> <value>` for each leaf whose net value changed (and was published before and after).
+5. **Nothing** for what is published neither before nor after, nor for what lies under an `add` (the `add` carries the
    final state, **without the existing nodes that wait in the limbo**: those are placed by phase 2, one `move` each,
    after the `add` that holds their new parent, since the attach is top-down; a model field of the newborn that will
    receive a waiting node is `null` in the `add` value, and a list or map that will receive one simply lacks it). An empty result is no batch and no
    number.
 
-A node that is only reordered inside the same collection is a move (via the limbo). A list element whose neighbours
-changed but which did not move gets nothing. A reference value is sent as `replace` in phase 3 (after its target
+A node that is only reordered inside the same collection is a move (via the limbo), unless its collection gets a
+`reorder` (next heading): then it gets nothing of its own. A list element whose neighbours
+changed but which did not move gets nothing. A reference value is sent as `replace` in phase 4 (after its target
 is placed); moving a target emits nothing for its referrers.
 
 The **inverse** (`batch.inverse`, only when `inverse: true`) is the same rule with "before" and "after" swapped:
 applied to the state after the step, it gives back the state before, ids and positions included, on a JSON copy.
+The choice between moves and `reorder` is the same in both directions (the residents are the same, and `r` and `m`
+below do not change when the two orders are swapped), so the inverse carries a `reorder` for exactly the collections
+for which `patches` carries one: at the path the collection has in the tree before, with the keys of all the elements
+it held before the step, in the order before. It comes, as in phase 3, after the patches that take away what the step
+had brought into the collection and bring back what it had taken out.
+
+### Reordering inside a collection: `move` or `reorder` (normative; choice 52)
+
+The emitter, not the caller, chooses how a change of order is written. The choice is made for each collection (list,
+map or set, published before and after) **from the tree before and the tree after only**. The methods called
+(`reverse`, `sort`, `move`, `swap`, `splice`, a `clear` followed by insertions, ...) and the way the step went play no
+part: two steps with the same net effect on a collection give it the same form and, when that form is `reorder`, the
+same patch.
+
+**Residents.** The residents of a collection are the elements it holds both before and after the step under the same
+key:
+- list: the same element id. A model that left the list and came back inside the step is a resident; a cell of a list
+  of primitives is a resident whatever happened to its value (a changed value is a `replace` of phase 4);
+- map: the same key and, when the values are models, the same instance. A key whose model was replaced by another
+  one is not a resident: the old model is a leaver, the new one an arrival;
+- set: the same value.
+
+The other elements are **leavers** (in the collection before only: `remove`, or `move` out, in phase 1) and
+**arrivals** (in it after only: `add`, or `move` in, in phase 2). `r` is the number of residents.
+
+**Moves needed.** `k` is the length of the longest sequence of residents that read in the same relative order before
+and after (a longest common subsequence of the two orders of the residents; equally, a longest increasing subsequence
+of their ranks before, read in the order after). `m = r - k` is the smallest number of residents to take out and put
+back to turn the order before into the order after. Neither `r` nor `m` changes when before and after are swapped.
+
+**Choice.**
+- `m = 0`: the residents kept their relative order. Nothing is emitted for the order (arrivals find their place by
+  `after`).
+- `m >= 3` **and** `8 * m > r` (at least 3 residents must move, and more than one resident in 8): the **`reorder`
+  form**. No resident of this collection goes through the limbo, and phase 3 carries exactly one `reorder` for it.
+  Leavers and arrivals keep their own patches, unchanged: an arrival's `after` is, as always, its left neighbour in
+  the tree after, which is in the collection at that point (a resident, or an arrival placed before it); the place
+  of the arrival is final once the `reorder` is applied.
+- otherwise (`m` is 1 or 2, or `8 * m <= r`): the **moves form**, the one that existed before choice 52, with no
+  `reorder` for this collection: `n` residents make a round trip through the limbo (`move` out in phase 1, `move`
+  back with `after` in phase 2). `n >= m`, and `n` itself never meets the condition above (`n <= 2` or `8 * n <= r`).
+  `n = m` when the order was changed by `reverse()` or `sort()` (section 5); when the step left part of the
+  collection untouched, `n` may be larger than `m` (finding the minimum would mean reading the whole collection for a
+  small change).
+
+| residents `r` | net change | `m` | form |
+|---|---|---|---|
+| any | one `move(from, to)`, or the first element sent to the end | 1 | moves |
+| any | one `swap` of two elements that are not neighbours | 2 | moves |
+| 3 | reversed | 2 | moves |
+| 4 | reversed | 3 | `reorder` (24 > 4) |
+| 5 | `a b c d e` becomes `d e b c a` | 3 | `reorder` |
+| 16 | the two halves exchanged (`k` = 8) | 8 | `reorder` (64 > 16) |
+| 23 | the last three put at the head in reverse order | 3 | `reorder` (24 > 23) |
+| 24 | the last three put at the head in reverse order | 3 | moves (24 > 24 is false) |
+| 24 | the last four put at the head in reverse order | 4 | `reorder` (32 > 24) |
+| 6 250 | reversed | 6 249 | `reorder` |
+| 6 250 | the last 781 put at the head in reverse order | 781 | moves (6 248 > 6 250 is false) |
+| 6 250 | the last 782 put at the head in reverse order | 782 | `reorder` (6 256 > 6 250) |
+
+So a step whose net effect on a collection is one `move`, one `swap`, or one `set(i, x)` with `x` taken from the same
+list never produces a `reorder`, whatever the size; and no change of order ever costs more than `max(2, r / 8)` round
+trips through the limbo.
+
+**With arrivals and leavers.** A list of models holds `a b c d e f`; one step removes `b`, reverses the list, adds
+`x` at the head and `y` at index 5. The list ends as `x f e d c y a`; the residents are `a c d e f` (`r` = 5, `m` =
+4). The patches for this list, then the inverse, each applicable in this order on a JSON copy (the letters stand for
+the element ids, the values of the `add` patches are left out, the right column is the list once the line is applied;
+the two `remove` of the inverse may come in either order):
+
+```
+remove  /list/b                                 a c d e f
+add     /list/x  after: null                    x a c d e f
+add     /list/y  after: "c"                     x a c y d e f
+reorder /list    order: [x, f, e, d, c, y, a]   x f e d c y a
+
+remove  /list/x  and  remove /list/y            f e d c a
+add     /list/b  after: "a"                     f e d c a b
+reorder /list    order: [a, b, c, d, e, f]      a b c d e f
+```
+
+**Applying a `reorder`** (`applyBatch`, and any applier on a JSON copy of the wire form). The patch applies when all
+of these hold:
+- `path` leads to a list, a map or a set (not the root, not a model, not a leaf, not an element of a set, not
+  `/$limbo/...`);
+- `order` is an array of strings;
+- `order` holds exactly the keys the collection holds at that point of the batch, each once: same count, no unknown
+  key, no missing key, no key twice;
+- `path` is not at or under a node added by the same batch (section 3; under a node placed from the limbo it is
+  legitimate, like any other patch).
+
+Otherwise it is `BAD_PATCH` (`PatchError` in the reference applier `test/replay/tools/applier.ts`) and the whole batch
+is refused: state, order, `batchId`, subscribers and observers are as if nothing had been received. The applier
+checks neither the threshold nor that the order really changes: a `reorder` of two elements applies, and an `order`
+equal to the present order applies and changes nothing (the emitter produces neither). An applier that does not know
+`reorder` must refuse the batch (unknown `op`), never skip the patch.
+
+Applied, the collection reads in the order of `order`. Every element keeps its key, its value and, for a model, its
+instance: on a replica the same object before and after the batch, alive, with the same id, the same descendants and
+the same observers. The length does not change.
+
+**Observers.** The form of a batch changes nothing but the batch. On the producer, the state, the batch number, the
+snapshots and the wake-ups of a step are the same whichever form its batch takes. On a replica, `applyBatch` of a
+batch that holds a `reorder` ends in the same state and wakes exactly what the moves form of the same change would
+wake, by the net rule of section 5: the order channel of the collection (iteration, `toArray`, spread, `keys`,
+`values`, `entries`) once if its net order changed; `length` and `size` never because of a `reorder`; `at(i)` only
+where the occupant of position `i` is another instance (or another primitive value) than before the batch; a reader
+of an element by its key (`get`, `has`), of a field of an element, or of a leaf reached through an element, is not
+woken by the `reorder`.
 
 ## 7. Errors
 
@@ -524,7 +661,7 @@ applied to the state after the step, it gives back the state before, ids and pos
 | `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
 | `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned |
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
-| `BAD_PATCH` | `applyBatch` with a patch that does not apply, or a batch that ends with a dangling reference |
+| `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included), or a batch that ends with a dangling reference |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
 | `SCHEMA_ERROR` | invalid declaration (reserved prop name, bad item type, unusable custom class, missing default) |
 
@@ -709,6 +846,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     `test/types/reorder.ts`, `test/replay/reorder-replay.test.ts` (generator option `reorder`, off by default).
 36. **Validated by Daniel (2026-12-17).** **They are moves, not rewrites**: same instances, same ids, no death; the id of a primitive cell follows its value.
     Patches are the existing `move` through `/$limbo/<n>` with the minimum number of moves, no new operation.
+    **Revised by choice 52 (Daniel's go-ahead for a new operation, 2026-12-17)**: "moves, not rewrites" stands (same
+    instances, same ids, no death); beyond a threshold the patches are one `reorder` instead of the `move` round trips.
 37. **Validated by Daniel (2026-12-17).** **A comparator error leaves the list intact and does not doom the step**; a comparator that writes to the model is
     unsupported (not guaranteed, not tested). Reason: the sort is computed on a copy and applied at once, so a throw has
     nothing to undo; and a read-only helper failing is not a model failure.
@@ -794,3 +933,69 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     `lastBatch` exists and is always `undefined` (simplest: one type, no conditional property). `applyBatch` does not
     set `lastBatch` (the container built nothing). Test-author reading: the option changes no number, no state, no
     wake-up.
+
+### Added with the `reorder` patch (profile: `bench/results/glados/REORDER-SUB-PROFILE.md`)
+
+52. **Decided by the design arbiter (Fable), Daniel's go-ahead 2026-12-17.** **A fifth operation,
+    `{ op: 'reorder'; path: string; order: string[] }`, writes a bulk change of order as one patch** (section 6:
+    `Patch` type, "Patches", phase 3 of the emission rule, "Reordering inside a collection"; section 3; section 7).
+    Revises choice 36 ("no new operation"); choices 35, 37 and 38 stand. Reason: with a subscriber, `reverse` or
+    `sort` of 6 250 elements gave 12 498 `move` patches (868 KB of JSON; `emit` 93 % of the step, 7.7 and 8.3 ms
+    against 1.1 and 4.5 ms for MobX, 18 ms with `inverse`); the order as one array is 69 KB and about 0.1 ms.
+    - **Form**: `path` is the collection, `order` the keys of all its elements in the new order (keys as in `after`,
+      not escaped: element id in a list, cell id in a list of primitives, key in a map, `String(value)` in a set).
+      On the wire form the array under `$list` / `$map` / `$set` is rearranged; nothing else moves.
+    - **For lists, maps and sets alike.** `reverse` and `sort` exist on lists only, but the emitter judges the net
+      change, and a map or a set that is cleared then filled again in another order has the same round trips
+      through the limbo.
+    - **The emitter chooses, from before and after only**: `reorder` when `m >= 3` and `8 * m > r` (`r` residents,
+      `m` the smallest number of them to move), `move` round trips otherwise. So one `move` or one `swap` stays one
+      or two readable moves whatever the size of the list, a change of order never costs more than `max(2, r / 8)`
+      round trips, and at the switch point the `reorder` is already smaller in bytes than the moves it replaces
+      (about 11 bytes per key against about 140 per round trip). **The two constants (3 and 8) are provisional**:
+      changing them changes which form is emitted, never the format nor what an applier must accept.
+    - **Place**: its own phase, after the attach and before the values, at the final path, with the complete final
+      order. Arrivals keep `after` = their left neighbour in the tree after.
+    - **Inverse**: the same rule with before and after swapped; the choice is symmetric, so the inverse has a
+      `reorder` (carrying the order before) exactly where the batch has one. Exact with arrivals and leavers mixed
+      in (worked example in section 6).
+    - **Applying**: `order` must be exactly the keys present, else `BAD_PATCH`, batch refused with no effect. No new
+      error code. The applier checks neither the threshold nor that the order changes.
+    - **Observers**: nothing changes (same state, same wake-ups, by the net rule); a `reorder` keeps every instance.
+    - **Tests concerned**: `test/named/reorder.test.ts` (its helper demands moves only and counts them),
+      `test/replay/reorder-replay.test.ts`, `test/replay/parity.test.ts` and `test/named/reorder-parity.test.ts`
+      (through the applier), the reference applier `test/replay/tools/applier.ts` and its tests (the `Patch` type and
+      the `reorder` case are to be added there), and any named test whose step moves 3 elements or more inside one
+      collection.
+
+    Variants set aside:
+    - always a `reorder` as soon as one resident moved: a whole-list patch for a one-element move (69 KB for one drag
+      in a list of 6 250), and the batch no longer says what moved;
+    - `reorder` only for `reverse()` and `sort()`: the batch would depend on the calls, against the net rule (choice
+      38), and a `splice` or a `clear` then refill in another order would keep the 12 498 patches;
+    - a threshold on the cells the step touched: depends on the calls too (two `reverse()` then one `move`);
+    - a threshold on the number of elements whose left neighbour changed: cheap, but blind to block moves (a rotation
+      changes 2 neighbours and needs up to `r / 2` moves);
+    - an absolute threshold alone (`m > k`): a handful of moves in a huge list would send its whole order;
+    - a fraction of one half: a rotation never reaches it (`m <= r / 2`), which leaves up to `r` patches;
+    - a threshold relative to the length of the list instead of `r`: not symmetric, the inverse could take another
+      form than the batch;
+    - `order` holding the residents only, placed before the arrivals: every patch would be exact when applied, but
+      `order` would no longer be the order of the collection and a consumer would have to merge;
+    - lists only: maps and sets would keep the round trips, and extending later would change the batches again;
+    - positions or a permutation of indexes instead of keys: positions never appear in a patch (plan, Q1);
+    - the old order carried in the patch (self-inverse): twice the size; the inverse batch is there for that;
+    - an applier that checks the threshold or refuses an unchanged order: it would need the longest-subsequence
+      computation on the receiving side, for a patch that is harmless;
+    - a container option to keep the moves form: two formats to test and to read;
+    - a new error code: `BAD_PATCH` already means "a patch that does not apply".
+
+    Cost notes for the core author (not normative). The choice must stay O(cells touched) for a small change: the
+    number of round trips the present code finds (untouched cells kept in place) is at least `m`, so when it is
+    below the threshold the moves form is right without more work. Only when it reaches the threshold is the exact
+    `m` needed, over all the residents (then the work is paid for: more than one resident in 8 was touched); if the
+    exact `m` is below the threshold, the moves come from that exact computation. A cheap proof that the threshold is
+    met: `m` is at least the number of descents (a resident whose rank before is lower than that of its left
+    neighbour after), which settles `reverse` and nearly every `sort` in one walk, without sorting and without the
+    longest-subsequence computation. Nothing may change on the path without subscriber, nor for a step that touches
+    no collection.
