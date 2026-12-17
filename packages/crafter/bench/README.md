@@ -47,4 +47,6 @@ bench/median.sh 2000 5 --warm 3000 --windows 7 --rotate     # node needs --expos
 - `--rotate`: the order of the variants turns from one window and one case to the next.
 - `global.gc()` before every window when node runs with `--expose-gc` (`median.sh` runs plain `node`: edit the command or call `bench.js` directly if you want the gc).
 
+- `--variants <list>`: comma list among `mobx`, `crafter`, `crafterSub`; only those variants are created and measured (default: the three). Use it to run each variant in its own process (`--variants crafter`, then `--variants crafterSub`, then `--variants mobx`), so one variant's JIT profile cannot change another's. A variant left out has no key in `cases`, `wakes`, `creation` and `windows` of the JSON (`median.js` prints `-` for it); the JSON also gets `variants` (the list that ran). `--variants mobx,crafter` keeps the pair together. An unknown name is an error (exit 1). Same columns and format otherwise; the 2x stop rule needs both `mobx` and `crafter` in the run.
+
 Other options: `--readers 0,1000`, `--only "a,b"`, `--sort-steps N` (steps of reverse and sort), `--lib`, `--no-stop`, `--stop-ratio`. The 2x stop rule is on by default; with the cold protocol it can fire on a first, still cold case, so use `--no-stop` for a full table.

@@ -1,6 +1,7 @@
 // Crafter against MobX: cost of one step, case by case, on the same model and the same operations.
 //
 //   node bench/bench.js [--steps 1000] [--nodes 50000] [--json file] [--lib both|crafter|mobx]
+//        [--variants mobx,crafter,crafterSub]
 //        [--readers 0,1000] [--only "root field,list reverse"] [--sort-steps N]
 //        [--crafter <build folder or its index.js>] [--no-stop] [--stop-ratio 2]
 //        [--warm 6] [--windows 1] [--rotate]
@@ -44,7 +45,15 @@ const SORT_STEPS = Number(opt("--sort-steps", STEPS));
 const NODES = Number(opt("--nodes", 50000));
 const JSON_OUT = opt("--json", undefined);
 const LIBS = opt("--lib", "both");
-const READERS = opt("--readers", "0,1000").split(",").map(Number);
+// --variants mobx,crafter,crafterSub: only these variants are created and measured (default: the three, or
+// what --lib allows). A variant left out has no key in cases / wakes / creation / windows of the JSON.
+const VARIANTS = opt("--variants", undefined) ? opt("--variants").split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+if (VARIANTS) {
+  const bad = VARIANTS.filter((v) => !["mobx", "crafter", "crafterSub"].includes(v));
+  if (bad.length || !VARIANTS.length) { console.error(`--variants: unknown ${bad.join(", ") || "(empty)"}; use mobx, crafter, crafterSub`); process.exit(1); }
+}
+const wants = (name) => !VARIANTS || VARIANTS.includes(name);
+const READERS =opt("--readers", "0,1000").split(",").map(Number);
 const ONLY = opt("--only", undefined) ? opt("--only").split(",").map((s) => s.trim()) : undefined;
 const CRAFTER_PATH = path.resolve(opt("--crafter", path.join(__dirname, ".build", "index.js")));
 const STOP = !has("--no-stop");
@@ -82,7 +91,7 @@ const rootInput = (nodes) => {
 // Adapters. Each returns a handle: the same operations, each one doing its whole step.
 
 function loadCrafter() {
-  if (LIBS === "mobx") return undefined;
+  if (LIBS === "mobx" || (!wants("crafter") && !wants("crafterSub"))) return undefined;
   try {
     return require(CRAFTER_PATH);
   } catch (e) {
@@ -291,8 +300,9 @@ function main() {
   console.warn = () => {};
   const C = loadCrafter();
   const adapters = [];
-  if (LIBS !== "crafter") adapters.push(mobxAdapter());
-  if (C) adapters.push(crafterAdapter(C, false), crafterAdapter(C, true));
+  if (LIBS !== "crafter" && wants("mobx")) adapters.push(mobxAdapter());
+  if (C && wants("crafter")) adapters.push(crafterAdapter(C, false));
+  if (C && wants("crafterSub")) adapters.push(crafterAdapter(C, true));
   const out = {
     node: process.version,
     nodes: NODES,
@@ -300,6 +310,7 @@ function main() {
     sortSteps: SORT_STEPS,
     mobx: adapters.find((a) => a.name === "mobx")?.version,
     crafter: !!C,
+    variants: adapters.map((a) => a.name),
     crafterPath: C ? CRAFTER_PATH : undefined,
     warm: WARMUP,
     windows: WINDOWS,
@@ -312,7 +323,7 @@ function main() {
     creation: {},
   };
   out.windows = {};
-  const crafterAd = adapters.find((a) => a.name === "crafter");
+  const crafterAd = adapters.find((a) => a.name === "crafter") || adapters.find((a) => a.name === "crafterSub");
   if (crafterAd) { const probe = crafterAd.create(Math.min(NODES, 200)); out.reverse = probe.reverseKind; out.sort = probe.sortKind; }
   console.log(`crafter bench: ${NODES} nodes, ${STEPS} steps per case, node ${process.version}, libs: ${adapters.map((a) => a.name).join(", ")}`);
   console.log(`  protocol: warm ${WARMUP}, ${WINDOWS} window(s), order ${ROTATE ? "rotated" : "fixed"}, gc ${out.gc ? "before each window" : "off (no --expose-gc)"}`);
