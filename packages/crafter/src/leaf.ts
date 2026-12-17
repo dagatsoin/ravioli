@@ -5,7 +5,7 @@ import type { ModelNode } from './nodes'
 /** Gap between the order labels of consecutive cells when a collection is built or appended to. */
 export const GAP = 1024
 
-export const esc = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1')
+export const esc = (s: string): string => (s.indexOf('/') < 0 && s.indexOf('~') < 0 ? s : s.replace(/~/g, '~0').replace(/\//g, '~1'))
 
 /** Pure JSON only: plain objects, arrays, string, finite number, boolean, null. */
 export function jsonOk(v: any): boolean {
