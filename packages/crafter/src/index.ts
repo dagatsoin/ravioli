@@ -22,7 +22,7 @@ export interface Computed<R> { get(): R }
 export interface Container<M extends AnyType> {
   readonly root: Instance<M>
   readonly batchId: number
-  step<R>(fn: (root: Instance<M>) => R): R
+  step<R>(fn: (root: Instance<M>) => R, options?: { key?: string | number }): R
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
@@ -42,7 +42,6 @@ class ContainerImpl {
     if (options.hydration) {
       core.root = core.fromWire(t, options.hydration.state)
       core.resolveRefs(false)
-      core.reserveIds()
       core.batchId = options.hydration.batch
     } else {
       core.root = core.fromInput(t, options.input ?? {}, -1)
@@ -50,7 +49,7 @@ class ContainerImpl {
   }
   get root(): any { return this.core.root }
   get batchId(): number { return this.core.batchId }
-  step(fn: (root: any) => any): any { return this.core.step(fn) }
+  step(fn: (root: any) => any, options?: { key?: string | number }): any { return this.core.step(fn, options) }
   create(type: RT, input: any): any { return this.core.create(type, input) }
   getSnapshot(): any { return this.core.snapshot(this.core.root) }
   getHydration(): Hydration { return { batch: this.core.batchId, state: this.core.wireOf(this.core.root) } }

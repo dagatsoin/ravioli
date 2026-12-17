@@ -186,7 +186,9 @@ export class ListNode extends Coll {
       return { key: x.$id, v: x }
     }
     if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid list item')
-    return { key: c.newId(), v: x }
+    const key = c.newId()
+    if (this.$idx.has(key)) c.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
+    return { key, v: x }
   }
   private place(c: Core, items: any[]): Entry[] {
     const es = items.map(x => this.prep(c, x, false))

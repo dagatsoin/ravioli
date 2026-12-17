@@ -61,7 +61,7 @@ export function set<P extends PrimitiveType>(item: P): Type<Set<P['$value']>, P[
 
 export function nullable<T extends AnyType>(
   t: T,
-): Type<T['$value'] | null, T['$snapshot'] | null, T['$input'] | null, true> {
+): Type<T['$value'] | null, T['$snapshot'] | null, [T['$input']] extends [never] ? never : T['$input'] | null, true> {
   return rt({ kind: 'nullable', inner: t })
 }
 

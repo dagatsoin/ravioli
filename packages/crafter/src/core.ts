@@ -23,6 +23,10 @@ import { SnapshotOps } from './snapshot'
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
 export type { Node }
 
+function escapeId(s: string): string {
+  return s.indexOf('\\') < 0 && s.indexOf(':') < 0 ? s : s.replace(/[\\:]/g, '\\$&')
+}
+
 export type Patch =
   | { op: 'add'; path: string; value: any; after?: string | null }
   | { op: 'remove'; path: string }
@@ -75,7 +79,10 @@ export class Core {
   hasOnError: boolean
   /** Errors of the observers of the wake phase in progress (only without `onError`). */
   wakeErrors: unknown[] | null = null
-  idCounter = 0
+  /** Key of the root step in progress (the tree built at construction is minted with key 0). */
+  stepKey: string | number = 0
+  idPrefix: string | null = null
+  idRank = 0
   batchId = 0
   /** The step in progress has a net change but nobody listens: the number advances, no batch is built. */
   net = false
@@ -162,31 +169,14 @@ export class Core {
     if (this.depth === 0) throw new CrafterError('WRITE_OUTSIDE_STEP', 'writes are only allowed inside a step')
   }
 
+  /**
+   * Deterministic id: `<origin>:<key>:<rank>` (`\` and `:` escaped by `\` in origin and key). The prefix is built once
+   * per root step, at the first id of the step; the rank restarts at 0 at each root step (a refused step leaves no trace).
+   */
   newId(): string {
-    return `${this.origin}-${++this.idCounter}`
-  }
-
-  /** After a hydration: the id counter goes beyond the largest suffix of this origin, so no id is made twice. */
-  reserveIds(): void {
-    const prefix = `${this.origin}-`
-    const see = (id: string): void => {
-      if (!id.startsWith(prefix)) return
-      const rest = id.slice(prefix.length)
-      if (/^\d+$/.test(rest) && Number(rest) > this.idCounter) this.idCounter = Number(rest)
-    }
-    const walk = (n: any): void => {
-      if (n instanceof ModelNode) {
-        see(n.$id)
-        for (const prop of n.$t.keys as string[]) walk(n.$v[prop])
-      } else if (n instanceof Coll) {
-        // the cells of a list of primitives carry ids of their own
-        for (let t = n.$head; t; t = t.next) {
-          if (n.$kind === 'list') see(t.key)
-          walk(t.v)
-        }
-      }
-    }
-    walk(this.root)
+    let p = this.idPrefix
+    if (p === null) p = this.idPrefix = `${escapeId(this.origin)}:${escapeId(String(this.stepKey))}:`
+    return p + this.idRank++
   }
 
   // ---- channels --------------------------------------------------------------------------------------
@@ -304,10 +294,15 @@ export class Core {
 
   // ---- steps -----------------------------------------------------------------------------------------
 
-  step(fn: (root: any) => any): any {
+  step(fn: (root: any) => any, options?: { key?: string | number }): any {
     if (this.replica) throw new CrafterError('REPLICA_READ_ONLY', 'a replica is read-only')
+    // the key of a nested step is ignored; the key of a root step is checked before `fn` runs
+    const key = options?.key
+    if (key !== undefined && this.depth === 0 && !(typeof key === 'string' || (typeof key === 'number' && Number.isFinite(key)))) {
+      throw new CrafterError('INVALID_VALUE', 'a step key is a string or a finite number')
+    }
     if (this.waking) {
-      this.queue.push(() => this.rootStep(fn))
+      this.queue.push(() => this.rootStep(fn, undefined, key))
       return undefined
     }
     if (this.depth > 0) {
@@ -318,11 +313,14 @@ export class Core {
         throw e
       }
     }
-    return this.rootStep(fn)
+    return this.rootStep(fn, undefined, key)
   }
 
-  begin(): void {
+  begin(key?: string | number): void {
     this.stepNo++
+    this.stepKey = key === undefined ? this.batchId + 1 : key
+    this.idPrefix = null
+    this.idRank = 0
     this.depth = 1
     this.doomed = false
     this.net = false
@@ -430,8 +428,8 @@ export class Core {
   }
 
   /** `received`: a batch applied on a replica; it produces no batch of its own and is passed on as is. */
-  rootStep(fn: (root: any) => any, received?: Batch): any {
-    this.begin()
+  rootStep(fn: (root: any) => any, received?: Batch, key?: string | number): any {
+    this.begin(key)
     let result: any
     let batch: Batch | null = null
     try {
