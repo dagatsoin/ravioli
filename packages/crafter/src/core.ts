@@ -354,8 +354,11 @@ export class Core {
   private clearTouched(): void {
     if (this.collsTouched.length > 0) {
       for (const c of this.collsTouched) {
-        c.$cells = []
-        if (c.$gone.size > 0) c.$gone.clear()
+        c.$cells.length = 0
+        const g = c.$gone
+        // Map.clear() allocates a fresh table: a few entries are cheaper to delete one by one.
+        if (g.size > 8) g.clear()
+        else if (g.size > 0) for (const k of g.keys()) g.delete(k)
       }
       this.collsTouched.length = 0
     }
