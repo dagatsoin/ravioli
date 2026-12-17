@@ -1,0 +1,343 @@
+08:55:42 load 1.45 START main-n2000 mobx before p1
+08:55:45 END main-n2000 mobx before p1 rc=0
+08:55:45 load 1.42 START main-n2000 mobx step1 p1
+08:55:48 END main-n2000 mobx step1 p1 rc=0
+08:55:48 load 1.42 START main-n2000 mobx step2 p1
+08:55:51 END main-n2000 mobx step2 p1 rc=0
+08:55:51 load 1.78 START main-n2000 crafter before p1
+08:55:54 END main-n2000 crafter before p1 rc=0
+08:55:54 load 2.20 START main-n2000 crafter step1 p1
+08:55:56 END main-n2000 crafter step1 p1 rc=0
+08:55:56 load 2.20 START main-n2000 crafter step2 p1
+08:55:58 END main-n2000 crafter step2 p1 rc=0
+08:55:58 load 2.20 START main-n2000 crafterSub before p1
+08:56:02 END main-n2000 crafterSub before p1 rc=0
+08:56:02 load 2.10 START main-n2000 crafterSub step1 p1
+08:56:05 END main-n2000 crafterSub step1 p1 rc=0
+08:56:05 load 2.10 START main-n2000 crafterSub step2 p1
+08:56:09 END main-n2000 crafterSub step2 p1 rc=0
+08:56:09 load 2.01 START main-n2000 mixed before p1
+08:56:18 END main-n2000 mixed before p1 rc=0
+08:56:18 load 1.93 START main-n2000 mixed step1 p1
+08:56:27 END main-n2000 mixed step1 p1 rc=0
+08:56:27 load 1.93 START main-n2000 mixed step2 p1
+08:56:37 END main-n2000 mixed step2 p1 rc=0
+08:56:37 load 1.86 START sort-n2000 mobx before p1
+08:56:37 END sort-n2000 mobx before p1 rc=0
+08:56:37 load 1.86 START sort-n2000 mobx step1 p1
+08:56:37 END sort-n2000 mobx step1 p1 rc=0
+08:56:37 load 1.86 START sort-n2000 mobx step2 p1
+08:56:38 END sort-n2000 mobx step2 p1 rc=0
+08:56:38 load 1.86 START sort-n2000 crafter before p1
+08:56:38 END sort-n2000 crafter before p1 rc=0
+08:56:38 load 1.86 START sort-n2000 crafter step1 p1
+08:56:38 END sort-n2000 crafter step1 p1 rc=0
+08:56:38 load 1.86 START sort-n2000 crafter step2 p1
+08:56:39 END sort-n2000 crafter step2 p1 rc=0
+08:56:39 load 2.19 START sort-n2000 crafterSub before p1
+08:56:39 END sort-n2000 crafterSub before p1 rc=0
+08:56:39 load 2.19 START sort-n2000 crafterSub step1 p1
+08:56:40 END sort-n2000 crafterSub step1 p1 rc=0
+08:56:40 load 2.19 START sort-n2000 crafterSub step2 p1
+08:56:41 END sort-n2000 crafterSub step2 p1 rc=0
+08:56:41 load 2.19 START sort-n2000 mixed before p1
+08:56:42 END sort-n2000 mixed before p1 rc=0
+08:56:42 load 2.19 START sort-n2000 mixed step1 p1
+08:56:43 END sort-n2000 mixed step1 p1 rc=0
+08:56:43 load 2.19 START sort-n2000 mixed step2 p1
+08:56:44 END sort-n2000 mixed step2 p1 rc=0
+08:56:44 load 2.42 START sort-n50000 mobx before p1
+08:56:47 END sort-n50000 mobx before p1 rc=0
+08:56:47 load 2.42 START sort-n50000 mobx step1 p1
+08:56:49 END sort-n50000 mobx step1 p1 rc=0
+08:56:49 load 2.63 START sort-n50000 mobx step2 p1
+08:56:51 END sort-n50000 mobx step2 p1 rc=0
+08:56:51 load 2.63 START sort-n50000 crafter before p1
+08:56:52 END sort-n50000 crafter before p1 rc=0
+08:56:52 load 2.63 START sort-n50000 crafter step1 p1
+08:56:53 END sort-n50000 crafter step1 p1 rc=0
+08:56:53 load 2.63 START sort-n50000 crafter step2 p1
+08:56:53 END sort-n50000 crafter step2 p1 rc=0
+08:56:53 load 2.63 START sort-n50000 crafterSub before p1
+08:56:55 END sort-n50000 crafterSub before p1 rc=0
+08:56:55 load 2.58 START sort-n50000 crafterSub step1 p1
+08:56:57 END sort-n50000 crafterSub step1 p1 rc=0
+08:56:57 load 2.58 START sort-n50000 crafterSub step2 p1
+08:56:59 END sort-n50000 crafterSub step2 p1 rc=0
+08:56:59 load 2.53 START sort-n50000 mixed before p1
+08:57:04 END sort-n50000 mixed before p1 rc=0
+08:57:04 load 2.73 START sort-n50000 mixed step1 p1
+08:57:09 END sort-n50000 mixed step1 p1 rc=0
+08:57:09 load 2.67 START sort-n50000 mixed step2 p1
+08:57:13 END sort-n50000 mixed step2 p1 rc=0
+08:57:13 load 2.67 START main-n50000 mobx before p1
+08:57:22 END main-n50000 mobx before p1 rc=0
+08:57:22 load 2.41 START main-n50000 mobx step1 p1
+08:57:31 END main-n50000 mobx step1 p1 rc=0
+08:57:31 load 2.19 START main-n50000 mobx step2 p1
+08:57:40 END main-n50000 mobx step2 p1 rc=0
+08:57:40 load 2.09 START main-n50000 crafter before p1
+08:57:45 END main-n50000 crafter before p1 rc=0
+08:57:45 load 2.24 START main-n50000 crafter step1 p1
+08:57:49 END main-n50000 crafter step1 p1 rc=0
+08:57:49 load 2.14 START main-n50000 crafter step2 p1
+08:57:54 END main-n50000 crafter step2 p1 rc=0
+08:57:54 load 2.14 START main-n50000 crafterSub before p1
+08:58:00 END main-n50000 crafterSub before p1 rc=0
+08:58:00 load 2.58 START main-n50000 crafterSub step1 p1
+08:58:06 END main-n50000 crafterSub step1 p1 rc=0
+08:58:06 load 2.54 START main-n50000 crafterSub step2 p1
+08:58:12 END main-n50000 crafterSub step2 p1 rc=0
+08:58:12 load 2.41 START main-n50000 mixed before p1
+08:58:40 END main-n50000 mixed before p1 rc=0
+08:58:40 load 2.92 START main-n50000 mixed step1 p1
+08:59:08 END main-n50000 mixed step1 p1 rc=0
+08:59:08 load 2.81 START main-n50000 mixed step2 p1
+08:59:35 END main-n50000 mixed step2 p1 rc=0
+08:59:35 START multi K=1 before p1
+08:59:36 END multi K=1 before p1 rc=0
+08:59:36 START multi K=1 step1 p1
+08:59:37 END multi K=1 step1 p1 rc=0
+08:59:37 START multi K=1 step2 p1
+08:59:37 END multi K=1 step2 p1 rc=0
+08:59:37 START multi K=5 before p1
+08:59:38 END multi K=5 before p1 rc=0
+08:59:38 START multi K=5 step1 p1
+08:59:39 END multi K=5 step1 p1 rc=0
+08:59:39 START multi K=5 step2 p1
+08:59:40 END multi K=5 step2 p1 rc=0
+08:59:40 START multi K=16 before p1
+08:59:42 END multi K=16 before p1 rc=0
+08:59:42 START multi K=16 step1 p1
+08:59:44 END multi K=16 step1 p1 rc=0
+08:59:44 START multi K=16 step2 p1
+08:59:45 END multi K=16 step2 p1 rc=0
+08:59:45 load 3.17 START main-n2000 mobx before p2
+08:59:48 END main-n2000 mobx before p2 rc=0
+08:59:48 load 3.17 START main-n2000 mobx step1 p2
+08:59:52 END main-n2000 mobx step1 p2 rc=0
+08:59:52 load 3.07 START main-n2000 mobx step2 p2
+08:59:55 END main-n2000 mobx step2 p2 rc=0
+08:59:55 load 2.99 START main-n2000 crafter before p2
+08:59:57 END main-n2000 crafter before p2 rc=0
+08:59:57 load 2.99 START main-n2000 crafter step1 p2
+08:59:59 END main-n2000 crafter step1 p2 rc=0
+08:59:59 load 3.15 START main-n2000 crafter step2 p2
+09:00:01 END main-n2000 crafter step2 p2 rc=0
+09:00:01 load 3.15 START main-n2000 crafterSub before p2
+09:00:05 END main-n2000 crafterSub before p2 rc=0
+09:00:05 load 3.38 START main-n2000 crafterSub step1 p2
+09:00:09 END main-n2000 crafterSub step1 p2 rc=0
+09:00:09 load 3.19 START main-n2000 crafterSub step2 p2
+09:00:12 END main-n2000 crafterSub step2 p2 rc=0
+09:00:12 load 3.19 START main-n2000 mixed before p2
+09:00:22 END main-n2000 mixed before p2 rc=0
+09:00:22 load 3.00 START main-n2000 mixed step1 p2
+09:00:31 END main-n2000 mixed step1 p2 rc=0
+09:00:31 load 2.99 START main-n2000 mixed step2 p2
+09:00:40 END main-n2000 mixed step2 p2 rc=0
+09:00:40 load 3.15 START sort-n2000 mobx before p2
+09:00:41 END sort-n2000 mobx before p2 rc=0
+09:00:41 load 3.15 START sort-n2000 mobx step1 p2
+09:00:41 END sort-n2000 mobx step1 p2 rc=0
+09:00:41 load 3.15 START sort-n2000 mobx step2 p2
+09:00:41 END sort-n2000 mobx step2 p2 rc=0
+09:00:41 load 3.15 START sort-n2000 crafter before p2
+09:00:42 END sort-n2000 crafter before p2 rc=0
+09:00:42 load 3.15 START sort-n2000 crafter step1 p2
+09:00:42 END sort-n2000 crafter step1 p2 rc=0
+09:00:42 load 3.15 START sort-n2000 crafter step2 p2
+09:00:42 END sort-n2000 crafter step2 p2 rc=0
+09:00:42 load 3.15 START sort-n2000 crafterSub before p2
+09:00:43 END sort-n2000 crafterSub before p2 rc=0
+09:00:43 load 3.15 START sort-n2000 crafterSub step1 p2
+09:00:43 END sort-n2000 crafterSub step1 p2 rc=0
+09:00:43 load 3.15 START sort-n2000 crafterSub step2 p2
+09:00:44 END sort-n2000 crafterSub step2 p2 rc=0
+09:00:44 load 3.06 START sort-n2000 mixed before p2
+09:00:45 END sort-n2000 mixed before p2 rc=0
+09:00:45 load 3.06 START sort-n2000 mixed step1 p2
+09:00:46 END sort-n2000 mixed step1 p2 rc=0
+09:00:46 load 3.06 START sort-n2000 mixed step2 p2
+09:00:48 END sort-n2000 mixed step2 p2 rc=0
+09:00:48 load 3.06 START sort-n50000 mobx before p2
+09:00:50 END sort-n50000 mobx before p2 rc=0
+09:00:50 load 2.89 START sort-n50000 mobx step1 p2
+09:00:52 END sort-n50000 mobx step1 p2 rc=0
+09:00:52 load 2.89 START sort-n50000 mobx step2 p2
+09:00:55 END sort-n50000 mobx step2 p2 rc=0
+09:00:55 load 2.74 START sort-n50000 crafter before p2
+09:00:55 END sort-n50000 crafter before p2 rc=0
+09:00:55 load 2.74 START sort-n50000 crafter step1 p2
+09:00:56 END sort-n50000 crafter step1 p2 rc=0
+09:00:56 load 2.74 START sort-n50000 crafter step2 p2
+09:00:57 END sort-n50000 crafter step2 p2 rc=0
+09:00:57 load 2.74 START sort-n50000 crafterSub before p2
+09:00:58 END sort-n50000 crafterSub before p2 rc=0
+09:00:58 load 2.74 START sort-n50000 crafterSub step1 p2
+09:01:00 END sort-n50000 crafterSub step1 p2 rc=0
+09:01:00 load 2.68 START sort-n50000 crafterSub step2 p2
+09:01:02 END sort-n50000 crafterSub step2 p2 rc=0
+09:01:02 load 2.68 START sort-n50000 mixed before p2
+09:01:07 END sort-n50000 mixed before p2 rc=0
+09:01:07 load 2.55 START sort-n50000 mixed step1 p2
+09:01:12 END sort-n50000 mixed step1 p2 rc=0
+09:01:12 load 2.42 START sort-n50000 mixed step2 p2
+09:01:17 END sort-n50000 mixed step2 p2 rc=0
+09:01:17 load 2.63 START main-n50000 mobx before p2
+09:01:26 END main-n50000 mobx before p2 rc=0
+09:01:26 load 2.85 START main-n50000 mobx step1 p2
+09:01:35 END main-n50000 mobx step1 p2 rc=0
+09:01:35 load 2.86 START main-n50000 mobx step2 p2
+09:01:44 END main-n50000 mobx step2 p2 rc=0
+09:01:44 load 2.71 START main-n50000 crafter before p2
+09:01:48 END main-n50000 crafter before p2 rc=0
+09:01:48 load 2.66 START main-n50000 crafter step1 p2
+09:01:53 END main-n50000 crafter step1 p2 rc=0
+09:01:53 load 2.84 START main-n50000 crafter step2 p2
+09:01:57 END main-n50000 crafter step2 p2 rc=0
+09:01:57 load 2.78 START main-n50000 crafterSub before p2
+09:02:03 END main-n50000 crafterSub before p2 rc=0
+09:02:03 load 2.63 START main-n50000 crafterSub step1 p2
+09:02:10 END main-n50000 crafterSub step1 p2 rc=0
+09:02:10 load 2.46 START main-n50000 crafterSub step2 p2
+09:02:16 END main-n50000 crafterSub step2 p2 rc=0
+09:02:16 load 2.43 START main-n50000 mixed before p2
+09:02:43 END main-n50000 mixed before p2 rc=0
+09:02:44 load 2.36 START main-n50000 mixed step1 p2
+09:03:11 END main-n50000 mixed step1 p2 rc=0
+09:03:11 load 2.29 START main-n50000 mixed step2 p2
+09:03:38 END main-n50000 mixed step2 p2 rc=0
+09:03:38 START multi K=1 before p2
+09:03:39 END multi K=1 before p2 rc=0
+09:03:39 START multi K=1 step1 p2
+09:03:40 END multi K=1 step1 p2 rc=0
+09:03:40 START multi K=1 step2 p2
+09:03:40 END multi K=1 step2 p2 rc=0
+09:03:40 START multi K=5 before p2
+09:03:41 END multi K=5 before p2 rc=0
+09:03:41 START multi K=5 step1 p2
+09:03:42 END multi K=5 step1 p2 rc=0
+09:03:42 START multi K=5 step2 p2
+09:03:43 END multi K=5 step2 p2 rc=0
+09:03:43 START multi K=16 before p2
+09:03:45 END multi K=16 before p2 rc=0
+09:03:45 START multi K=16 step1 p2
+09:03:47 END multi K=16 step1 p2 rc=0
+09:03:47 START multi K=16 step2 p2
+09:03:48 END multi K=16 step2 p2 rc=0
+09:03:48 load 2.63 START main-n2000 mobx before p3
+09:03:52 END main-n2000 mobx before p3 rc=0
+09:03:52 load 2.50 START main-n2000 mobx step1 p3
+09:03:55 END main-n2000 mobx step1 p3 rc=0
+09:03:55 load 2.38 START main-n2000 mobx step2 p3
+09:03:58 END main-n2000 mobx step2 p3 rc=0
+09:03:58 load 2.38 START main-n2000 crafter before p3
+09:04:00 END main-n2000 crafter before p3 rc=0
+09:04:00 load 2.35 START main-n2000 crafter step1 p3
+09:04:02 END main-n2000 crafter step1 p3 rc=0
+09:04:02 load 2.35 START main-n2000 crafter step2 p3
+09:04:04 END main-n2000 crafter step2 p3 rc=0
+09:04:04 load 2.32 START main-n2000 crafterSub before p3
+09:04:08 END main-n2000 crafterSub before p3 rc=0
+09:04:08 load 2.32 START main-n2000 crafterSub step1 p3
+09:04:12 END main-n2000 crafterSub step1 p3 rc=0
+09:04:12 load 2.30 START main-n2000 crafterSub step2 p3
+09:04:15 END main-n2000 crafterSub step2 p3 rc=0
+09:04:15 load 2.43 START main-n2000 mixed before p3
+09:04:25 END main-n2000 mixed before p3 rc=0
+09:04:25 load 2.29 START main-n2000 mixed step1 p3
+09:04:34 END main-n2000 mixed step1 p3 rc=0
+09:04:34 load 2.54 START main-n2000 mixed step2 p3
+09:04:43 END main-n2000 mixed step2 p3 rc=0
+09:04:43 load 2.66 START sort-n2000 mobx before p3
+09:04:44 END sort-n2000 mobx before p3 rc=0
+09:04:44 load 2.66 START sort-n2000 mobx step1 p3
+09:04:44 END sort-n2000 mobx step1 p3 rc=0
+09:04:44 load 2.69 START sort-n2000 mobx step2 p3
+09:04:44 END sort-n2000 mobx step2 p3 rc=0
+09:04:44 load 2.69 START sort-n2000 crafter before p3
+09:04:45 END sort-n2000 crafter before p3 rc=0
+09:04:45 load 2.69 START sort-n2000 crafter step1 p3
+09:04:45 END sort-n2000 crafter step1 p3 rc=0
+09:04:45 load 2.69 START sort-n2000 crafter step2 p3
+09:04:45 END sort-n2000 crafter step2 p3 rc=0
+09:04:45 load 2.69 START sort-n2000 crafterSub before p3
+09:04:46 END sort-n2000 crafterSub before p3 rc=0
+09:04:46 load 2.69 START sort-n2000 crafterSub step1 p3
+09:04:47 END sort-n2000 crafterSub step1 p3 rc=0
+09:04:47 load 2.69 START sort-n2000 crafterSub step2 p3
+09:04:47 END sort-n2000 crafterSub step2 p3 rc=0
+09:04:47 load 2.69 START sort-n2000 mixed before p3
+09:04:48 END sort-n2000 mixed before p3 rc=0
+09:04:48 load 2.69 START sort-n2000 mixed step1 p3
+09:04:50 END sort-n2000 mixed step1 p3 rc=0
+09:04:50 load 2.55 START sort-n2000 mixed step2 p3
+09:04:51 END sort-n2000 mixed step2 p3 rc=0
+09:04:51 load 2.55 START sort-n50000 mobx before p3
+09:04:53 END sort-n50000 mobx before p3 rc=0
+09:04:53 load 2.55 START sort-n50000 mobx step1 p3
+09:04:56 END sort-n50000 mobx step1 p3 rc=0
+09:04:56 load 2.43 START sort-n50000 mobx step2 p3
+09:04:58 END sort-n50000 mobx step2 p3 rc=0
+09:04:58 load 2.43 START sort-n50000 crafter before p3
+09:04:59 END sort-n50000 crafter before p3 rc=0
+09:04:59 load 2.43 START sort-n50000 crafter step1 p3
+09:04:59 END sort-n50000 crafter step1 p3 rc=0
+09:04:59 load 2.63 START sort-n50000 crafter step2 p3
+09:05:00 END sort-n50000 crafter step2 p3 rc=0
+09:05:00 load 2.63 START sort-n50000 crafterSub before p3
+09:05:02 END sort-n50000 crafterSub before p3 rc=0
+09:05:02 load 2.63 START sort-n50000 crafterSub step1 p3
+09:05:04 END sort-n50000 crafterSub step1 p3 rc=0
+09:05:04 load 2.63 START sort-n50000 crafterSub step2 p3
+09:05:05 END sort-n50000 crafterSub step2 p3 rc=0
+09:05:05 load 2.66 START sort-n50000 mixed before p3
+09:05:10 END sort-n50000 mixed before p3 rc=0
+09:05:10 load 2.93 START sort-n50000 mixed step1 p3
+09:05:15 END sort-n50000 mixed step1 p3 rc=0
+09:05:15 load 3.10 START sort-n50000 mixed step2 p3
+09:05:20 END sort-n50000 mixed step2 p3 rc=0
+09:05:20 load 3.25 START main-n50000 mobx before p3
+09:05:29 END main-n50000 mobx before p3 rc=0
+09:05:29 load 2.98 START main-n50000 mobx step1 p3
+09:05:38 END main-n50000 mobx step1 p3 rc=0
+09:05:38 load 2.82 START main-n50000 mobx step2 p3
+09:05:47 END main-n50000 mobx step2 p3 rc=0
+09:05:47 load 3.15 START main-n50000 crafter before p3
+09:05:51 END main-n50000 crafter before p3 rc=0
+09:05:51 load 3.06 START main-n50000 crafter step1 p3
+09:05:56 END main-n50000 crafter step1 p3 rc=0
+09:05:56 load 3.22 START main-n50000 crafter step2 p3
+09:06:00 END main-n50000 crafter step2 p3 rc=0
+09:06:00 load 3.04 START main-n50000 crafterSub before p3
+09:06:07 END main-n50000 crafterSub before p3 rc=0
+09:06:07 load 2.96 START main-n50000 crafterSub step1 p3
+09:06:13 END main-n50000 crafterSub step1 p3 rc=0
+09:06:13 load 2.80 START main-n50000 crafterSub step2 p3
+09:06:19 END main-n50000 crafterSub step2 p3 rc=0
+09:06:19 load 2.60 START main-n50000 mixed before p3
+09:06:47 END main-n50000 mixed before p3 rc=0
+09:06:47 load 2.80 START main-n50000 mixed step1 p3
+09:07:14 END main-n50000 mixed step1 p3 rc=0
+09:07:14 load 2.64 START main-n50000 mixed step2 p3
+09:07:41 END main-n50000 mixed step2 p3 rc=0
+09:07:41 START multi K=1 before p3
+09:07:42 END multi K=1 before p3 rc=0
+09:07:42 START multi K=1 step1 p3
+09:07:43 END multi K=1 step1 p3 rc=0
+09:07:43 START multi K=1 step2 p3
+09:07:44 END multi K=1 step2 p3 rc=0
+09:07:44 START multi K=5 before p3
+09:07:45 END multi K=5 before p3 rc=0
+09:07:45 START multi K=5 step1 p3
+09:07:46 END multi K=5 step1 p3 rc=0
+09:07:46 START multi K=5 step2 p3
+09:07:47 END multi K=5 step2 p3 rc=0
+09:07:47 START multi K=16 before p3
+09:07:48 END multi K=16 before p3 rc=0
+09:07:48 START multi K=16 step1 p3
+09:07:50 END multi K=16 step1 p3 rc=0
+09:07:50 START multi K=16 step2 p3
+09:07:52 END multi K=16 step2 p3 rc=0
+09:07:52 ALL DONE

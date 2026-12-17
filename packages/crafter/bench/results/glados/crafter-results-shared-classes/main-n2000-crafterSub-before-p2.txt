@@ -1,0 +1,22 @@
+crafter bench: 2000 nodes, 1000 steps per case, node v22.23.4, libs: crafterSub
+  protocol: warm 20000, 5 window(s), order rotated, gc before each window
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/build-sc-before
+  creation: crafterSub 6.32 ms
+  root field [0 readers]: crafterSub 1.1 us
+  element field [0 readers]: crafterSub 2.4 us
+  push / pop [0 readers]: crafterSub 15.8 us
+  map value [0 readers]: crafterSub 2.6 us
+  set member [0 readers]: crafterSub 5.6 us
+  set member (rotating) [0 readers]: crafterSub 5.9 us
+  step without change [0 readers]: crafterSub 0.6 us
+  insert at head [0 readers]: crafterSub 16.2 us
+  move one element [0 readers]: crafterSub 16.3 us
+  root field [500 readers]: crafterSub 4.1 us
+  element field [500 readers]: crafterSub 26.9 us
+  push / pop [500 readers]: crafterSub 13.9 us
+  map value [500 readers]: crafterSub 7.4 us
+  set member [500 readers]: crafterSub 5.4 us
+  set member (rotating) [500 readers]: crafterSub 6.3 us
+  step without change [500 readers]: crafterSub 0.6 us
+  insert at head [500 readers]: crafterSub 15.3 us
+  move one element [500 readers]: crafterSub 17.0 us

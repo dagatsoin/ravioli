@@ -1,0 +1,5 @@
+crafter bench: 2000 nodes, 1000 steps per case, node v22.23.4, libs: mobx
+  protocol: warm 200, 5 window(s), order rotated, gc before each window
+  creation: mobx 41.97 ms
+  list reverse [0 readers]: mobx 56.8 us
+  list sort [0 readers]: mobx 122.5 us

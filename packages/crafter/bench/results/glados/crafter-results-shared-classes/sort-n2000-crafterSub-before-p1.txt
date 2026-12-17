@@ -1,0 +1,6 @@
+crafter bench: 2000 nodes, 1000 steps per case, node v22.23.4, libs: crafterSub
+  protocol: warm 200, 5 window(s), order rotated, gc before each window
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/build-sc-before
+  creation: crafterSub 6.31 ms
+  list reverse [0 readers]: crafterSub 395.4 us
+  list sort [0 readers]: crafterSub 236.2 us

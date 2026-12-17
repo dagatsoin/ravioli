@@ -1,0 +1,296 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "crafter": true,
+  "variants": [
+    "crafter"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/build-sc-step1",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "root field [0 readers]": {
+      "crafter": 0.0008662159889936447
+    },
+    "element field [0 readers]": {
+      "crafter": 0.0021360780000686647
+    },
+    "push / pop [0 readers]": {
+      "crafter": 0.00419294299185276
+    },
+    "map value [0 readers]": {
+      "crafter": 0.0014614080041646957
+    },
+    "set member [0 readers]": {
+      "crafter": 0.001891850009560585
+    },
+    "set member (rotating) [0 readers]": {
+      "crafter": 0.0016190969944000243
+    },
+    "step without change [0 readers]": {
+      "crafter": 0.0004855729937553406
+    },
+    "insert at head [0 readers]": {
+      "crafter": 0.00475577600300312
+    },
+    "move one element [0 readers]": {
+      "crafter": 0.002461610987782478
+    },
+    "root field [500 readers]": {
+      "crafter": 0.0018313329964876174
+    },
+    "element field [500 readers]": {
+      "crafter": 0.0041392620056867595
+    },
+    "push / pop [500 readers]": {
+      "crafter": 0.004877774998545647
+    },
+    "map value [500 readers]": {
+      "crafter": 0.0036957949995994567
+    },
+    "set member [500 readers]": {
+      "crafter": 0.0033344760090112686
+    },
+    "set member (rotating) [500 readers]": {
+      "crafter": 0.0016496699899435044
+    },
+    "step without change [500 readers]": {
+      "crafter": 0.0005115360021591186
+    },
+    "insert at head [500 readers]": {
+      "crafter": 0.0046528659909963604
+    },
+    "move one element [500 readers]": {
+      "crafter": 0.0026174229979515078
+    }
+  },
+  "wakes": {
+    "root field [0 readers]": {
+      "crafter": 0
+    },
+    "element field [0 readers]": {
+      "crafter": 0
+    },
+    "push / pop [0 readers]": {
+      "crafter": 0
+    },
+    "map value [0 readers]": {
+      "crafter": 0
+    },
+    "set member [0 readers]": {
+      "crafter": 0
+    },
+    "set member (rotating) [0 readers]": {
+      "crafter": 0
+    },
+    "step without change [0 readers]": {
+      "crafter": 0
+    },
+    "insert at head [0 readers]": {
+      "crafter": 0
+    },
+    "move one element [0 readers]": {
+      "crafter": 0
+    },
+    "root field [500 readers]": {
+      "crafter": 0
+    },
+    "element field [500 readers]": {
+      "crafter": 1000
+    },
+    "push / pop [500 readers]": {
+      "crafter": 0
+    },
+    "map value [500 readers]": {
+      "crafter": 1000
+    },
+    "set member [500 readers]": {
+      "crafter": 0
+    },
+    "set member (rotating) [500 readers]": {
+      "crafter": 0
+    },
+    "step without change [500 readers]": {
+      "crafter": 0
+    },
+    "insert at head [500 readers]": {
+      "crafter": 0
+    },
+    "move one element [500 readers]": {
+      "crafter": 0
+    }
+  },
+  "creation": {
+    "crafter": 5.789195001125336
+  },
+  "windows": {
+    "root field [0 readers]": {
+      "crafter": [
+        0.0008645370006561279,
+        0.0008798299878835679,
+        0.0008338419944047928,
+        0.0008662159889936447,
+        0.0008906520009040833
+      ]
+    },
+    "element field [0 readers]": {
+      "crafter": [
+        0.0011782649904489516,
+        0.0012764440029859542,
+        0.002302606001496315,
+        0.0021360780000686647,
+        0.0022399369925260545
+      ]
+    },
+    "push / pop [0 readers]": {
+      "crafter": [
+        0.00419294299185276,
+        0.0037196099907159806,
+        0.003924207001924515,
+        0.004451222002506256,
+        0.0069222569912672045
+      ]
+    },
+    "map value [0 readers]": {
+      "crafter": [
+        0.001362197995185852,
+        0.001383974999189377,
+        0.0023967489898204805,
+        0.002561349004507065,
+        0.0014614080041646957
+      ]
+    },
+    "set member [0 readers]": {
+      "crafter": [
+        0.002268259987235069,
+        0.0018513579964637757,
+        0.001891850009560585,
+        0.001814980000257492,
+        0.001978981003165245
+      ]
+    },
+    "set member (rotating) [0 readers]": {
+      "crafter": [
+        0.001696033000946045,
+        0.0016466639935970306,
+        0.0016190969944000243,
+        0.0015405050069093704,
+        0.0014783769994974136
+      ]
+    },
+    "step without change [0 readers]": {
+      "crafter": [
+        0.0004871950000524521,
+        0.0004855729937553406,
+        0.0005366870015859604,
+        0.0004821079969406128,
+        0.0004778740108013153
+      ]
+    },
+    "insert at head [0 readers]": {
+      "crafter": [
+        0.004729227006435395,
+        0.006214311003684998,
+        0.008714708998799324,
+        0.004428198993206024,
+        0.00475577600300312
+      ]
+    },
+    "move one element [0 readers]": {
+      "crafter": [
+        0.00241041599214077,
+        0.0023476649969816207,
+        0.002461610987782478,
+        0.002491888999938965,
+        0.0024684700071811675
+      ]
+    },
+    "root field [500 readers]": {
+      "crafter": [
+        0.0019958750009536745,
+        0.0015713340044021607,
+        0.0018313329964876174,
+        0.0018707000017166137,
+        0.0016665080040693283
+      ]
+    },
+    "element field [500 readers]": {
+      "crafter": [
+        0.003631494000554085,
+        0.004341507002711296,
+        0.003585393011569977,
+        0.0041392620056867595,
+        0.004156681999564171
+      ]
+    },
+    "push / pop [500 readers]": {
+      "crafter": [
+        0.004877774998545647,
+        0.004264749005436897,
+        0.006829839989542961,
+        0.00781692498922348,
+        0.0046782449930906295
+      ]
+    },
+    "map value [500 readers]": {
+      "crafter": [
+        0.003568344995379448,
+        0.003726020008325577,
+        0.0036957949995994567,
+        0.003609616994857788,
+        0.0038096389919519426
+      ]
+    },
+    "set member [500 readers]": {
+      "crafter": [
+        0.0020733949989080428,
+        0.0020034150034189224,
+        0.0035160199999809266,
+        0.0033344760090112686,
+        0.003377810999751091
+      ]
+    },
+    "set member (rotating) [500 readers]": {
+      "crafter": [
+        0.0016496699899435044,
+        0.001621160000562668,
+        0.0018198579996824265,
+        0.0015972049981355667,
+        0.0016856400072574615
+      ]
+    },
+    "step without change [500 readers]": {
+      "crafter": [
+        0.0006705209910869599,
+        0.0005527389943599701,
+        0.0005115360021591186,
+        0.00046360599994659424,
+        0.0005053699910640716
+      ]
+    },
+    "insert at head [500 readers]": {
+      "crafter": [
+        0.004579748004674911,
+        0.004590645998716354,
+        0.008188919007778168,
+        0.008019570991396904,
+        0.0046528659909963604
+      ]
+    },
+    "move one element [500 readers]": {
+      "crafter": [
+        0.002591148003935814,
+        0.004855924993753433,
+        0.0027884319871664047,
+        0.002553971007466316,
+        0.0026174229979515078
+      ]
+    }
+  }
+}

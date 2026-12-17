@@ -1,0 +1,54 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 100,
+  "mobx": "6.15.0",
+  "crafter": false,
+  "variants": [
+    "mobx"
+  ],
+  "warm": 200,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "cases": {
+    "list reverse [0 readers]": {
+      "mobx": 0.05433064997196198
+    },
+    "list sort [0 readers]": {
+      "mobx": 0.12039506003260612
+    }
+  },
+  "wakes": {
+    "list reverse [0 readers]": {
+      "mobx": 0
+    },
+    "list sort [0 readers]": {
+      "mobx": 0
+    }
+  },
+  "creation": {
+    "mobx": 42.908077001571655
+  },
+  "windows": {
+    "list reverse [0 readers]": {
+      "mobx": [
+        0.05433064997196198,
+        0.06544274985790252,
+        0.05204280003905296,
+        0.04803525999188423,
+        0.0673981100320816
+      ]
+    },
+    "list sort [0 readers]": {
+      "mobx": [
+        0.11997109010815621,
+        0.119045490026474,
+        0.12412206009030342,
+        0.12039506003260612,
+        0.12180154994130135
+      ]
+    }
+  }
+}
