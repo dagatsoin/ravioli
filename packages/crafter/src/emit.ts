@@ -247,7 +247,28 @@ export const EmitOps = {
         }
       }
       if (c.$head && c.$head.cs !== this.stepNo) (reps || (reps = new Set<Cell>())).add(c.$head)
-      if (stays.length + (reps ? reps.size : 0) > 1) {
+      // The `reorder` form needs `m >= 3` and `8 * m > r`. Only touched residents can move, so `m <= stays.length`: the
+      // collection is read (once, in the order after) only when that bound reaches the threshold, which keeps the
+      // decision O(touched cells) for a small change and O(m) for a large one (`r < 8 * stays.length`).
+      let order: Cell[] | null = null
+      let seq: number[] | null = null
+      let asReorder = false
+      if (stays.length >= 3 && 8 * stays.length > A.len(c) - arrivals) {
+        order = A.cells(c)
+        seq = []
+        let d = 0
+        for (const t of order) {
+          if (!(D.live(t) && (prim || D.val(t) === A.val(t)))) continue
+          const o = D.ord(t)
+          if (seq.length > 0 && seq[seq.length - 1] > o) d++
+          seq.push(o)
+        }
+        // taking one cell out removes at most one descent of the sequence of ranks: m >= d, enough for reverse and sort
+        asReorder = d >= 3 && 8 * d > seq.length
+      }
+      if (asReorder) {
+        reorders.push({ op: 'reorder', path: baseA, order: order!.map(t => t.key) })
+      } else if (stays.length + (reps ? reps.size : 0) > 1) {
         const all = reps ? stays.concat(Array.from(reps)) : stays
         const dRank = new Map<Cell, number>()
         all.slice().sort((x, y) => D.ord(x) - D.ord(y)).forEach((t, i) => dRank.set(t, i))
@@ -258,24 +279,12 @@ export const EmitOps = {
           if (!keep.has(i) && !(reps && reps.has(t))) movers.push(t)
         })
         // `movers.length` is at least `m` (the untouched cells kept in place and the kept ones form a common subsequence
-        // of the residents): the exact `m` is only read when this count reaches the threshold of the `reorder` form.
+        // of the residents): the exact `m` (r - k, longest increasing subsequence of the ranks) is only computed when
+        // this count reaches the threshold.
         const n = movers.length
-        let asReorder = false
-        let order: Cell[] | null = null
-        if (n >= 3 && 8 * n > A.len(c) - arrivals) {
-          order = A.cells(c)
-          const seq: number[] = []
-          let d = 0
-          for (const t of order) {
-            if (!(D.live(t) && (prim || D.val(t) === A.val(t)))) continue
-            const o = D.ord(t)
-            if (seq.length > 0 && seq[seq.length - 1] > o) d++
-            seq.push(o)
-          }
-          // each cell taken out removes at most one descent, so m >= d; otherwise the exact m is r - k
-          const r = seq.length
-          const m = d >= 3 && 8 * d > r ? d : r - lis(seq).size
-          asReorder = m >= 3 && 8 * m > r
+        if (seq && n >= 3 && 8 * n > seq.length) {
+          const m = seq.length - lis(seq).size
+          asReorder = m >= 3 && 8 * m > seq.length
         }
         if (asReorder) {
           reorders.push({ op: 'reorder', path: baseA, order: order!.map(t => t.key) })
