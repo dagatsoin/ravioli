@@ -68,6 +68,48 @@ export function leafWire(r: RT, v: any): any {
   return v
 }
 
+/** Indexes (in `a`, distinct values in 0..a.length-1) of an increasing subsequence of maximal total weight. */
+export function wlis(a: number[], w: number[]): Set<number> {
+  const n = a.length
+  const best: number[] = new Array(n + 1).fill(0)
+  const at: number[] = new Array(n + 1).fill(-1)
+  const prev: number[] = new Array(n).fill(-1)
+  const total: number[] = new Array(n).fill(0)
+  for (let i = 0; i < n; i++) {
+    // best chain ending on a rank below a[i]
+    let bw = 0
+    let bi = -1
+    for (let x = a[i]; x > 0; x -= x & -x) {
+      if (best[x] > bw) {
+        bw = best[x]
+        bi = at[x]
+      }
+    }
+    total[i] = bw + w[i]
+    prev[i] = bi
+    for (let x = a[i] + 1; x <= n; x += x & -x) {
+      if (total[i] > best[x]) {
+        best[x] = total[i]
+        at[x] = i
+      }
+    }
+  }
+  let k = -1
+  let top = 0
+  for (let i = 0; i < n; i++) {
+    if (total[i] > top) {
+      top = total[i]
+      k = i
+    }
+  }
+  const out = new Set<number>()
+  while (k >= 0) {
+    out.add(k)
+    k = prev[k]
+  }
+  return out
+}
+
 /** Indexes (in `a`) of a longest increasing subsequence. */
 export function lis(a: number[]): Set<number> {
   const tails: number[] = []
