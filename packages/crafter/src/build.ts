@@ -7,11 +7,18 @@ import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, primOk, Se
 import { deepFreeze, GAP, jsonOk, refNullable, RRec } from './leaf'
 import type { Core } from './core'
 
+/**
+ * One node class per resolved model type for the whole process, shared by every container of the schema (so the hot
+ * paths see one hidden class, not one per container). The accessors read the container from the instance (`this.$c`);
+ * `$fr` is per type.
+ */
+const Classes = new WeakMap<RT, any>()
+
 export const BuildOps = {
   // ---- creation --------------------------------------------------------------------------------------
 
   classOf(this: Core, t: RT): any {
-    let cls = this.Classes.get(t)
+    let cls = Classes.get(t)
     if (cls) return cls
     cls = class extends ModelNode {}
     cls.prototype.$fr = {}
@@ -27,7 +34,7 @@ export const BuildOps = {
         configurable: true,
       })
     }
-    this.Classes.set(t, cls)
+    Classes.set(t, cls)
     return cls
   },
 

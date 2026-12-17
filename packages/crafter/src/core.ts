@@ -115,7 +115,6 @@ export class Core {
   subscribers: Array<(b: Batch) => void> = []
   autorunSeq = 0
   changed = new Set<Chan>()
-  Classes = new Map<RT, any>()
   afterView: View
   beforeView: View
 
