@@ -577,7 +577,9 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 
 ## 10. Choices made by the test author (for Daniel to validate)
 
-1. **Primitive names**: `str`, `num`, `bool` (not `string`, `number`, `boolean`, which shadow type keywords in imports).
+A choice that opens with **Validated by Daniel (2026-12-17).** was approved by Daniel on the night of 2026-12-17 (fourth set of decisions of the plan); its content is unchanged. Validated: 1, 7, 8, 9, 12, 13, 16, 17, 18, 23, 24, 26, 29, 31, 35, 36, 37, 38. The others are still to be validated; in particular the `replica: true` option (choice 20) and the refusal to attach one `custom` object to two fields (choice 48) are still under discussion.
+
+1. **Validated by Daniel (2026-12-17).** **Primitive names**: `str`, `num`, `bool` (not `string`, `number`, `boolean`, which shadow type keywords in imports).
 2. **Identified type** = `model`. Its instances (and only them) have ids. `reference` accepts only a `model`.
 3. **Two JSON forms**: the user snapshot has no ids (as the plan says); the **wire form** (hydration, `add` values) carries
    them, with self-describing wrappers (`$id`, `$list`, `$map`, `$set`, `$key`) so the reference applier needs no schema.
@@ -589,24 +591,24 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
    review (plan, Q3, validated):** `list[0] = list[2]`, that is `list.set(0, list.at(2))`, is a move inside the same
    list (the occupant dies, the old slot of the source disappears, see section 4 for the final index).
 6. **`step(fn)` rethrows**; refusal is an exception, not a result object. A mutator error dooms the root step.
-7. **Batch**: `{ id, origin, patches, inverse? }`; `inverse` present only when the container was created with
+7. **Validated by Daniel (2026-12-17).** **Batch**: `{ id, origin, patches, inverse? }`; `inverse` present only when the container was created with
    `inverse: true`. The batch number advances even when nobody subscribes.
-8. **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin, replica: true })` then
+8. **Validated by Daniel (2026-12-17).** **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin, replica: true })` then
    `applyBatch` (the read-only flag is choice 20).
-9. **Model field `remove`**: removing a node held by a model field sets the field to `null` in the applier; a node field
+9. **Validated by Daniel (2026-12-17).** **Model field `remove`**: removing a node held by a model field sets the field to `null` in the applier; a node field
    is refilled by `add` or `move`. `replace` is for leaves only.
 10. **`opaque(name, create)`** required the factory. **Removed by decision of Daniel (2026-12-17), see choice 39**: the
     factory is optional.
 11. **`custom` signal**: superseded by choice 48 (no `onChange`; `subscribe`). Outside a step the signal opens an implicit
     root step. `custom` Input is required (`{ $custom, etat }`) because Crafter cannot know the default state of a bare object.
     The marker key is spelled `etat`, as in the plan.
-12. **`frozen(initial)`** takes a required initial value (type inferred from it); option `compare: 'content'`.
-13. **`reference` option** spelled `{ onDelete: 'nullify' }` as in the typing table of the plan.
+12. **Validated by Daniel (2026-12-17).** **`frozen(initial)`** takes a required initial value (type inferred from it); option `compare: 'content'`.
+13. **Validated by Daniel (2026-12-17).** **`reference` option** spelled `{ onDelete: 'nullify' }` as in the typing table of the plan.
 14. **Nested step failure** dooms the root step (`STEP_DOOMED`), the plan's "an internal failure condemns the root step".
 15. **Queued steps** return `undefined` and report failures to `onError`.
-16. **Created but never attached** instances are dead after the commit.
-17. **Autorun created in a refused step** never runs and is disposed.
-18. Set patches use `after` like a map (insertion order preserved).
+16. **Validated by Daniel (2026-12-17).** **Created but never attached** instances are dead after the commit.
+17. **Validated by Daniel (2026-12-17).** **Autorun created in a refused step** never runs and is disposed.
+18. **Validated by Daniel (2026-12-17).** Set patches use `after` like a map (insertion order preserved).
 
 ### Added in the correction pass (after the Opus review of phase 1)
 
@@ -623,7 +625,7 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 22. **`applyBatch` resolves references at the end of the batch** and judges dangling ones then (`BAD_PATCH`).
     Reason: the emission order puts a reference after its target, but a producer may place the target later in the same
     batch; a patch-by-patch check would depend on field declaration order.
-23. **Stricter applier**: an id removed then added in one batch, and any patch placed at or under a node added by the same
+23. **Validated by Daniel (2026-12-17).** **Stricter applier**: an id removed then added in one batch, and any patch placed at or under a node added by the same
     batch, are rejected (`BAD_PATCH` for the core, `PatchError` for the test applier). Reason: the emission rule never
     produces them, so a core that does is losing an identity (remove + add instead of move) or emitting redundant
     patches. **Exception (second Opus check)**: a `move` out of `/$limbo/<n>` may land under a node added by the same
@@ -632,25 +634,25 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     it. Patches about the node so placed (its values at its final path, a newborn under it, a deeper waiting node) are
     legitimate; patches about the newborn host itself or what its `add` carries stay refused. Named test: case 8 of
     `test/named/emission.test.ts`; applier tests in `test/replay/tools/applier.test.ts`.
-24. **Computed values** (review point 9): `container.computed(fn)` returns `{ get() }`; lazy, cached, revalidated by
+24. **Validated by Daniel (2026-12-17).** **Computed values** (review point 9): `container.computed(fn)` returns `{ get() }`; lazy, cached, revalidated by
     stamp, net-value compared with `Object.is`, readable inside a step, rolled back with the step. Reason: the plan puts
     them in the kernel, the review found no test for them. API shape chosen as the smallest one that fits the
     container (`autorun` is already a container method). `Computed<R>` is `{ get(): R }` only: no `dispose`, no `set`.
 25. **Order channel**: iteration subscribes to order and membership (and to the values of a list of primitives), not to
     the leaves of the elements; `length` and `at(i)` as before (plan, "canaux").
-26. **`IdentifiedType<V, S, I>`** is exported and is what `reference` accepts; a recursive model that a reference points
+26. **Validated by Daniel (2026-12-17).** **`IdentifiedType<V, S, I>`** is exported and is what `reference` accepts; a recursive model that a reference points
     at must be annotated with it (a bare `Type<V, S, I>` annotation makes `reference` a compile error). Reason: review
     point on `reference` to a recursive model; the alternative (accept any `Type`) would drop the negative test on
     non-identified types.
 27. **(Withdrawn by choice 42.)** Was: ids are never reused, even after a rollback.
 28. **`add` carrying the id of a dead instance** is accepted by a replica (plan, open point 3); within one batch an id that
     is removed and added again is not (choice 23).
-29. **The replay checks every operation against its expected effect** (postconditions evaluated inside the step) and
+29. **Validated by Daniel (2026-12-17).** **The replay checks every operation against its expected effect** (postconditions evaluated inside the step) and
     the replica's id-to-instance table before and after every batch. A core that ignores an operation, or loses an
     identity, fails the replay. Reason: review point 3 and 4 (a core whose mutators do nothing used to pass).
 30. **Out of scope, confirmed**: the subtree channel as a public observer API and the option "always write the patches"
     (section 9). (Choice 10, the mandatory `opaque` factory, is withdrawn: choice 39.)
-31. **A snapshot read inside an observer subscribes to the whole subtree it covers** (section 5, "Snapshots read inside an
+31. **Validated by Daniel (2026-12-17).** **A snapshot read inside an observer subscribes to the whole subtree it covers** (section 5, "Snapshots read inside an
     observer"). Reason: the simplest rule, the snapshot is a read of everything it contains (no dedicated channel needed,
     so choice 30 still holds); the alternative (forbidding it) would make a legal-looking read fail at run time. The test
     that used the snapshot as a "light" read in an autorun (`values.test.ts`, queued signal) now reads `container.batchId`.
@@ -681,15 +683,15 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 
 ### Added with lot T2 (native `reverse` and `sort`, decisions of the technical director)
 
-35. **`reverse(): void` and `sort(compare): void` on lists only** (not on Map or Set), the comparator mandatory (no
+35. **Validated by Daniel (2026-12-17).** **`reverse(): void` and `sort(compare): void` on lists only** (not on Map or Set), the comparator mandatory (no
     default ordering, no implicit string comparison), `sort` stable. Tests: `test/named/reorder.test.ts`,
     `test/types/reorder.ts`, `test/replay/reorder-replay.test.ts` (generator option `reorder`, off by default).
-36. **They are moves, not rewrites**: same instances, same ids, no death; the id of a primitive cell follows its value.
+36. **Validated by Daniel (2026-12-17).** **They are moves, not rewrites**: same instances, same ids, no death; the id of a primitive cell follows its value.
     Patches are the existing `move` through `/$limbo/<n>` with the minimum number of moves, no new operation.
-37. **A comparator error leaves the list intact and does not doom the step**; a comparator that writes to the model is
+37. **Validated by Daniel (2026-12-17).** **A comparator error leaves the list intact and does not doom the step**; a comparator that writes to the model is
     unsupported (not guaranteed, not tested). Reason: the sort is computed on a copy and applied at once, so a throw has
     nothing to undo; and a read-only helper failing is not a model failure.
-38. **Net-order rule**: a reorder that leaves the net order of ids unchanged at commit (sorted list sorted again, two
+38. **Validated by Daniel (2026-12-17).** **Net-order rule**: a reorder that leaves the net order of ids unchanged at commit (sorted list sorted again, two
     `reverse()` in one step) is no change: no batch, no batch number, no wake-up. The tests do not rely on how the wake of
     an `at(i)` reader behaves when two equal primitives swap places (ids moved, value at `i` the same): not specified.
 
