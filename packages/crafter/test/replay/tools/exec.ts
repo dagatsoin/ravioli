@@ -585,6 +585,35 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
         sameArray(`${op.k}(${i}, ${j})`, l.coll.toArray(), expected)
         break
       }
+      case 'listReverse': {
+        // reverse(): a move, same instances, same ids (spec/API.md section 5)
+        const l = pickBy(col.lists.filter(x => x.coll.length > 0), op.a)
+        if (!l) break
+        const expected = l.coll.toArray().reverse()
+        l.coll.reverse()
+        sameArray('listReverse', l.coll.toArray(), expected)
+        check(l.coll.length === expected.length, `listReverse: length ${l.coll.length}, expected ${expected.length}`)
+        break
+      }
+      case 'listSort': {
+        // sort(compare): stable, same instances. The key of an element is a small integer, so that there are ties.
+        const l = pickBy(col.lists.filter(x => x.coll.length > 0), op.a)
+        if (!l) break
+        const was = l.coll.toArray()
+        const keys = new Map<any, number>()
+        was.forEach((x: any, i: number) => {
+          if (typeof x === 'object' && x !== null) keys.set(x, (i * (op.d % 7 + 1) + op.c) % 4)
+        })
+        const keyOf = (x: any): number =>
+          typeof x === 'number' ? Math.abs(x) % 4 : typeof x === 'string' ? x.length % 4 : typeof x === 'boolean' ? (x ? 1 : 0) : (keys.get(x) as number)
+        const sign = op.b % 2 === 0 ? 1 : -1
+        const compare = (x: any, y: any): number => sign * (keyOf(x) - keyOf(y))
+        const expected = was.slice().sort(compare)
+        l.coll.sort(compare)
+        sameArray('listSort', l.coll.toArray(), expected)
+        check(l.coll.length === expected.length, `listSort: length ${l.coll.length}, expected ${expected.length}`)
+        break
+      }
       case 'listSet': {
         const l = pickBy(col.lists.filter(x => x.coll.length > 0), op.a)
         if (!l) break

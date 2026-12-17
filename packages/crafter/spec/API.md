@@ -206,9 +206,29 @@ interface List<T> extends Iterable<T> {
   set(index: number, item: T): void           // 0 <= index < length
   move(from: number, to: number): void        // `to` is the final index of the moved element
   swap(i: number, j: number): void
+  reverse(): void                             // lists only (not on Map or Set)
+  sort(compare: (a: T, b: T) => number): void // lists only; the comparator is mandatory; stable
   clear(): void
 }
 ```
+
+**`reverse()` and `sort(compare)`** are moves, like `move` and `swap`:
+- Same instances, same element ids; no instance dies and none is created. In a list of primitives the id of a cell
+  follows its value (the cell moves, it is not rewritten): no `replace`, no `remove`/`add`.
+- `sort` is stable (equal elements keep their relative order). The comparator is mandatory (no default ordering).
+  It follows the `Array.prototype.sort` contract: `compare(a, b) < 0` puts `a` first. Both methods return `void` and
+  sort in place.
+- An error thrown by the comparator propagates to the caller **and leaves the list as it was** (order, identities,
+  nothing half sorted). It does not doom the step: the step may go on and commit, or catch the error itself.
+  A comparator that writes to the model is not supported (behaviour not guaranteed).
+- Patches: only the existing `move` operations through `/$limbo/<n>` (section 6), with as few moves as the net
+  change of order needs. No new operation exists. A list of length 0 or 1, a `sort` that leaves the order as it is,
+  and two `reverse()` in one step (net order unchanged) emit nothing (no batch, no batch number) and wake nobody.
+  The test is on the **net order of the element ids** at commit, as for `move` and `swap`.
+- Wake-ups: the order channel of the list (iteration, `toArray`, spread) wakes if the net order changed; `length`
+  never wakes (the length does not change); `at(i)` wakes only if the occupant of position `i` is not the same
+  instance (or, in a list of primitives, not the same value) as before the step.
+- Rollback restores the previous order and the same identities.
 
 Removed elements returned by `pop`, `shift`, `splice` are detached, alive until commit. `set` on a list of primitives
 replaces the leaf **in place** (same element id; patch `replace`); on a list of models it detaches the old one and
@@ -562,3 +582,17 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     runs again when they change. Reason: a computed is a pure read of the state, so the faithful result is the
     error itself, not a stale value; caching the error would hide the correction of its cause; and an observer
     that fails must not silence itself for good, nor harm its neighbours.
+
+### Added with lot T2 (native `reverse` and `sort`, decisions of the technical director)
+
+35. **`reverse(): void` and `sort(compare): void` on lists only** (not on Map or Set), the comparator mandatory (no
+    default ordering, no implicit string comparison), `sort` stable. Tests: `test/named/reorder.test.ts`,
+    `test/types/reorder.ts`, `test/replay/reorder-replay.test.ts` (generator option `reorder`, off by default).
+36. **They are moves, not rewrites**: same instances, same ids, no death; the id of a primitive cell follows its value.
+    Patches are the existing `move` through `/$limbo/<n>` with the minimum number of moves, no new operation.
+37. **A comparator error leaves the list intact and does not doom the step**; a comparator that writes to the model is
+    unsupported (not guaranteed, not tested). Reason: the sort is computed on a copy and applied at once, so a throw has
+    nothing to undo; and a read-only helper failing is not a model failure.
+38. **Net-order rule**: a reorder that leaves the net order of ids unchanged at commit (sorted list sorted again, two
+    `reverse()` in one step) is no change: no batch, no batch number, no wake-up. The tests do not rely on how the wake of
+    an `at(i)` reader behaves when two equal primitives swap places (ids moved, value at `i` the same): not specified.

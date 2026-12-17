@@ -13,6 +13,14 @@ export type OpKind =
   | 'mapSet' | 'mapDelete' | 'mapReinsert' | 'setAdd' | 'setDelete'
   | 'refSet' | 'refNull' | 'deleteTarget'
   | 'nested' | 'autorunCreate' | 'autorunDispose' | 'readDead' | 'readComputed'
+  // only drawn when the generator option `reorder` is on (off by default)
+  | 'listReverse' | 'listSort'
+
+/** Generator options. Everything is off by default: the default stream of a seed never changes. */
+export interface GenOptions {
+  /** also draw `reverse()` and `sort(compare)` on lists */
+  reorder?: boolean
+}
 
 export interface Op {
   k: OpKind
@@ -50,22 +58,24 @@ const WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [
   ['nested', 3], ['autorunCreate', 2], ['autorunDispose', 1], ['readDead', 1], ['readComputed', 3],
 ]
 
+const REORDER_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [...WEIGHTS, ['listReverse', 5], ['listSort', 7]]
+
 const BIG = 1000000
 
-export function genOp(rng: Rng, allowNested = true): Op {
-  let k = rng.weighted(WEIGHTS)
+export function genOp(rng: Rng, allowNested = true, options: GenOptions = {}): Op {
+  let k = rng.weighted(options.reorder === true ? REORDER_WEIGHTS : WEIGHTS)
   if (k === 'nested' && !allowNested) k = 'setPrim'
   const op: Op = { k, a: rng.int(BIG), b: rng.int(BIG), c: rng.int(BIG), d: rng.int(BIG) }
   if (k === 'nested') {
-    op.ops = Array.from({ length: rng.range(1, 4) }, () => genOp(rng, false))
+    op.ops = Array.from({ length: rng.range(1, 4) }, () => genOp(rng, false, options))
     op.throws = rng.bool(0.3)
   }
   return op
 }
 
-export function genStep(rng: Rng): Step {
+export function genStep(rng: Rng, options: GenOptions = {}): Step {
   const n = rng.range(1, 6)
-  const ops = Array.from({ length: n }, () => genOp(rng))
+  const ops = Array.from({ length: n }, () => genOp(rng, true, options))
   return {
     ops,
     throwAfter: rng.bool(0.1) ? rng.int(n + 1) : null,
@@ -74,10 +84,10 @@ export function genStep(rng: Rng): Step {
 }
 
 /** The whole case is a pure function of the seed. */
-export function genCase(seed: number, stepCount: number): Case {
+export function genCase(seed: number, stepCount: number, options: GenOptions = {}): Case {
   const rng = new Rng(seed)
   const schema = genSchema(rng)
   const init = rng.int(BIG)
-  const steps = Array.from({ length: stepCount }, () => genStep(rng))
+  const steps = Array.from({ length: stepCount }, () => genStep(rng, options))
   return { seed, schema, init, steps }
 }
