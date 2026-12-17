@@ -13,6 +13,8 @@ export interface ContainerOptions<M extends AnyType> {
   hydration?: Hydration
   origin?: string
   inverse?: boolean
+  /** Build the batch of every step that changes something even with no subscriber; read it with `lastBatch`. */
+  alwaysEmit?: boolean
   onError?: (e: unknown) => void
 }
 
@@ -21,6 +23,8 @@ export interface Computed<R> { get(): R }
 export interface Container<M extends AnyType> {
   readonly root: Instance<M>
   readonly batchId: number
+  /** Last batch this container built (`undefined` before the first, and always without `alwaysEmit`). */
+  readonly lastBatch: Batch | undefined
   step<R>(fn: (root: Instance<M>) => R, options?: { key?: string | number }): R
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
   getSnapshot(): SnapshotOf<M>
@@ -48,6 +52,7 @@ class ContainerImpl {
   }
   get root(): any { return this.core.root }
   get batchId(): number { return this.core.batchId }
+  get lastBatch(): Batch | undefined { return this.core.lastBatch }
   step(fn: (root: any) => any, options?: { key?: string | number }): any { return this.core.step(fn, options) }
   create(type: RT, input: any): any { return this.core.create(type, input) }
   getSnapshot(): any { return this.core.snapshot(this.core.root) }

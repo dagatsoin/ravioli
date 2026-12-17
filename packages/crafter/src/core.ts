@@ -64,6 +64,7 @@ export interface CoreOptions {
   origin?: string
   inverse?: boolean
   onError?: (e: unknown) => void
+  alwaysEmit?: boolean
 }
 
 export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps {}
@@ -72,6 +73,10 @@ export class Core {
   root!: ModelNode
   origin: string
   inverse: boolean
+  /** Option `alwaysEmit`: the batch is built even with no subscriber (read once per commit). */
+  alwaysEmit: boolean
+  /** Last batch built by this container (never one received by `applyBatch`); only kept with `alwaysEmit`. */
+  lastBatch: Batch | undefined = undefined
   onError: (e: unknown) => void
   /** The caller gave an `onError`; without one, the errors of the observers of a step are rethrown to its caller. */
   hasOnError: boolean
@@ -117,6 +122,7 @@ export class Core {
   constructor(options: CoreOptions) {
     this.origin = options.origin ?? 'o'
     this.inverse = options.inverse ?? false
+    this.alwaysEmit = options.alwaysEmit === true
     this.hasOnError = options.onError !== undefined
     this.onError = options.onError ?? ((e: unknown) => (globalThis as any).console.error(e))
     this.afterView = {
@@ -475,11 +481,12 @@ export class Core {
     }
     let batch: Batch | null = received ?? null
     if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsTouched.length > 0)) {
-      if (this.subscribers.length > 0) {
+      if (this.subscribers.length > 0 || this.alwaysEmit) {
         const patches = this.emit(this.beforeView, this.afterView)
         if (patches.length > 0) {
           batch = { id: this.batchId + 1, origin: this.origin, patches }
           if (this.inverse) batch.inverse = this.emit(this.afterView, this.beforeView)
+          if (this.alwaysEmit) this.lastBatch = batch
         }
       } else if (this.hasNet(this.beforeView, this.afterView)) {
         // nobody listens: the number advances all the same, no patch is written
