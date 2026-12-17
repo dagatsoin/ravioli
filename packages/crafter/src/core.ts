@@ -444,6 +444,12 @@ export class Core {
     }
     this.judgeRefs(!!received)
     this.computeChanged()
+    if (this.chansTouched.length > 0 && this.compLog.length === 0) {
+      // a channel whose net content did not change gets its old stamp back (a computed that read it stays valid);
+      // not when a computed value was recomputed inside the step: it may have read an intermediate state
+      const changed = this.changed
+      for (const ch of this.chansTouched) if (!changed.has(ch)) ch.stamp = ch.ostamp
+    }
     let batch: Batch | null = received ?? null
     if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsTouched.length > 0)) {
       if (this.subscribers.length > 0) {
