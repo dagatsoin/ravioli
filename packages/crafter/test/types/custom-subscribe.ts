@@ -21,8 +21,8 @@ const M = model('M', { g: okGood })
 export type GoodInput = InputOf<typeof M>['g']
 export type GoodSnapshot = SnapshotOf<typeof M>['g']
 export type CustomTyping = [
-  Expect<Equal<GoodInput, { $custom: 'Good'; etat: { n: number } }>>,
-  Expect<Equal<GoodSnapshot, { $custom: 'Good'; etat: { n: number } }>>,
+  Expect<Equal<GoodInput, { $custom: 'Good'; state: { n: number } }>>,
+  Expect<Equal<GoodSnapshot, { $custom: 'Good'; state: { n: number } }>>,
 ]
 
 /** `subscribe` missing. */
@@ -79,7 +79,7 @@ class ThirdPartyBox {
 export const okWrapper = custom('ThirdParty', ThirdPartyBox)
 
 // the Input needs the state, as before
-export const okInput: GoodInput = { $custom: 'Good', etat: { n: 1 } }
+export const okInput: GoodInput = { $custom: 'Good', state: { n: 1 } }
 // @ts-expect-error the state is required
 export const badInput: GoodInput = { $custom: 'Good' }
 

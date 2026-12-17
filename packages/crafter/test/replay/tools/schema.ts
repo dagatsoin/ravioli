@@ -254,7 +254,7 @@ export function genInput(
       case 'opaque':
         break // never in Input
       case 'custom':
-        if (!s.nullable || (!minimal && rng.bool(0.5))) out[f.name] = { $custom: CUSTOM_NAME, etat: { n: rng.int(5) } }
+        if (!s.nullable || (!minimal && rng.bool(0.5))) out[f.name] = { $custom: CUSTOM_NAME, state: { n: rng.int(5) } }
         break
       case 'ref': {
         if (s.nullify) break

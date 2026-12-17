@@ -45,7 +45,7 @@ const hubInput = (): any => ({
   items: [{ label: 'i0', n: 0 }, { label: 'i1', n: 1 }, { label: 'i2', n: 2 }],
   spare: [{ label: 's0', n: 0 }],
   marks: ['m'],
-  ctr: { $custom: 'Counter', etat: { n: 0 } },
+  ctr: { $custom: 'Counter', state: { n: 0 } },
 })
 
 const LABELS = ['a', 'b', 'c', 'd', 'e']

@@ -260,7 +260,7 @@ const Team = model('Team', {
 })
 const TEAM_INPUT = (): any => ({
   people: [{ name: 'ann' }, { name: 'bob' }, { name: 'cyd' }],
-  counter: { $custom: 'Counter', etat: { n: 0 } },
+  counter: { $custom: 'Counter', state: { n: 0 } },
 })
 
 describe('lazy batch: references', () => {
@@ -298,8 +298,8 @@ describe('lazy batch: custom objects', () => {
     expect(t.a.batchId).toBe(0)
     const { replica } = subscribeLate(t)
     const batch = probe(t, root => { root.counter.set(3) }, replica)
-    expect(batch.patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 3 } } }])
-    expect(replica.getSnapshot().counter).toEqual({ $custom: 'Counter', etat: { n: 3 } })
+    expect(batch.patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 3 } } }])
+    expect(replica.getSnapshot().counter).toEqual({ $custom: 'Counter', state: { n: 3 } })
   })
 
   it('a signal outside a step (implicit root step) takes a number the same way without a subscriber', () => {

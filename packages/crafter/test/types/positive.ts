@@ -71,7 +71,7 @@ export type SnapshotSpecial = [
   Expect<Equal<S['sock'], { $opaque: 'Socket' }>>,
   // the custom state is inferred from `hydrate`
   Expect<Equal<S['price']['$custom'], 'Decimal'>>,
-  Expect<Equal<S['price']['etat'], { value: string }>>,
+  Expect<Equal<S['price']['state'], { value: string }>>,
   // references
   Expect<Equal<S['best'], { $ref: string }>>,
   Expect<Equal<S['maybeBest'], { $ref: string } | null>>,
@@ -84,7 +84,7 @@ export const minimalInput: I = {
   age: 1,
   active: true,
   address: { street: 's' },
-  price: { $custom: 'Decimal', etat: { value: '1' } },
+  price: { $custom: 'Decimal', state: { value: '1' } },
   best: { $ref: 'some-id' },
 }
 
@@ -110,7 +110,7 @@ export type InputShape = [
   Expect<Equal<'name' extends keyof I ? true : false, true>>,
   Expect<Equal<NonNullable<I['tags']>, string[]>>,
   Expect<Equal<NonNullable<I['scores']>, Record<string, number>>>,
-  Expect<Equal<I['price'], { $custom: 'Decimal'; etat: { value: string } }>>,
+  Expect<Equal<I['price'], { $custom: 'Decimal'; state: { value: string } }>>,
   Expect<Equal<I['best'], { $ref: string }>>,
   Expect<Equal<InputOf<typeof User>['address'], AI>>,
   // the optional keys are really optional (and the required ones are not): `undefined` is not a value, absence is

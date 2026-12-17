@@ -1,4 +1,4 @@
-/** The three non-observed types: frozen, opaque, custom (plan, "Trois types pour les valeurs non observées"). */
+/** The three non-observed types: frozen, opaque, custom (plan, "Three types for non-observed values"). */
 import { createContainer, custom, frozen, model, nullable, num, opaque, str } from '../../src'
 import { expectCode, rigOf } from './fixtures'
 
@@ -45,7 +45,7 @@ const Doc = model('Doc', {
   maybeCounter: nullable(custom('Counter', CounterObj)),
 })
 
-const rig = (extra: any = {}): any => rigOf(Doc, { title: 't', counter: { $custom: 'Counter', etat: { n: 3 } }, ...extra }, { inverse: true })
+const rig = (extra: any = {}): any => rigOf(Doc, { title: 't', counter: { $custom: 'Counter', state: { n: 3 } }, ...extra }, { inverse: true })
 
 describe('frozen', () => {
   it('the initial value and an assigned value are frozen in depth: a write inside throws', () => {
@@ -95,7 +95,7 @@ describe('frozen', () => {
 
   it('an object holding a $opaque key in a frozen field is plain data: no key is reserved in data', () => {
     const { c, root, batches } = rig()
-    const odd = { $opaque: 'Socket', $custom: 'X', $ref: 'r1', $id: 'zz', etat: { n: 1 } }
+    const odd = { $opaque: 'Socket', $custom: 'X', $ref: 'r1', $id: 'zz', state: { n: 1 } }
     c.step(() => { root.cfg = odd })
     expect(c.getSnapshot().cfg).toEqual(odd)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/cfg', value: odd }])
@@ -182,28 +182,28 @@ describe('opaque', () => {
 })
 
 describe('custom', () => {
-  it('built by new Class() then hydrate(etat); the snapshot is the same shape as the patch', () => {
+  it('built by new Class() then hydrate(state); the snapshot is the same shape as the patch', () => {
     const { c, root } = rig()
     expect(root.counter).toBeInstanceOf(CounterObj)
     expect(root.counter.n).toBe(3)
     expect(root.counter.hydrated).toEqual([{ n: 3 }])
-    expect(c.getSnapshot().counter).toEqual({ $custom: 'Counter', etat: { n: 3 } })
+    expect(c.getSnapshot().counter).toEqual({ $custom: 'Counter', state: { n: 3 } })
     expect(c.getSnapshot().maybeCounter).toBeNull()
   })
 
-  it('a signal inside a step becomes replace {$custom, etat} with the whole state; inverse carries the previous state', () => {
+  it('a signal inside a step becomes replace {$custom, state} with the whole state; inverse carries the previous state', () => {
     const { c, root, batches } = rig()
     c.step(() => { root.counter.set(4) })
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 4 } } }])
-    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 3 } } }])
-    expect(c.getSnapshot().counter.etat.n).toBe(4)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 4 } } }])
+    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 3 } } }])
+    expect(c.getSnapshot().counter.state.n).toBe(4)
   })
 
   it('a signal outside any step opens an implicit root step and emits its batch', () => {
     const { c, root, batches } = rig()
     root.counter.set(8)
     expect(batches).toHaveLength(1)
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 8 } } }])
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 8 } } }])
     expect(c.batchId).toBe(1)
   })
 
@@ -218,13 +218,13 @@ describe('custom', () => {
     const { c, root, batches } = rig()
     c.step(() => { root.counter.setSilently(10) })
     expect(batches).toHaveLength(0)
-    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(c.getSnapshot().counter.state.n).toBe(3)
     expect(root.counter.n).toBe(10)
     c.step(() => { root.counter.set(11) })
-    expect(c.getSnapshot().counter.etat.n).toBe(11)
+    expect(c.getSnapshot().counter.state.n).toBe(11)
   })
 
-  it('reception: hydrate(etat) on the existing object (same identity), and no signal comes back', () => {
+  it('reception: hydrate(state) on the existing object (same identity), and no signal comes back', () => {
     const { c, root, batches } = rig()
     const replica: any = createContainer(Doc, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
     const mine = replica.root.counter
@@ -238,7 +238,7 @@ describe('custom', () => {
     expect(mine.hydrated).toEqual([{ n: 6 }])
     expect(heard).toHaveLength(1) // only the received batch, nothing re-emitted
     expect(replica.batchId).toBe(1)
-    expect(replica.getSnapshot().counter.etat.n).toBe(6)
+    expect(replica.getSnapshot().counter.state.n).toBe(6)
   })
 
   it('a refused step restores the known state and calls hydrate(previous state) on the object', () => {
@@ -249,7 +249,7 @@ describe('custom', () => {
     expect(batches).toHaveLength(0)
     expect(obj.n).toBe(3)
     expect(obj.hydrated).toEqual([{ n: 3 }])
-    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(c.getSnapshot().counter.state.n).toBe(3)
   })
 
   it('replacing the object: tracked like any replacement, the known state is what the new object signals', () => {
@@ -261,11 +261,11 @@ describe('custom', () => {
       fresh.set(21)
     })
     expect(root.counter).toBe(fresh)
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 21 } } }])
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 21 } } }])
     expect(old).not.toBe(fresh)
     // the new object is wired: its signals reach the container
     fresh.set(22)
-    expect(c.getSnapshot().counter.etat.n).toBe(22)
+    expect(c.getSnapshot().counter.state.n).toBe(22)
   })
 
   it('a nullable custom is null by default; a replica builds an object when the field receives a state', () => {
@@ -281,9 +281,9 @@ describe('custom', () => {
 
   it('schema: a class that needs constructor arguments needs `create`, or must be nullable', () => {
     const bad = model('Bad', { x: custom('NeedsArg', NeedsArg) })
-    expectCode(() => createContainer(bad, { input: { x: { $custom: 'NeedsArg', etat: { x: 1 } } } as any }), 'SCHEMA_ERROR')
+    expectCode(() => createContainer(bad, { input: { x: { $custom: 'NeedsArg', state: { x: 1 } } } as any }), 'SCHEMA_ERROR')
     const withCreate = model('WithCreate', { x: custom('NeedsArg', NeedsArg, { create: () => new NeedsArg(0) }) })
-    const c: any = createContainer(withCreate, { input: { x: { $custom: 'NeedsArg', etat: { x: 5 } } } as any })
+    const c: any = createContainer(withCreate, { input: { x: { $custom: 'NeedsArg', state: { x: 5 } } } as any })
     expect(c.root.x.x).toBe(5)
     const nullableOk = model('NullableOk', { x: nullable(custom('NeedsArg', NeedsArg)), n: num })
     const d: any = createContainer(nullableOk, { input: { n: 1 } as any })
@@ -374,10 +374,10 @@ describe('custom: replaced objects and the wake phase', () => {
     expect(batches).toHaveLength(0)
     expect(old.hydrated).toEqual([{ n: 3 }])
     expect(old.n).toBe(3)
-    expect(c.getSnapshot().counter).toEqual({ $custom: 'Counter', etat: { n: 3 } })
+    expect(c.getSnapshot().counter).toEqual({ $custom: 'Counter', state: { n: 3 } })
     // the restored object is wired again: its signal reaches the container
     old.set(4)
-    expect(c.getSnapshot().counter.etat.n).toBe(4)
+    expect(c.getSnapshot().counter.state.n).toBe(4)
     expect(batches).toHaveLength(1)
   })
 
@@ -393,7 +393,7 @@ describe('custom: replaced objects and the wake phase', () => {
     })).toThrow()
     expect(root.counter).toBe(old)
     expect(old.n).toBe(3)
-    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(c.getSnapshot().counter.state.n).toBe(3)
   })
 
   it('a signal from the previous object after its replacement is ignored: no write, no step, no batch, nobody woken', () => {
@@ -410,7 +410,7 @@ describe('custom: replaced objects and the wake phase', () => {
     old.set(99) // outside a step: would open an implicit step if it were still wired
     expect(batches).toHaveLength(1)
     expect(c.batchId).toBe(1)
-    expect(c.getSnapshot().counter.etat.n).toBe(21)
+    expect(c.getSnapshot().counter.state.n).toBe(21)
     expect(runs).toBe(1)
   })
 
@@ -423,8 +423,8 @@ describe('custom: replaced objects and the wake phase', () => {
       fresh.set(30)
       old.set(31)
     })
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 30 } } }])
-    expect(c.getSnapshot().counter.etat.n).toBe(30)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 30 } } }])
+    expect(c.getSnapshot().counter.state.n).toBe(30)
   })
 
   it('a signal from the object that a rollback removed from the field is ignored: no write, no implicit step, no batch', () => {
@@ -443,14 +443,14 @@ describe('custom: replaced objects and the wake phase', () => {
     fresh.set(77) // outside a step: it would open an implicit step if it were still wired
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
-    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(c.getSnapshot().counter.state.n).toBe(3)
     expect(root.counter.n).toBe(3)
     expect(runs).toBe(1)
     // and the same inside a later step: ignored too
     c.step(() => { fresh.set(78); root.title = 'later' })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'later' }])
-    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(c.getSnapshot().counter.state.n).toBe(3)
   })
 
   it('a signal emitted while observers wake is queued: it runs after the wake phase as a new root step with its own batch', () => {
@@ -465,17 +465,17 @@ describe('custom: replaced objects and the wake phase', () => {
     })
     c.step(() => { root.title = 'go' })
     expect(seenInside).toEqual([1])
-    expect(c.getSnapshot().counter.etat.n).toBe(9)
+    expect(c.getSnapshot().counter.state.n).toBe(9)
     expect(root.counter.n).toBe(9)
     expect(batches.map((b: any) => b.id)).toEqual([1, 2])
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'go' }])
-    expect(batches[1].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 9 } } }])
+    expect(batches[1].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 9 } } }])
   })
 
   it('a queued signal that fails goes to onError and leaves the container usable', () => {
     const errors: any[] = []
     const c: any = createContainer(Doc, {
-      input: { title: 't', counter: { $custom: 'Counter', etat: { n: 3 } } } as any,
+      input: { title: 't', counter: { $custom: 'Counter', state: { n: 3 } } } as any,
       onError: (e: unknown) => errors.push(e),
     })
     c.autorun(() => {
@@ -485,9 +485,9 @@ describe('custom: replaced objects and the wake phase', () => {
     })
     c.step(() => { c.root.title = 'go' })
     expect(errors).toHaveLength(1)
-    expect(c.getSnapshot().counter.etat.n).toBe(3)
+    expect(c.getSnapshot().counter.state.n).toBe(3)
     expect(c.root.counter.n).toBe(3)
     c.root.counter.set(6)
-    expect(c.getSnapshot().counter.etat.n).toBe(6)
+    expect(c.getSnapshot().counter.state.n).toBe(6)
   })
 })

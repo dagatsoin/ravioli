@@ -31,7 +31,7 @@ class Gauge {
 const Panel = model('Panel', { title: str, gauge: custom('Gauge', Gauge) })
 
 function panelRig(): { c: any; root: any; batches: any[] } {
-  const c: any = createContainer(Panel, { input: { title: 't', gauge: { $custom: 'Gauge', etat: { n: 3 } } } as any, inverse: true })
+  const c: any = createContainer(Panel, { input: { title: 't', gauge: { $custom: 'Gauge', state: { n: 3 } } } as any, inverse: true })
   const batches: any[] = []
   c.subscribe((b: any) => batches.push(b))
   return { c, root: c.root, batches }
@@ -51,7 +51,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     expect(c.batchId).toBe(0)
     expect(runs).toBe(1)
     expect(nth).toBe(1)
-    expect(c.getSnapshot().gauge).toEqual({ $custom: 'Gauge', etat: { n: 3 } })
+    expect(c.getSnapshot().gauge).toEqual({ $custom: 'Gauge', state: { n: 3 } })
   })
 
   it('stays wired: a later signal of the new object is a change like any other', () => {
@@ -60,7 +60,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     c.step(() => { root.gauge = twin; twin.set(3) })
     c.step(() => { twin.set(4) })
     expect(batches).toHaveLength(1)
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', etat: { n: 4 } } }])
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 4 } } }])
   })
 
   it('in a step that changes something else, only the other change is emitted and woken', () => {
@@ -96,8 +96,8 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     const other = new Gauge()
     c.step(() => { root.gauge = other; other.set(8) })
     expect(batches).toHaveLength(1)
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', etat: { n: 8 } } }])
-    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', etat: { n: 3 } } }])
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 8 } } }])
+    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 3 } } }])
     expect(runs).toBe(2)
   })
 
@@ -120,7 +120,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     expect(k.get()).toBe(root.gauge)
     c.step(() => { k.get().set(4) })
     expect(batches).toHaveLength(1)
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', etat: { n: 4 } } }])
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 4 } } }])
   })
 
   it('a refused step that replaced the object leaves the computed on the first object', () => {

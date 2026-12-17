@@ -52,7 +52,7 @@ const Panel = model('Panel', { title: str, a: custom('Probe', Probe), b: nullabl
 const Row = model('Row', { p: custom('Probe', Probe) })
 const Table = model('Table', { rows: list(Row) })
 
-const stateOf = (n: number): any => ({ $custom: 'Probe', etat: { n } })
+const stateOf = (n: number): any => ({ $custom: 'Probe', state: { n } })
 
 interface Rig { c: any; root: any; batches: any[] }
 
@@ -321,7 +321,7 @@ describe('signals', () => {
       touch(): void { for (const l of [...this.ls]) l({ xs: [1, { y: 2 }] }) }
     }
     const M = model('M', { d: custom('Deep', Deep as any) })
-    const c: any = createContainer(M, { input: { d: { $custom: 'Deep', etat: { xs: [1, { y: 2 }] } } } as any })
+    const c: any = createContainer(M, { input: { d: { $custom: 'Deep', state: { xs: [1, { y: 2 }] } } } as any })
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
     c.root.d.touch()
@@ -473,19 +473,19 @@ describe('a third-party class goes through a wrapper', () => {
   const Invoice = model('Invoice', { total: custom('Decimal', DecimalBox) })
 
   it('is built from its state, signals through the wrapper, and is a snapshot of the state', () => {
-    const c: any = createContainer(Invoice, { input: { total: { $custom: 'Decimal', etat: { amount: '10' } } } as any })
+    const c: any = createContainer(Invoice, { input: { total: { $custom: 'Decimal', state: { amount: '10' } } } as any })
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
     expect(c.root.total.inner).toBeInstanceOf(Decimal)
     expect(c.root.total.inner.amount).toBe('10')
     c.root.total.add('5')
     expect(batches).toHaveLength(1)
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/total', value: { $custom: 'Decimal', etat: { amount: '15' } } }])
-    expect(c.getSnapshot().total).toEqual({ $custom: 'Decimal', etat: { amount: '15' } })
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/total', value: { $custom: 'Decimal', state: { amount: '15' } } }])
+    expect(c.getSnapshot().total).toEqual({ $custom: 'Decimal', state: { amount: '15' } })
   })
 
   it('a replica rebuilds the wrapper from the state', () => {
-    const c: any = createContainer(Invoice, { input: { total: { $custom: 'Decimal', etat: { amount: '1' } } } as any, inverse: true })
+    const c: any = createContainer(Invoice, { input: { total: { $custom: 'Decimal', state: { amount: '1' } } } as any, inverse: true })
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
     const replica = replicaOf(Invoice, c)
@@ -503,7 +503,7 @@ describe('the old contract is gone', () => {
       hydrate(s: State): void { this.n = s.n }
     }
     const L = model('L', { x: custom('Legacy', Legacy as any) })
-    expectCode(() => createContainer(L, { input: { x: { $custom: 'Legacy', etat: { n: 1 } } } as any }), 'SCHEMA_ERROR')
+    expectCode(() => createContainer(L, { input: { x: { $custom: 'Legacy', state: { n: 1 } } } as any }), 'SCHEMA_ERROR')
   })
 
   it('Crafter does not assign onChange on an object that has the new interface', () => {

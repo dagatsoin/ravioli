@@ -31,11 +31,11 @@ export const badSnapshotName: S['name'] = undefined
 // @ts-expect-error undefined in a nullable Snapshot
 export const badSnapshotHome: S['home'] = undefined
 
-export const okInput: I = { name: 'n', age: 1, active: true, address: { street: 's' }, price: { $custom: 'Decimal', etat: { value: '1' } }, best: { $ref: 'x' } } // control
+export const okInput: I = { name: 'n', age: 1, active: true, address: { street: 's' }, price: { $custom: 'Decimal', state: { value: '1' } }, best: { $ref: 'x' } } // control
 // @ts-expect-error undefined in an Input (a required key)
-export const badInputUndefined: I = { name: undefined, age: 1, active: true, address: { street: 's' }, price: { $custom: 'Decimal', etat: { value: '1' } }, best: { $ref: 'x' } }
+export const badInputUndefined: I = { name: undefined, age: 1, active: true, address: { street: 's' }, price: { $custom: 'Decimal', state: { value: '1' } }, best: { $ref: 'x' } }
 // @ts-expect-error a required key is missing from the Input
-export const badInputMissing: I = { age: 1, active: true, address: { street: 's' }, price: { $custom: 'Decimal', etat: { value: '1' } }, best: { $ref: 'x' } }
+export const badInputMissing: I = { age: 1, active: true, address: { street: 's' }, price: { $custom: 'Decimal', state: { value: '1' } }, best: { $ref: 'x' } }
 // @ts-expect-error an opaque field is not part of the Input
 export const badInputOpaque: I = { ...okInput, sock: { fd: 1 } }
 

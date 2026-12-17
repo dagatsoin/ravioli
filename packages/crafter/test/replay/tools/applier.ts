@@ -198,7 +198,7 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
     if (Array.isArray(wire)) wire.forEach(x => idsIn(x, into))
     else if (wire !== null && typeof wire === 'object') {
       if (typeof wire.$id === 'string') into.add(wire.$id)
-      for (const k of Object.keys(wire)) if (k !== '$custom' && k !== 'etat') idsIn(wire[k], into)
+      for (const k of Object.keys(wire)) if (k !== '$custom' && k !== 'state') idsIn(wire[k], into)
     }
   }
   // A node that waited in the limbo and was placed by a move is not part of what an `add` carries (the add holds

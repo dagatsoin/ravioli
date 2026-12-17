@@ -36,7 +36,7 @@ nullable<T extends Type>(t: T): Type<Value<T> | null, Snapshot<T> | null, Input<
 frozen<T extends Json>(initial: T, options?: { compare?: 'reference' | 'content' }): Type<DeepReadonly<T>, T, T>
 opaque<N extends string, T>(name: N, create?: () => T): Type<T, { $opaque: N }, never>   // factory optional (choice 39); Snapshot also `| null` when null extends T
 custom<N extends string, C extends CustomObject<any>>(name: N, cls: new (...args: any[]) => C,
-        options?: { create?: () => C }): Type<C, { $custom: N; etat: StateOf<C> }, { $custom: N; etat: StateOf<C> }>
+        options?: { create?: () => C }): Type<C, { $custom: N; state: StateOf<C> }, { $custom: N; state: StateOf<C> }>
 reference<T extends IdentifiedType<any, any, any>>(target: T): Type<Value<T>, { $ref: string }, { $ref: string }>
 reference<T extends IdentifiedType<any, any, any>>(target: T, options: { onDelete: 'nullify' }):
         Type<Value<T> | null, { $ref: string } | null, { $ref: string } | null>
@@ -148,7 +148,7 @@ or one that sits in `/$limbo` at that moment. A reference still without a publis
 makes the whole batch `BAD_PATCH`, nothing changes (a `nullify`d reference arrives as `replace <path> null`).
 A received `$opaque` marker becomes `create()` if the field declares a factory; else `null` if the field is nullable;
 else the field keeps its local value (section 2, `opaque`); a received `$custom` state is given to the existing object by
-`hydrate(etat)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`.
+`hydrate(state)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`.
 A replica accepts an `add` that carries the id of an instance that died earlier (the id is no longer in its index):
 a new instance is created for it. Within one batch the applier-side rule is stricter: a node id removed and added
 again in the same batch, or a patch placed at or under (or moving something out of) a node added by the same batch,
@@ -284,7 +284,7 @@ model: detach old, attach new). Re-inserting a key after deleting it in the same
 
 **User snapshot** (`getSnapshot`): model = plain object of prop snapshots; list = array; map = record; set = array;
 `frozen` = the value itself (shared, frozen); `opaque` = `{ $opaque: name }` (or `null`); `custom` =
-`{ $custom: name, etat }` built from the last known state without calling the object; `reference` = `{ $ref: id }`
+`{ $custom: name, state }` (renamed from `etat`, Daniel 2026-12-17) built from the last known state without calling the object; `reference` = `{ $ref: id }`
 (or `null`); nullable = value or `null`. No ids except those inside `$ref`. A snapshot is a deep, immutable-by-contract
 JSON value; asking again with no change in between returns an equal value.
 
@@ -324,7 +324,7 @@ number of replacements the replaced objects have no listener of Crafter left.
 
 The object calls its listener with the whole state after an internal change. That is a write of the current step;
 **outside a step it opens an implicit root step** holding that one write. At commit, if the state differs (deep JSON
-equality) from the last known state: `replace <path> {"$custom": name, "etat": state}` (inverse: the previous state).
+equality) from the last known state: `replace <path> {"$custom": name, "state": state}` (inverse: the previous state).
 `hydrate` calls made by Crafter (reception, rollback) never cause a signal back: a listener call made while Crafter is
 inside its own `hydrate` is ignored. Assigning a **new object** to the field is tracked like any replacement; the known
 state becomes the state that object signals (the new object must signal its state in the same step; until then the
@@ -333,7 +333,7 @@ known state stays the previous one, and the divergence is the type's contract). 
 
 **One object, one field (provisional).** Attaching an object that is already attached to a field (the same one or
 another, of this container or another) is refused with `CUSTOM_ALREADY_ATTACHED` (forbidden, confirmed by Daniel,
-fifth set: the `{$custom, etat}` wire form has no identity, a replica would create two objects; **the error message
+fifth set: the `{$custom, state}` wire form has no identity, a replica would create two objects; **the error message
 tells to share the object through a `reference` to a `model` that holds the `custom` field**), at the attachment (the assignment
 throws, the step is doomed and rolls back). Re-assigning the object a field already holds is not an attachment (no
 error, no change). Reason: an ambiguous signal path. A third-party class that cannot get `subscribe`/`hydrate` (a
@@ -418,7 +418,7 @@ lightweight read: a snapshot read in an observer is woken by any change under th
 ### Wire form (the JSON with ids)
 
 - leaf (`str`, `num`, `bool`, `null`, `frozen` value): as is;
-- `opaque`: `{ "$opaque": "<name>" }` (or `null`); `custom`: `{ "$custom": "<name>", "etat": {...} }`;
+- `opaque`: `{ "$opaque": "<name>" }` (or `null`); `custom`: `{ "$custom": "<name>", "state": {...} }` (key renamed from `etat`, Daniel 2026-12-17);
   reference: `{ "$ref": "<id>" }` (or `null`);
 - model: `{ "$id": "<id>", "<prop>": <wire>, ... }`;
 - list: `{ "$list": [ { "$id": "<id>", "value": <wire> }, ... ] }` (for a model item `value.$id === $id`);
@@ -686,7 +686,7 @@ interface List<T> { ... }    // exported (section 5)
 | `set(p)` | `Set<P>` | `P[]` | `P[]` |
 | `frozen(initial)` | `DeepReadonly<T>` | `T` | `T` |
 | `opaque(name, create?)` | `T` | `{ $opaque: Name }` (`| null` if `null extends T`) | not present |
-| `custom(name, Class)` | `InstanceType<Class>` | `{ $custom: Name; etat: S }` | same as Snapshot |
+| `custom(name, Class)` | `InstanceType<Class>` | `{ $custom: Name; state: S }` | same as Snapshot |
 | `reference(t)` | `Value<t>` | `{ $ref: string }` | `{ $ref: string }` |
 | `reference(t, nullify)` | `Value<t> \| null` | `{ $ref: string } \| null` | same |
 | `nullable(t)` | `Value<t> \| null` | `Snapshot<t> \| null` | `Input<t> \| null` |
@@ -755,8 +755,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 10. **`opaque(name, create)`** required the factory. **Removed by decision of Daniel (2026-12-17), see choice 39**: the
     factory is optional.
 11. **`custom` signal**: superseded by choice 48 (no `onChange`; `subscribe`). Outside a step the signal opens an implicit
-    root step. `custom` Input is required (`{ $custom, etat }`) because Crafter cannot know the default state of a bare object.
-    The marker key is spelled `etat`, as in the plan.
+    root step. `custom` Input is required (`{ $custom, state }`) because Crafter cannot know the default state of a bare object.
+    The marker key is spelled `state` (renamed from `etat`, Daniel 2026-12-17; the plan spelled it `etat`).
 12. **Validated by Daniel (2026-12-17).** **`frozen(initial)`** takes a required initial value (type inferred from it); option `compare: 'content'`.
 13. **Validated by Daniel (2026-12-17).** **`reference` option** spelled `{ onDelete: 'nullify' }` as in the typing table of the plan.
 14. **Nested step failure** dooms the root step (`STEP_DOOMED`), the plan's "an internal failure condemns the root step".
@@ -797,7 +797,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     them in the kernel, the review found no test for them. API shape chosen as the smallest one that fits the
     container (`autorun` is already a container method). `Computed<R>` is `{ get(): R }` only: no `dispose`, no `set`.
 25. **Order channel**: iteration subscribes to order and membership (and to the values of a list of primitives), not to
-    the leaves of the elements; `length` and `at(i)` as before (plan, "canaux").
+    the leaves of the elements; `length` and `at(i)` as before (plan, "channels").
 26. **Validated by Daniel (2026-12-17).** **`IdentifiedType<V, S, I>`** is exported and is what `reference` accepts; a recursive model that a reference points
     at must be annotated with it (a bare `Type<V, S, I>` annotation makes `reference` a compile error). Reason: review
     point on `reference` to a recursive model; the alternative (accept any `Type`) would drop the negative test on

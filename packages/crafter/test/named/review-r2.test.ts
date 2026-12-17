@@ -104,7 +104,7 @@ class Sync {
 const Panel = model('Panel', { title: str, a: custom('Sync', Sync) })
 const Row = model('Row', { p: custom('Sync', Sync) })
 const Table = model('Table', { rows: list(Row) })
-const stateOf = (n: number): any => ({ $custom: 'Sync', etat: { n } })
+const stateOf = (n: number): any => ({ $custom: 'Sync', state: { n } })
 
 beforeEach(() => { Sync.all = []; Sync.forced = null })
 
@@ -114,7 +114,7 @@ function panelRig(): { c: any; root: any; batches: any[] } {
   c.subscribe((b: any) => batches.push(b))
   return { c, root: c.root, batches }
 }
-const knownN = (c: any): number => (c.getSnapshot(c.root) as any).a.etat.n
+const knownN = (c: any): number => (c.getSnapshot(c.root) as any).a.state.n
 
 describe('R2 defect 2: a custom object that signals synchronously during subscribe', () => {
   it('(a) assignment: the state B signals during subscribe is the known state, one replace in the batch', () => {
@@ -175,7 +175,7 @@ describe('R2 defect 2: a custom object that signals synchronously during subscri
     c.step((r: any) => { r.rows.push(c.create(Row, { p: stateOf(5) } as any)) })
     Sync.forced = { n: 8 }
     expect(() => rep.applyBatch(copyOf(sent[0]))).not.toThrow()
-    expect((rep.getSnapshot(rep.root) as any).rows[0].p.etat.n).toBe(8)
+    expect((rep.getSnapshot(rep.root) as any).rows[0].p.state.n).toBe(8)
     expect(rep.batchId).toBe(1)
     expect(seen).toHaveLength(1)
     expect(seen[0].patches).toEqual(sent[0].patches)

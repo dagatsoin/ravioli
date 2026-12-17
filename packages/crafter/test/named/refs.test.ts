@@ -1,4 +1,4 @@
-/** The reference type: refusal by default, `nullify`, moves of targets, patches (plan, "Type référence"). */
+/** The reference type: refusal by default, `nullify`, moves of targets, patches (plan, "Reference type"). */
 import { createContainer, idOf, isAlive, list, model, nullable, reference, str } from '../../src'
 import { expectBatchReplays, expectCode, replicaOf, rigOf, wireOf } from './fixtures'
 

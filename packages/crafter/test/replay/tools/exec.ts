@@ -153,7 +153,7 @@ export function scanWire(wire: any, ids: string[], refs: string[], problems: str
       problems.push(`cell id ${wire.$id} differs from the id of its value ${v.$id}`)
     }
     if (typeof wire.$id === 'string' && !(isModelCell && v.$id === wire.$id)) ids.push(wire.$id)
-    for (const k of keys) if (k !== '$custom' && k !== 'etat') scanWire(wire[k], ids, refs, problems)
+    for (const k of keys) if (k !== '$custom' && k !== 'state') scanWire(wire[k], ids, refs, problems)
   }
 }
 
@@ -392,7 +392,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
           if (known !== null) problems.push('a null custom field has a known state')
           return null
         }
-        if (known === null || known.etat.n !== v.n) problems.push(`a custom object holds n=${v.n} but its known state is ${JSON.stringify(known)}`)
+        if (known === null || known.state.n !== v.n) problems.push(`a custom object holds n=${v.n} but its known state is ${JSON.stringify(known)}`)
         return [identityOf(v), v.n]
       }),
     )
@@ -499,7 +499,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
         const n = op.b % 5
         t.m.inst[t.f.name].set(n)
         const known = api.getSnapshot(t.m.inst)[t.f.name]
-        check(known !== null && known.etat.n === n, `signalCustom: the known state is ${JSON.stringify(known)}, expected n=${n}`)
+        check(known !== null && known.state.n === n, `signalCustom: the known state is ${JSON.stringify(known)}, expected n=${n}`)
         break
       }
       case 'replaceCustom': {
@@ -515,7 +515,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
           o.set(op.b % 5)
           const known = api.getSnapshot(t.m.inst)[t.f.name]
           check(t.m.inst[t.f.name] === o, 'replaceCustom: the field does not hold the new object')
-          check(known !== null && known.etat.n === o.n, `replaceCustom: the known state is ${JSON.stringify(known)}, expected n=${o.n}`)
+          check(known !== null && known.state.n === o.n, `replaceCustom: the known state is ${JSON.stringify(known)}, expected n=${o.n}`)
         }
         break
       }

@@ -50,7 +50,7 @@ const Shop = model('SharedShop', {
 
 const shopInput = (name = 's'): any => ({
   name, count: 0, items: [{ title: 'i0', n: 0 }, { title: 'i1', n: 1 }], byKey: { k: { title: 'k', n: 9 } },
-  tags: ['x'], probe: { $custom: 'SharedProbe', etat: { n: 0 } },
+  tags: ['x'], probe: { $custom: 'SharedProbe', state: { n: 0 } },
 })
 
 interface Rig { c: any; root: any; batches: any[] }
@@ -549,14 +549,14 @@ describe('custom and opaque fields belong to their container', () => {
     pa.set(3) // outside a step: implicit root step in A only
     expect(A.c.batchId).toBe(1)
     expect(B.c.batchId).toBe(0)
-    expect(A.batches[0].patches).toEqual([{ op: 'replace', path: '/probe', value: { $custom: 'SharedProbe', etat: { n: 3 } } }])
+    expect(A.batches[0].patches).toEqual([{ op: 'replace', path: '/probe', value: { $custom: 'SharedProbe', state: { n: 3 } } }])
     expect(B.batches).toHaveLength(0)
     expect(pb.n).toBe(0)
     pb.set(4)
     expect(B.c.batchId).toBe(1)
     expect(A.c.batchId).toBe(1)
-    expect(snap(A.c).probe.etat).toEqual({ n: 3 })
-    expect(snap(B.c).probe.etat).toEqual({ n: 4 })
+    expect(snap(A.c).probe.state).toEqual({ n: 3 })
+    expect(snap(B.c).probe.state).toEqual({ n: 4 })
   })
 
   it('replacing the object of A unsubscribes the old one once and leaves B\'s subscription alone', () => {
@@ -595,7 +595,7 @@ describe('custom and opaque fields belong to their container', () => {
 
   it('a dying node holding a custom object unsubscribes only its own', () => {
     const Rowed = model('SharedRowed', { rows: list(model('SharedRow', { p: custom('SharedProbe', Probe) })) })
-    const mk = (): any => createContainer(Rowed, { input: { rows: [{ p: { $custom: 'SharedProbe', etat: { n: 0 } } }] } as any })
+    const mk = (): any => createContainer(Rowed, { input: { rows: [{ p: { $custom: 'SharedProbe', state: { n: 0 } } }] } as any })
     const A = mk()
     const B = mk()
     const pa: Probe = A.root.rows.at(0).p

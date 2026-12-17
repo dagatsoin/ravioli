@@ -158,13 +158,13 @@ describe('applier: operations', () => {
   it('replaces markers as leaves: $opaque, $custom, $ref', () => {
     const s0 = root({ a: [item('x1', 1, [], { $ref: 'x1' })] })
     s0.o = { $opaque: 'Sock' }
-    s0.c = { $custom: 'Counter', etat: { n: 1 } }
+    s0.c = { $custom: 'Counter', state: { n: 1 } }
     const s1 = applyPatches(s0, [
       { op: 'replace', path: '/o', value: { $opaque: 'Sock' } },
-      { op: 'replace', path: '/c', value: { $custom: 'Counter', etat: { n: 2 } } },
+      { op: 'replace', path: '/c', value: { $custom: 'Counter', state: { n: 2 } } },
       { op: 'replace', path: '/a/x1/ref', value: null },
     ])
-    expect(s1.c.etat.n).toBe(2)
+    expect(s1.c.state.n).toBe(2)
     expect(s1.a.$list[0].value.ref).toBeNull()
   })
 

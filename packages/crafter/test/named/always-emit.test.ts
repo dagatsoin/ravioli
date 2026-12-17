@@ -187,7 +187,7 @@ const Team = model('Team', {
 })
 const TEAM_INPUT = (): any => ({
   people: [{ name: 'ann' }, { name: 'bob' }, { name: 'cyd' }],
-  counter: { $custom: 'Counter', etat: { n: 0 } },
+  counter: { $custom: 'Counter', state: { n: 0 } },
 })
 
 describe('alwaysEmit: references and custom', () => {
@@ -195,7 +195,7 @@ describe('alwaysEmit: references and custom', () => {
     const t = twins(Team, TEAM_INPUT())
     expect(both(t, root => { root.lead = root.people.at(1) })).toBe('ok')
     expect(both(t, root => { root.counter.set(3) })).toBe('ok')
-    expect(t.a.lastBatch.patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', etat: { n: 3 } } }])
+    expect(t.a.lastBatch.patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 3 } } }])
     expect(both(t, root => { root.counter.set(7); root.counter.set(3) })).toBe('ok') // net-empty
     expect(both(t, root => { root.people.splice(1, 1) })).toBe('ok')
     expect(t.a.lastBatch.patches.some((p: any) => p.op === 'replace' && p.path === '/lead' && p.value === null)).toBe(true)
