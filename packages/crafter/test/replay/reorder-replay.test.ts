@@ -2,7 +2,9 @@
  * Random replay with `reverse()` and `sort(compare)` switched on (generator option `reorder`, off in replay.test.ts).
  * Same checks as the main replay (batches replay, inverses undo, refused steps leave no trace, autoruns obey), plus the
  * postconditions of the two new operations (same instances in the expected order, stable sort).
- * Red until the core has `reverse` and `sort`.
+ * Batches may carry `reorder` patches (choice 52): the strict applier of `tools/applier.ts` replays them, the replica
+ * applies them with `applyBatch`, and the executor checks that they are well formed and counts them (a run of 100 seeds
+ * or more must have seen some). Red where the core does not emit or apply `reorder`.
  *
  * Environment (same names as replay.test.ts):
  *   CRAFTER_SEEDS, CRAFTER_STEPS, CRAFTER_SEED_START, CRAFTER_SEED
@@ -57,6 +59,11 @@ describe('random replay with reverse and sort', () => {
           ].join('\n'),
         )
       }
+    }
+    // the run must have exercised the `reorder` operation (choice 52): a long list reversed or sorted is one reorder
+    // (a handful of seeds is exempt)
+    if (SINGLE === null && seeds.length >= 100) {
+      expect({ what: 'reorder patches seen in the batches', count: stats.reorders > 0 }).toEqual({ what: 'reorder patches seen in the batches', count: true })
     }
   })
 })

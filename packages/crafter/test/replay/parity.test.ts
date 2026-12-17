@@ -236,6 +236,8 @@ const START = num_('CRAFTER_PARITY_START', 1)
 
 interface Stats {
   steps: number; batches: number; refused: number; wakes: number; lateSteps: number; subscriptions: number
+  /** `reorder` patches in the delivered batches (choice 52): the reference applier and the replicas replay them */
+  reorders: number
   /** batches that the reference applier or the replica could not replay: a defect of the emission, not of the parity */
   replay: string[]
 }
@@ -305,6 +307,7 @@ function runSeed(seed: number, stats: Stats, reorder = false): string | null {
     if (delivered === 1) {
       stats.batches++
       const batch = A.got[A.got.length - 1]
+      stats.reorders += batch.patches.filter((p: any) => p.op === 'reorder').length
       if (batch.id !== before + 1 || A.c.batchId !== batch.id) return `${at}: batch id ${batch.id}, number before ${before}, number after ${A.c.batchId}`
       if (oa !== 'ok') return `${at}: a refused step (${oa}) emitted a batch`
       if (batch.origin !== 'o') return `${at}: origin ${batch.origin}`
@@ -369,7 +372,7 @@ const memos: { [mode: string]: { stats: Stats; failure: string | null } } = {}
 function runAll(reorder = false): { stats: Stats; failure: string | null } {
   const mode = reorder ? 'reorder' : 'base'
   if (memos[mode]) return memos[mode]
-  const stats: Stats = { steps: 0, batches: 0, refused: 0, wakes: 0, lateSteps: 0, subscriptions: 0, replay: [] }
+  const stats: Stats = { steps: 0, batches: 0, refused: 0, wakes: 0, lateSteps: 0, subscriptions: 0, reorders: 0, replay: [] }
   let failure: string | null = null
   for (let seed = START; seed < START + SEEDS && failure === null; seed++) {
     const f = runSeed(seed, stats, reorder)
@@ -388,6 +391,8 @@ describe('parity with reverse and sort: with and without a subscriber', () => {
       expect({ what: 'batches', ok: stats.batches >= stats.steps * 0.25, detail }).toEqual({ what: 'batches', ok: true, detail })
       expect({ what: 'wakes', ok: stats.wakes > stats.steps, detail }).toEqual({ what: 'wakes', ok: true, detail })
       expect({ what: 'late', ok: stats.lateSteps > stats.steps * 0.2 && stats.subscriptions > SEEDS, detail }).toEqual({ what: 'late', ok: true, detail })
+      // reverse and sort of lists of four elements or more are `reorder` patches (choice 52): the run must have seen some
+      expect({ what: 'reorders', ok: stats.reorders > 0, detail }).toEqual({ what: 'reorders', ok: true, detail })
     }
   })
 

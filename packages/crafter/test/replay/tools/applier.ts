@@ -13,6 +13,7 @@ export type Patch =
   | { op: 'remove'; path: string }
   | { op: 'replace'; path: string; value: Wire }
   | { op: 'move'; from: string; path: string; after?: string | null }
+  | { op: 'reorder'; path: string; order: string[] }
 
 export class PatchError extends Error {}
 
@@ -254,6 +255,35 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
         else if (isListWire(parent)) parent.$list.find((c: any) => c.$id === t.seg).value = clone(p.value)
         else if (isMapWire(parent)) parent.$map.find((c: any) => c.$key === t.seg).value = clone(p.value)
         else fail(`cannot replace inside ${where}`)
+        break
+      }
+      case 'reorder': {
+        // spec/API.md section 6, "Applying a reorder": a list, a map or a set (not the root, not the limbo), an array of
+        // strings that is exactly the keys the collection holds at that point (each once). The applier checks neither
+        // the threshold nor that the order really changes.
+        const segs = parsePointer(p.path)
+        if (segs.length === 0) fail('reorder: the root is not a collection')
+        if (segs[0] === '$limbo') fail('reorder: not applicable to the limbo')
+        const target = descend(root, segs)
+        const order: unknown = p.order
+        if (!Array.isArray(order) || order.some(k => typeof k !== 'string')) fail(`reorder: order must be an array of strings (${p.path})`)
+        const keys: string[] = order as string[]
+        const wireOfTarget = target
+        let entries: any[]
+        let keyOf: (e: any) => string
+        if (isListWire(wireOfTarget)) { entries = wireOfTarget.$list; keyOf = (e: any) => e.$id }
+        else if (isMapWire(wireOfTarget)) { entries = wireOfTarget.$map; keyOf = (e: any) => e.$key }
+        else if (isSetWire(wireOfTarget)) { entries = wireOfTarget.$set; keyOf = (e: any) => String(e) }
+        else return fail(`reorder: ${p.path} is not a list, a map or a set`)
+        if (keys.length !== entries.length) fail(`reorder: order holds ${keys.length} key(s), the collection ${entries.length} (${p.path})`)
+        const byKey = new Map<string, any>(entries.map((e: any) => [keyOf(e), e]))
+        const seen = new Set<string>()
+        for (const k of keys) {
+          if (!byKey.has(k)) fail(`reorder: unknown key "${k}" (${p.path})`)
+          if (seen.has(k)) fail(`reorder: key "${k}" twice (${p.path})`)
+          seen.add(k)
+        }
+        entries.splice(0, entries.length, ...keys.map(k => byKey.get(k)))
         break
       }
       default:

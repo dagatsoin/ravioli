@@ -3,7 +3,9 @@
  * Red until the core has them, and for that reason only: every other member used here exists already.
  *
  * Rules under test: moves (same instances, same ids, no death); the id of a primitive cell follows its value; the
- * patches are the existing `move` through the limbo, as few as the net change needs; a reorder with no net effect
+ * patches are chosen from the net change (choice 52, which revises choice 36): the existing `move` through the limbo,
+ * as few as the net change needs, when at most 2 residents (or one in 8) must move, else one `reorder` carrying the
+ * new order (the thresholds and the other collections are in reorder-patch.test.ts); a reorder with no net effect
  * emits nothing and wakes nobody; the order channel wakes, `length` never, `at(i)` follows the occupant; a refused
  * step gives the order and the identities back; a comparator error leaves the list intact and does not doom the step.
  */
@@ -83,10 +85,18 @@ function play(field: string, reorder: (l: any) => void, rig: any = bagRig()): { 
   const batch = rig.batches[0]
   const after = cells(rig.c, field).map(x => x.id)
 
-  // only moves, as few as the net change needs (n minus the longest run of cells that keep their relative order)
+  // the form follows the net change (choice 52): with `m` residents to move out of `r` (n minus the longest run of cells
+  // that keep their relative order), one `reorder` when m >= 3 and 8 * m > r, else only moves, as few as `m`
   expect(batch.patches.length).toBeGreaterThan(0)
-  expect(batch.patches.every((p: any) => p.op === 'move')).toBe(true)
-  expect(limboMoves(batch.patches)).toHaveLength(before.length - lis(after.map(id => before.indexOf(id))))
+  const r = before.length
+  const m = r - lis(after.map(id => before.indexOf(id)))
+  if (m >= 3 && 8 * m > r) {
+    expect(batch.patches).toEqual([{ op: 'reorder', path: `/${field}`, order: after }])
+    expect(batch.inverse).toEqual([{ op: 'reorder', path: `/${field}`, order: before }])
+  } else {
+    expect(batch.patches.every((p: any) => p.op === 'move')).toBe(true)
+    expect(limboMoves(batch.patches)).toHaveLength(m)
+  }
   // replays on the previous wire, the inverse gives it back (strict applier)
   expect(fingerprint(applyPatches(wireBefore, batch.patches))).toBe(fingerprint(wireOf(rig.c)))
   expect(fingerprint(applyPatches(wireOf(rig.c), batch.inverse))).toBe(fingerprint(wireBefore))
@@ -132,12 +142,18 @@ describe('reverse(): a move of the same instances', () => {
     expect(none.batches).toHaveLength(0)
   })
 
-  it('emits only moves through the limbo, the minimum of them; the batch replays, the inverse undoes, a replica follows', () => {
-    const { patches, before } = play('items', l => l.reverse())
-    // 5 cells reversed: only the middle one can stay, 4 are moved
-    expect(limboMoves(patches)).toHaveLength(4)
-    expect(patches.filter((p: any) => String(p.from).startsWith('/$limbo/'))).toHaveLength(4)
-    expect(before).toHaveLength(5)
+  it('emits one reorder (5 cells reversed: 4 of 5 must move, 32 > 5); the batch replays, the inverse undoes, a replica follows', () => {
+    const { patches, before, after } = play('items', l => l.reverse())
+    // 5 cells reversed: only the middle one can stay, 4 would move through the limbo: that is a reorder now
+    expect(patches).toEqual([{ op: 'reorder', path: '/items', order: after }])
+    expect(limboMoves(patches)).toHaveLength(0)
+    expect(after).toEqual(before.slice().reverse())
+  })
+
+  it('a reverse of 3 elements is still two round trips through the limbo (m = 2)', () => {
+    const { patches } = play('items', l => l.reverse(), bagRig({ items: [item(1, 'a'), item(2, 'b'), item(3, 'c')] }))
+    expect(limboMoves(patches)).toHaveLength(2)
+    expect(patches.every((p: any) => p.op === 'move')).toBe(true)
   })
 
   it('reverse of two elements moves one of them', () => {
@@ -145,13 +161,14 @@ describe('reverse(): a move of the same instances', () => {
     expect(limboMoves(patches)).toHaveLength(1)
   })
 
-  it('a list of primitives: the id of a cell follows its value; moves only, no replace, no remove, no add', () => {
+  it('a list of primitives: the id of a cell follows its value; one reorder of the cell ids, no replace, no remove, no add', () => {
     const rig = bagRig()
     const before = cells(rig.c, 'nums')
     const { patches } = play('nums', l => l.reverse(), rig)
     expect(cells(rig.c, 'nums')).toEqual(before.slice().reverse())
     expect(rig.root.nums.toArray()).toEqual([40, 20, 10, 30])
-    expect(patches.some((p: any) => p.op !== 'move')).toBe(false)
+    // 4 cells reversed: 3 must move (24 > 4), the key of a cell is its id
+    expect(patches).toEqual([{ op: 'reorder', path: '/nums', order: before.map(x => x.id).reverse() }])
   })
 
   it('a list of strings too', () => {
@@ -186,10 +203,18 @@ describe('sort(compare): a stable move of the same instances', () => {
     expect(rig.root.items.length).toBe(5)
   })
 
-  it('emits only moves, the minimum of them; replays, inverse, replica', () => {
-    // positions after the sort, in the old numbering: d=3 e=4 b=1 c=2 a=0 -> longest kept run 3,4 or 1,2: 2, so 3 moves
-    const { patches } = play('items', l => l.sort(byN))
-    expect(limboMoves(patches)).toHaveLength(3)
+  it('emits one reorder; replays, inverse, replica', () => {
+    // positions after the sort, in the old numbering: d=3 e=4 b=1 c=2 a=0 -> longest kept run 3,4 or 1,2: 2, so 3 residents
+    // move out of 5: 3 >= 3 and 24 > 5, a reorder (not three round trips through the limbo)
+    const { patches, after } = play('items', l => l.sort(byN))
+    expect(patches).toEqual([{ op: 'reorder', path: '/items', order: after }])
+  })
+
+  it('a sort that needs one or two residents to move stays in moves', () => {
+    // n = 1 3 2 4: a c b d, the two middle ones swap: 1 move
+    const { patches } = play('items', l => l.sort(byN), bagRig({ items: [item(1, 'a'), item(3, 'b'), item(2, 'c'), item(4, 'd')] }))
+    expect(limboMoves(patches)).toHaveLength(1)
+    expect(patches.every((p: any) => p.op === 'move')).toBe(true)
   })
 
   it('a descending comparator, and a comparator on a text field', () => {

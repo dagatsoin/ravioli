@@ -274,9 +274,11 @@ export interface ReplayStats {
   batches: number
   /** refusals, by the error that was expected and received: a code, or 'boom' for the thrown error of the step */
   refused: Record<string, number>
+  /** `reorder` patches seen in the delivered batches (spec/API.md section 6, choice 52) */
+  reorders: number
 }
 
-export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {} })
+export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {}, reorders: 0 })
 
 export function runCase(c: Case, api: any, stats?: ReplayStats): string | null {
   try {
@@ -1056,6 +1058,13 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
       if (b.id !== before.batch + 1 || primary.batchId !== b.id) return `${at}: batch id ${b.id}, expected ${before.batch + 1}`
       if (b.origin !== 'p') return `${at}: batch origin ${b.origin}`
       if (b.patches.length === 0) return `${at}: an empty batch was emitted`
+      if (stats) stats.reorders += b.patches.filter((p: any) => p.op === 'reorder').length
+      // a reorder carries exactly the keys of its collection, at the final path (the strict applier below checks the rest)
+      for (const p of b.patches.concat(b.inverse || [])) {
+        if (p.op === 'reorder' && (!Array.isArray(p.order) || p.order.length < 3 || new Set(p.order).size !== p.order.length || Object.keys(p).sort().join() !== 'op,order,path')) {
+          return `${at}: a malformed reorder: ${JSON.stringify(p)}`
+        }
+      }
       let replayed: any
       try {
         replayed = applyPatches(before.wire, clone(b.patches))

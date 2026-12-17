@@ -4,7 +4,7 @@
  * attach shallowest first, then values; nothing for what is born and dies in the same step.
  */
 import {
-  applyPatches, escapeSegment, fingerprint, fullPrint, parsePointer, Patch, pointer, toUserSnapshot, unescapeSegment,
+  applyPatches, escapeSegment, fingerprint, fullPrint, parsePointer, Patch, PatchError, pointer, toUserSnapshot, unescapeSegment,
 } from './applier'
 
 // ---- builders of wire forms -----------------------------------------------------------------------
@@ -337,6 +337,144 @@ describe('applier: identity rules of a batch (a lost identity or a redundant pat
       { op: 'replace', path: '/b/y1/n', value: 7 },
     ])
     expect(ids(s1, 'b')).toEqual(['y1', 'z', 'z1'])
+  })
+})
+
+describe('applier: reorder (spec/API.md section 6, choice 52)', () => {
+  const prim = (cells: Array<[string, any]>): any => ({ $list: cells.map(([id, value]) => ({ $id: id, value })) })
+  const s0 = (): any => {
+    const r = root({
+      a: [item('x1', 1), item('x2', 2), item('x3', 3), item('x4', 4)],
+      dict: [{ $key: 'k0', value: item('m0', 0) }, { $key: 'a/b', value: item('m1', 1) }, { $key: 'k2', value: item('m2', 2) }],
+      tags: ['p', 'q', 'r'],
+    })
+    r.nums = prim([['c1', 30], ['c2', 10], ['c3', 20]])
+    return r
+  }
+  const bad = (patches: Patch[]): void => expect(() => applyPatches(s0(), patches)).toThrow(PatchError)
+
+  it('rearranges a list of nodes: entries untouched, order as given', () => {
+    const s1 = applyPatches(s0(), [{ op: 'reorder', path: '/a', order: ['x3', 'x1', 'x4', 'x2'] }])
+    expect(ids(s1, 'a')).toEqual(['x3', 'x1', 'x4', 'x2'])
+    expect(s1.a.$list[1].value).toEqual(s0().a.$list[0].value)
+  })
+
+  it('rearranges a list of primitives by the id of the cell', () => {
+    const s1 = applyPatches(s0(), [{ op: 'reorder', path: '/nums', order: ['c2', 'c3', 'c1'] }])
+    expect(s1.nums.$list).toEqual([{ $id: 'c2', value: 10 }, { $id: 'c3', value: 20 }, { $id: 'c1', value: 30 }])
+  })
+
+  it('rearranges a map by key (the key is not escaped: "a/b") and keeps the values', () => {
+    const s1 = applyPatches(s0(), [{ op: 'reorder', path: '/dict', order: ['k2', 'a/b', 'k0'] }])
+    expect(s1.dict.$map.map((c: any) => c.$key)).toEqual(['k2', 'a/b', 'k0'])
+    expect(s1.dict.$map.map((c: any) => c.value.$id)).toEqual(['m2', 'm1', 'm0'])
+  })
+
+  it('rearranges a set by String(value)', () => {
+    const s1 = applyPatches(s0(), [{ op: 'reorder', path: '/tags', order: ['r', 'p', 'q'] }])
+    expect(s1.tags.$set).toEqual(['r', 'p', 'q'])
+    const nums = applyPatches({ $id: 'r', s: { $set: [3, 1, 2] } }, [{ op: 'reorder', path: '/s', order: ['2', '3', '1'] }])
+    expect(nums.s.$set).toEqual([2, 3, 1])
+  })
+
+  it('reaches a collection nested under a list element, with an escaped path', () => {
+    const s = root({ a: [item('x1', 1, [item('k1', 1), item('k2', 2), item('k3', 3)])] })
+    const s1 = applyPatches(s, [{ op: 'reorder', path: '/a/x1/kids', order: ['k3', 'k2', 'k1'] }])
+    expect(s1.a.$list[0].value.kids.$list.map((c: any) => c.$id)).toEqual(['k3', 'k2', 'k1'])
+    const m = { $id: 'r', d: { $map: [{ $key: 'a/b', value: { $id: 'n', l: list([item('i1', 1), item('i2', 2)]) } }] } }
+    const m1 = applyPatches(m, [{ op: 'reorder', path: '/d/a~1b/l', order: ['i2', 'i1'] }])
+    expect(m1.d.$map[0].value.l.$list.map((c: any) => c.$id)).toEqual(['i2', 'i1'])
+  })
+
+  it('does not mutate its input', () => {
+    const s = s0()
+    const frozen = JSON.stringify(s)
+    applyPatches(s, [{ op: 'reorder', path: '/a', order: ['x4', 'x3', 'x2', 'x1'] }])
+    expect(JSON.stringify(s)).toBe(frozen)
+  })
+
+  it('checks neither the threshold nor that the order changes: the same order and a pair are accepted', () => {
+    const same = applyPatches(s0(), [{ op: 'reorder', path: '/a', order: ['x1', 'x2', 'x3', 'x4'] }])
+    expect(fingerprint(same)).toBe(fingerprint(s0()))
+    const two = applyPatches(root({ a: [item('x1', 1), item('x2', 2)] }), [{ op: 'reorder', path: '/a', order: ['x2', 'x1'] }])
+    expect(ids(two, 'a')).toEqual(['x2', 'x1'])
+    applyPatches(root(), [{ op: 'reorder', path: '/a', order: [] }]) // an empty collection
+  })
+
+  it('refuses an order that is not exactly the keys present', () => {
+    bad([{ op: 'reorder', path: '/a', order: ['x1', 'x2', 'x3'] }]) // missing key
+    bad([{ op: 'reorder', path: '/a', order: ['x1', 'x2', 'x3', 'x4', 'x5'] }]) // extra count
+    bad([{ op: 'reorder', path: '/a', order: ['x1', 'x2', 'x3', 'zz'] }]) // unknown key
+    bad([{ op: 'reorder', path: '/a', order: ['x1', 'x2', 'x3', 'x3'] }]) // a key twice
+    bad([{ op: 'reorder', path: '/a', order: ['x1', 'x2', 'x3', 'x3', 'x4'] }]) // a key twice, right count + 1
+    bad([{ op: 'reorder', path: '/dict', order: ['k0', 'a~1b', 'k2'] }]) // escaped key: keys are not escaped
+    bad([{ op: 'reorder', path: '/tags', order: ['p', 'q'] }])
+    bad([{ op: 'reorder', path: '/nums', order: ['30', '10', '20'] }]) // values instead of cell ids
+  })
+
+  it('refuses an order that is not an array of strings', () => {
+    bad([{ op: 'reorder', path: '/a', order: 'x1' as any }])
+    bad([{ op: 'reorder', path: '/a', order: undefined as any }])
+    bad([{ op: 'reorder', path: '/a', order: { 0: 'x1' } as any }])
+    bad([{ op: 'reorder', path: '/tags', order: [1, 2, 3] as any }]) // numbers are not keys
+    bad([{ op: 'reorder', path: '/a', order: ['x1', 'x2', 'x3', null] as any }])
+  })
+
+  it('refuses a path that is not a list, a map or a set', () => {
+    bad([{ op: 'reorder', path: '', order: [] }]) // the root
+    bad([{ op: 'reorder', path: '/opt', order: [] }]) // a null field
+    bad([{ op: 'reorder', path: '/a/x1', order: [] }]) // a model
+    bad([{ op: 'reorder', path: '/a/x1/n', order: [] }]) // a leaf
+    bad([{ op: 'reorder', path: '/tags/p', order: [] }]) // an element of a set
+    bad([{ op: 'reorder', path: '/nums/c1', order: [] }]) // a primitive cell
+    bad([{ op: 'reorder', path: '/nowhere', order: [] }])
+    bad([{ op: 'reorder', path: '/$limbo/0', order: [] }])
+    bad([{ op: 'move', from: '/a/x1', path: '/$limbo/0' }, { op: 'reorder', path: '/$limbo/0', order: [] }, { op: 'move', from: '/$limbo/0', path: '/a/x1', after: null }])
+  })
+
+  it('refuses a reorder at or under a node added by the same batch', () => {
+    const z = item('z1', 0, [item('z2', 1), item('z3', 2)])
+    bad([{ op: 'add', path: '/a/z1', value: z, after: 'x4' }, { op: 'reorder', path: '/a/z1/kids', order: ['z3', 'z2'] }])
+    const s = root({ a: [item('x1', 1), item('x2', 2)] })
+    const withList = { op: 'add', path: '/dict/fresh', value: item('w1', 0, [item('w2', 0), item('w3', 0)]), after: null } as Patch
+    expect(() => applyPatches(s, [withList, { op: 'reorder', path: '/dict/fresh/kids', order: ['w3', 'w2'] }])).toThrow(PatchError)
+    // next to it is fine
+    const ok = applyPatches(s, [withList, { op: 'reorder', path: '/a', order: ['x2', 'x1'] }])
+    expect(ids(ok, 'a')).toEqual(['x2', 'x1'])
+  })
+
+  it('allows a reorder under a node placed from the limbo, even under a newborn host', () => {
+    const s = root({ a: [item('x1', 1, [item('k1', 1), item('k2', 2)])], b: [item('y1', 1)] })
+    const z = item('z1', 0)
+    const s1 = applyPatches(s, [
+      { op: 'move', from: '/a/x1', path: '/$limbo/0' },
+      { op: 'add', path: '/b/z1', value: z, after: 'y1' },
+      { op: 'move', from: '/$limbo/0', path: '/b/z1/kids/x1', after: null },
+      { op: 'reorder', path: '/b/z1/kids/x1/kids', order: ['k2', 'k1'] },
+    ])
+    expect(s1.b.$list[1].value.kids.$list[0].value.kids.$list.map((c: any) => c.$id)).toEqual(['k2', 'k1'])
+  })
+
+  it('counts the keys at that point of the batch: after the removals and the additions that come first', () => {
+    const s1 = applyPatches(s0(), [
+      { op: 'remove', path: '/a/x2' },
+      { op: 'add', path: '/a/x9', value: item('x9', 9), after: 'x4' },
+      { op: 'reorder', path: '/a', order: ['x9', 'x4', 'x3', 'x1'] },
+    ])
+    expect(ids(s1, 'a')).toEqual(['x9', 'x4', 'x3', 'x1'])
+    bad([{ op: 'remove', path: '/a/x2' }, { op: 'reorder', path: '/a', order: ['x4', 'x3', 'x2', 'x1'] }]) // x2 is gone
+  })
+
+  it('a later patch sees the new order (add after a neighbour, move)', () => {
+    const s1 = applyPatches(s0(), [
+      { op: 'reorder', path: '/a', order: ['x4', 'x3', 'x2', 'x1'] },
+      { op: 'add', path: '/a/n', value: item('n', 0), after: 'x4' },
+    ])
+    expect(ids(s1, 'a')).toEqual(['x4', 'n', 'x3', 'x2', 'x1'])
+  })
+
+  it('an unknown op is still refused (never skipped)', () => {
+    expect(() => applyPatches(s0(), [{ op: 'shuffle', path: '/a', order: [] } as any])).toThrow(PatchError)
   })
 })
 
