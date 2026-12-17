@@ -2,7 +2,7 @@
  * Net change of channels, computed at commit. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { Cell, Coll } from './nodes'
-import { sameLeaf } from './leaf'
+import { CRec, sameLeaf } from './leaf'
 import type { Core } from './core'
 
 export const ChangedOps = {
@@ -14,7 +14,14 @@ export const ChangedOps = {
       if (!n.$chans) continue
       for (const prop of n.$touched) {
         const ch = n.$chans.get(prop)
-        if (ch && !sameLeaf(n.$t.props[prop], n.$old[prop], n.$v[prop])) changed.add(ch)
+        if (!ch) continue
+        const old = n.$old[prop]
+        const cur = n.$v[prop]
+        if (!sameLeaf(n.$t.props[prop], old, cur)) changed.add(ch)
+        else if (old !== cur && cur instanceof CRec && old instanceof CRec && old.obj !== cur.obj) {
+          // a custom object replaced by one of the same state wakes nobody, but a computed must not keep the old one
+          this.keepStamp.push(ch)
+        }
       }
     }
     for (const c of this.collsTouched) {

@@ -91,6 +91,7 @@ export class Core {
   /** Flat log of the inverse-index changes: (target, slot, added) triples. */
   refLog: any[] = []
   compLog: Array<{ comp: Computed; has: boolean; value: any; clock: number; sources: Map<Chan | Computed, any>; cstep: number }> = []
+  keepStamp: Chan[] = []
   linkTouched: ModelNode[] = []
   collsTouched: Coll[] = []
   modelsTouched: ModelNode[] = []
@@ -339,6 +340,7 @@ export class Core {
     if (this.chansTouched.length > 0) this.chansTouched.length = 0
     if (this.refLog.length > 0) this.refLog.length = 0
     if (this.compLog.length > 0) this.compLog.length = 0
+    if (this.keepStamp.length > 0) this.keepStamp.length = 0
   }
 
   /** Gives every slot its old state, from what it kept at its first write: O(slots touched). */
@@ -466,6 +468,8 @@ export class Core {
       // not when a computed value was recomputed inside the step: it may have read an intermediate state
       const changed = this.changed
       for (const ch of this.chansTouched) if (!changed.has(ch)) ch.stamp = ch.ostamp
+      // a `custom` object replaced by one of the same state: not a change, but no computed keeps the replaced object
+      for (const ch of this.keepStamp) ch.stamp = ++this.clock
     }
     let batch: Batch | null = received ?? null
     if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsTouched.length > 0)) {
@@ -507,8 +511,11 @@ export class Core {
   /** A node dies: its channels let go of their observers (O(channels of the node)). */
   release(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
     const let_go = (ch: Chan): void => {
+      // a computed value that read the node keeps the source: its stamp moves, so the next read recomputes and meets
+      // the dead node (DEAD_INSTANCE) instead of returning the cached value; nobody is woken for that
+      ch.stamp = ++this.clock
       if (ch.observers) {
-        for (const ob of ch.observers) ob.sources.delete(ch)
+        for (const ob of ch.observers) if (!(ob instanceof Computed)) ob.sources.delete(ch)
         ch.observers.clear()
       }
     }
