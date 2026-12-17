@@ -313,7 +313,7 @@ function main() {
     variants: adapters.map((a) => a.name),
     crafterPath: C ? CRAFTER_PATH : undefined,
     warm: WARMUP,
-    windows: WINDOWS,
+    windowCount: WINDOWS,
     rotate: ROTATE,
     gc: typeof global.gc === "function",
     reverse: undefined,

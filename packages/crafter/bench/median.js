@@ -38,7 +38,7 @@ const lines = [];
 lines.push(`# Crafter against MobX: ${first.nodes} nodes, ${first.steps} steps per case, median of ${runs.length} passes`);
 lines.push("");
 lines.push(`node ${first.node}, mobx ${first.mobx || "?"}, crafter loaded: ${first.crafter}. Time per step.`);
-lines.push(`Protocol: warm ${first.warm ?? 6}, ${first.windows ?? 1} window(s) per pass, order ${first.rotate ? "rotated" : "fixed"}, gc ${first.gc ? "on" : "off"}. Crafter reverse: ${first.reverse ?? "n/2 swap (older run)"}; sort: ${first.sort ?? "n/a"}.`);
+lines.push(`Protocol: warm ${first.warm ?? 6}, ${first.windowCount ?? (typeof first.windows === "number" ? first.windows : 1)} window(s) per pass, order ${first.rotate ? "rotated" : "fixed"}, gc ${first.gc ? "on" : "off"}. Crafter reverse: ${first.reverse ?? "n/2 swap (older run)"}; sort: ${first.sort ?? "n/a"}.`);
 lines.push("Target (Ravioli): crafter <= 1.2x mobx above 20 us, <= mobx + 2 us below, list reverse and list sort <= 1.5x.");
 if (stopped.length) lines.push(`\nSTOPPED in ${stopped.length} pass(es): ${stopped[0]}`);
 lines.push("");
