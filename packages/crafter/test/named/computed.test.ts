@@ -402,19 +402,20 @@ describe('computed: a function that throws (choice 34)', () => {
     const failing: string[] = []
     c.autorun(() => { failing.push(comp.get()) })
     c.autorun(() => { healthy.push(root.name) })
-    const original = console.error
-    console.error = (e: unknown) => { errors.push(e) }
+    // decision of 2026-12-17 (choice 34 completed): with no onError, the error of an observer is rethrown to the
+    // caller of the step once every observer has run; the commit stands.
     try {
       c.step(() => { root.name = 'bad' })
-      expect(root.name).toBe('bad') // the commit is not undone by an observer
-      expect(healthy).toEqual(['b', 'bad']) // the other observer woke normally
-      c.step(() => { root.name = 'back' })
-    } finally {
-      console.error = original
+    } catch (e) {
+      errors.push(e)
     }
+    expect(errors).toHaveLength(1)
+    expect((errors[0] as Error).message).toBe('cannot compute')
+    expect(root.name).toBe('bad') // the commit is not undone by an observer
+    expect(healthy).toEqual(['b', 'bad']) // the other observer woke normally
+    c.step(() => { root.name = 'back' })
     expect(healthy).toEqual(['b', 'bad', 'back'])
     expect(failing).toEqual(['ok:b', 'ok:back']) // the failing autorun is woken again once it can succeed
-    expect(errors.length).toBeGreaterThan(0) // reported to onError (default console.error)
   })
 
   it('the failure of an autorun is reported to onError when one is given', () => {

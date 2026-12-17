@@ -33,7 +33,7 @@ map<T extends Type>(item: T): Type<Map<string, Value<T>>, Record<string, Snapsho
 set<P extends PrimitiveType>(item: P): Type<Set<Value<P>>, Value<P>[], Value<P>[]>
 nullable<T extends Type>(t: T): Type<Value<T> | null, Snapshot<T> | null, Input<T> | null>  // Input optional in a model
 frozen<T extends Json>(initial: T, options?: { compare?: 'reference' | 'content' }): Type<DeepReadonly<T>, T, T>
-opaque<N extends string, T>(name: N, create: () => T): Type<T, { $opaque: N }, never>   // Snapshot also `| null` when null extends T
+opaque<N extends string, T>(name: N, create?: () => T): Type<T, { $opaque: N }, never>   // factory optional (choice 39); Snapshot also `| null` when null extends T
 custom<N extends string, C extends CustomObject<any>>(name: N, cls: new (...args: any[]) => C,
         options?: { create?: () => C }): Type<C, { $custom: N; etat: StateOf<C> }, { $custom: N; etat: StateOf<C> }>
 reference<T extends IdentifiedType<any, any, any>>(target: T): Type<Value<T>, { $ref: string }, { $ref: string }>
@@ -57,8 +57,11 @@ Rules:
 - **`nullable(t)`**: Value never `undefined`. Input of a nullable field may be omitted (defaults to `null`).
 - **`custom`**: `cls` is called with no argument (`new cls()`) unless `options.create` is given. If `cls.length > 0`
   and there is no `create`, and the field is not `nullable`, building the container throws `SCHEMA_ERROR`.
-- **`opaque`**: `create()` builds the initial value and the value a replica makes when it receives a marker. A
-  factory returning `null` is the way to declare "null on receipt".
+- **`opaque`**: the factory `create` is **optional** (decision of Daniel, 2026-12-17; choice 39). With a factory,
+  `create()` builds the initial value and the value made when a marker is received (patch or hydration). Without
+  one (`opaque<'Socket', Socket>('Socket')`, `T` given explicitly, nothing to infer it from), a marker received
+  gives `null` if the field is `nullable`, else the field **keeps its local value**, which may differ from one
+  instance to another, without error. Declaring an `opaque` without a factory is allowed (no `SCHEMA_ERROR`).
 - **`late(() => T)`**: for recursion. TypeScript needs an explicit annotation on the const (section 8).
 
 ### Optional / required in `Input`
@@ -78,7 +81,8 @@ interface ContainerOptions<M> {
   origin?: string               // id prefix, default "o"; two containers with different origins never mint the same id
   replica?: boolean             // default false. A replica is read-only: only `applyBatch` writes it (single writer)
   inverse?: boolean             // when true, every batch also carries `inverse`
-  onError?: (e: unknown) => void // errors of queued steps and observers; default console.error
+  onError?: (e: unknown) => void // errors of queued steps and of observers; default: queued steps console.error,
+                                 // observers rethrown to the caller of the step (section 5, "Autorun errors")
 }
 
 interface Container<M> {
@@ -123,7 +127,8 @@ receiver resolves ids with its own index. **References are resolved at the end o
 a `$ref` (in a `replace`, or inside the value of an `add`) may name a node that the same batch adds or places later,
 or one that sits in `/$limbo` at that moment. A reference still without a published target at the end of the batch
 makes the whole batch `BAD_PATCH`, nothing changes (a `nullify`d reference arrives as `replace <path> null`).
-A received `$opaque` marker becomes `create()`; a received `$custom` state is given to the existing object by
+A received `$opaque` marker becomes `create()` if the field declares a factory; else `null` if the field is nullable;
+else the field keeps its local value (section 2, `opaque`); a received `$custom` state is given to the existing object by
 `hydrate(etat)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`.
 A replica accepts an `add` that carries the id of an instance that died earlier (the id is no longer in its index):
 a new instance is created for it. Within one batch the applier-side rule is stricter: a node id removed and added
@@ -253,7 +258,9 @@ reference is not a change. `'content'`: JSON-serialized content compared; equal 
 **Opaque**: stored as given (no copy, no check, no freeze). Only reassignment is tracked: `Object.is` comparison;
 the same object is not a change; a different one is a change that emits `replace <path> {"$opaque": name}`
 (the inverse patch carries the same marker). Writes inside the object are invisible and not rolled back. Rollback
-gives back the previous reference. A replica never receives the value: it gets `create()`.
+gives back the previous reference. A replica never receives the value: with a factory it gets `create()`; without
+one, `null` if the field is nullable, else it keeps its local value (no error). A factory-less, non-nullable field
+that nobody assigned has no value to read (not specified, not tested: assign it first).
 
 **Custom**: the object implements `hydrate(etat)` and the change signal:
 
@@ -277,7 +284,10 @@ one, and the divergence is the type's contract). Rollback restores the previous 
 - **The change signal is a write of the step and wakes the readers of the field.** What a reader of a `custom` field
   sees is the known state, compared by deep JSON equality (not the identity of the object): a signal that changes
   the state wakes the readers at commit; a signal that ends on the same state, or a replacement by an object that
-  signals the same state, wakes nobody and emits nothing.
+  signals the same state, wakes nobody and emits nothing. **A `custom` object replaced by one of the same state is not
+  a change** (decision of Daniel, 2026-12-17; choice 40): the new object is the one held from then on, but no batch,
+  no batch number, no wake-up, even when other writes of the same step do emit. A replacement by an object of another
+  state is a change: wake-up and `replace`, as before.
 - **Only the object attached to the field signals.** After a replacement, a signal from the previous object (inside
   the same step or later) is ignored: no write, no implicit step, no batch.
 - **A signal emitted while observers are waking** (an autorun that calls `obj.set(...)`) opens an implicit root step
@@ -289,7 +299,14 @@ tracks every slot it reads through the instances. It re-runs after a commit, **a
 something it read has a different net value** (leaf: `Object.is`; the occupant of a list position: same instance
 or same primitive; list length; ordering of the elements it iterated; the id held by a reference field). A move of
 a node that the autorun read through a fixed path to its leaf does not wake it unless what it reads at the end of
-that path changed. It never runs on a refused step, never runs during a step, and its first run, when created inside
+that path changed. **Autorun errors** (choice 34 completed, decision of Daniel, 2026-12-17): an autorun whose function
+throws **keeps the sources it read before the error** (it is woken again when one changes), and the error is never
+swallowed. With `options.onError`, each error goes to it, one call per error, and the step returns normally.
+Without one, the error is rethrown to the caller of the step **once every observer has run**; the commit stands
+(batch sealed, subscribers called, state kept, the step's return value is lost); one error is rethrown as is, several
+come together as one `AggregateError` (`errors` in observer order). It is the error of an observer, never a refusal:
+no rollback, no `STEP_DOOMED`. Errors of queued steps are not concerned (they go to `onError`, default `console.error`).
+It never runs on a refused step, never runs during a step, and its first run, when created inside
 a step, happens after that step's commit (if that step is refused, it never runs and is disposed: a later commit
 never runs it, and calling its disposer is harmless). Observers of
 a replica wake after `applyBatch` like after a commit.
@@ -439,7 +456,7 @@ interface List<T> { ... }    // exported (section 5)
 | `map(item)` | `Map<string, Value<item>>` | `Record<string, Snapshot<item>>` | `Record<string, Input<item>>` |
 | `set(p)` | `Set<P>` | `P[]` | `P[]` |
 | `frozen(initial)` | `DeepReadonly<T>` | `T` | `T` |
-| `opaque(name, create)` | `T` | `{ $opaque: Name }` (`| null` if `null extends T`) | not present |
+| `opaque(name, create?)` | `T` | `{ $opaque: Name }` (`| null` if `null extends T`) | not present |
 | `custom(name, Class)` | `InstanceType<Class>` | `{ $custom: Name; etat: S }` | same as Snapshot |
 | `reference(t)` | `Value<t>` | `{ $ref: string }` | `{ $ref: string }` |
 | `reference(t, nullify)` | `Value<t> \| null` | `{ $ref: string } \| null` | same |
@@ -504,8 +521,8 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
    `applyBatch` (the read-only flag is choice 20).
 9. **Model field `remove`**: removing a node held by a model field sets the field to `null` in the applier; a node field
    is refilled by `add` or `move`. `replace` is for leaves only.
-10. **`opaque(name, create)`** requires the factory (`() => null` for "null on receipt"); the plan's "stays local without
-    factory" case is not offered.
+10. **`opaque(name, create)`** required the factory. **Removed by decision of Daniel (2026-12-17), see choice 39**: the
+    factory is optional.
 11. **`custom` signal**: the object receives an `onChange` property from Crafter; outside a step the signal opens an implicit
     root step. `custom` Input is required (`{ $custom, etat }`) because Crafter cannot know the default state of a bare object.
     The marker key is spelled `etat`, as in the plan.
@@ -559,7 +576,7 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     the replica's id-to-instance table before and after every batch. A core that ignores an operation, or loses an
     identity, fails the replay. Reason: review point 3 and 4 (a core whose mutators do nothing used to pass).
 30. **Out of scope, confirmed**: the subtree channel as a public observer API and the option "always write the patches"
-    (section 9). Choice 10 (mandatory `opaque` factory) narrows plan Q2, kept as a compatible restriction.
+    (section 9). (Choice 10, the mandatory `opaque` factory, is withdrawn: choice 39.)
 31. **A snapshot read inside an observer subscribes to the whole subtree it covers** (section 5, "Snapshots read inside an
     observer"). Reason: the simplest rule, the snapshot is a read of everything it contains (no dedicated channel needed,
     so choice 30 still holds); the alternative (forbidding it) would make a legal-looking read fail at run time. The test
@@ -582,6 +599,12 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     runs again when they change. Reason: a computed is a pure read of the state, so the faithful result is the
     error itself, not a stale value; caching the error would hide the correction of its cause; and an observer
     that fails must not silence itself for good, nor harm its neighbours.
+    **Completed by decision of Daniel (2026-12-17)**: the error of an autorun stays visible. With an `onError` it goes
+    there, one call per error. Without one it is **rethrown to the caller of the step once every observer has run**
+    (the commit standing); one error as is, several as one `AggregateError`. This replaces "default `console.error`"
+    for observers (it stays so for queued steps). "Does not undo the commit" above is unchanged. Tests:
+    `test/named/decisions-dec17.test.ts`, "decision 3"; the test of `computed.test.ts` that ran a throwing autorun
+    with no `onError` now expects the rethrow.
 
 ### Added with lot T2 (native `reverse` and `sort`, decisions of the technical director)
 
@@ -596,3 +619,20 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
 38. **Net-order rule**: a reorder that leaves the net order of ids unchanged at commit (sorted list sorted again, two
     `reverse()` in one step) is no change: no batch, no batch number, no wake-up. The tests do not rely on how the wake of
     an `at(i)` reader behaves when two equal primitives swap places (ids moved, value at `i` the same): not specified.
+
+### Added with the decisions of Daniel of 2026-12-17 (tests: `test/named/decisions-dec17.test.ts`, `test/types/opaque-optional.ts`)
+
+39. **`opaque(name, create?)`: the factory is optional** (withdraws choice 10). On a received marker (patch or
+    hydration): the declared factory if any; else `null` if the field is nullable; else the field keeps its local
+    value, which may differ between instances, no error. A factory wins over `nullable`. Without a factory `T` is not
+    inferable, so it is given explicitly (`opaque<'Socket', Socket>('Socket')`); Value, Snapshot and Input types are
+    unchanged. Test-author reading, to validate: a non-nullable factory-less field nobody assigned has no readable
+    value (untested); a hydration is a reception like a patch; a replica obeys the same rule.
+40. **`custom` replaced by an object of the same state is not a change** (confirms the spec): the state is compared, no
+    batch, no number, no wake-up. Existing tests already covered the single case; new ones cover the number, a
+    mixed step, a double replacement, stays-wired, and the contrast with a different state.
+41. **A throwing autorun: the error stays visible** (choice 34 completed). `onError` if present (one call per error);
+    else rethrown to the caller of the step after all observers ran, commit standing, one error as is, several as an
+    `AggregateError`. Test-author readings, to validate: this is the container's `onError` (not a per-autorun option);
+    errors of queued steps keep going to `onError`/`console.error`; the rule on `applyBatch` of a replica, on the
+    first run of an autorun created outside a step, and on an autorun created in a step are not specified nor tested.
