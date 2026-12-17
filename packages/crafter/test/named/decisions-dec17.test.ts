@@ -10,17 +10,21 @@
  *     there is one, else rethrown to the caller of the step once every observer has run (commit standing;
  *     several errors: an `AggregateError`).
  */
-import { createContainer, custom, model, nullable, num, opaque, str } from '../../src'
+import { createContainer, custom, list, model, nullable, num, opaque, str } from '../../src'
 
 // ---- 1. custom: a replacement of the same state is not a change ------------------------------------------------
 
 class Gauge {
   n = 0
-  onChange: ((s: { n: number }) => void) | undefined = undefined
+  private listeners = new Set<(s: { n: number }) => void>()
   hydrate(s: { n: number }): void { this.n = s.n }
+  subscribe(listener: (s: { n: number }) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
   set(n: number): void {
     this.n = n
-    if (this.onChange) this.onChange({ n })
+    for (const l of [...this.listeners]) l({ n })
   }
 }
 
@@ -95,6 +99,98 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', etat: { n: 8 } } }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', etat: { n: 3 } } }])
     expect(runs).toBe(2)
+  })
+
+  it('a computed never keeps a replaced object: it returns the one now held, nobody woken, no batch', () => {
+    const { c, root, batches } = panelRig()
+    const first = root.gauge
+    const k = c.computed(() => root.gauge)
+    const unobserved = c.computed(() => root.gauge)
+    let runs = 0
+    c.autorun(() => { runs++; void k.get() })
+    expect(k.get()).toBe(first)
+    expect(unobserved.get()).toBe(first)
+    const twin = new Gauge()
+    c.step(() => { root.gauge = twin; twin.set(3) })
+    expect(runs).toBe(1)
+    expect(batches).toHaveLength(0)
+    expect(c.batchId).toBe(0)
+    expect(k.get()).toBe(twin)
+    expect(unobserved.get()).toBe(twin)
+    expect(k.get()).toBe(root.gauge)
+    c.step(() => { k.get().set(4) })
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', etat: { n: 4 } } }])
+  })
+
+  it('a refused step that replaced the object leaves the computed on the first object', () => {
+    const { c, root, batches } = panelRig()
+    const first = root.gauge
+    const k = c.computed(() => root.gauge)
+    expect(k.get()).toBe(first)
+    const twin = new Gauge()
+    expect(() => c.step(() => { root.gauge = twin; twin.set(3); throw new Error('refused') })).toThrow('refused')
+    expect(k.get()).toBe(first)
+    expect(root.gauge).toBe(first)
+    expect(batches).toHaveLength(0)
+  })
+})
+
+// ---- 4. reserved prop name `__proto__` ---------------------------------------------------------------------------
+
+describe('decision 4: `__proto__` is a reserved prop name', () => {
+  it('model() refuses a field named __proto__ with SCHEMA_ERROR', () => {
+    const props: any = {}
+    Object.defineProperty(props, '__proto__', { value: str, enumerable: true, configurable: true, writable: true })
+    let thrown: any
+    try {
+      createContainer(model('Proto', props) as any)
+    } catch (e) {
+      thrown = e
+    }
+    expect(thrown).toBeDefined()
+    expect(thrown.code).toBe('SCHEMA_ERROR')
+  })
+
+  it('control: an ordinary name and a name that merely contains proto are accepted', () => {
+    expect(() => createContainer(model('Fine', { proto: str, a__proto__: str } as any) as any, { input: { proto: 'x', a__proto__: 'y' } as any })).not.toThrow()
+  })
+})
+
+// ---- 5. a computed that holds a node by closure -------------------------------------------------------------------
+
+describe('decision 5: a computed over a dead node throws DEAD_INSTANCE', () => {
+  const Item = model('Item', { x: num })
+  const Holder = model('Holder', { items: list(Item) })
+
+  function holderRig(): { c: any; root: any } {
+    const c: any = createContainer(Holder, { input: { items: [{ x: 1 }, { x: 2 }] } as any })
+    return { c, root: c.root }
+  }
+
+  function codeOf(fn: () => unknown): string | undefined {
+    try { fn() } catch (e: any) { return e.code }
+    return undefined
+  }
+
+  it('read by an autorun: after the node dies, get() throws instead of returning the cached value', () => {
+    const { c, root } = holderRig()
+    const node = root.items.at(0)
+    const k = c.computed(() => node.x)
+    const seen: Array<number | string> = []
+    c.autorun(() => { try { seen.push(k.get()) } catch (e: any) { seen.push(e.code) } })
+    expect(seen).toEqual([1])
+    try { c.step(() => { root.items.shift() }) } catch { /* an observer may rethrow */ }
+    expect(codeOf(() => k.get())).toBe('DEAD_INSTANCE')
+  })
+
+  it('not read by an autorun: the same', () => {
+    const { c, root } = holderRig()
+    const node = root.items.at(0)
+    const k = c.computed(() => node.x)
+    expect(k.get()).toBe(1)
+    c.step(() => { root.items.shift() })
+    expect(codeOf(() => k.get())).toBe('DEAD_INSTANCE')
   })
 })
 

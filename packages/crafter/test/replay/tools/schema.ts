@@ -45,14 +45,18 @@ export interface CounterState {
 
 export class Counter {
   n = 0
-  onChange: ((state: CounterState) => void) | undefined = undefined
+  private listeners = new Set<(state: CounterState) => void>()
   hydrate(state: CounterState): void {
     this.n = state.n
   }
-  /** The internal change that signals Crafter with the whole state. */
+  subscribe(listener: (state: CounterState) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  /** The internal change that signals the subscribers (Crafter among them) with the whole state. */
   set(n: number): void {
     this.n = n
-    if (this.onChange) this.onChange({ n })
+    for (const l of [...this.listeners]) l({ n })
   }
 }
 

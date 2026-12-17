@@ -8,16 +8,20 @@ class Socket {
 
 class CounterObj {
   n = 0
-  onChange: ((s: { n: number }) => void) | undefined = undefined
+  private listeners = new Set<(s: { n: number }) => void>()
   hydrated: Array<{ n: number }> = []
   hydrate(s: { n: number }): void {
     this.hydrated.push(s)
     this.n = s.n
   }
+  subscribe(listener: (s: { n: number }) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
   /** an internal change that signals the whole state */
   set(n: number): void {
     this.n = n
-    if (this.onChange) this.onChange({ n })
+    for (const l of [...this.listeners]) l({ n })
   }
   /** an internal change that forgets to signal (the contract of the type: not seen) */
   setSilently(n: number): void {
@@ -27,7 +31,7 @@ class CounterObj {
 
 class NeedsArg {
   constructor(public x: number) {}
-  onChange: ((s: { x: number }) => void) | undefined = undefined
+  subscribe(_listener: (s: { x: number }) => void): () => void { return () => {} }
   hydrate(s: { x: number }): void { this.x = s.x }
 }
 

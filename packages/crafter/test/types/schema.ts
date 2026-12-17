@@ -5,9 +5,11 @@ import {
 
 export class Decimal {
   value = '0'
-  onChange: ((state: { value: string }) => void) | undefined = undefined
   hydrate(state: { value: string }): void {
     this.value = state.value
+  }
+  subscribe(_listener: (state: { value: string }) => void): () => void {
+    return () => {}
   }
 }
 

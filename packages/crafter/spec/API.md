@@ -47,7 +47,8 @@ late<T extends Type>(fn: () => T): T
 `string | number | boolean | null | Json[] | { [k: string]: Json }`. `PrimitiveType` is `str | num | bool`.
 
 Rules:
-- `Props` is a record `name -> Type`. A prop name must not start with `$` (reserved by the wire form):
+- `Props` is a record `name -> Type`. A prop name must not start with `$` (reserved by the wire form), and must not be
+  `__proto__` (provisional choice of the technical director, to be validated by Daniel; choice 49):
   `SCHEMA_ERROR` when the model is built.
 - **List and map items** are a primitive (`str`, `num`, `bool`) or a `model` (or a `late` type that resolves to one).
   Anything else is a `SCHEMA_ERROR` at runtime (no list of lists, no list of nullable, no list of references in this
@@ -274,24 +275,42 @@ gives back the previous reference. A replica never receives the value: with a fa
 one, `null` if the field is nullable, else it keeps its local value (no error). A factory-less, non-nullable field
 that nobody assigned has no value to read (not specified, not tested: assign it first).
 
-**Custom**: the object implements `hydrate(etat)` and the change signal:
+**Custom**: the object implements `hydrate(state)` and `subscribe(listener)` (decision of Daniel, night of
+2026-12-17, third decision; there is no `onChange` property and no type for it):
 
 ```ts
 interface CustomObject<S> {
   hydrate(state: S): void
-  onChange?: ((state: S) => void) | undefined   // assigned by Crafter when the object is attached to a field
+  subscribe(listener: (state: S) => void): () => void   // returns the unsubscribe function; the signal carries the whole state
 }
 ```
 
-Crafter keeps the last known state per `custom` field (a leaf: copy-on-write, restored by a rollback). The object calls
-`this.onChange?.(wholeState)` after an internal change. That is a write of the current step; **outside a step it opens
-an implicit root step** holding that one write. At commit, if the state differs (deep JSON equality) from the last
-known state: `replace <path> {"$custom": name, "etat": state}` (inverse: the previous state). `hydrate` calls made by
-Crafter (reception, rollback) never cause a signal back (`onChange` is not invoked, or its result is ignored).
-Assigning a **new object** to the field is tracked like any replacement; the known state becomes the state that
-object signals (the new object must signal its state in the same step; until then the known state stays the previous
-one, and the divergence is the type's contract). Rollback restores the previous object **and** calls
-`hydrate(previous known state)` on it.
+Both methods are required (a class lacking either is not a valid `custom` class: `SCHEMA_ERROR` at runtime, a compile
+error in the types).
+
+Crafter keeps the last known state per `custom` field (a leaf: copy-on-write, restored by a rollback). **Subscription
+lifecycle**: Crafter calls `subscribe` once when an object is attached to a field (at construction, at assignment, at
+the reception of a state that makes Crafter build the object: replica batch, hydration) and keeps the function that
+`subscribe` returned. It calls that function exactly once when the object leaves the field: replaced by another object
+(or `null`), the instance dying at commit, or the rollback of a step that had attached it. A rollback that restores the
+previous object resubscribes to it (a new call to its `subscribe`, never a second subscription: at any time at most one
+subscription of Crafter lives per `custom` field, the one of the object held by the field). Nothing leaks: after any
+number of replacements the replaced objects have no listener of Crafter left.
+
+The object calls its listener with the whole state after an internal change. That is a write of the current step;
+**outside a step it opens an implicit root step** holding that one write. At commit, if the state differs (deep JSON
+equality) from the last known state: `replace <path> {"$custom": name, "etat": state}` (inverse: the previous state).
+`hydrate` calls made by Crafter (reception, rollback) never cause a signal back: a listener call made while Crafter is
+inside its own `hydrate` is ignored. Assigning a **new object** to the field is tracked like any replacement; the known
+state becomes the state that object signals (the new object must signal its state in the same step; until then the
+known state stays the previous one, and the divergence is the type's contract). Rollback restores the previous object
+**and** calls `hydrate(previous known state)` on it.
+
+**One object, one field (provisional).** Attaching an object that is already attached to a field (the same one or
+another, of this container or another) is refused with `CUSTOM_ALREADY_ATTACHED`, at the attachment (the assignment
+throws, the step is doomed and rolls back). Re-assigning the object a field already holds is not an attachment (no
+error, no change). Reason: an ambiguous signal path. A third-party class that cannot get `subscribe`/`hydrate` (a
+`Decimal`) goes through a wrapper class that exposes them.
 
 - **The change signal is a write of the step and wakes the readers of the field.** What a reader of a `custom` field
   sees is the known state, compared by deep JSON equality (not the identity of the object): a signal that changes
@@ -300,6 +319,14 @@ one, and the divergence is the type's contract). Rollback restores the previous 
   a change** (decision of Daniel, 2026-12-17; choice 40): the new object is the one held from then on, but no batch,
   no batch number, no wake-up, even when other writes of the same step do emit. A replacement by an object of another
   state is a change: wake-up and `replace`, as before.
+- **A computed never keeps a replaced object.** The replacement wakes nobody, but it invalidates the cache of every
+  computed that read the field: its next `get()` re-runs `fn` and returns the object now held, so a read through a
+  computed and a direct read of the field always give the same object. This invalidation is not a wake-up: no autorun
+  runs because of it, not even one that reads such a computed; that autorun sees the new object at its next run.
+  Whether a later commit that makes this autorun a candidate for another reason re-runs it because the computed now
+  returns another object is not specified, not tested. General rule: a channel gets its old stamp back at commit only
+  if a read of the slot returns the very same value (`Object.is`) as before the step; wake-ups keep following the net
+  value (the state, for `custom`).
 - **Only the object attached to the field signals.** After a replacement, a signal from the previous object (inside
   the same step or later) is ignored: no write, no implicit step, no batch.
 - **A signal emitted while observers are waking** (an autorun that calls `obj.set(...)`) opens an implicit root step
@@ -353,6 +380,8 @@ lightweight read: a snapshot read in an observer is woken by any change under th
 - **Rollback**: a refused step gives back the cache and the list of sources that each computed had before the step
   (even if a read inside the step changed its dependencies), so the next `get()` does not re-run `fn` and the old
   sources still wake it. A refused step runs no autorun and evaluates no computed on its own.
+- **Dead nodes**: a computed that holds a node by closure (`computed(() => node.x)`) and whose node died at a commit
+  throws `DEAD_INSTANCE` at its next `get()`, whether or not an autorun reads it; it never returns its cached value.
 - A computed works the same on a replica (after `applyBatch`). Writing from inside `fn` is not specified.
 
 **Dead instance**: reading or writing any member throws `DEAD_INSTANCE`; `isAlive` returns `false`.
@@ -478,6 +507,7 @@ applied to the state after the step, it gives back the state before, ids and pos
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
 | `BAD_PATCH` | `applyBatch` with a patch that does not apply, or a batch that ends with a dangling reference |
 | `REPLICA_READ_ONLY` | a local `step` on a container created with `replica: true` |
+| `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
 | `SCHEMA_ERROR` | invalid declaration (reserved prop name, bad item type, unusable custom class, missing default) |
 
 A refused step leaves the container usable and unchanged.
@@ -567,7 +597,7 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
    is refilled by `add` or `move`. `replace` is for leaves only.
 10. **`opaque(name, create)`** required the factory. **Removed by decision of Daniel (2026-12-17), see choice 39**: the
     factory is optional.
-11. **`custom` signal**: the object receives an `onChange` property from Crafter; outside a step the signal opens an implicit
+11. **`custom` signal**: superseded by choice 48 (no `onChange`; `subscribe`). Outside a step the signal opens an implicit
     root step. `custom` Input is required (`{ $custom, etat }`) because Crafter cannot know the default state of a bare object.
     The marker key is spelled `etat`, as in the plan.
 12. **`frozen(initial)`** takes a required initial value (type inferred from it); option `compare: 'content'`.
@@ -673,7 +703,9 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     value (untested); a hydration is a reception like a patch; a replica obeys the same rule.
 40. **`custom` replaced by an object of the same state is not a change** (confirms the spec): the state is compared, no
     batch, no number, no wake-up. Existing tests already covered the single case; new ones cover the number, a
-    mixed step, a double replacement, stays-wired, and the contrast with a different state.
+    mixed step, a double replacement, stays-wired, and the contrast with a different state. Completed (arbitration of
+    the technical director, after an Opus escalation): **a computed never keeps a replaced object** (section 5): it
+    returns the object now held, nobody is woken, no batch; a rollback leaves the first object. Tests: "decision 1".
 41. **A throwing autorun: the error stays visible** (choice 34 completed). `onError` if present (one call per error);
     else rethrown to the caller of the step after all observers ran, commit standing, one error as is, several as an
     `AggregateError`. Test-author readings, to validate: this is the container's `onError` (not a per-autorun option);
@@ -703,3 +735,19 @@ option "always write the patches" (Ravioli / Jared side). Computed values are in
     live-id scan already catches a clash with a live node). The `reserveIds` after hydration goes with the counter.
     Test-author readings to validate: construction key `0`; hydrated container of the same origin continues at
     `batchId + 1`; empty steps share a default key; one origin per writer (two writers of one origin and key collide).
+
+### Added with the third decision of Daniel, 2026-12-17 (`custom` by `subscribe`; tests: `test/named/custom-subscribe.test.ts`, `test/types/custom-subscribe.ts`)
+
+48. **`custom` objects implement `hydrate(state)` and `subscribe(listener) => unsubscribe`; no `onChange`** (supersedes
+    choice 11). Lifecycle in section 5: subscribe at attachment (construction, assignment, reception), unsubscribe
+    once at replacement, death at commit, and rollback of the step that attached the object; a rollback that restores
+    the previous object resubscribes to it. Test-author readings, to validate: the unsubscribe function is called
+    exactly once per subscription; a listener call during Crafter's own `hydrate` is ignored; the unsubscribe of
+    an object replaced inside a step that later commits happens at the commit (not before) or at the assignment, both
+    are accepted by the tests (they check the count after the step); an object attached to two fields is refused with
+    **`CUSTOM_ALREADY_ATTACHED`** (provisional code, chosen by the test author: Daniel asked for a code to be chosen
+    and noted); a third-party class goes through a wrapper.
+49. **`__proto__` is a reserved prop name** (`SCHEMA_ERROR` at `model()`), next to the `$` prefix. Provisional choice
+    of the technical director, to be validated by Daniel. Test: `test/named/decisions-dec17.test.ts`, "decision 4".
+50. **A computed that holds a dead node by closure throws `DEAD_INSTANCE`** instead of returning its cached value
+    (section 5, "Dead nodes"). Test: `test/named/decisions-dec17.test.ts`, "decision 5".
