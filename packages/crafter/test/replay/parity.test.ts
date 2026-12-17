@@ -57,6 +57,7 @@ type OpKind =
   | 'slot' | 'markPush' | 'markSet' | 'markPop' | 'keySet' | 'keyDelete' | 'scoreSet' | 'scoreDelete' | 'tagAdd'
   | 'tagDelete' | 'favSet' | 'favNull' | 'meta' | 'ctr' | 'sock' | 'pushPop' | 'swapTwice' | 'nestedOk' | 'nestedBad'
   | 'invalid' | 'clearItems' | 'bulk'
+  | 'reverse' | 'reverseTwice' | 'sortN' | 'sortNDesc' | 'sortLabel' | 'sortSorted' | 'sortMarks' | 'reverseMarks' | 'sortThrows'
 
 interface Op { k: OpKind; a: number; b: number; c: number }
 interface StepSpec { ops: Op[]; throwAfter: number | null }
@@ -69,11 +70,19 @@ const WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [
   ['clearItems', 1], ['bulk', 2],
 ]
 
-function genStep(rng: Rng): StepSpec {
+/** The reorder variant: the same operations plus `reverse` and `sort` (heavily drawn) on a list of nodes and a list of primitives. */
+const REORDER_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [
+  ...WEIGHTS,
+  ['reverse', 6], ['reverseTwice', 3], ['sortN', 5], ['sortNDesc', 4], ['sortLabel', 4], ['sortSorted', 3], ['sortMarks', 3],
+  ['reverseMarks', 3], ['sortThrows', 2],
+]
+
+function genStep(rng: Rng, reorder = false): StepSpec {
   // some steps are empty on purpose, some are large (a big step followed by a small one is the lazy mode's hard case)
   const r = rng.int(10)
   const n = r === 0 ? 0 : r < 3 ? rng.range(8, 20) : rng.range(1, 4)
-  const ops: Op[] = Array.from({ length: n }, () => ({ k: rng.weighted(WEIGHTS), a: rng.int(1000000), b: rng.int(1000000), c: rng.int(1000000) }))
+  const weights = reorder ? REORDER_WEIGHTS : WEIGHTS
+  const ops: Op[] = Array.from({ length: n }, () => ({ k: rng.weighted(weights), a: rng.int(1000000), b: rng.int(1000000), c: rng.int(1000000) }))
   return { ops, throwAfter: rng.bool(0.08) ? rng.int(n + 1) : null }
 }
 
@@ -128,6 +137,23 @@ function applyOp(c: any, root: any, op: Op): void {
       break
     case 'invalid': root.name = undefined; break
     case 'clearItems': items.clear(); break
+    case 'reverse': items.reverse(); break
+    case 'reverseTwice': items.reverse(); items.reverse(); break
+    case 'sortN': items.sort((x: any, y: any) => x.n - y.n); break
+    case 'sortNDesc': items.sort((x: any, y: any) => y.n - x.n); break
+    case 'sortLabel': items.sort((x: any, y: any) => (x.label < y.label ? -1 : x.label > y.label ? 1 : 0)); break
+    case 'sortSorted': items.sort((x: any, y: any) => x.n - y.n); items.sort((x: any, y: any) => x.n - y.n); break
+    case 'sortMarks': root.marks.sort((x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)); break
+    case 'reverseMarks': root.marks.reverse(); break
+    case 'sortThrows':
+      // a comparator that throws leaves the list as it was and does not doom the step
+      try {
+        let calls = 0
+        items.sort((x: any, y: any) => { if (++calls > 1 + (a % 3)) throw new Error('cmp'); return x.n - y.n })
+      } catch {
+        // swallowed
+      }
+      break
     case 'bulk':
       for (let i = 0; i < 12; i++) { items.push(mk(c, a + i)); root.byKey.set(`b${i}`, mk(c, b + i)); root.scores.set(`b${i}`, i) }
       break
@@ -214,11 +240,11 @@ interface Stats {
   replay: string[]
 }
 
-function runSeed(seed: number, stats: Stats): string | null {
+function runSeed(seed: number, stats: Stats, reorder = false): string | null {
   const rng = new Rng(seed)
   const toggles = new Rng((seed ^ 0x9e3779b9) >>> 0)
   const inverse = seed % 2 === 0
-  const steps = Array.from({ length: STEPS }, () => genStep(rng))
+  const steps = Array.from({ length: STEPS }, () => genStep(rng, reorder))
   const A = makeRig(inverse)
   const B = makeRig(inverse)
   const C = makeRig(inverse)
@@ -339,18 +365,37 @@ function runSeed(seed: number, stats: Stats): string | null {
 }
 
 /** One run of all the seeds, shared by the tests below. */
-let memo: { stats: Stats; failure: string | null } | null = null
-function runAll(): { stats: Stats; failure: string | null } {
-  if (memo) return memo
+const memos: { [mode: string]: { stats: Stats; failure: string | null } } = {}
+function runAll(reorder = false): { stats: Stats; failure: string | null } {
+  const mode = reorder ? 'reorder' : 'base'
+  if (memos[mode]) return memos[mode]
   const stats: Stats = { steps: 0, batches: 0, refused: 0, wakes: 0, lateSteps: 0, subscriptions: 0, replay: [] }
   let failure: string | null = null
   for (let seed = START; seed < START + SEEDS && failure === null; seed++) {
-    const f = runSeed(seed, stats)
-    if (f !== null) failure = `PARITY FAILURE (rerun with CRAFTER_PARITY_START=${seed} CRAFTER_PARITY_SEEDS=1)\n${f}`
+    const f = runSeed(seed, stats, reorder)
+    if (f !== null) failure = `PARITY FAILURE${reorder ? ' (reorder variant)' : ''} (rerun with CRAFTER_PARITY_START=${seed} CRAFTER_PARITY_SEEDS=1)\n${f}`
   }
-  memo = { stats, failure }
-  return memo
+  memos[mode] = { stats, failure }
+  return memos[mode]
 }
+
+describe('parity with reverse and sort: with and without a subscriber', () => {
+  it(`${SEEDS} seed(s) of ${STEPS} steps with reverse and sort drawn: same outcome, number, state, wake-ups and errors for the three containers`, () => {
+    const { stats, failure } = runAll(true)
+    if (failure !== null) throw new Error(failure)
+    if (SEEDS >= 20) {
+      const detail = JSON.stringify(stats)
+      expect({ what: 'batches', ok: stats.batches >= stats.steps * 0.25, detail }).toEqual({ what: 'batches', ok: true, detail })
+      expect({ what: 'wakes', ok: stats.wakes > stats.steps, detail }).toEqual({ what: 'wakes', ok: true, detail })
+      expect({ what: 'late', ok: stats.lateSteps > stats.steps * 0.2 && stats.subscriptions > SEEDS, detail }).toEqual({ what: 'late', ok: true, detail })
+    }
+  })
+
+  it('with reverse and sort drawn, every delivered batch replays on the previous state, its inverse gives it back, and the replica follows', () => {
+    const { stats } = runAll(true)
+    expect(stats.replay.slice(0, 3)).toEqual([])
+  })
+})
 
 describe('parity: with and without a subscriber', () => {
   /**
