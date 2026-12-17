@@ -1,0 +1,281 @@
+/**
+ * Replica: applying a received batch. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
+ */
+import { CrafterError, resolve, RT } from './schema'
+import { Cell, Coll, isPrimRT, ModelNode, Node, primOk } from './nodes'
+import { CRec, deepFreeze, jsonOk, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import type { Batch, Core, Patch } from './core'
+
+export const ApplyOps = {
+  // ---- replica: applying a received batch ---------------------------------------------------------
+
+  applyBatch(this: Core, batch: Batch): void {
+    if (this.waking) {
+      this.queue.push(() => this.applyBatch(batch))
+      return
+    }
+    if (this.depth > 0) throw new CrafterError('BAD_PATCH', 'a batch cannot be applied inside a step')
+    if (!batch || typeof batch.id !== 'number' || !Array.isArray(batch.patches)) {
+      throw new CrafterError('BAD_PATCH', 'a batch is { id, origin, patches }')
+    }
+    if (batch.id !== this.batchId + 1) {
+      throw new CrafterError('BATCH_GAP', `expected batch ${this.batchId + 1}, received ${batch.id}`)
+    }
+    try {
+      this.rootStep(() => this.applyPatches(batch.patches), batch)
+    } catch (e) {
+      if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
+      throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
+    }
+  },
+
+  idsOfNode(this: Core, n: any, into: Set<string>): void {
+    if (n instanceof ModelNode) {
+      into.add(n.$id)
+      for (const prop of n.$t.keys as string[]) this.idsOfNode(n.$v[prop], into)
+    } else if (n instanceof Coll) {
+      for (let t = n.$head; t; t = t.next) this.idsOfNode(t.v, into)
+    }
+  },
+
+  applyPatches(this: Core, patches: Patch[]): void {
+    const bad = (m: string): never => {
+      throw new CrafterError('BAD_PATCH', m)
+    }
+    const limbo = new Map<string, { v: any }>()
+    const removedIds = new Set<string>()
+    const addedIds = new Set<string>()
+    const addedPaths = new Set<string>()
+    const carved = new Set<string>()
+
+    const parse = (path: unknown): string[] => {
+      if (typeof path !== 'string') return bad('a path must be a string')
+      if (path === '') return []
+      if (path[0] !== '/') return bad(`path must start with "/": ${path}`)
+      return path.slice(1).split('/').map(s => s.replace(/~1/g, '/').replace(/~0/g, '~'))
+    }
+    const split = (path: unknown): { segs: string[]; parentSegs: string[]; seg: string; limbo: boolean } => {
+      const segs = parse(path)
+      if (segs.length === 0) bad('the root cannot be patched')
+      if (segs[0] === '$limbo') {
+        if (segs.length !== 2) bad(`bad limbo path ${path}`)
+        return { segs, parentSegs: [], seg: segs[1], limbo: true }
+      }
+      return { segs, parentSegs: segs.slice(0, -1), seg: segs[segs.length - 1], limbo: false }
+    }
+    const hasField = (n: ModelNode, seg: string): boolean =>
+      seg[0] !== '$' && Object.prototype.hasOwnProperty.call(n.$t.props, seg)
+    const childOf = (p: Node, seg: string): any => {
+      if (p instanceof ModelNode) {
+        if (!hasField(p, seg)) bad(`no field "${seg}"`)
+        return p.$v[seg]
+      }
+      if (p.$kind === 'set') return bad(`cannot descend into a set with "${seg}"`)
+      const cell = p.$idx.get(seg)
+      if (!cell) return bad(`no element "${seg}"`)
+      return cell.v
+    }
+    const descend = (segs: string[]): Node => {
+      let cur: Node = this.root
+      for (const seg of segs) {
+        const n = childOf(cur, seg)
+        if (!(n instanceof ModelNode || n instanceof Coll)) return bad(`"${seg}" is not a node`)
+        cur = n
+      }
+      return cur
+    }
+    const modelRT = (n: ModelNode, seg: string): RT | null => {
+      if (!hasField(n, seg)) return bad(`no field "${seg}"`)
+      const r = resolve(n.$t.props[seg])
+      if (r.kind === 'model') return r
+      if (r.kind === 'nullable' && resolve(r.inner).kind === 'model') return resolve(r.inner)
+      return null
+    }
+    /**
+     * Is the path at or under a node added by this batch (and not under a waiting node placed inside it)? The prefixes
+     * of the path are tested from the longest, in a set: O(depth), whatever the size of the batch.
+     */
+    const underAdded = (path: string): boolean => {
+      let carvedSeen = false
+      for (let p = path; p.length > 0; p = p.slice(0, p.lastIndexOf('/'))) {
+        if (!carvedSeen && addedPaths.has(p)) return true
+        if (carved.has(p)) carvedSeen = true
+      }
+      return false
+    }
+
+    const build = (parent: Node, seg: string, wire: any): any => {
+      if (parent instanceof ModelNode) {
+        const rr = modelRT(parent, seg)
+        if (!rr) return bad(`only a node can be added to field "${seg}"`)
+        return this.fromWire(rr, wire, this.stepNo)
+      }
+      if (parent.$item.kind === 'model') return this.fromWire(parent.$item, wire, this.stepNo)
+      if (!primOk(parent.$item, wire)) bad('invalid value')
+      return wire
+    }
+
+    const put = (parent: Node, seg: string, item: any, after: string | null | undefined): void => {
+      if (parent instanceof ModelNode) {
+        const rr = modelRT(parent, seg)
+        if (!rr) return bad(`only a node can be placed in field "${seg}"`)
+        if (parent.$v[seg] !== null) bad(`field "${seg}" is not empty`)
+        if (!(item instanceof ModelNode) || item.$t !== rr) bad('wrong node type for this field')
+        this.attach(item, parent, seg, parent)
+        this.putSlot(parent, seg, item)
+        return
+      }
+      if (parent.$idx.has(seg)) bad(`element "${seg}" already exists`)
+      if (after === undefined) bad('"after" is required when inserting into a collection')
+      let afterCell: Cell | null = null
+      if (after !== null) {
+        if (typeof after !== 'string') bad('bad "after"')
+        afterCell = parent.$idx.get(after as string) ?? null
+        if (!afterCell) bad(`"after" element "${after}" is not in the collection`)
+      }
+      if (parent.$item.kind === 'model') {
+        if (!(item instanceof ModelNode) || item.$t !== parent.$item) bad('wrong node type for this collection')
+        if (parent.$kind === 'list' && item.$id !== seg) bad(`id mismatch: path says "${seg}", node says "${item.$id}"`)
+        this.attach(item, parent, seg, parent.$owner)
+      } else {
+        if (!primOk(parent.$item, item)) bad('invalid value')
+        if (parent.$kind === 'set' && String(item) !== seg) bad('set value does not match its segment')
+      }
+      this.insertCell(parent, seg, item, afterCell)
+    }
+
+    const take = (parent: Node, seg: string): { v: any } => {
+      if (parent instanceof ModelNode) {
+        if (!hasField(parent, seg)) bad(`no field "${seg}"`)
+        const v = parent.$v[seg]
+        if (!(v instanceof ModelNode)) return bad(`cannot remove or move "${seg}" (a leaf uses replace)`)
+        this.setLink(v, null, null)
+        this.putSlot(parent, seg, null)
+        return { v }
+      }
+      const cell = parent.$idx.get(seg)
+      if (!cell) return bad(`no element "${seg}"`)
+      const v = cell.v
+      this.removeCell(parent, cell)
+      return { v }
+    }
+
+    const idsOfItem = (item: any): Set<string> => {
+      const ids = new Set<string>()
+      this.idsOfNode(item, ids)
+      return ids
+    }
+
+    for (const p of patches) {
+      const fromLimbo = p.op === 'move' && parse(p.from)[0] === '$limbo'
+      for (const touched of p.op === 'move' ? (fromLimbo ? [p.from] : [p.from, p.path]) : [p.path]) {
+        if (typeof touched === 'string' && underAdded(touched)) bad(`${p.op} at or under a node added by the same batch: ${touched}`)
+      }
+      switch (p.op) {
+        case 'add': {
+          const t = split(p.path)
+          if (t.limbo) bad('add into the limbo')
+          const parent = descend(t.parentSegs)
+          const item = build(parent, t.seg, p.value)
+          for (const id of idsOfItem(item)) {
+            if (removedIds.has(id)) bad(`id "${id}" is removed and added again in one batch (use a move)`)
+            addedIds.add(id)
+          }
+          put(parent, t.seg, item, p.after)
+          addedPaths.add(p.path)
+          break
+        }
+        case 'remove': {
+          const t = split(p.path)
+          if (t.limbo) bad('remove from the limbo')
+          const taken = take(descend(t.parentSegs), t.seg)
+          for (const id of idsOfItem(taken.v)) {
+            if (addedIds.has(id)) bad(`id "${id}" is added and removed in one batch`)
+            removedIds.add(id)
+          }
+          break
+        }
+        case 'move': {
+          const f = split(p.from)
+          const t = split(p.path)
+          let taken: { v: any }
+          if (f.limbo) {
+            const slot = limbo.get(f.seg)
+            if (!slot) return bad(`limbo slot ${f.seg} is empty`)
+            limbo.delete(f.seg)
+            taken = slot
+          } else taken = take(descend(f.parentSegs), f.seg)
+          if (t.limbo) {
+            if (limbo.has(t.seg)) bad(`limbo slot ${t.seg} is already used`)
+            limbo.set(t.seg, taken)
+          } else put(descend(t.parentSegs), t.seg, taken.v, p.after)
+          if (fromLimbo) carved.add(p.path)
+          break
+        }
+        case 'replace': {
+          const t = split(p.path)
+          if (t.limbo) bad('replace in the limbo')
+          const parent = descend(t.parentSegs)
+          if (parent instanceof ModelNode) {
+            if (!hasField(parent, t.seg)) bad(`no field "${t.seg}"`)
+            const r = resolve(parent.$t.props[t.seg])
+            const inner = leafType(r)
+            if (inner.kind === 'reference') {
+              const cur = parent.$v[t.seg]
+              if (p.value === null) {
+                if (!refNullable(r)) bad('null is not valid here')
+                if (cur !== null) this.setRef(parent, t.seg, null)
+              } else {
+                if (typeof p.value !== 'object' || typeof p.value.$ref !== 'string') bad('invalid reference')
+                if (!(cur instanceof RRec && cur.id === p.value.$ref)) this.setRefPending(parent, t.seg, p.value.$ref)
+              }
+            } else if (inner.kind === 'opaque') {
+              // a marker makes the replica build its own value
+              const next = p.value === null ? null : inner.create()
+              if (p.value !== null && !(typeof p.value === 'object' && p.value.$opaque === inner.name)) bad('invalid opaque marker')
+              if (!Object.is(parent.$v[t.seg], next) || next !== null) this.putSlot(parent, t.seg, next)
+            } else if (inner.kind === 'custom') {
+              const cur = parent.$v[t.seg]
+              if (p.value === null) {
+                if (r.kind !== 'nullable') bad('null is not valid here')
+                if (cur !== null) this.putSlot(parent, t.seg, null)
+              } else {
+                if (typeof p.value !== 'object' || p.value.$custom !== inner.name) bad('invalid custom state')
+                if (cur instanceof CRec) {
+                  this.hydrate(cur.obj, p.value.etat)
+                  if (JSON.stringify(cur.state) !== JSON.stringify(p.value.etat)) {
+                    this.putSlot(parent, t.seg, new CRec(cur.obj, p.value.etat))
+                  }
+                } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.etat))
+              }
+            } else if (inner.kind === 'frozen') {
+              if (!jsonOk(p.value)) bad('invalid value')
+              if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, deepFreeze(p.value))
+            } else {
+              if (!isPrimRT(inner)) bad(`replace does not apply to "${t.seg}"`)
+              if (!(p.value === null && r.kind === 'nullable') && !primOk(inner, p.value)) bad('invalid value')
+              if (!Object.is(parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, p.value)
+            }
+          } else {
+            const cell = parent.$idx.get(t.seg)
+            if (!cell) bad(`no element "${t.seg}"`)
+            if (parent.$kind === 'set' || parent.$item.kind === 'model') bad('replace never applies to a node or a set value')
+            if (!primOk(parent.$item, p.value)) bad('invalid value')
+            if (!Object.is(cell!.v, p.value)) {
+              this.noteAt(parent, cell!)
+              this.touchCell(parent, cell!)
+              cell!.v = p.value
+              this.bumpColl(parent, { key: t.seg, vals: true })
+            }
+          }
+          break
+        }
+        default:
+          bad(`unknown op ${(p as any).op}`)
+      }
+    }
+    if (limbo.size > 0) bad(`limbo is not empty at the end of the batch: ${Array.from(limbo.keys()).join(', ')}`)
+    this.resolveRefs(true)
+  },
+}
+export type ApplyOps = typeof ApplyOps

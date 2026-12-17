@@ -1,0 +1,198 @@
+/**
+ * Emission of patches: the net difference between two views (before / after) of the step, as a list of patches.
+ * Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
+ */
+import { resolve } from './schema'
+import { Cell, Coll, isModel, ModelNode, Node } from './nodes'
+import { esc, leafWire, lis, sameLeaf } from './leaf'
+import type { Core, Patch, View } from './core'
+
+export const EmitOps = {
+  // ---- emission of patches ---------------------------------------------------------------------------
+
+  pub(this: Core, v: View, n: Node): boolean {
+    let cur: Node | null = n
+    while (cur) {
+      if (cur === this.root) return true
+      cur = v.link(cur).p
+    }
+    return false
+  },
+
+  path(this: Core, v: View, n: Node): string {
+    const segs: string[] = []
+    let cur: Node = n
+    while (cur !== this.root) {
+      const l = v.link(cur)
+      segs.push(esc(l.k!))
+      cur = l.p!
+    }
+    return segs.reverse().map(s => '/' + s).join('')
+  },
+
+  depthOf(this: Core, v: View, n: Node): number {
+    let d = 0
+    let cur: Node = n
+    while (cur !== this.root) {
+      cur = v.link(cur).p!
+      d++
+    }
+    return d
+  },
+
+  emit(this: Core, D: View, A: View): Patch[] {
+    interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
+    const detach: Item[] = []
+    const attach: Item[] = []
+    const values: Patch[] = []
+    let limbo = 0
+    const collIds = new Map<Coll, number>()
+    const collId = (c: Coll | null): number => {
+      if (!c) return 0
+      let id = collIds.get(c)
+      if (id === undefined) collIds.set(c, (id = collIds.size + 1))
+      return id
+    }
+    const cellIn = (c: Coll, key: string): Cell | undefined => c.$idx.get(key) ?? c.$gone.get(key)
+    const ordIn = (c: Coll, key: string): number => {
+      const t = cellIn(c, key)
+      return t ? A.ord(t) : 0
+    }
+    const afterOf = (c: Coll, key: string): string | null => {
+      const t = cellIn(c, key)
+      const p = t ? A.prev(t) : null
+      return p ? p.key : null
+    }
+    const wire = (n: ModelNode): any => {
+      const o: any = { $id: n.$id }
+      for (const prop of n.$t.keys as string[]) {
+        const v = A.leaf(n, prop)
+        if (v instanceof Coll) {
+          const cs = A.cells(v)
+          const waiting = (t: Cell): boolean => isModel(A.val(t)) && this.pub(D, A.val(t))
+          if (v.$kind === 'list') {
+            o[prop] = { $list: cs.filter(t => !waiting(t)).map(t => ({ $id: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
+          } else if (v.$kind === 'map') {
+            o[prop] = { $map: cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
+          } else o[prop] = { $set: cs.map(t => A.val(t)) }
+        } else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
+        else o[prop] = leafWire(n.$t.props[prop], v)
+      }
+      return o
+    }
+    const ownerOf = (n: Node): ModelNode => {
+      const p = A.link(n).p
+      return p instanceof ModelNode ? p : (p as Coll).$owner
+    }
+
+    for (const m of this.linkTouched) {
+      const pd = this.pub(D, m)
+      const pa = this.pub(A, m)
+      const ld = D.link(m)
+      const la = A.link(m)
+      const changed = ld.p !== la.p || ld.k !== la.k
+      if (pd && (changed || !pa)) {
+        if (pa) {
+          const slot = limbo++
+          detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'move', from: this.path(D, m), path: `/$limbo/${slot}` }) })
+          const lp = la.p
+          attach.push({
+            depth: this.depthOf(A, m),
+            coll: collId(lp instanceof Coll ? lp : null),
+            ord: lp instanceof Coll ? ordIn(lp, la.k!) : 0,
+            patch: () => {
+              const p: any = { op: 'move', from: `/$limbo/${slot}`, path: this.path(A, m) }
+              if (lp instanceof Coll) p.after = afterOf(lp, la.k!)
+              return p
+            },
+          })
+        } else {
+          // implied by the removal of its parent; if the parent stays in the tree (even moved), the removal is its own
+          const gone = ld.p !== null && !this.pub(A, ld.p)
+          if (!gone) detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
+        }
+      } else if (pa && !pd) {
+        const own = ownerOf(m)
+        if (this.pub(D, own)) {
+          const lp = la.p
+          attach.push({
+            depth: this.depthOf(A, m),
+            coll: collId(lp instanceof Coll ? lp : null),
+            ord: lp instanceof Coll ? ordIn(lp, la.k!) : 0,
+            patch: () => {
+              const p: any = { op: 'add', path: this.path(A, m), value: wire(m) }
+              if (lp instanceof Coll) p.after = afterOf(lp, la.k!)
+              return p
+            },
+          })
+        }
+      }
+    }
+
+    for (const c of this.collsTouched) {
+      if (!this.pub(D, c) || !this.pub(A, c)) continue
+      const prim = c.$item.kind !== 'model'
+      const base = this.path(D, c)
+      const baseA = this.path(A, c)
+      const dc = this.depthOf(D, c) + 1
+      const ac = this.depthOf(A, c) + 1
+      const stays: Cell[] = []
+      for (const t of c.$cells) {
+        const inD = D.live(t)
+        const inA = A.live(t)
+        if (prim && inD && !inA) {
+          detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'remove', path: `${base}/${esc(t.key)}` }) })
+        } else if (prim && !inD && inA) {
+          const value = A.val(t)
+          attach.push({
+            depth: ac,
+            coll: collId(c),
+            ord: A.ord(t),
+            patch: () => ({ op: 'add', path: `${baseA}/${esc(t.key)}`, value, after: afterOf(c, t.key) }),
+          })
+        } else if (inD && inA && (prim || D.val(t) === A.val(t))) {
+          stays.push(t)
+          if (prim && c.$kind !== 'set' && !Object.is(D.val(t), A.val(t))) {
+            values.push({ op: 'replace', path: `${baseA}/${esc(t.key)}`, value: A.val(t) })
+          }
+        }
+      }
+      if (stays.length > 1) {
+        const dRank = new Map<Cell, number>()
+        stays.slice().sort((x, y) => D.ord(x) - D.ord(y)).forEach((t, i) => dRank.set(t, i))
+        const byA = stays.slice().sort((x, y) => A.ord(x) - A.ord(y))
+        const keep = lis(byA.map(t => dRank.get(t)!))
+        byA.forEach((t, i) => {
+          if (keep.has(i)) return
+          const slot = limbo++
+          detach.push({ depth: dc, coll: 0, ord: 0, patch: () => ({ op: 'move', from: `${base}/${esc(t.key)}`, path: `/$limbo/${slot}` }) })
+          attach.push({
+            depth: ac,
+            coll: collId(c),
+            ord: A.ord(t),
+            patch: () => ({ op: 'move', from: `/$limbo/${slot}`, path: `${baseA}/${esc(t.key)}`, after: afterOf(c, t.key) }),
+          })
+        })
+      }
+    }
+
+    for (const n of this.modelsTouched) {
+      if (!this.pub(D, n) || !this.pub(A, n)) continue
+      for (const prop of n.$touched) {
+        const r = this.fieldOf(n, prop)
+        const k = r.kind === 'nullable' ? resolve(r.inner).kind : r.kind
+        if (k === 'model') continue
+        const ov = D.leaf(n, prop)
+        const nv = A.leaf(n, prop)
+        if (!sameLeaf(n.$t.props[prop], ov, nv)) {
+          values.push({ op: 'replace', path: `${this.path(A, n)}/${esc(prop)}`, value: leafWire(n.$t.props[prop], nv) })
+        }
+      }
+    }
+
+    detach.sort((a, b) => b.depth - a.depth)
+    attach.sort((a, b) => a.depth - b.depth || a.coll - b.coll || a.ord - b.ord)
+    return [...detach.map(i => i.patch()), ...attach.map(i => i.patch()), ...values]
+  },
+}
+export type EmitOps = typeof EmitOps

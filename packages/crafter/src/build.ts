@@ -1,0 +1,267 @@
+/**
+ * Creation of nodes: from an Input (fresh ids) or from a wire form (ids kept). Methods of the kernel (`this: Core`),
+ * assigned to its prototype in core.ts.
+ */
+import { CrafterError, resolve, RT } from './schema'
+import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, primOk, SetNode } from './nodes'
+import { deepFreeze, GAP, jsonOk, refNullable, RRec } from './leaf'
+import type { Core } from './core'
+
+export const BuildOps = {
+  // ---- creation --------------------------------------------------------------------------------------
+
+  classOf(this: Core, t: RT): any {
+    let cls = this.Classes.get(t)
+    if (cls) return cls
+    cls = class extends ModelNode {}
+    cls.prototype.$fr = {}
+    for (const prop of t.keys as string[]) {
+      Object.defineProperty(cls.prototype, prop, {
+        get(this: ModelNode) {
+          return this.$c.readSlot(this, prop)
+        },
+        set(this: ModelNode, v: any) {
+          this.$c.writeSlot(this, prop, v)
+        },
+        enumerable: true,
+        configurable: true,
+      })
+    }
+    this.Classes.set(t, cls)
+    return cls
+  },
+
+  /** Builds a model node from an Input (fresh ids). */
+  fromInput(this: Core, t: RT, input: any, bornStep: number): ModelNode {
+    const Cls = this.classOf(t)
+    const n: ModelNode = new Cls()
+    n.$c = this
+    n.$t = t
+    n.$id = this.newId()
+    this.ids.set(n.$id, n)
+    if (bornStep >= 0) {
+      n.$linkStep = this.stepNo
+      this.linkTouched.push(n)
+      this.born.push(n)
+    }
+    if (input === null || typeof input !== 'object') throw new CrafterError('INVALID_VALUE', `input of "${t.name}" must be an object`)
+    for (const prop of t.keys as string[]) {
+      const r = resolve(t.props[prop])
+      const given = input[prop]
+      n.$v[prop] = this.buildSlot(n, prop, r, given, prop in input && given !== undefined, bornStep)
+    }
+    return n
+  },
+
+  buildSlot(this: Core, owner: ModelNode, prop: string, r: RT, given: any, has: boolean, bornStep: number): any {
+    switch (r.kind) {
+      case 'str': case 'num': case 'bool':
+        if (!has || !primOk(r, given)) throw new CrafterError('SCHEMA_ERROR', `missing or invalid "${prop}" in the input`)
+        return given
+      case 'model': {
+        if (!has) throw new CrafterError('SCHEMA_ERROR', `missing model "${prop}" in the input`)
+        const child = this.fromInput(r, given, bornStep)
+        child.$parent = owner
+        child.$pkey = prop
+        return child
+      }
+      case 'nullable': {
+        const inner = resolve(r.inner)
+        if (!has || given === null) return null
+        return this.buildSlot(owner, prop, inner, given, true, bornStep)
+      }
+      case 'list': case 'map': case 'set': {
+        const c = this.newColl(r, owner, prop)
+        if (has) this.fillColl(c, given, bornStep)
+        return c
+      }
+      case 'frozen': {
+        const v = has ? given : r.initial
+        if (!jsonOk(v)) throw new CrafterError('INVALID_VALUE', `"${prop}" only holds pure JSON`)
+        return deepFreeze(v)
+      }
+      case 'opaque':
+        return r.create()
+      case 'reference': {
+        if (!has || given === null) {
+          if (refNullable(r)) return null
+          throw new CrafterError('SCHEMA_ERROR', `missing reference "${prop}" in the input`)
+        }
+        if (typeof given !== 'object' || typeof given.$ref !== 'string') {
+          throw new CrafterError('INVALID_VALUE', `"${prop}" expects { $ref: id }`)
+        }
+        const t = this.ids.get(given.$ref)
+        if (!t || t.$t !== resolve(r.target)) throw new CrafterError('INVALID_VALUE', `"${prop}": no instance of the target type has id "${given.$ref}"`)
+        this.linkRef(owner, prop, t)
+        return new RRec(t.$id, t)
+      }
+      case 'custom':
+        if (!has || given === null || typeof given !== 'object' || given.$custom !== r.name) {
+          throw new CrafterError('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", etat } in the input`)
+        }
+        return this.makeCustom(owner, prop, r, given.etat)
+      default:
+        throw new CrafterError('SCHEMA_ERROR', `type "${r.kind}" is not supported yet`)
+    }
+  },
+
+  newColl(this: Core, r: RT, owner: ModelNode, prop: string): Coll {
+    const c: Coll = r.kind === 'list' ? new ListNode() : r.kind === 'map' ? new MapNode() : new SetNode()
+    c.$c = this
+    c.$kind = r.kind as 'list' | 'map' | 'set'
+    c.$item = resolve(r.item)
+    c.$owner = owner
+    c.$prop = prop
+    const k = c.$item.kind
+    if (r.kind !== 'set' && !(isPrimRT(c.$item) || k === 'model')) {
+      throw new CrafterError('SCHEMA_ERROR', 'collection items must be primitives or models')
+    }
+    return c
+  },
+
+  /** Appends a cell to a collection that is being built (no copy-on-write: the collection is not shared yet). */
+  rawPush(this: Core, c: Coll, key: string, v: any): void {
+    const cell = new Cell(key, v)
+    cell.live = true
+    cell.ord = c.$len * GAP
+    cell.prev = c.$tail
+    if (c.$tail) c.$tail.next = cell
+    else c.$head = cell
+    c.$tail = cell
+    c.$len++
+    c.$idx.set(key, cell)
+  },
+
+  fillColl(this: Core, c: Coll, given: any, bornStep: number): void {
+    const item = (x: any): any => {
+      if (c.$item.kind !== 'model') {
+        if (!primOk(c.$item, x)) throw new CrafterError('INVALID_VALUE', 'invalid collection item')
+        return x
+      }
+      const n = this.fromInput(c.$item, x, bornStep)
+      n.$parent = c
+      return n
+    }
+    if (c.$kind === 'list') {
+      for (const x of given as any[]) {
+        const v = item(x)
+        const key = isModel(v) ? v.$id : this.newId()
+        if (isModel(v)) v.$pkey = key
+        this.rawPush(c, key, v)
+      }
+    } else if (c.$kind === 'map') {
+      for (const k of Object.keys(given)) {
+        const v = item(given[k])
+        if (isModel(v)) v.$pkey = k
+        this.rawPush(c, k, v)
+      }
+    } else {
+      for (const x of given as any[]) {
+        if (!primOk(c.$item, x)) throw new CrafterError('INVALID_VALUE', 'invalid set item')
+        if (!c.$idx.has(String(x))) this.rawPush(c, String(x), x)
+      }
+    }
+  },
+
+  create(this: Core, t: RT, input: any): ModelNode {
+    this.assertStep()
+    try {
+      return this.fromInput(resolve(t), input, this.stepNo)
+    } catch (e) {
+      if (e instanceof CrafterError) this.doomed = true
+      throw e
+    }
+  },
+
+  /** Builds a model node from a wire form (ids kept). With `bornStep >= 0` the node is born in that step (strict). */
+  fromWire(this: Core, t: RT, w: any, bornStep = -1): ModelNode {
+    const Cls = this.classOf(t)
+    if (w === null || typeof w !== 'object' || typeof w.$id !== 'string') throw new CrafterError('BAD_PATCH', 'a model needs a string $id')
+    const n: ModelNode = new Cls()
+    n.$c = this
+    n.$t = t
+    n.$id = w.$id
+    if (this.ids.has(w.$id)) throw new CrafterError('BAD_PATCH', `id "${w.$id}" already exists`)
+    this.ids.set(w.$id, n)
+    if (bornStep >= 0) {
+      n.$linkStep = this.stepNo
+      this.linkTouched.push(n)
+      this.born.push(n)
+    }
+    for (const prop of t.keys as string[]) {
+      const r = resolve(t.props[prop])
+      n.$v[prop] = this.slotFromWire(n, prop, r, w[prop], bornStep)
+    }
+    return n
+  },
+
+  slotFromWire(this: Core, owner: ModelNode, prop: string, r: RT, x: any, bornStep: number): any {
+    const strict = bornStep >= 0
+    switch (r.kind) {
+      case 'model': {
+        // a newborn's required field that will receive a waiting node is null in its `add` (checked at the end of the batch)
+        if (x === null && strict) return null
+        const child = this.fromWire(r, x, bornStep)
+        child.$parent = owner
+        child.$pkey = prop
+        return child
+      }
+      case 'nullable':
+        return x === null ? null : this.slotFromWire(owner, prop, resolve(r.inner), x, bornStep)
+      case 'list': case 'map': case 'set': {
+        const c = this.newColl(r, owner, prop)
+        const val = (key: string, y: any): any => {
+          if (c.$item.kind !== 'model') {
+            if (strict && !primOk(c.$item, y)) throw new CrafterError('BAD_PATCH', `invalid value at "${prop}"`)
+            return y
+          }
+          const m = this.fromWire(c.$item, y, bornStep)
+          m.$parent = c
+          m.$pkey = key
+          return m
+        }
+        if (r.kind === 'list') {
+          for (const e of x.$list) {
+            const key = c.$item.kind === 'model' ? e.value?.$id : e.$id
+            if (typeof key !== 'string' || (c.$item.kind === 'model' && e.$id !== key)) throw new CrafterError('BAD_PATCH', 'bad list cell')
+            if (c.$idx.has(key)) throw new CrafterError('BAD_PATCH', 'duplicate list id')
+            this.rawPush(c, key, val(key, e.value))
+          }
+        } else if (r.kind === 'map') {
+          for (const e of x.$map) {
+            if (typeof e.$key !== 'string' || c.$idx.has(e.$key)) throw new CrafterError('BAD_PATCH', 'bad map key')
+            this.rawPush(c, e.$key, val(e.$key, e.value))
+          }
+        } else {
+          for (const v of x.$set) {
+            if (strict && !primOk(c.$item, v)) throw new CrafterError('BAD_PATCH', 'bad set value')
+            if (!c.$idx.has(String(v))) this.rawPush(c, String(v), v)
+          }
+        }
+        return c
+      }
+      case 'frozen':
+        if (!jsonOk(x)) throw new CrafterError('BAD_PATCH', `"${prop}" only holds pure JSON`)
+        return deepFreeze(x)
+      case 'opaque':
+        return x === null || x === undefined ? null : r.create()
+      case 'reference': {
+        if (x === null) {
+          if (refNullable(r)) return null
+          throw new CrafterError('BAD_PATCH', `"${prop}" does not accept null`)
+        }
+        if (typeof x !== 'object' || typeof x.$ref !== 'string') throw new CrafterError('BAD_PATCH', `"${prop}" needs a $ref`)
+        const rec = new RRec(x.$ref, null)
+        this.unresolved.push({ n: owner, prop, rec })
+        return rec
+      }
+      case 'custom':
+        if (x === null || typeof x !== 'object' || x.$custom !== r.name) throw new CrafterError('BAD_PATCH', `"${prop}" needs a $custom state`)
+        return this.makeCustom(owner, prop, r, x.etat)
+      default:
+        if (strict && !(isPrimRT(r) && primOk(r, x))) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
+        return x
+    }
+  },
+}
+export type BuildOps = typeof BuildOps

@@ -1,0 +1,271 @@
+/**
+ * Model slots: reads and writes of the fields, references (inverse index, judgement at commit), custom objects,
+ * attachment of nodes. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
+ */
+import { CrafterError, resolve, RT } from './schema'
+import { Coll, isModel, isPrimRT, ModelNode, Node, primOk, RefSlot } from './nodes'
+import { CRec, deepFreeze, jsonOk, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import type { Core } from './core'
+
+export const SlotOps = {
+  // ---- model slots -----------------------------------------------------------------------------------
+
+  readSlot(this: Core, n: ModelNode, prop: string): any {
+    n.$check()
+    this.track(n, prop)
+    const v = n.$v[prop]
+    return v instanceof CRec ? v.obj : v instanceof RRec ? v.target : v
+  },
+
+  // ---- references --------------------------------------------------------------------------------------
+
+  refSlot(this: Core, n: ModelNode, prop: string): RefSlot {
+    const m = (n.$rs ||= new Map())
+    let s = m.get(prop)
+    if (!s) m.set(prop, (s = new RefSlot(n, prop)))
+    return s
+  },
+
+  /** Records the slot in the inverse index of its target (journaled). */
+  linkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
+    const s = this.refSlot(n, prop)
+    const set = (t.$refs ||= new Set())
+    if (set.has(s)) return
+    set.add(s)
+    if (this.depth > 0) this.refLog.push(t, s, true)
+  },
+
+  unlinkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
+    const s = this.refSlot(n, prop)
+    if (!t.$refs || !t.$refs.delete(s)) return
+    if (this.depth > 0) this.refLog.push(t, s, false)
+  },
+
+  /** Writes a reference field (target or null) as a write of the step: slot, inverse index, channel. */
+  setRef(this: Core, n: ModelNode, prop: string, t: ModelNode | null): void {
+    const old = n.$v[prop]
+    if (old instanceof RRec && old.target) this.unlinkRef(n, prop, old.target)
+    let rec: RRec | null = null
+    if (t) {
+      rec = new RRec(t.$id, t)
+      this.linkRef(n, prop, t)
+    }
+    this.putSlot(n, prop, rec)
+  },
+
+  /** A reference received by id: the target is looked up once the batch is complete. */
+  setRefPending(this: Core, n: ModelNode, prop: string, id: string): void {
+    const old = n.$v[prop]
+    if (old instanceof RRec && old.target) this.unlinkRef(n, prop, old.target)
+    const rec = new RRec(id, null)
+    this.unresolved.push({ n, prop, rec })
+    this.putSlot(n, prop, rec)
+  },
+
+  /** Resolves the received references. `published`: the target must be in the tree (end of a batch). */
+  resolveRefs(this: Core, published: boolean): void {
+    const list = this.unresolved
+    this.unresolved = []
+    for (const { n, prop, rec } of list) {
+      if (n.$v[prop] !== rec) continue
+      if (published && !this.pub(this.afterView, n)) continue
+      const t = this.ids.get(rec.id)
+      const want = leafType(n.$t.props[prop]).target
+      if (!t || t.$t !== resolve(want)) throw new CrafterError('BAD_PATCH', `reference "${rec.id}" has no target`)
+      if (published && !this.pub(this.afterView, t)) throw new CrafterError('BAD_PATCH', `reference "${rec.id}" has no published target`)
+      rec.target = t
+      this.linkRef(n, prop, t)
+    }
+  },
+
+  /**
+   * Commit judgement of the references, on the net result: every node that is not published after the step (and its
+   * subtree) is dying; a published referrer of a dying target is refused, or set to null (`nullify`, a write of the step).
+   */
+  judgeRefs(this: Core, received: boolean): void {
+    for (const m of this.linkTouched) {
+      if (m.$live && !this.pub(this.afterView, m)) this.scanDying(m, received)
+    }
+  },
+
+  scanDying(this: Core, n: ModelNode, received: boolean): void {
+    if (n.$dstep === this.stepNo) return
+    n.$dstep = this.stepNo
+    if (n.$refs && n.$refs.size > 0) {
+      for (const s of Array.from(n.$refs)) {
+        if (!this.pub(this.afterView, s.n)) continue
+        if (received || leafType(s.n.$t.props[s.prop]).options?.onDelete !== 'nullify') {
+          throw new CrafterError('DANGLING_REFERENCE', `"${s.prop}" points at a node that is removed`)
+        }
+        this.setRef(s.n, s.prop, null)
+      }
+    }
+    for (const prop of n.$t.keys as string[]) {
+      const v = n.$v[prop]
+      if (v instanceof ModelNode) this.scanDying(v, received)
+      else if (v instanceof Coll && v.$item.kind === 'model') {
+        for (let t = v.$head; t; t = t.next) this.scanDying(t.v, received)
+      }
+    }
+  },
+
+  // ---- custom objects ------------------------------------------------------------------------------
+
+  /** Builds the object of a `custom` field from a known state (`hydrate` is called without signal back). */
+  makeCustom(this: Core, owner: ModelNode, prop: string, l: RT, etat: any): CRec {
+    const obj = l.options?.create ? l.options.create() : new l.cls()
+    this.hydrate(obj, etat)
+    return this.wireCustom(owner, prop, obj, etat)
+  },
+
+  wireCustom(this: Core, owner: ModelNode, prop: string, obj: any, state: any): CRec {
+    obj.onChange = (s: any) => this.signal(owner, prop, obj, s)
+    return new CRec(obj, state)
+  },
+
+  hydrate(this: Core, obj: any, etat: any): void {
+    this.hydrating++
+    try {
+      obj.hydrate(etat)
+    } finally {
+      this.hydrating--
+    }
+  },
+
+  /** The change signal of a custom object: a write of the step (an implicit root step outside any step). */
+  signal(this: Core, n: ModelNode, prop: string, obj: any, state: any): void {
+    if (this.hydrating > 0 || this.replica) return
+    const write = (): void => {
+      const cur = n.$v[prop]
+      if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
+      if (JSON.stringify(cur.state) === JSON.stringify(state)) return
+      this.putSlot(n, prop, new CRec(obj, JSON.parse(JSON.stringify(state))))
+    }
+    if (this.depth > 0) write()
+    else if (this.waking) this.queue.push(() => this.rootStep(write))
+    else this.rootStep(write)
+  },
+
+  /** Writes a slot value (old value kept at the first write of the step, stamp). */
+  putSlot(this: Core, n: ModelNode, prop: string, value: any): void {
+    if (n.$vstep !== this.stepNo) {
+      n.$vstep = this.stepNo
+      n.$old = {}
+      n.$touched = []
+      this.modelsTouched.push(n)
+    }
+    if (!(prop in n.$old)) {
+      n.$old[prop] = n.$v[prop]
+      n.$touched.push(prop)
+    }
+    n.$v[prop] = value
+    this.bump(n, prop)
+  },
+
+  writeSlot(this: Core, n: ModelNode, prop: string, value: any): void {
+    this.assertStep()
+    n.$check()
+    const r = this.fieldOf(n, prop)
+    const kind = r.kind
+    if (kind === 'model' || (kind === 'nullable' && resolve(r.inner).kind === 'model')) {
+      if (value === null) {
+        if (kind === 'model') this.fail('INVALID_VALUE', `"${prop}" does not accept null`)
+        const cur = n.$v[prop]
+        if (cur === null) return
+        this.setLink(cur, null, null)
+        this.putSlot(n, prop, null)
+        return
+      }
+      if (!isModel(value) || !this.sameModelType(resolve(kind === 'model' ? r : r.inner), value)) {
+        this.fail('INVALID_VALUE', `"${prop}" expects a model instance`)
+      }
+      if (n.$v[prop] === value) return
+      this.attach(value, n, prop, n)
+      const cur = n.$v[prop]
+      if (cur !== null) this.setLink(cur, null, null)
+      this.putSlot(n, prop, value)
+      return
+    }
+    if (kind === 'list' || kind === 'map' || kind === 'set') this.fail('INVALID_VALUE', `"${prop}" is a collection: it cannot be assigned`)
+    // leaf
+    const leafRT = leafType(r)
+    if (value === undefined) this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
+    if (leafRT.kind === 'reference') {
+      if (value === null) {
+        if (!refNullable(r)) this.fail('INVALID_VALUE', `"${prop}" does not accept null`)
+        if (n.$v[prop] !== null) this.setRef(n, prop, null)
+        return
+      }
+      if (!isModel(value) || value.$t !== resolve(leafRT.target)) this.fail('INVALID_VALUE', `"${prop}" expects an instance of its target type`)
+      value.$check()
+      if (value.$c !== this) this.fail('INVALID_VALUE', 'the target belongs to another container')
+      const cur = n.$v[prop]
+      if (cur instanceof RRec && cur.target === value) return
+      this.setRef(n, prop, value)
+      return
+    }
+    if (value === null && (kind === 'nullable' || leafRT.kind === 'opaque')) {
+      if (n.$v[prop] !== null) this.putSlot(n, prop, null)
+      return
+    }
+    if (leafRT.kind === 'opaque') {
+      if (!Object.is(n.$v[prop], value)) this.putSlot(n, prop, value)
+      return
+    }
+    if (leafRT.kind === 'custom') {
+      if (value === null || typeof value !== 'object' || !(value instanceof leafRT.cls)) {
+        this.fail('INVALID_VALUE', `"${prop}" expects an instance of its custom class`)
+      }
+      const cur = n.$v[prop]
+      if (cur instanceof CRec && cur.obj === value) return
+      this.putSlot(n, prop, this.wireCustom(n, prop, value, cur instanceof CRec ? cur.state : null))
+      return
+    }
+    if (leafRT.kind === 'frozen') {
+      if (!jsonOk(value)) this.fail('INVALID_VALUE', `"${prop}" only holds pure JSON`)
+      if (sameLeaf(r, n.$v[prop], value)) return
+      this.putSlot(n, prop, deepFreeze(value))
+      return
+    }
+    if (value === null || !isPrimRT(leafRT) || !primOk(leafRT, value)) {
+      this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
+    }
+    if (Object.is(n.$v[prop], value)) return
+    this.putSlot(n, prop, value)
+  },
+
+  /** The resolved type of a field, kept per type (a `late` type is not unwrapped at every write). */
+  fieldOf(this: Core, n: ModelNode, prop: string): RT {
+    const m = n.$fr
+    return m[prop] || (m[prop] = resolve(n.$t.props[prop]))
+  },
+
+  sameModelType(this: Core, r: RT, v: ModelNode): boolean {
+    return v.$t === r
+  },
+
+  /** Checks and detaches `node` from its current slot so that it can be attached to (target, key). */
+  attach(this: Core, node: ModelNode, target: Node, key: string, targetOwnerForCycle: Node): void {
+    node.$check()
+    if (node.$c !== this) this.fail('CROSS_CONTAINER_MOVE', 'the instance belongs to another container')
+    // cycle: the target must not be inside node
+    let a: Node | null = targetOwnerForCycle
+    while (a) {
+      if (a === node) this.fail('CYCLE', 'a node cannot be moved into its own subtree')
+      a = a instanceof ModelNode ? a.$parent : a.$owner
+    }
+    const p = node.$parent
+    if (p) this.vacate(node, p)
+    this.setLink(node, target, key)
+  },
+
+  vacate(this: Core, node: ModelNode, p: Node): void {
+    if (p instanceof ModelNode) {
+      this.putSlot(p, node.$pkey!, null)
+    } else {
+      const cell = p.$idx.get(node.$pkey!)
+      if (cell) this.removeCell(p, cell)
+    }
+  },
+}
+export type SlotOps = typeof SlotOps
