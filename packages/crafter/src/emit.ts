@@ -281,7 +281,9 @@ export const EmitOps = {
         } else if (inD && inA) (replaced || (replaced = [])).push(t)
       }
       if (bulk) continue
-      if (stays.length > 1) {
+      // One touched resident alone moves nothing (push/pop keep the short path); a replaced cell counts as a touched
+      // one that stays in the collection, so a resident next to it can still move relative to the untouched runs.
+      if (stays.length + (replaced ? replaced.length : 0) > 1) {
         // Untouched cells never change relative order, and each run of them is glued in both views. A run starts after a
         // touched cell that stays in the collection (a resident or not: a model replaced by another one at a key counts)
         // or at the head: one cell of each run joins the order, with a weight that forces it to be kept.
