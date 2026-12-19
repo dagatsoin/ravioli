@@ -205,20 +205,25 @@ export const SlotOps = {
   /** The change signal of a custom object: a write of the step (an implicit root step outside any step). */
   signal(this: Core, n: ModelNode, prop: string, obj: any, state: any): void {
     if (this.hydrating > 0) return
-    const write = (): void => {
-      const cur = n.$v[prop]
-      if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
-      // one stringify per signal: the text is the known state, and the equality is that of the texts
-      const js = jsonText(state)
-      if (js === null) this.fail('INVALID_VALUE', `"${prop}": the state of a custom object must have a JSON text`)
-      if (cur.js === js) return
-      const rec = new CRec(obj, js)
-      this.handOver(cur, rec)
-      this.putSlot(n, prop, rec)
+    // inside a step (the usual case) no closure is allocated
+    if (this.depth > 0) this.signalWrite(n, prop, obj, state)
+    else {
+      const write = (): void => this.signalWrite(n, prop, obj, state)
+      if (this.waking) this.queue.push(() => this.rootStep(write))
+      else this.rootStep(write)
     }
-    if (this.depth > 0) write()
-    else if (this.waking) this.queue.push(() => this.rootStep(write))
-    else this.rootStep(write)
+  },
+
+  /** The write of a signal, inside a step: one stringify, the text is the known state, the equality is that of the texts. */
+  signalWrite(this: Core, n: ModelNode, prop: string, obj: any, state: any): void {
+    const cur = n.$v[prop]
+    if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
+    const js = jsonText(state)
+    if (js === null) this.fail('INVALID_VALUE', `"${prop}": the state of a custom object must have a JSON text`)
+    if (cur.js === js) return
+    const rec = new CRec(obj, js)
+    this.handOver(cur, rec)
+    this.putSlot(n, prop, rec)
   },
 
   /** Writes a slot value (old value kept at the first write of the step, stamp). */
