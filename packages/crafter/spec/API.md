@@ -656,6 +656,28 @@ lightweight read: a snapshot read in an observer is woken by any change under th
   sources still wake it. A refused step runs no autorun and evaluates no computed on its own.
 - **Dead nodes**: a computed that holds a node by closure (`computed(() => node.x)`) and whose node died at a commit
   throws `DEAD_INSTANCE` at its next `get()`, whether or not an autorun reads it; it never returns its cached value.
+- **Reads inside a step never change the wake-up** (decision W2). What a commit wakes depends only on the state
+  before the step and on the net state after it, never on whether, when or how often a computed was read inside the
+  step. The rule is the plain one, applied to the sources each computed had **when the step began**: a reader of a
+  computed is a candidate when one of those sources has a net change (a slot of a node still alive at the commit whose
+  net value differs, or a computed that is itself in that case), and a candidate re-runs only if a value it read
+  differs, net, or now fails. A read made inside the step leaves a trace only when it was made on the net state
+  (nothing it read was written since, no node it read was removed): its value stays cached. Otherwise the computed
+  is, after the commit, as if the step had not read it; only the number of runs of `fn` may differ (a computed read on
+  an intermediate state runs again at its next read). It follows that:
+  - the removal of a node wakes nobody, read or not in the step: a computed over the node throws `DEAD_INSTANCE` at
+    its next `get()`, and its readers are woken only if one of its sources that is still alive changed too; they then
+    re-run and meet `DEAD_INSTANCE`, or get the new value when the computation on the net state no longer goes
+    through the removed node;
+  - the commit evaluates a computed only for a candidate reader, so an error of `fn` on the net state, whatever it
+    is, reaches that reader through `get()` (autorun errors, above); the commit swallows none and looks at no error
+    code;
+  - a change that is net empty wakes nobody, even when the computed was read in between and builds a new object at
+    each run; nor does a `custom` object replaced by one of the same state ("Custom", above). As there, one corner
+    is not specified, not tested: whether an autorun that is a candidate for another reason re-runs because a computed
+    that returns another object for the same state was evaluated again.
+
+  Tests: `test/named/computed-sources-in-step.test.ts`.
 - A computed works the same on a replica (after `applyBatch`). Writing from inside `fn` is not specified.
 
 **Dead instance**: reading or writing any member throws `DEAD_INSTANCE`; `isAlive` returns `false`.
