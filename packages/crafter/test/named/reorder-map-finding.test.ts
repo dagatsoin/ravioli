@@ -244,6 +244,18 @@ describe('a Map of models: one touched resident next to replaced cells', () => {
     check(['s', 'p', 'q', 'u'], both(replace('p', 'q'), bounce('s')), ['p', 'q', 'u', 's'])
   })
 
+  it('the exact shape with a longer untouched group: {s p u v w q x} -> p u v w q x s', () => {
+    check(['s', 'p', 'u', 'v', 'w', 'q', 'x'], both(replace('p', 'q'), bounce('s')), ['p', 'u', 'v', 'w', 'q', 'x', 's'])
+  })
+
+  it('the exact shape with the first replaced cell not next to the resident: {s u p v q} -> u p v q s', () => {
+    check(['s', 'u', 'p', 'v', 'q'], both(replace('p', 'q'), bounce('s')), ['u', 'p', 'v', 'q', 's'])
+  })
+
+  it('the exact shape with three replaced cells: {s p u q v r} -> p u q v r s', () => {
+    check(['s', 'p', 'u', 'q', 'v', 'r'], both(replace('p', 'q', 'r'), bounce('s')), ['p', 'u', 'q', 'v', 'r', 's'])
+  })
+
   it('the touched resident is also replaced after it came back: delete s, set s back, then set s to a new instance', () => {
     check(['s', 'p', 'u', 'q'], (root, c) => {
       const s0 = root.byKey.get('s')
@@ -353,8 +365,8 @@ describe('a Map of primitives and a Set: the same shape of step (controls)', () 
  * this walk is self-contained and uses only the seeded `Rng` of test/replay/tools.
  */
 describe('seeded walk over a Map of models (delete / set same instance / set new instance / clear)', () => {
-  const SEEDS = 60
-  const STEPS = 30
+  const SEEDS = 200
+  const STEPS = 40
   const KEYS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 
   function walk(seed: number): string | null {
