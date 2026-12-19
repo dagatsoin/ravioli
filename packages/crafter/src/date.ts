@@ -9,7 +9,18 @@ import type { CustomObject } from './types'
 /** The time kept for a number the way `Date` keeps it (whole milliseconds, `-0` is `0`, at most 8.64e15), else NaN. */
 const clip = (n: number): number => new Date(n).getTime() + 0
 
-const isNativeDate = (x: unknown): x is Date => Object.prototype.toString.call(x) === '[object Date]'
+const nativeGetTime = Date.prototype.getTime
+
+/** A real native `Date`: an instance of `Date` that holds a time slot (a toStringTag, a look-alike or `Object.create(Date.prototype)` is none). */
+const isNativeDate = (x: unknown): x is Date => {
+  try {
+    if (!(x instanceof Date)) return false
+    nativeGetTime.call(x)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export class CrafterDate implements CustomObject<number> {
   #t: number
@@ -56,7 +67,7 @@ export class CrafterDate implements CustomObject<number> {
 
 /** The time of a number, a native `Date` or a `CrafterDate`; `INVALID_VALUE` for anything else or for no time. */
 function timeOf(x: unknown): number {
-  const t = typeof x === 'number' ? clip(x) : x instanceof CrafterDate ? x.getTime() : isNativeDate(x) ? x.getTime() : NaN
+  const t = typeof x === 'number' ? clip(x) : x instanceof CrafterDate ? x.getTime() : isNativeDate(x) ? nativeGetTime.call(x) : NaN
   if (t !== t) throw new CrafterError('INVALID_VALUE', 'a date needs a time: a finite number of milliseconds, a Date or a CrafterDate that has one')
   return t
 }
@@ -65,7 +76,7 @@ function timeOf(x: unknown): number {
 export function dateOf(x: unknown): CrafterDate | null {
   if (x instanceof CrafterDate) return x.getTime() === x.getTime() ? x : null
   if (isNativeDate(x)) {
-    const t = x.getTime()
+    const t = nativeGetTime.call(x)
     return t === t ? new CrafterDate(t) : null
   }
   return null

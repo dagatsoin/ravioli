@@ -3,6 +3,7 @@
  */
 import { Cell, Coll } from './nodes'
 import { CRec, sameLeaf } from './leaf'
+import { CrafterDate } from './date'
 import type { Core } from './core'
 
 export const ChangedOps = {
@@ -11,12 +12,15 @@ export const ChangedOps = {
   computeChanged(this: Core): void {
     const changed = this.changed
     for (const n of this.modelsTouched) {
-      if (!n.$chans) continue
       for (const prop of n.$touched) {
-        const ch = n.$chans.get(prop)
-        if (!ch) continue
         const old = n.$old[prop]
-        const cur = n.$v[prop]
+        let cur = n.$v[prop]
+        if (old !== cur && cur instanceof CrafterDate && old instanceof CrafterDate && old.getTime() === cur.getTime()) {
+          // a date back to the time it held (through other objects or not): the field keeps the object it held
+          n.$v[prop] = cur = old
+        }
+        const ch = n.$chans?.get(prop)
+        if (!ch) continue
         if (!sameLeaf(n.$t.props[prop], old, cur)) changed.add(ch)
         else if (old !== cur && cur instanceof CRec && old instanceof CRec && old.obj !== cur.obj) {
           // a custom object replaced by one of the same state wakes nobody, but a computed must not keep the old one
