@@ -4,7 +4,10 @@
  * Public API assumed: `observable, action, autorun, reaction, computed, untracked, keys` from `../../src`.
  * Red until they exist. Every `@ts-expect-error` has a positive control of the same form just above it.
  */
-import { action, autorun, computed, keys, observable, reaction, untracked } from '../../src'
+import {
+  action, autorun, computed, CrafterDate, createObservableContainer, destroy, keys, observable, ObservableContainer, Observed,
+  reaction, remove, resetShared, sharedContainer, tracker, Tracker, untracked,
+} from '../../src'
 import { Equal, Expect } from './helpers'
 
 // ---- inference from the value ---------------------------------------------------------------------------------
@@ -48,13 +51,13 @@ const d = observable<{ a: number; k?: string }>({ a: 1 })
 export type AIsNumber = Expect<Equal<typeof d.a, number>>
 export type KIsOptionalString = Expect<Equal<typeof d.k, string | undefined>>
 action(() => { d.k = 'x' }) // control
-action(() => { delete d.k }) // control
+action(() => { remove(d, 'k') }) // control
 // @ts-expect-error: the declared type of k is string
 action(() => { d.k = 1 })
 // @ts-expect-error: a key not in the declared type
 action(() => { d.other = 'x' })
-// @ts-expect-error: a required key is not deletable
-action(() => { delete d.a })
+// @ts-expect-error: a required key is not removable
+action(() => { remove(d, 'a') })
 
 // ---- the declared form of a pending field -------------------------------------------------------------------------
 const p = observable<{ v: number | null; xs: number[]; m: Map<string, string> }>({ v: null, xs: [], m: new Map() })
@@ -95,3 +98,47 @@ export type ReactionDisposer = Expect<Equal<ReturnType<typeof reaction>, () => v
 reaction(() => o.s, v => { const s: string = v; void s }) // control: the effect gets the expression's type
 // @ts-expect-error: the effect gets a string, not a number
 reaction(() => o.s, (v: number) => { void v })
+reaction(() => o.s, (v, previous) => { const s: string = v; const t: string = previous; void s; void t }) // control: (value, previous)
+// @ts-expect-error: the previous value is a string too, not a number
+reaction(() => o.s, (v: string, previous: number) => { void v; void previous })
+
+// ---- choice 57: dates, tracker, remove, destroy, containers -------------------------------------------------------
+const dated = observable({ d: new Date(0) })
+export type DateFieldIsCrafterDate = Expect<Equal<typeof dated.d, CrafterDate>>
+export type ObservedDate = Expect<Equal<Observed<{ d: Date }>['d'], CrafterDate>>
+
+const trk = tracker(() => {}) // control
+export type TrackerType = Expect<Equal<typeof trk, Tracker>>
+export type TrackerMembers = Expect<Equal<keyof Tracker, 'track' | 'dispose'>>
+const tracked = trk.track(() => 1)
+export type TrackReturnsFn = Expect<Equal<typeof tracked, number>>
+const trackedText = trk.track(() => 'a')
+export type TrackReturnsText = Expect<Equal<typeof trackedText, string>>
+export type DisposeReturnsVoid = Expect<Equal<ReturnType<Tracker['dispose']>, void>>
+// @ts-expect-error: onInvalidate takes no argument
+tracker((x: number) => { void x })
+// @ts-expect-error: a tracker needs its onInvalidate
+tracker()
+
+export type RemoveReturnsBoolean = Expect<Equal<ReturnType<typeof remove>, boolean>>
+action(() => { remove(d, 'k') }) // control: an optional key
+// @ts-expect-error: remove takes the optional keys only (a is required)
+action(() => { remove(d, 'a') })
+// @ts-expect-error: remove takes a key the type declares (nope is not one)
+action(() => { remove(d, 'nope') })
+
+export type DestroyReturnsVoid = Expect<Equal<ReturnType<typeof destroy>, void>>
+action(() => { destroy(o) }) // control
+// @ts-expect-error: destroy takes an object
+action(() => { destroy(5) })
+
+export type SharedIsObservableContainer = Expect<Equal<ReturnType<typeof sharedContainer>, ObservableContainer>>
+export type ResetReturnsContainer = Expect<Equal<ReturnType<typeof resetShared>, ObservableContainer>>
+export type CreateReturnsContainer = Expect<Equal<ReturnType<typeof createObservableContainer>, ObservableContainer>>
+export type RootAtIsObjectOrUndefined = Expect<Equal<ReturnType<ObservableContainer['root']['at']>, object | undefined>>
+resetShared({ origin: 'x', inverse: true }) // control
+// @ts-expect-error: the options of a container made by observable() take no input
+resetShared({ input: {} })
+observable({ n: 1 }) // control
+// @ts-expect-error: observable() takes an object, not a number
+observable(5)

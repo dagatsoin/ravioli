@@ -563,3 +563,92 @@ describe('applier: maps with number keys (spec/API.md choice 56)', () => {
     expect(ok.m.$map.map((c: any) => c.$key)).toEqual(['-1.5', '1', '2', '1e+21'])
   })
 })
+
+describe('applier: the added keys of an object and the `keys` of an add (spec/API.md choice 57)', () => {
+  // the wire form of observable() objects: a root list of objects, `$nullable`, `$added`
+  const obj = (id: string, extra: any = {}): any => ({ $id: id, a: 1, ...extra })
+  const state = (o: any): any => ({ $list: [{ $id: o.$id, value: o }] })
+  const addedKeys = (wire: any): string[] => (wire.$list[0].value.$added || []).map((c: any) => c.$key)
+
+  it('a segment that is not a member is looked up in $added (a leaf and a node)', () => {
+    const s0 = state(obj('o', { $added: [{ $key: 'k', value: 'x' }, { $key: 'xs', value: { $list: [{ $id: 'c1', value: 1 }] } }] }))
+    const s1 = applyPatches(s0, [
+      { op: 'replace', path: '/o/k', value: 'y' },
+      { op: 'add', path: '/o/xs/c2', value: 2, after: 'c1' },
+    ])
+    expect(s1.$list[0].value.$added).toEqual([{ $key: 'k', value: 'y' }, { $key: 'xs', value: { $list: [{ $id: 'c1', value: 1 }, { $id: 'c2', value: 2 }] } }])
+    expect(() => applyPatches(s0, [{ op: 'replace', path: '/o/ghost', value: 1 }])).toThrow(PatchError)
+    expect(() => applyPatches(s0, [{ op: 'replace', path: '/o/$added', value: 1 }])).toThrow(PatchError)
+  })
+
+  it('add of an absent key: a leaf, after required, $added created when absent, order by after', () => {
+    const s0 = state(obj('o'))
+    const s1 = applyPatches(s0, [
+      { op: 'add', path: '/o/k', value: 'x', after: null },
+      { op: 'add', path: '/o/j', value: 2, after: 'k' },
+      { op: 'add', path: '/o/i', value: true, after: null },
+    ])
+    expect(addedKeys(s1)).toEqual(['i', 'k', 'j'])
+    expect('$added' in s0.$list[0].value).toBe(false) // the input is not mutated
+    expect(() => applyPatches(s0, [{ op: 'add', path: '/o/k', value: 'x' }])).toThrow(PatchError) // after is required
+    expect(() => applyPatches(s1, [{ op: 'add', path: '/o/k', value: 'z', after: null }])).toThrow(PatchError) // already there
+    expect(() => applyPatches(s0, [{ op: 'add', path: '/o/a', value: 3, after: null }])).toThrow(PatchError) // a field, a leaf
+    expect(() => applyPatches(s0, [{ op: 'add', path: '/o/k', value: 'x', after: 'ghost' }])).toThrow(PatchError)
+  })
+
+  it('add of an absent key: a node', () => {
+    const s0 = state(obj('o'))
+    const s1 = applyPatches(s0, [{ op: 'add', path: '/o/child', value: { $id: 'n', x: 1 }, after: null }])
+    expect(s1.$list[0].value.$added).toEqual([{ $key: 'child', value: { $id: 'n', x: 1 } }])
+    const s2 = applyPatches(s1, [{ op: 'replace', path: '/o/child/x', value: 2 }])
+    expect(s2.$list[0].value.$added[0].value.x).toBe(2)
+  })
+
+  it('replace and remove of an added key; $added is deleted when it empties', () => {
+    const s0 = state(obj('o', { $added: [{ $key: 'k', value: 1 }, { $key: 'j', value: 2 }] }))
+    const s1 = applyPatches(s0, [{ op: 'replace', path: '/o/j', value: 3 }, { op: 'remove', path: '/o/k' }])
+    expect(s1.$list[0].value.$added).toEqual([{ $key: 'j', value: 3 }])
+    const s2 = applyPatches(s1, [{ op: 'remove', path: '/o/j' }])
+    expect('$added' in s2.$list[0].value).toBe(false)
+    expect(() => applyPatches(s2, [{ op: 'remove', path: '/o/j' }])).toThrow(PatchError)
+    expect(() => applyPatches(s0, [{ op: 'remove', path: '/o/a' }])).toThrow(PatchError) // a field that holds a leaf
+  })
+
+  it('move of an added key through the limbo', () => {
+    const s0 = state(obj('o', { $added: [{ $key: 'k', value: 1 }, { $key: 'j', value: 2 }] }))
+    const s1 = applyPatches(s0, [
+      { op: 'move', from: '/o/k', path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: '/o/k', after: 'j' },
+    ])
+    expect(addedKeys(s1)).toEqual(['j', 'k'])
+    expect(s1.$list[0].value.$added[1].value).toBe(1)
+  })
+
+  it('reorder at the path of the object rearranges its added keys', () => {
+    const s0 = state(obj('o', { $added: [{ $key: 'k', value: 1 }, { $key: 'j', value: 2 }, { $key: 'i', value: 3 }] }))
+    const s1 = applyPatches(s0, [{ op: 'reorder', path: '/o', order: ['i', 'k', 'j'] }])
+    expect(s1.$list[0].value.$added).toEqual([{ $key: 'i', value: 3 }, { $key: 'k', value: 1 }, { $key: 'j', value: 2 }])
+    expect(() => applyPatches(s0, [{ op: 'reorder', path: '/o', order: ['i', 'k'] }])).toThrow(PatchError)
+    expect(() => applyPatches(state(obj('p')), [{ op: 'reorder', path: '/p', order: [] }])).toThrow(PatchError) // no added keys
+  })
+
+  it("add with keys: 'number' puts $keys on a map that has neither element nor $keys, and fails otherwise", () => {
+    const s0 = state(obj('o', { m: { $map: [] } }))
+    const s1 = applyPatches(s0, [{ op: 'add', path: '/o/m/1', value: 'a', after: null, keys: 'number' }])
+    expect(s1.$list[0].value.m).toEqual({ $map: [{ $key: '1', value: 'a' }], $keys: 'number' })
+    expect(() => applyPatches(s1, [{ op: 'add', path: '/o/m/2', value: 'b', after: '1', keys: 'number' }])).toThrow(PatchError) // has an element
+    const emptied = state(obj('o', { m: { $map: [], $keys: 'number' } }))
+    expect(() => applyPatches(emptied, [{ op: 'add', path: '/o/m/2', value: 'b', after: null, keys: 'number' }])).toThrow(PatchError) // has $keys
+    const withText = state(obj('o', { m: { $map: [{ $key: 'a', value: 'x' }] } }))
+    expect(() => applyPatches(withText, [{ op: 'add', path: '/o/m/1', value: 'b', after: 'a', keys: 'number' }])).toThrow(PatchError)
+    expect(() => applyPatches(s0, [{ op: 'add', path: '/o/k', value: 'b', after: null, keys: 'number' }])).toThrow(PatchError) // not into a map
+    expect(() => applyPatches(s0, [{ op: 'add', path: '/o/m/01', value: 'b', after: null, keys: 'number' }])).toThrow(PatchError) // not canonical
+  })
+
+  it('toUserSnapshot drops $nullable and gives the added keys as members after the fields', () => {
+    const s = state(obj('o', { v: null, $nullable: ['v'], $added: [{ $key: 'k', value: 'x' }, { $key: 'xs', value: { $list: [{ $id: 'c', value: 1 }] } }] }))
+    const snap = toUserSnapshot(s)
+    expect(snap).toEqual([{ a: 1, v: null, k: 'x', xs: [1] }])
+    expect(Object.keys(snap[0])).toEqual(['a', 'v', 'k', 'xs'])
+  })
+})

@@ -9,7 +9,7 @@
 export type Wire = any
 
 export type Patch =
-  | { op: 'add'; path: string; value: Wire; after?: string | null }
+  | { op: 'add'; path: string; value: Wire; after?: string | null; keys?: 'number' }
   | { op: 'remove'; path: string }
   | { op: 'replace'; path: string; value: Wire }
   | { op: 'move'; from: string; path: string; after?: string | null }
@@ -71,10 +71,20 @@ function checkNumberKey(map: Wire, key: string, where: string): void {
 // ---------------------------------------------------------------------------------------------------
 // navigation
 
+/**
+ * Choice 57, objects of `observable()`: a segment of a model wire that is not a member is looked up in `$added`, an ordered
+ * array of `{ $key, value }` cells (the added keys of the object, emitted as the keys of a map are). It is absent when empty.
+ */
+const isMember = (model: Wire, seg: string): boolean => seg[0] !== '$' && Object.prototype.hasOwnProperty.call(model, seg)
+const addedCell = (model: Wire, seg: string): any =>
+  seg[0] !== '$' && Array.isArray(model.$added) ? model.$added.find((c: any) => c.$key === seg) : undefined
+
 function child(parent: Wire, seg: string, where: string): Wire {
   if (isModelWire(parent)) {
-    if (seg[0] === '$' || !Object.prototype.hasOwnProperty.call(parent, seg)) fail(`no field "${seg}" at ${where}`)
-    return parent[seg]
+    if (isMember(parent, seg)) return parent[seg]
+    const cell = addedCell(parent, seg)
+    if (!cell) fail(`no field "${seg}" at ${where}`)
+    return cell.value
   }
   if (isListWire(parent)) {
     const cell = parent.$list.find((c: any) => c.$id === seg)
@@ -109,7 +119,16 @@ function indexAfter(items: any[], keyOf: (x: any) => any, after: string | null |
 /** Puts `value` in the slot `seg` of `parent`. The slot must be empty (a model field holding null, or an absent key). */
 function place(parent: Wire, seg: string, value: Wire, after: string | null | undefined, where: string): void {
   if (isModelWire(parent)) {
-    if (seg[0] === '$' || !Object.prototype.hasOwnProperty.call(parent, seg)) fail(`no field "${seg}" at ${where}`)
+    if (seg[0] === '$') fail(`no field "${seg}" at ${where}`)
+    if (!Object.prototype.hasOwnProperty.call(parent, seg)) {
+      // an added key (choice 57): a leaf or a node, `after` is required, `$added` is created when absent
+      if (addedCell(parent, seg)) fail(`added key "${seg}" already exists at ${where}`)
+      if (after === undefined) fail(`"after" is required when adding a key to an object (${where}/${seg})`)
+      if (after !== null && typeof after !== 'string') fail(`bad "after" at ${where}`)
+      const cells: any[] = Array.isArray(parent.$added) ? parent.$added : (parent.$added = [])
+      cells.splice(indexAfter(cells, c => c.$key, after, where), 0, { $key: seg, value })
+      return
+    }
     if (parent[seg] !== null) fail(`field "${seg}" is not empty at ${where}`)
     if (!isNodeWire(value)) fail(`only a node can be added to a model field, got a leaf at ${where}/${seg}`)
     parent[seg] = value
@@ -141,6 +160,13 @@ function place(parent: Wire, seg: string, value: Wire, after: string | null | un
 /** Takes the content of slot `seg` out of `parent` and returns it. */
 function take(parent: Wire, seg: string, where: string): Wire {
   if (isModelWire(parent)) {
+    if (!isMember(parent, seg) && addedCell(parent, seg)) {
+      // an added key goes away whole, a leaf as well as a node; `$added` is deleted when it empties
+      const i = parent.$added.findIndex((c: any) => c.$key === seg)
+      const taken = parent.$added.splice(i, 1)[0].value
+      if (parent.$added.length === 0) delete parent.$added
+      return taken
+    }
     const v = child(parent, seg, where)
     if (!isNodeWire(v)) fail(`cannot remove or move a leaf field "${seg}" at ${where} (leaves use replace)`)
     parent[seg] = null
@@ -240,6 +266,15 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
           if (removedIds.has(id)) fail(`id "${id}" is removed and added again in one batch (use a move)`)
           addedIds.add(id)
         }
+        if (p.keys !== undefined) {
+          // choice 57: the add that fixes number keys; the map must have neither element nor `$keys`
+          if (p.keys !== 'number') fail(`unknown keys kind "${String(p.keys)}"`)
+          const tk = split(p.path)
+          const target = descend(root, tk.parentSegs)
+          if (!isMapWire(target)) fail(`keys: 'number' on an add that is not into a map (${p.path})`)
+          if (target.$map.length > 0 || target.$keys !== undefined) fail(`keys: 'number' on a map that already has elements or a kind (${p.path})`)
+          target.$keys = 'number'
+        }
         putAt(p.path, clone(p.value), p.after)
         addedPaths.push(p.path)
         break
@@ -267,8 +302,10 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
         const where = '/' + t.parentSegs.join('/')
         const current = child(parent, t.seg, where)
         if (isNodeWire(current) || isNodeWire(p.value)) fail(`replace never applies to a node (${p.path}); use remove then add`)
-        if (isModelWire(parent)) parent[t.seg] = clone(p.value)
-        else if (isListWire(parent)) parent.$list.find((c: any) => c.$id === t.seg).value = clone(p.value)
+        if (isModelWire(parent)) {
+          if (isMember(parent, t.seg)) parent[t.seg] = clone(p.value)
+          else addedCell(parent, t.seg).value = clone(p.value)
+        } else if (isListWire(parent)) parent.$list.find((c: any) => c.$id === t.seg).value = clone(p.value)
         else if (isMapWire(parent)) parent.$map.find((c: any) => c.$key === t.seg).value = clone(p.value)
         else fail(`cannot replace inside ${where}`)
         break
@@ -287,7 +324,8 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
         const wireOfTarget = target
         let entries: any[]
         let keyOf: (e: any) => string
-        if (isListWire(wireOfTarget)) { entries = wireOfTarget.$list; keyOf = (e: any) => e.$id }
+        if (isModelWire(wireOfTarget) && Array.isArray(wireOfTarget.$added)) { entries = wireOfTarget.$added; keyOf = (e: any) => e.$key } // the added keys of an object (choice 57)
+        else if (isListWire(wireOfTarget)) { entries = wireOfTarget.$list; keyOf = (e: any) => e.$id }
         else if (isMapWire(wireOfTarget)) { entries = wireOfTarget.$map; keyOf = (e: any) => e.$key }
         else if (isSetWire(wireOfTarget)) { entries = wireOfTarget.$set; keyOf = (e: any) => String(e) }
         else return fail(`reorder: ${p.path} is not a list, a map or a set`)
@@ -315,7 +353,9 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
 export function toUserSnapshot(wire: Wire): any {
   if (isModelWire(wire)) {
     const out: any = {}
-    for (const k of Object.keys(wire)) if (k !== '$id') out[k] = toUserSnapshot(wire[k])
+    for (const k of Object.keys(wire)) if (k !== '$id' && k !== '$nullable' && k !== '$added') out[k] = toUserSnapshot(wire[k])
+    // choice 57: the added keys come as plain members after the fields
+    if (Array.isArray(wire.$added)) for (const c of wire.$added) out[c.$key] = toUserSnapshot(c.value)
     return out
   }
   if (isListWire(wire)) return wire.$list.map((c: any) => toUserSnapshot(c.value))

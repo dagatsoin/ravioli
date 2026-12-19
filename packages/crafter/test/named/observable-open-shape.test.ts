@@ -7,13 +7,18 @@
  *   a field created as `null` stays nullable;
  * - `Object.keys(obj)` and spread do NOT see added keys (wanted); `keys(obj)` gives them and is observed;
  * - reading an absent key gives `undefined` and registers the reader on the presence of that key;
- * - adding gives `add /path/k`, `delete obj.k` gives `remove /path/k`, the inverse is the opposite, a replica does the
- *   same, a snapshot holds the key;
+ * - adding gives `add /path/k`, `remove(obj, 'k')` gives `remove /path/k`, the inverse is the opposite, a replica does
+ *   the same, a snapshot holds the key. `delete obj.k` cannot be seen (the language sends no hook for it): it does
+ *   nothing, and the removal of an added key is `remove(obj, key)` (spec/API.md choice 57, point 5);
+ * - `rig.batches` also holds the batch of each creation (one per `observable()` outside an action), hence the
+ *   offsets of the batch counts and indexes below (choice 57);
  * - a refused step has neither added a key nor fixed a type (full rollback).
  * Public API assumed: see observable-rig.ts. Written before the code: red until observable() exists.
  * The error for a value of another type is INVALID_VALUE (spec/API.md section 7, "wrong runtime type").
  */
-import { action, autorun, computed, getSnapshot, idOf, keys, observable, sharedContainer } from '../../src'
+import {
+  action, autorun, computed, createObservableContainer, getSnapshot, idOf, keys, observable, remove, sharedContainer,
+} from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 import { expectCode } from './fixtures'
 import { copyOf, freshShared, patchAtKey, replicaOfShared } from './observable-rig'
@@ -48,7 +53,7 @@ describe('a pending type: null, empty list, empty Map, empty Set', () => {
   it('null is accepted while the type is still pending (null to null is no change, no batch)', () => {
     const o: any = observable({ v: null })
     write(() => { o.v = null })
-    expect(rig.batches).toHaveLength(0)
+    expect(rig.batches).toHaveLength(1) // the creation only
     expect(o.v).toBeNull()
   })
 
@@ -120,8 +125,8 @@ describe('a pending type: null, empty list, empty Map, empty Set', () => {
     autorun(() => { seen.push(o.v) })
     write(() => { o.v = 5 })
     expect(seen).toEqual([null, 5])
-    expect(rig.batches).toHaveLength(1)
-    expect(rig.batches[0].patches).toEqual([{ op: 'replace', path: expect.stringMatching(/\/v$/), value: 5 }])
+    expect(rig.batches).toHaveLength(2)
+    expect(rig.batches[1].patches).toEqual([{ op: 'replace', path: expect.stringMatching(/\/v$/), value: 5 }])
   })
 
   it('a pending type that is refused is not fixed: a rollback leaves it pending', () => {
@@ -131,7 +136,7 @@ describe('a pending type: null, empty list, empty Map, empty Set', () => {
     expect(o.xs.length).toBe(0)
     write(() => { o.v = 'now a string'; o.xs.push('now strings') })
     expect([o.v, o.xs.toArray()]).toEqual(['now a string', ['now strings']])
-    expect(rig.batches).toHaveLength(1)
+    expect(rig.batches).toHaveLength(2)
   })
 
   it('an action that throws after fixing a type leaves it pending', () => {
@@ -150,7 +155,9 @@ describe('keys added after creation', () => {
     expect(o.k).toBe('x')
     write(() => { o.k = 'y' })
     expect(o.k).toBe('y')
-    write(() => { delete o.k })
+    let removed: unknown
+    write(() => { removed = remove(o, 'k') })
+    expect(removed).toBe(true)
     expect(o.k).toBeUndefined()
     expect(getSnapshot(o)).toEqual({ a: 1 })
   })
@@ -186,14 +193,14 @@ describe('keys added after creation', () => {
     expect(o.k).toBeUndefined()
     write(() => { o.k = 1 })
     expectCode(() => { o.k = 2 }, 'WRITE_OUTSIDE_STEP')
-    expectCode(() => { delete o.k }, 'WRITE_OUTSIDE_STEP')
+    expectCode(() => { remove(o, 'k') }, 'WRITE_OUTSIDE_STEP')
     expect(o.k).toBe(1)
-    expect(rig.batches).toHaveLength(1)
+    expect(rig.batches).toHaveLength(2)
   })
 
-  it('a declared key cannot be deleted (an error, code left open), and writing undefined to a key is refused (use delete)', () => {
+  it('a field of the layout cannot be removed (INVALID_VALUE), and writing undefined to a key is refused (use remove)', () => {
     const o: any = observable({ a: 1 })
-    expect(() => write(() => { delete o.a })).toThrow()
+    expectCode(() => write(() => { remove(o, 'a') }), 'INVALID_VALUE')
     expect(o.a).toBe(1)
     write(() => { o.k = 1 })
     expectCode(() => write(() => { o.k = undefined }), 'INVALID_VALUE')
@@ -202,14 +209,16 @@ describe('keys added after creation', () => {
 
   it('deleting a key that is absent is not a change and makes no batch', () => {
     const o: any = observable({ a: 1 })
-    write(() => { delete o.nope })
-    expect(rig.batches).toHaveLength(0)
+    let removed: unknown
+    write(() => { removed = remove(o, 'nope') })
+    expect(removed).toBe(false)
+    expect(rig.batches).toHaveLength(1)
   })
 
   it('an add then a delete of the same key in one action is no change: no batch', () => {
     const o: any = observable({ a: 1 })
-    write(() => { o.k = 1; delete o.k })
-    expect(rig.batches).toHaveLength(0)
+    write(() => { o.k = 1; remove(o, 'k') })
+    expect(rig.batches).toHaveLength(1)
     expect(o.k).toBeUndefined()
   })
 
@@ -223,18 +232,21 @@ describe('keys added after creation', () => {
 })
 
 describe('enumeration: Object.keys does not see added keys, keys(obj) does', () => {
-  it('Object.keys and spread give the declared keys only, keys(obj) gives all, in insertion order', () => {
+  it('keys(obj) gives the fields then the added keys; Object.keys, spread and `in` do not see an added key', () => {
     const o: any = observable({ a: 1, b: 2 })
     write(() => { o.k = 'x'; o.j = 'y' })
-    expect(Object.keys(o)).toEqual(['a', 'b'])
-    expect({ ...o }).toEqual({ a: 1, b: 2 })
     expect(keys(o)).toEqual(['a', 'b', 'k', 'j'])
+    expect(Object.keys(o)).not.toContain('k')
+    expect(Object.keys(o)).not.toContain('j')
+    expect(({ ...o }).k).toBeUndefined()
+    expect('k' in o).toBe(false)
+    // nothing else is asserted on Object.keys and spread: the fields are accessors of the class (choice 57)
   })
 
   it('keys(obj) follows deletions and a re-add goes to the end', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.k = 1; o.j = 1 })
-    write(() => { delete o.k })
+    write(() => { remove(o, 'k') })
     expect(keys(o)).toEqual(['a', 'j'])
     write(() => { o.k = 2 })
     expect(keys(o)).toEqual(['a', 'j', 'k'])
@@ -248,7 +260,7 @@ describe('enumeration: Object.keys does not see added keys, keys(obj) does', () 
     write(() => { o.k = 2 })
     write(() => { o.a = 5 })
     write(() => { o.j = 1; o.i = 1 })
-    write(() => { delete o.k })
+    write(() => { remove(o, 'k') })
     expect(seen).toEqual([['a'], ['a', 'k'], ['a', 'k', 'j', 'i'], ['a', 'j', 'i']])
   })
 
@@ -268,7 +280,7 @@ describe('reading an absent key registers the reader on its presence', () => {
     autorun(() => { seen.push(o.k) })
     expect(seen).toEqual([undefined])
     write(() => { o.k = 'x' })
-    write(() => { delete o.k })
+    write(() => { remove(o, 'k') })
     expect(seen).toEqual([undefined, 'x', undefined])
   })
 
@@ -302,7 +314,7 @@ describe('reading an absent key registers the reader on its presence', () => {
     expect(c.get()).toBe('none')
     write(() => { o.k = 'x' })
     expect(c.get()).toBe('x')
-    write(() => { delete o.k })
+    write(() => { remove(o, 'k') })
     expect(c.get()).toBe('none')
   })
 
@@ -312,38 +324,40 @@ describe('batches: add and remove of a key, inverse, replica, snapshot', () => {
   it('adding a key emits add /path/k with its value; the inverse is a remove of the same path', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.k = 'x' })
-    expect(rig.batches).toHaveLength(1)
-    const add = patchAtKey(rig.batches[0], 'k')
+    expect(rig.batches).toHaveLength(2)
+    const add = patchAtKey(rig.batches[1], 'k')
     expect(add).toBeDefined()
     expect(add.op).toBe('add')
     expect(add.value).toBe('x')
-    const undo = patchAtKey({ patches: rig.batches[0].inverse }, 'k')
+    expect(add.after).toBeNull()
+    const undo = patchAtKey({ patches: rig.batches[1].inverse }, 'k')
     expect(undo).toEqual({ op: 'remove', path: add.path })
   })
 
   it('deleting a key emits remove /path/k; the inverse is an add of the value it had', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.k = 'x' })
-    write(() => { delete o.k })
-    const remove = patchAtKey(rig.batches[1], 'k')
-    expect(remove).toEqual({ op: 'remove', path: patchAtKey(rig.batches[0], 'k').path })
-    const undo = patchAtKey({ patches: rig.batches[1].inverse }, 'k')
+    write(() => { remove(o, 'k') })
+    const removal = patchAtKey(rig.batches[2], 'k')
+    expect(removal).toEqual({ op: 'remove', path: patchAtKey(rig.batches[1], 'k').path })
+    const undo = patchAtKey({ patches: rig.batches[2].inverse }, 'k')
     expect(undo.op).toBe('add')
-    expect(undo.path).toBe(remove.path)
+    expect(undo.path).toBe(removal.path)
     expect(undo.value).toBe('x')
+    expect(undo.after).toBeNull()
   })
 
   it('rewriting an added key emits a replace, not an add', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.k = 1 })
     write(() => { o.k = 2 })
-    expect(patchAtKey(rig.batches[1], 'k')).toEqual({ op: 'replace', path: patchAtKey(rig.batches[0], 'k').path, value: 2 })
+    expect(patchAtKey(rig.batches[2], 'k')).toEqual({ op: 'replace', path: patchAtKey(rig.batches[1], 'k').path, value: 2 })
   })
 
   it('an added key that holds a list or a Map emits an add of its wire form', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.xs = [1, 2] })
-    const add = patchAtKey(rig.batches[0], 'xs')
+    const add = patchAtKey(rig.batches[1], 'xs')
     expect(add.op).toBe('add')
     expect(JSON.stringify(add.value)).toContain('$list')
   })
@@ -353,23 +367,23 @@ describe('batches: add and remove of a key, inverse, replica, snapshot', () => {
     const before = copyOf(rig.c.getHydration().state)
     write(() => { o.k = 'x'; o.j = 2; o.a = 3 })
     const after = copyOf(rig.c.getHydration().state)
-    const b = rig.batches[0]
+    const b = rig.batches[1]
     expect(fingerprint(applyPatches(before, copyOf(b.patches)))).toBe(fingerprint(after))
     expect(fingerprint(applyPatches(after, copyOf(b.inverse)))).toBe(fingerprint(before))
-    write(() => { delete o.k })
+    write(() => { remove(o, 'k') })
     const gone = copyOf(rig.c.getHydration().state)
-    expect(fingerprint(applyPatches(after, copyOf(rig.batches[1].patches)))).toBe(fingerprint(gone))
+    expect(fingerprint(applyPatches(after, copyOf(rig.batches[2].patches)))).toBe(fingerprint(gone))
   })
 
   it('a replica that applies the batches adds and removes the same key, and ends in the same state', () => {
     const o: any = observable({ a: 1 })
     const replica = replicaOfShared(rig.c)
     write(() => { o.k = 'x' })
-    replica.applyBatch(copyOf(rig.batches[0]))
+    replica.applyBatch(copyOf(rig.batches[1]))
     expect(replica.getSnapshot()).toEqual(rig.c.getSnapshot())
     expect(JSON.stringify(replica.getHydration())).toBe(JSON.stringify(rig.c.getHydration()))
-    write(() => { delete o.k })
-    replica.applyBatch(copyOf(rig.batches[1]))
+    write(() => { remove(o, 'k') })
+    replica.applyBatch(copyOf(rig.batches[2]))
     expect(replica.getSnapshot()).toEqual(rig.c.getSnapshot())
     expect(JSON.stringify(replica.getHydration())).toBe(JSON.stringify(rig.c.getHydration()))
   })
@@ -378,7 +392,7 @@ describe('batches: add and remove of a key, inverse, replica, snapshot', () => {
     const o: any = observable({ a: 1 })
     const replica = replicaOfShared(rig.c)
     write(() => { o.k = 5 })
-    const added = copyOf(rig.batches[0])
+    const added = copyOf(rig.batches[1])
     replica.applyBatch(added)
     const path = patchAtKey(added, 'k').path
     const bad = { id: replica.batchId + 1, origin: 'p', patches: [{ op: 'replace', path, value: 'text' }] }
@@ -392,11 +406,11 @@ describe('batches: add and remove of a key, inverse, replica, snapshot', () => {
     const o: any = observable({ a: 1 })
     const replica = replicaOfShared(rig.c)
     write(() => { o.k = 1 })
-    const added = copyOf(rig.batches[0])
+    const added = copyOf(rig.batches[1])
     replica.applyBatch(added)
     const before = JSON.stringify(replica.getHydration())
     const path = patchAtKey(added, 'k').path
-    expectCode(() => replica.applyBatch({ id: replica.batchId + 1, origin: 'p', patches: [{ op: 'add', path, value: 2 }] }), 'BAD_PATCH')
+    expectCode(() => replica.applyBatch({ id: replica.batchId + 1, origin: 'p', patches: [{ op: 'add', path, value: 2, after: null }] }), 'BAD_PATCH')
     expectCode(() => replica.applyBatch({ id: replica.batchId + 1, origin: 'p', patches: [{ op: 'remove', path: path.replace(/k$/, 'nope') }] }), 'BAD_PATCH')
     expect(JSON.stringify(replica.getHydration())).toBe(before)
   })
@@ -413,7 +427,7 @@ describe('batches: add and remove of a key, inverse, replica, snapshot', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.k = 'x'; o.xs = [1] })
     expect(getSnapshot(o)).toEqual({ a: 1, k: 'x', xs: [1] })
-    write(() => { delete o.k })
+    write(() => { remove(o, 'k') })
     expect(getSnapshot(o)).toEqual({ a: 1, xs: [1] })
   })
 
@@ -428,7 +442,7 @@ describe('batches: add and remove of a key, inverse, replica, snapshot', () => {
   it('a key added to a nested object has its path under it', () => {
     const o: any = observable({ child: { x: 1 } })
     write(() => { o.child.k = 1 })
-    const add = patchAtKey(rig.batches[0], 'k', 'add')
+    const add = patchAtKey(rig.batches[1], 'k', 'add')
     expect(add.path.endsWith('/child/k')).toBe(true)
   })
 })
@@ -479,8 +493,8 @@ describe('a refused step has neither added a key nor fixed a type', () => {
     expect(o.j).toBeUndefined()
     expect(keys(o)).toEqual(['a'])
     expect(getSnapshot(o)).toEqual({ a: 1 })
-    expect(rig.batches).toHaveLength(0)
-    expect(rig.c.batchId).toBe(0)
+    expect(rig.batches).toHaveLength(1)
+    expect(rig.c.batchId).toBe(1)
   })
 
   it('a refused action fixes no type for a key: the same key then takes another type', () => {
@@ -493,7 +507,7 @@ describe('a refused step has neither added a key nor fixed a type', () => {
   it('a refused action does not delete a key', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.k = 1 })
-    expect(() => action(() => { delete o.k; throw new Error('boom') })()).toThrow('boom')
+    expect(() => action(() => { remove(o, 'k'); throw new Error('boom') })()).toThrow('boom')
     expect(o.k).toBe(1)
     expect(keys(o)).toEqual(['a', 'k'])
   })
@@ -501,7 +515,7 @@ describe('a refused step has neither added a key nor fixed a type', () => {
   it('a refused action does not change the fixed type of a key', () => {
     const o: any = observable({ a: 1 })
     write(() => { o.k = 1 })
-    expect(() => action(() => { delete o.k; o.k = 'x'; throw new Error('boom') })()).toThrow('boom')
+    expect(() => action(() => { remove(o, 'k'); o.k = 'x'; throw new Error('boom') })()).toThrow('boom')
     expectCode(() => write(() => { o.k = 'x' }), 'INVALID_VALUE')
     expect(o.k).toBe(1)
   })
@@ -511,7 +525,7 @@ describe('a refused step has neither added a key nor fixed a type', () => {
     const inner = action(() => { o.k = 1; throw new Error('inner') })
     expectCode(() => action(() => { try { inner() } catch { /* swallowed */ } })(), 'STEP_DOOMED')
     expect(o.k).toBeUndefined()
-    expect(rig.batches).toHaveLength(0)
+    expect(rig.batches).toHaveLength(1)
   })
 
   it('a refused action wakes no reader of the key, of its presence or of keys(obj)', () => {
@@ -538,7 +552,295 @@ describe('a refused step has neither added a key nor fixed a type', () => {
     write(() => { o.k = 1 })
     expectCode(() => write(() => { o.j = 1; o.a = 'wrong' }), 'INVALID_VALUE')
     write(() => { o.j = 2 })
-    expect(rig.batches.map(b => b.id)).toEqual([1, 2])
-    expect(sharedContainer().batchId).toBe(2)
+    expect(rig.batches.map(b => b.id)).toEqual([1, 2, 3]) // the creation is 1
+    expect(sharedContainer().batchId).toBe(3)
   })
 })
+
+// ---- choice 57: names, remove, wire form, types fixed by a commit, Map keys, hydrations --------------------------------
+
+const cellOf = (c: any, index = 0): any => copyOf(c.getHydration().state.$list[index].value)
+
+describe('added keys: null, delete, remove, names', () => {
+  it('a key cannot be added with null, and an added key never takes null', () => {
+    const o: any = observable({ a: 1 })
+    expectCode(() => write(() => { o.k = null }), 'INVALID_VALUE')
+    expect(keys(o)).toEqual(['a'])
+    write(() => { o.k = 1 })
+    expectCode(() => write(() => { o.k = null }), 'INVALID_VALUE')
+    expect(keys(o)).toEqual(['a', 'k'])
+    expect(o.k).toBe(1)
+  })
+
+  it('delete does nothing (the language gives no hook): the key stays, no batch', () => {
+    const o: any = observable({ a: 1 })
+    write(() => { o.k = 1 })
+    expect(rig.batches).toHaveLength(2)
+    write(() => { delete o.k })
+    expect(o.k).toBe(1)
+    write(() => { delete o.a })
+    expect(o.a).toBe(1)
+    expect(keys(o)).toEqual(['a', 'k'])
+    expect(rig.batches).toHaveLength(2)
+  })
+
+  it('remove: true when the key was there, false when absent; a field, a symbol and what is not an observable are INVALID_VALUE', () => {
+    const o: any = observable({ a: 1 })
+    write(() => { o.k = 1 })
+    const results: boolean[] = []
+    write(() => { results.push(remove(o, 'k'), remove(o, 'k')) })
+    expect(results).toEqual([true, false])
+    expectCode(() => write(() => { remove(o, 'a') }), 'INVALID_VALUE')
+    expectCode(() => write(() => { remove(o, Symbol('s') as any) }), 'INVALID_VALUE')
+    expectCode(() => write(() => { remove({} as any, 'k') }), 'INVALID_VALUE')
+    expectCode(() => keys({} as any), 'INVALID_VALUE')
+    expectCode(() => keys(5 as any), 'INVALID_VALUE')
+    expect(o.a).toBe(1)
+  })
+
+  it('names: $x, __proto__, toString and a symbol cannot be added; o.toString still reads the function', () => {
+    const o: any = observable({ a: 1 })
+    expectCode(() => write(() => { o.$x = 1 }), 'INVALID_VALUE')
+    expectCode(() => write(() => { o['__proto__'] = 1 }), 'INVALID_VALUE')
+    expectCode(() => write(() => { o.toString = 'x' }), 'INVALID_VALUE')
+    expectCode(() => write(() => { o[Symbol('s')] = 1 }), 'INVALID_VALUE')
+    expect(typeof o.toString).toBe('function')
+    expect(keys(o)).toEqual(['a'])
+    expect(rig.batches).toHaveLength(1)
+  })
+})
+
+describe('the order and the kind of the added keys travel', () => {
+  it('a key removed and added again in one action with another kind: remove then add, and the replica follows', () => {
+    const o: any = observable({ a: 1 })
+    write(() => { o.j = 1; o.k = 1 })
+    const replica = replicaOfShared(rig.c)
+    write(() => { remove(o, 'k'); o.k = 'x' })
+    const path = patchAtKey(rig.batches[2], 'k').path
+    expect(rig.batches[2].patches).toEqual([{ op: 'remove', path }, { op: 'add', path, value: 'x', after: 'j' }])
+    replica.applyBatch(copyOf(rig.batches[2]))
+    expect(JSON.stringify(replica.getHydration())).toBe(JSON.stringify(rig.c.getHydration()))
+    const mirror: any = replica.root.at(0)
+    expect(mirror.k).toBe('x')
+    expectCode(() => replica.action(() => { mirror.k = 5 })(), 'INVALID_VALUE')
+    replica.action(() => { mirror.k = 'y' })()
+    expect(mirror.k).toBe('y')
+  })
+
+  it('the order of the added keys travels', () => {
+    const o: any = observable({ a: 1 })
+    write(() => { o.k = 'x'; o.j = 'y' })
+    expect(patchAtKey(rig.batches[1], 'k').after).toBeNull()
+    expect(patchAtKey(rig.batches[1], 'j').after).toBe('k')
+    const before = copyOf(rig.c.getHydration().state)
+    expect(before.$list[0].value.$added.map((c: any) => c.$key)).toEqual(['k', 'j'])
+    write(() => { remove(o, 'k') })
+    const gone = copyOf(rig.c.getHydration().state)
+    expect(gone.$list[0].value.$added.map((c: any) => c.$key)).toEqual(['j'])
+    const undo = rig.batches[2].inverse
+    expect(undo).toHaveLength(1)
+    expect(undo[0]).toMatchObject({ op: 'add', value: 'x', after: null })
+    const back = applyPatches(gone, copyOf(undo))
+    expect(fingerprint(back)).toBe(fingerprint(before))
+    expect(back.$list[0].value.$added.map((c: any) => c.$key)).toEqual(['k', 'j'])
+  })
+
+  it('four added keys removed and added again in the reverse order: one reorder at the path of the object', () => {
+    const o: any = observable({ a: 1 })
+    write(() => { o.k1 = 1; o.k2 = 2; o.k3 = 3; o.k4 = 4 })
+    write(() => {
+      remove(o, 'k1'); remove(o, 'k2'); remove(o, 'k3'); remove(o, 'k4')
+      o.k4 = 4; o.k3 = 3; o.k2 = 2; o.k1 = 1
+    })
+    expect(rig.batches[2].patches).toEqual([{ op: 'reorder', path: '/' + idOf(o), order: ['k4', 'k3', 'k2', 'k1'] }])
+    expect(keys(o)).toEqual(['a', 'k4', 'k3', 'k2', 'k1'])
+  })
+})
+
+describe('wire form of an open object', () => {
+  it('wire form: $added in order and absent when there is none; $nullable names the fields created as null', () => {
+    const o: any = observable({ a: 1, v: null })
+    write(() => { o.k = 'x' })
+    expect(cellOf(rig.c)).toEqual({ $id: idOf(o), a: 1, v: null, $nullable: ['v'], $added: [{ $key: 'k', value: 'x' }] })
+    write(() => { remove(o, 'k') })
+    const cell = cellOf(rig.c)
+    expect(cell).toEqual({ $id: idOf(o), a: 1, v: null, $nullable: ['v'] })
+    expect('$added' in cell).toBe(false)
+    const plain: any = observable({ b: 1 })
+    const plainCell = cellOf(rig.c, 1)
+    expect(plainCell).toEqual({ $id: idOf(plain), b: 1 })
+    expect('$nullable' in plainCell).toBe(false)
+    expect('$added' in plainCell).toBe(false)
+  })
+})
+
+describe('an entry is the whole content of an open object', () => {
+  it('an entry is the whole content of an open object', () => {
+    const o: any = observable({ child: { x: 1 } })
+    const node = o.child
+    write(() => { o.child = { x: 2, extra: 1 } })
+    expect(o.child).toBe(node)
+    expect(keys(node)).toEqual(['x', 'extra'])
+    expect([node.x, node.extra]).toEqual([2, 1])
+    write(() => { o.child = { x: 2 } })
+    expect(o.child).toBe(node)
+    expect(keys(node)).toEqual(['x'])
+    expect(node.extra).toBeUndefined()
+    expectCode(() => write(() => { o.child = { extra: 1 } as any }), 'INVALID_VALUE')
+    expect(keys(node)).toEqual(['x'])
+  })
+})
+
+describe('a type is fixed by what a commit keeps', () => {
+  it('a type is fixed by what a commit keeps', () => {
+    const o: any = observable({ v: null, xs: [] })
+    write(() => { o.v = 5; o.v = null })
+    expect(rig.batches).toHaveLength(1)
+    write(() => { o.v = 'x' })
+    expect(o.v).toBe('x')
+    write(() => { o.xs.push(1); o.xs.clear() })
+    expect(rig.batches).toHaveLength(2)
+    write(() => { o.xs.push('a') })
+    expect(o.xs.toArray()).toEqual(['a'])
+    const w: any = observable({ v: null })
+    expectCode(() => write(() => { w.v = 5; w.v = 'x' }), 'INVALID_VALUE')
+    expect(w.v).toBeNull()
+  })
+
+  it('a field created as null typed by an object: add of the node, remove back to null, another layout refused', () => {
+    const o: any = observable({ v: null })
+    const path = '/' + idOf(o) + '/v'
+    write(() => { o.v = { x: 1 } })
+    expect(rig.batches[1].patches).toEqual([{ op: 'add', path, value: { $id: idOf(o.v), x: 1 } }])
+    write(() => { o.v = null })
+    expect(rig.batches[2].patches).toEqual([{ op: 'remove', path }])
+    expect(o.v).toBeNull()
+    expectCode(() => write(() => { o.v = { y: 1 } }), 'INVALID_VALUE')
+    write(() => { o.v = { x: 2 } })
+    expect(o.v.x).toBe(2)
+  })
+
+  it('a replica fixes the same types as its source', () => {
+    const o: any = observable({ v: null, xs: [] })
+    const replica = replicaOfShared(rig.c)
+    write(() => { o.v = 'a'; o.xs.push('b'); o.k = 1 })
+    replica.applyBatch(copyOf(rig.batches[1]))
+    const mirror: any = replica.root.at(0)
+    expect(mirror.v).toBe('a')
+    expectCode(() => replica.action(() => { mirror.v = 5 })(), 'INVALID_VALUE')
+    expectCode(() => replica.action(() => { mirror.xs.push(5) })(), 'INVALID_VALUE')
+    expectCode(() => replica.action(() => { mirror.k = 'x' })(), 'INVALID_VALUE')
+    replica.action(() => { mirror.v = 'c'; mirror.xs.push('d'); mirror.k = 2 })()
+    expect([mirror.v, mirror.xs.toArray(), mirror.k]).toEqual(['c', ['b', 'd'], 2])
+  })
+
+  it('a hydration carries no type where no value shows it', () => {
+    const o: any = observable({ v: null, xs: [] })
+    write(() => { o.v = 'a'; o.xs.push('x') })
+    write(() => { o.v = null; o.xs.clear() })
+    expectCode(() => write(() => { o.v = 1 }), 'INVALID_VALUE')
+    expectCode(() => write(() => { o.xs.push(1) }), 'INVALID_VALUE')
+    const replica = replicaOfShared(rig.c)
+    const mirror: any = replica.root.at(0)
+    replica.action(() => { mirror.v = 1; mirror.xs.push(1) })()
+    expect([mirror.v, mirror.xs.toArray()]).toEqual([1, [1]])
+
+    const p: any = observable({ v: null })
+    write(() => { p.v = 5 })
+    const second = replicaOfShared(rig.c)
+    const path = '/' + idOf(p) + '/v'
+    second.applyBatch({ id: second.batchId + 1, origin: 'p', patches: [{ op: 'replace', path, value: null }] })
+    expect(second.root.at(1).v).toBeNull()
+  })
+})
+
+describe('Map keys without schema (D8)', () => {
+  it('Map keys: fixed by the first key, or by the keys given at creation', () => {
+    const o: any = observable({ m: new Map() })
+    write(() => { o.m.set(1, 'a') })
+    expectCode(() => write(() => { o.m.set('b', 'x') }), 'INVALID_VALUE')
+    expect(o.m.get(1)).toBe('a')
+    expect(o.m.get('1')).toBeUndefined()
+    const given: any = observable({ m: new Map([[1, 'a']]) })
+    expectCode(() => write(() => { given.m.set('b', 'x') }), 'INVALID_VALUE')
+    expect(given.m.get(1)).toBe('a')
+    expect(given.m.get('1')).toBeUndefined()
+  })
+
+  it("the add that fixes number keys carries keys: 'number', and only that one", () => {
+    const o: any = observable({ m: new Map() })
+    const replica = replicaOfShared(rig.c)
+    const mapPath = '/' + idOf(o) + '/m'
+    write(() => { o.m.set(1, 'a') })
+    expect(rig.batches[1].patches).toEqual([{ op: 'add', path: mapPath + '/1', value: 'a', after: null, keys: 'number' }])
+    write(() => { o.m.set(2, 'b') })
+    expect(rig.batches[2].patches).toEqual([{ op: 'add', path: mapPath + '/2', value: 'b', after: '1' }])
+    expect('keys' in rig.batches[2].patches[0]).toBe(false)
+    expect(cellOf(rig.c).m).toEqual({ $map: [{ $key: '1', value: 'a' }, { $key: '2', value: 'b' }], $keys: 'number' })
+    replica.applyBatch(copyOf(rig.batches[1]))
+    replica.applyBatch(copyOf(rig.batches[2]))
+    const mirror: any = replica.root.at(0)
+    expect(mirror.m.get(1)).toBe('a')
+    expect(mirror.m.get('1')).toBeUndefined()
+    expect(JSON.stringify(replica.getHydration())).toBe(JSON.stringify(rig.c.getHydration()))
+
+    const t: any = observable({ t: new Map() })
+    write(() => { t.t.set('a', 1) })
+    const last = rig.batches[rig.batches.length - 1]
+    expect(last.patches).toHaveLength(1)
+    expect('keys' in last.patches[0]).toBe(false)
+    const tCell = cellOf(rig.c, 1)
+    expect(tCell.t).toEqual({ $map: [{ $key: 'a', value: 1 }] })
+    expect('$keys' in tCell.t).toBe(false)
+  })
+
+  it('a Map emptied keeps the kind of its keys, also after the inverse batch; a key set and deleted in one action fixes nothing', () => {
+    const o: any = observable({ m: new Map() })
+    write(() => { o.m.set(1, 'a') })
+    write(() => { o.m.delete(1) })
+    expect(cellOf(rig.c).m).toEqual({ $map: [], $keys: 'number' })
+    expectCode(() => write(() => { o.m.set('b', 'x') }), 'INVALID_VALUE')
+
+    const source = createObservableContainer({ origin: 's', inverse: true })
+    const batches: any[] = []
+    source.subscribe(b => batches.push(b))
+    const s: any = source.observable({ m: new Map() })
+    source.action(() => { s.m.set(1, 'a') })()
+    const replica = createObservableContainer({ hydration: copyOf(source.getHydration()), origin: 'r' })
+    replica.applyBatch({ id: replica.batchId + 1, origin: 's', patches: copyOf(batches[1].inverse) } as any)
+    const mirror: any = replica.root.at(0)
+    expect(mirror.m.size).toBe(0)
+    expect((replica.getHydration().state as any).$list[0].value.m).toEqual({ $map: [], $keys: 'number' })
+    expectCode(() => replica.action(() => { mirror.m.set('b', 'x') })(), 'INVALID_VALUE')
+
+    const fresh: any = observable({ m: new Map() })
+    const count = rig.batches.length
+    write(() => { fresh.m.set(1, 'a'); fresh.m.delete(1) })
+    expect(rig.batches).toHaveLength(count)
+    write(() => { fresh.m.set('b', 'x') })
+    expect(fresh.m.get('b')).toBe('x')
+    expect('$keys' in cellOf(rig.c, 1).m).toBe(false)
+  })
+})
+
+describe('a hydration that is not the wire form of an observable container', () => {
+  it('a hydration that is not the wire form of an observable container is BAD_PATCH', () => {
+    const o: any = observable({ a: 1, v: null })
+    const good = copyOf(rig.c.getHydration())
+    expect(() => createObservableContainer({ hydration: copyOf(good) })).not.toThrow()
+    const bad = (change: (cell: any, h: any) => void): any => {
+      const h = copyOf(good)
+      change(h.state.$list[0].value, h)
+      return h
+    }
+    // a state that is a model, not the list of the top-level objects
+    expectCode(() => createObservableContainer({ hydration: bad((cell, h) => { h.state = cell }) }), 'BAD_PATCH')
+    // a $ref
+    expectCode(() => createObservableContainer({ hydration: bad(cell => { cell.a = { $ref: idOf(o) } }) }), 'BAD_PATCH')
+    // a null in a field that $nullable does not name
+    expectCode(() => createObservableContainer({ hydration: bad(cell => { cell.a = null }) }), 'BAD_PATCH')
+    // an $added cell whose key is a field
+    expectCode(() => createObservableContainer({ hydration: bad(cell => { cell.$added = [{ $key: 'a', value: 5 }] }) }), 'BAD_PATCH')
+  })
+})
+

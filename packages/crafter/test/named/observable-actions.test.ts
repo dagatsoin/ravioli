@@ -4,7 +4,10 @@
  * A write outside an action throws (WRITE_OUTSIDE_STEP) and leaves the state unchanged.
  * Public API assumed (see observable-rig.ts). Written before the code: red until observable() exists.
  */
-import { action, autorun, computed, getSnapshot, observable, reaction, sharedContainer, untracked } from '../../src'
+import {
+  action, autorun, computed, createContainer, createObservableContainer, CrafterError, destroy, getSnapshot, idOf, isAlive,
+  model, nullable, num, observable, reaction, resetShared, sharedContainer, tracker, untracked,
+} from '../../src'
 import { expectCode } from './fixtures'
 import { freshShared } from './observable-rig'
 
@@ -19,12 +22,12 @@ describe('action: one root action is one step', () => {
     expect(o.n).toBe(3)
   })
 
-  it('two writes in one action make one batch, numbered 1', () => {
+  it('two writes in one action make one batch, numbered after the creation', () => {
     const o: any = observable({ a: 1, b: 1 })
     action(() => { o.a = 2; o.b = 2 })()
-    expect(rig.batches).toHaveLength(1)
-    expect(rig.batches[0].id).toBe(1)
-    expect(rig.c.batchId).toBe(1)
+    expect(rig.batches).toHaveLength(2) // the creation, then the action
+    expect(rig.batches[1].id).toBe(2)
+    expect(rig.c.batchId).toBe(2)
   })
 
   it('actions nested in an action run inline in the same step: one batch', () => {
@@ -32,15 +35,15 @@ describe('action: one root action is one step', () => {
     const inner = action(() => { o.b = 5 })
     const outer = action(() => { o.a = 5; inner(); inner() })
     outer()
-    expect(rig.batches).toHaveLength(1)
+    expect(rig.batches).toHaveLength(2)
     expect(getSnapshot(o)).toEqual({ a: 5, b: 5 })
   })
 
   it('an action that changes nothing makes no batch', () => {
     const o: any = observable({ a: 1 })
     action(() => { o.a = 1 })()
-    expect(rig.batches).toHaveLength(0)
-    expect(rig.c.batchId).toBe(0)
+    expect(rig.batches).toHaveLength(1) // the creation only
+    expect(rig.c.batchId).toBe(1)
   })
 
   it('two observables touched in one action make ONE batch (the shared container) and one wake-up of a reader of both', () => {
@@ -49,7 +52,7 @@ describe('action: one root action is one step', () => {
     const seen: number[] = []
     autorun(() => { seen.push(a.v + b.w) })
     action(() => { a.v = 10; b.w = 20 })()
-    expect(rig.batches).toHaveLength(1)
+    expect(rig.batches).toHaveLength(3) // two creations, one action
     expect(seen).toEqual([2, 30])
   })
 
@@ -59,8 +62,8 @@ describe('action: one root action is one step', () => {
     const boom = new Error('boom')
     expect(() => action(() => { a.v = 10; b.w = 20; throw boom })()).toThrow(boom)
     expect([a.v, b.w]).toEqual([1, 1])
-    expect(rig.batches).toHaveLength(0)
-    expect(rig.c.batchId).toBe(0)
+    expect(rig.batches).toHaveLength(2) // the two creations
+    expect(rig.c.batchId).toBe(2)
   })
 
   it('an invalid write in the middle refuses the whole action, earlier writes included', () => {
@@ -68,7 +71,7 @@ describe('action: one root action is one step', () => {
     const b: any = observable({ w: 1 })
     expectCode(() => action(() => { a.v = 10; b.w = 'x' })(), 'INVALID_VALUE')
     expect([a.v, b.w]).toEqual([1, 1])
-    expect(rig.batches).toHaveLength(0)
+    expect(rig.batches).toHaveLength(2)
   })
 
   it('an inner action that fails dooms the root action even if the outer function catches the error', () => {
@@ -76,14 +79,18 @@ describe('action: one root action is one step', () => {
     const inner = action(() => { a.v = 2; throw new Error('inner') })
     expectCode(() => action(() => { a.v = 5; try { inner() } catch { /* swallowed */ } })(), 'STEP_DOOMED')
     expect(a.v).toBe(1)
-    expect(rig.batches).toHaveLength(0)
+    expect(rig.batches).toHaveLength(1)
   })
 
   it('an observable assigned into another is moved, not refused', () => {
-    const a: any = observable({ child: { x: 1 } })
+    const c: any = observable({ x: 1 })
     const b: any = observable({ child: { x: 2 } })
-    action(() => { b.child = a.child })()
+    const id = idOf(c)
+    action(() => { b.child = c })()
+    expect(b.child).toBe(c)
+    expect(idOf(b.child)).toBe(id)
     expect(b.child.x).toBe(1)
+    expect(sharedContainer().root.toArray()).toEqual([b])
   })
 })
 
@@ -92,8 +99,8 @@ describe('a write outside an action: refused, throws, state unchanged, no batch'
     const o: any = observable({ n: 1 })
     expectCode(() => { o.n = 2 }, 'WRITE_OUTSIDE_STEP')
     expect(o.n).toBe(1)
-    expect(rig.batches).toHaveLength(0)
-    expect(rig.c.batchId).toBe(0)
+    expect(rig.batches).toHaveLength(1)
+    expect(rig.c.batchId).toBe(1)
   })
 
   it('nested object, list, Map and Set writes throw too', () => {
@@ -103,11 +110,13 @@ describe('a write outside an action: refused, throws, state unchanged, no batch'
     expectCode(() => o.m.set('b', 2), 'WRITE_OUTSIDE_STEP')
     expectCode(() => o.s.add('y'), 'WRITE_OUTSIDE_STEP')
     expect(getSnapshot(o)).toEqual({ child: { x: 1 }, xs: [1], m: { a: 1 }, s: ['x'] })
-    expect(rig.batches).toHaveLength(0)
+    expect(rig.batches).toHaveLength(1)
   })
 
-  it('creating an observable is not a write of the shared state that needs an action', () => {
+  it('creating an observable outside an action is a step of its own', () => {
     expect(() => observable({ n: 1 })).not.toThrow()
+    expect(rig.batches).toHaveLength(1)
+    expect(rig.c.batchId).toBe(1)
   })
 
   it('a refused write wakes nobody', () => {
@@ -123,7 +132,7 @@ describe('a write outside an action: refused, throws, state unchanged, no batch'
     expectCode(() => { o.n = 2 }, 'WRITE_OUTSIDE_STEP')
     action(() => { o.n = 3 })()
     expect(o.n).toBe(3)
-    expect(rig.batches).toHaveLength(1)
+    expect(rig.batches).toHaveLength(2)
   })
 })
 
@@ -290,7 +299,7 @@ describe('untracked', () => {
     const o: any = observable({ n: 1 })
     action(() => { untracked(() => { o.n = 2 }); o.n += 1 })()
     expect(o.n).toBe(3)
-    expect(rig.batches).toHaveLength(1)
+    expect(rig.batches).toHaveLength(2)
   })
 })
 
@@ -299,8 +308,218 @@ describe('isolation of the shared container', () => {
     expect(sharedContainer()).toBe(sharedContainer())
     const o: any = observable({ n: 1 })
     action(() => { o.n = 2 })()
-    expect(sharedContainer().batchId).toBe(1)
+    expect(sharedContainer().batchId).toBe(2) // the creation, the action
     const again = freshShared()
     expect(again.c.batchId).toBe(0)
+  })
+})
+
+// ---- choice 57: creation, destroy, the root, isolation, reaction, action, untracked -----------------------------------
+
+describe('creation is a write of the container (choice 57, point 1)', () => {
+  it('creation outside an action is one batch: an add under the root, after the previous top-level object', () => {
+    const a: any = observable({ v: 1 })
+    const b: any = observable({ v: 2 })
+    expect(rig.batches[0].patches).toEqual([{ op: 'add', path: '/' + idOf(a), value: { $id: idOf(a), v: 1 }, after: null }])
+    expect(rig.batches[0].inverse).toEqual([{ op: 'remove', path: '/' + idOf(a) }])
+    expect(rig.batches[1].patches).toEqual([{ op: 'add', path: '/' + idOf(b), value: { $id: idOf(b), v: 2 }, after: idOf(a) }])
+    expect(rig.c.batchId).toBe(2)
+  })
+
+  it('created inside an action, an observable is part of that batch; in a refused action nothing is created', () => {
+    let a: any
+    let b: any
+    action(() => { a = observable({ n: 1 }); b = observable({ n: 2 }); a.n = 5 })()
+    expect(rig.batches).toHaveLength(1)
+    expect(rig.batches[0].patches.filter((p: any) => p.op === 'add')).toHaveLength(2)
+    expect(rig.batches[0].patches).toHaveLength(2)
+    expect(getSnapshot(a)).toEqual({ n: 5 })
+    expect(sharedContainer().root.toArray()).toEqual([a, b])
+
+    let ghost: any
+    const length = sharedContainer().root.length
+    expect(() => action(() => { ghost = observable({ n: 9 }); throw new Error('x') })()).toThrow('x')
+    expect(sharedContainer().root.length).toBe(length)
+    expect(rig.batches).toHaveLength(1)
+    expect(rig.c.batchId).toBe(1)
+    expect(isAlive(ghost)).toBe(false)
+  })
+
+  it('the root lists the top-level objects in creation order, and its readers wake on a creation and on a destroy', () => {
+    const a: any = observable({ n: 1 })
+    const b: any = observable({ n: 2 })
+    const root = sharedContainer().root
+    expect(root.toArray()).toEqual([a, b])
+    expect(root.at(0)).toBe(a)
+    expect(root.indexOf(b)).toBe(1)
+    expect([...root]).toEqual([a, b])
+    const seen: number[] = []
+    autorun(() => { seen.push(sharedContainer().root.length) })
+    const c: any = observable({ n: 3 })
+    action(() => { destroy(c) })()
+    expect(seen).toEqual([2, 3, 2])
+  })
+})
+
+describe('destroy', () => {
+  it('a remove at the root, the object dead after the commit; refused outside an action, on a nested object, on a non-observable', () => {
+    const a: any = observable({ n: 0 })
+    const o: any = observable({ n: 1, child: { x: 1 } })
+    const id = idOf(o)
+    action(() => { destroy(o) })()
+    expect(rig.batches).toHaveLength(3)
+    expect(rig.batches[2].patches).toEqual([{ op: 'remove', path: '/' + id }])
+    expect(rig.batches[2].inverse).toHaveLength(1)
+    expect(rig.batches[2].inverse[0]).toMatchObject({ op: 'add', path: '/' + id, after: idOf(a) })
+    expect(rig.batches[2].inverse[0].value.$id).toBe(id)
+    expect(isAlive(o)).toBe(false)
+    expectCode(() => o.n, 'DEAD_INSTANCE')
+    expect(sharedContainer().root.toArray()).toEqual([a])
+
+    const live: any = observable({ n: 1, child: { x: 1 } })
+    expectCode(() => destroy(live), 'WRITE_OUTSIDE_STEP')
+    expect(isAlive(live)).toBe(true)
+    expectCode(() => action(() => { destroy(live.child) })(), 'INVALID_VALUE')
+    expectCode(() => action(() => { destroy({} as any) })(), 'INVALID_VALUE')
+    expect(isAlive(live)).toBe(true)
+  })
+
+  it('created and destroyed in one action: no batch, no batch number', () => {
+    action(() => { const t: any = observable({ n: 1 }); destroy(t) })()
+    expect(rig.batches).toHaveLength(0)
+    expect(rig.c.batchId).toBe(0)
+    expect(sharedContainer().root.length).toBe(0)
+  })
+})
+
+describe('a nested object moved out of its field', () => {
+  it('a nested object moved out of a field created with a value refuses the action: REQUIRED_SLOT_VACATED', () => {
+    const a: any = observable({ child: { x: 1 } })
+    const b: any = observable({ child: { x: 2 } })
+    expectCode(() => action(() => { b.child = a.child })(), 'REQUIRED_SLOT_VACATED')
+    expect(a.child.x).toBe(1)
+    expect(b.child.x).toBe(2)
+    expect(rig.batches).toHaveLength(2) // the two creations
+  })
+
+  it('a field created as null is left null by such a move', () => {
+    const a: any = observable({ child: null })
+    action(() => { a.child = { x: 1 } })()
+    const b: any = observable({ child: { x: 2 } })
+    action(() => { b.child = a.child })()
+    expect(a.child).toBeNull()
+    expect(b.child.x).toBe(1)
+  })
+})
+
+describe('observable() while observers are waking', () => {
+  it('observable() while observers are waking is CREATE_WHILE_WAKING', () => {
+    const length = sharedContainer().root.length
+    expectCode(() => autorun(() => { observable({ n: 1 }) }), 'CREATE_WHILE_WAKING')
+    expect(sharedContainer().root.length).toBe(length)
+    const t = tracker(() => {})
+    let made: any
+    t.track(() => { made = observable({ n: 1 }) })
+    expect(sharedContainer().root.length).toBe(length + 1)
+    expect(sharedContainer().root.at(length)).toBe(made)
+  })
+})
+
+describe('isolation from other containers', () => {
+  const Leaf = model('Leaf', { x: num })
+  const Holder = model('Holder', { n: num, child: nullable(Leaf) })
+
+  it('isolation from other containers', () => {
+    const plain: any = createContainer(Holder, { input: { n: 1 } as any })
+    expectCode(() => action(() => { plain.root.n = 2 })(), 'WRITE_OUTSIDE_STEP')
+    const o: any = observable({ x: 1 })
+    expectCode(() => plain.step(() => { plain.root.child = o }), 'CROSS_CONTAINER_MOVE')
+
+    const c: any = createObservableContainer({ origin: 'q' })
+    const mine: any = c.observable({ n: 1 })
+    const seen: number[] = []
+    c.autorun(() => { seen.push(mine.n) })
+    c.action(() => { mine.n = 2 })()
+    expect(seen).toEqual([1, 2])
+    expect(c.root.toArray()).toEqual([mine])
+    expect(sharedContainer().root.toArray()).toEqual([o])
+    expectCode(() => action(() => { mine.n = 3 })(), 'WRITE_OUTSIDE_STEP')
+    expect(mine.n).toBe(2)
+  })
+
+  it('after resetShared the objects of the old container are readable and no longer written by action()', () => {
+    const o: any = observable({ n: 1 })
+    resetShared({ origin: 'p' })
+    expect(o.n).toBe(1)
+    expectCode(() => action(() => { o.n = 2 })(), 'WRITE_OUTSIDE_STEP')
+    expectCode(() => observable({ child: o }), 'CROSS_CONTAINER_MOVE')
+  })
+})
+
+describe('reaction: previous value, queued actions, creation inside an action', () => {
+  it('the effect receives the previous value; an action it calls is queued and has its own batch', () => {
+    const o: any = observable({ n: 1, echo: 0 })
+    const setEcho = action((v: number) => { o.echo = v })
+    const values: Array<[number, number]> = []
+    const echoDuring: number[] = []
+    reaction(() => o.n, (v: number, previous: number) => { values.push([v, previous]); setEcho(v); echoDuring.push(o.echo) })
+    action(() => { o.n = 2 })()
+    expect(o.echo).toBe(2)
+    action(() => { o.n = 3 })()
+    expect(o.echo).toBe(3)
+    expect(values).toEqual([[2, 1], [3, 2]])
+    expect(echoDuring).toEqual([0, 2]) // queued: not yet written when the effect goes on
+    expect(rig.batches).toHaveLength(5) // creation, then (n, echo) twice
+  })
+
+  it('a reaction created inside an action first evaluates after the commit; in a refused action it never runs, and its disposer is harmless', () => {
+    const o: any = observable({ n: 1 })
+    let runs = 0
+    let stop: () => void = () => {}
+    action(() => {
+      stop = reaction(() => { runs++; return o.n }, () => {})
+      expect(runs).toBe(0)
+    })()
+    expect(runs).toBe(1)
+    stop()
+
+    let refusedRuns = 0
+    let stopRefused: () => void = () => {}
+    expect(() => action(() => {
+      stopRefused = reaction(() => { refusedRuns++; return o.n }, () => {})
+      throw new Error('x')
+    })()).toThrow('x')
+    expect(refusedRuns).toBe(0)
+    expect(() => stopRefused()).not.toThrow()
+    action(() => { o.n = 5 })()
+    expect(refusedRuns).toBe(0)
+  })
+})
+
+describe('action: this, arguments, await', () => {
+  it('action passes this and the arguments; a write after an await is WRITE_OUTSIDE_STEP', async () => {
+    const o: any = observable({ n: 1 })
+    const holder = { base: 10, bump: action(function (this: { base: number }, k: number, l: number) { o.n = this.base + k + l; return o.n }) }
+    expect(holder.bump(2, 3)).toBe(15)
+    expect(o.n).toBe(15)
+
+    const late = action(async () => { o.n = 20; await Promise.resolve(); o.n = 99 })
+    let error: any
+    try { await late() } catch (e) { error = e }
+    expect(error).toBeInstanceOf(CrafterError)
+    expect(error.code).toBe('WRITE_OUTSIDE_STEP')
+    expect(o.n).toBe(20)
+  })
+})
+
+describe('untracked and computed', () => {
+  it('untracked: a computed read inside keeps its own sources', () => {
+    const o: any = observable({ a: 1 })
+    const c = computed(() => o.a * 10)
+    const seen: number[] = []
+    autorun(() => { seen.push(untracked(() => c.get())) })
+    action(() => { o.a = 2 })()
+    expect(seen).toEqual([10])
+    expect(c.get()).toBe(20)
   })
 })

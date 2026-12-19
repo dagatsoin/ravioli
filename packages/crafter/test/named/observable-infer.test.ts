@@ -4,11 +4,12 @@
  * Written before the code: every test is red until `observable()` exists.
  * Objects are typed `any` here on purpose: the inferred TypeScript type is the job of test/types/observable-*.ts.
  */
-import { action, getSnapshot, idOf, isAlive, observable } from '../../src'
+import { action, CrafterDate, getSnapshot, idOf, isAlive, keys, observable, sharedContainer } from '../../src'
 import { expectCode } from './fixtures'
 import { freshShared } from './observable-rig'
 
-beforeEach(() => { freshShared() })
+let rig: ReturnType<typeof freshShared>
+beforeEach(() => { rig = freshShared() })
 
 describe('primitives and nested objects', () => {
   it('reads back what it was created with, and a snapshot is the plain value', () => {
@@ -128,5 +129,112 @@ describe('the same layout shares one node class (no class per call)', () => {
     expect(Object.getPrototypeOf(a)).toBe(before)
     expect(Object.getPrototypeOf(b)).toBe(before)
     expect(Object.getPrototypeOf(observable({ x: 3 }))).toBe(before)
+  })
+
+  it('the kinds are part of the layout', () => {
+    const proto = (v: unknown): object => Object.getPrototypeOf(observable(v as any))
+    expect(proto({ x: 1 })).not.toBe(proto({ x: 'a' }))
+    expect(proto({ v: null })).toBe(proto({ v: null }))
+    expect(proto({ xs: [] })).not.toBe(proto({ xs: [1] }))
+  })
+})
+
+// ---- choice 57: dates, what cannot be held, the plain object given, copies, nesting ------------------------------------
+
+const T0 = 1766102400000
+const T1 = T0 + 1000
+
+describe('dates', () => {
+  it('a Date becomes a CrafterDate field; a native Date assigned is copied', () => {
+    const o: any = observable({ d: new Date(T0) })
+    expect(o.d).toBeInstanceOf(CrafterDate)
+    expect(o.d.getTime()).toBe(T0)
+    expect(getSnapshot(o)).toEqual({ d: { $custom: 'Date', state: T0 } })
+    const native = new Date(T1)
+    action(() => { o.d = native })()
+    expect(rig.batches).toHaveLength(2)
+    expect(rig.batches[1].patches).toEqual([{ op: 'replace', path: '/' + idOf(o) + '/d', value: { $custom: 'Date', state: T1 } }])
+    native.setTime(T0)
+    expect(o.d.getTime()).toBe(T1)
+  })
+})
+
+describe('what observable() cannot hold, and what it is given', () => {
+  class Point { x = 1 }
+  const big = (globalThis as any)['BigInt'](1)
+
+  it('what observable() cannot hold is INVALID_VALUE, never SCHEMA_ERROR, and nothing is created', () => {
+    const refused: unknown[] = [
+      { v: () => 1 },
+      { v: new Point() },
+      { v: Symbol('s') },
+      { v: big },
+      { v: NaN },
+      { v: Infinity },
+      { v: [[1]] },
+      { v: [1, 'a'] },
+      { v: [null] },
+      { v: [{ a: 1 }, { b: 2 }] },
+      { v: [new Date()] },
+      { v: new Map<any, any>([['a', 1], [1, 2]]) },
+      { v: new Map<any, any>([[true, 1]]) },
+      { $x: 1 },
+      { ['__proto__']: 1 },
+    ]
+    for (const value of refused) expectCode(() => observable(value as any), 'INVALID_VALUE')
+    expect(sharedContainer().root.length).toBe(0)
+    expect(rig.c.batchId).toBe(0)
+    expect(rig.batches).toHaveLength(0)
+  })
+
+  it('the value given is a plain object; an observable of the container is returned as it is', () => {
+    for (const value of [[1], new Map(), 5, null]) expectCode(() => observable(value as any), 'INVALID_VALUE')
+    expect(rig.batches).toHaveLength(0)
+    const o: any = observable({ n: 1 })
+    expect(observable(o)).toBe(o)
+    expect(rig.batches).toHaveLength(1) // the creation of o only
+    expect(sharedContainer().root.length).toBe(1)
+  })
+
+  it('a key given as undefined is absent; a getter is read once', () => {
+    const o: any = observable({ a: 1, b: undefined })
+    expect(keys(o)).toEqual(['a'])
+    action(() => { o.b = 2 })()
+    expect(keys(o)).toEqual(['a', 'b'])
+    expect(o.b).toBe(2)
+    let n = 0
+    const g: any = observable({ get t() { return n++ } })
+    expect(g.t).toBe(g.t)
+    expect(n).toBe(1)
+  })
+
+  it('a list of objects takes the layout of its first element; a key the first lacks is an added key of its element', () => {
+    const o: any = observable({ todos: [{ t: 'a' }, { t: 'b', extra: 1 }] })
+    expect(Object.getPrototypeOf(o.todos.at(0))).toBe(Object.getPrototypeOf(o.todos.at(1)))
+    expect(keys(o.todos.at(1))).toEqual(['t', 'extra'])
+    expect(Object.keys(o.todos.at(1))).not.toContain('extra')
+    expect(o.todos.at(1).extra).toBe(1)
+  })
+
+  it('an observable given inside the value is moved under the new object', () => {
+    const c: any = observable({ x: 1 })
+    const id = idOf(c)
+    const p: any = observable({ child: c })
+    expect(p.child).toBe(c)
+    expect(idOf(c)).toBe(id)
+    expect(sharedContainer().root.toArray()).toEqual([p])
+  })
+
+  it('the value is copied: changing it afterwards changes nothing', () => {
+    const xs = [1, 2]
+    const input = { a: 1, xs }
+    const o: any = observable(input)
+    const before = rig.batches.length
+    input.a = 9
+    xs.push(3)
+    expect(o.a).toBe(1)
+    expect(o.xs.toArray()).toEqual([1, 2])
+    expect(getSnapshot(o)).toEqual({ a: 1, xs: [1, 2] })
+    expect(rig.batches).toHaveLength(before)
   })
 })
