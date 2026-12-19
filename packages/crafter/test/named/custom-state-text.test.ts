@@ -466,7 +466,7 @@ describe('the published state and the snapshots', () => {
     expect(Object.isFrozen(signalled)).toBe(false)
     expect(Object.isFrozen(signalled.xs)).toBe(false)
     const replica = replicaOf(Doc, c)
-    const wire = { id: 1, origin: 'o', patches: [{ op: 'replace', path: '/c', value: stateOf({ n: 3, xs: [3] }) }] }
+    const wire = { id: replica.batchId + 1, origin: 'o', patches: [{ op: 'replace', path: '/c', value: stateOf({ n: 3, xs: [3] }) }] }
     replica.applyBatch(wire)
     expect(Object.isFrozen(wire.patches[0].value.state)).toBe(false)
     expect(Object.isFrozen(wire.patches[0].value.state.xs)).toBe(false)
