@@ -514,7 +514,7 @@ function provokeDisplacement(ctx: Ctx, pre: Pre, s: FieldSpec, slot: any, entry:
   const before = y.e.$id
   // the wire form of a list gives the id twice, on the cell and on the value: both change together
   const setCells = (v: any, id: string): void => {
-    if (v === null || typeof v !== 'object') return
+    if (v === null || typeof v !== 'object' || isInst(ctx, v)) return
     if (Array.isArray(v)) {
       v.forEach(c => setCells(c, id))
       return
