@@ -66,6 +66,49 @@ Rules:
   instance to another, without error. Declaring an `opaque` without a factory is allowed (no `SCHEMA_ERROR`).
 - **`late(() => T)`**: for recursion. TypeScript needs an explicit annotation on the const (section 8).
 
+### Shape API (the entry of the engine; lot E1)
+
+`shape(name, fields)` is the only way a schema reaches the engine. The typed constructors above (`model`, `list`, ...)
+are a layer over it (`src/dsl.ts`): `model()` returns the shape itself, cast to its `ModelType`.
+
+```ts
+const STR = 1, NUM = 2, BOOL = 3, JSON = 4, LOCAL = 5, EXTERN = 6, REF = 7, NODE = 8, LIST = 9, MAP = 10, SET = 11  // numbers
+interface FieldSpec {
+  slot: number              // one of the eleven kinds
+  nullable?: boolean        // any kind
+  shape?: Shape             // NODE: the child; REF: the target; LIST, MAP: the item when it is a node
+  item?: number             // LIST, MAP, SET of primitives: STR, NUM or BOOL
+  nullify?: boolean         // REF: deleting the target sets the field to null (needs nullable)
+  eqContent?: boolean       // JSON: net equality by content
+  init?: unknown            // JSON: value when the key is absent from the input
+  name?: string             // LOCAL, EXTERN: the name written in the wire marker
+  create?: () => unknown    // LOCAL, EXTERN: factory
+  cls?: new (...args: any[]) => object   // EXTERN: class checked on write
+}
+type Field = FieldSpec | (() => FieldSpec)   // a thunk is for recursion: it is called once, by the seal
+interface Shape { readonly name: string }
+shape(name: string, fields: Record<string, Field>): Shape
+```
+
+The correspondence with the typed constructors: `str`, `num`, `bool` are `STR`, `NUM`, `BOOL`; `frozen` is `JSON`
+(`init`, `eqContent` for `compare: 'content'`); `opaque` is `LOCAL` (`name`, `create`); `custom` is `EXTERN` (`name`,
+`cls`, `create`); `reference(T)` is `REF` with `shape: T`, and `{ onDelete: 'nullify' }` is `nullify: true` together
+with `nullable: true`; a model as a field is `NODE`; `list`, `map`, `set` are `LIST`, `MAP`, `SET`; `nullable` is the
+flag; `late` is a thunk.
+
+- **At `shape()`** (the moment is the one of `model()`): a field name that starts with `$`, or is `__proto__`, is
+  `SCHEMA_ERROR`. `fields` and every `FieldSpec` are copied and read once: changing them afterwards changes nothing.
+  No thunk is called.
+- **At the seal**, the first `createContainer` or `create` that meets the shape (every shape reached from it is sealed
+  with it; thunks are called here, once per shape for the whole process): `SCHEMA_ERROR` for an unknown slot number, a
+  `NODE` or `REF` without a shape, a `LIST` or `MAP` item that is neither `STR`, `NUM`, `BOOL` nor a shape, a `SET` item
+  that is not `STR`, `NUM` or `BOOL`, a `nullify` reference that is not nullable, a `REF` target that is not a shape,
+  an `EXTERN` class that needs constructor arguments without `create` and not nullable, and a root that is not a shape.
+  The seal comes before everything else in `create`, so a bad shape is `SCHEMA_ERROR` even outside a step. A shape that
+  fails is not marked sealed: the next container raises again. A shape that is never used never raises.
+- One `shape()` call is one node class for every container; two calls with the same name are two independent shapes.
+- `createContainer(shape)` is loosely typed (`Container<any>`); the typed constructors give the typed container.
+
 ### Optional / required in `Input`
 
 In `InputOf<model>`, these keys are optional: `nullable(...)`, `list`, `map`, `set`, `frozen`, `opaque` (never present

@@ -1,8 +1,14 @@
 import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from './core'
 import { CrafterError, resolve, RT } from './schema'
+import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
 
 export * from './schema'
+export * from './dsl'
+export {
+  BOOL, EXTERN, JSON_SLOT as JSON, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR,
+} from './shape'
+export type { Field, FieldSpec, Shape } from './shape'
 export * from './types'
 export type { Batch, Patch } from './core'
 
@@ -41,7 +47,7 @@ class ContainerImpl {
     const core = (this.core = new Core(options))
     const t = resolve(schema)
     if (t.kind !== 'model') throw new CrafterError('SCHEMA_ERROR', 'the root of a container must be a model')
-    validate(t, new Set())
+    seal(t)
     if (options.hydration) {
       core.root = core.fromWire(t, options.hydration.state)
       core.resolveRefs(false)
@@ -54,7 +60,10 @@ class ContainerImpl {
   get batchId(): number { return this.core.batchId }
   get lastBatch(): Batch | undefined { return this.core.lastBatch }
   step(fn: (root: any) => any, options?: { key?: string | number }): any { return this.core.step(fn, options) }
-  create(type: RT, input: any): any { return this.core.create(type, input) }
+  create(type: RT, input: any): any {
+    if (type.$sealed !== true) seal(type) // before the step is looked at: a bad shape is SCHEMA_ERROR anywhere
+    return this.core.create(type, input)
+  }
   getSnapshot(): any { return this.core.snapshot(this.core.root) }
   getHydration(): Hydration { return { batch: this.core.batchId, state: this.core.wireOf(this.core.root) } }
   subscribe(listener: (b: Batch) => void): () => void {
@@ -69,42 +78,14 @@ class ContainerImpl {
   computed(fn: () => any): ComputedImpl { return this.core.computed(fn) }
 }
 
-function validate(t: RT, seen: Set<RT>): void {
-  t = resolve(t)
-  if (seen.has(t)) return
-  seen.add(t)
-  switch (t.kind) {
-    case 'model':
-      for (const k of t.keys as string[]) {
-        const f = resolve(t.props[k])
-        if (f.kind === 'custom' && f.cls.length > 0 && !f.options?.create) {
-          throw new CrafterError('SCHEMA_ERROR', `custom "${k}": its class needs constructor arguments, give \`create\` or make it nullable`)
-        }
-        validate(t.props[k], seen)
-      }
-      break
-    case 'nullable':
-      validate(t.inner, seen)
-      break
-    case 'reference':
-      if (resolve(t.target).kind !== 'model') throw new CrafterError('SCHEMA_ERROR', 'a reference targets a model')
-      break
-    case 'list': case 'map': {
-      const item = resolve(t.item)
-      if (item.kind !== 'str' && item.kind !== 'num' && item.kind !== 'bool' && item.kind !== 'model') {
-        throw new CrafterError('SCHEMA_ERROR', 'collection items must be primitives or models')
-      }
-      validate(item, seen)
-      break
-    }
-  }
-}
-
+/** A shape declared with `shape()` is untyped: its container is loosely typed (typing is the DSL's job). */
+export function createContainer(schema: Shape, options?: ContainerOptions<any>): Container<any>
 export function createContainer<M extends IdentifiedType<any, any, any>>(
   schema: M,
-  options: ContainerOptions<M> = {},
-): Container<M> {
-  return new ContainerImpl(schema as unknown as RT, options) as unknown as Container<M>
+  options?: ContainerOptions<M>,
+): Container<M>
+export function createContainer(schema: any, options: ContainerOptions<any> = {}): Container<any> {
+  return new ContainerImpl(schema as RT, options) as unknown as Container<any>
 }
 
 const live = (n: any): any => {
