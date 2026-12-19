@@ -733,8 +733,8 @@ So an Input, a user snapshot and a wire form (a hydration state or a part of one
 | the entry | the node at the place afterwards |
 |---|---|
 | an instance | that instance (section 4) |
-| no `$id`, and the place holds a node | the node in place, which takes the content of the entry |
-| no `$id`, and the place is empty (a `null` field, a map key that does not exist, an insertion) | a new node built from the entry, its id minted at that moment (the next rank of the step, section 6 "Ids") |
+| no `$id`, and the place holds a node that the entry names nowhere | the node in place, which takes the content of the entry |
+| no `$id`, and the place is empty (a `null` field, a map key that does not exist, an insertion) or holds a node that the entry names elsewhere | a new node built from the entry, its id minted at that moment (the next rank of the step, section 6 "Ids") |
 | the `$id` of the node in place | the node in place, which takes the content of the entry |
 | the `$id` of another instance the container holds (attached anywhere, or detached earlier in the step and not yet dead), of the type of the place | that instance, moved here by the rules of section 4, which then takes the content of the entry |
 | a `$id` that no instance of the container holds (never seen, or dead) | a new node born with that id, built from the entry; nothing is minted and no rank is used |
@@ -743,6 +743,40 @@ So an Input, a user snapshot and a wire form (a hydration state or a part of one
 Whenever another node than the occupant ends at the place, the occupant is detached: dead at commit, unless the step
 attaches it again, which the same entry does when it names it elsewhere. One entry names a node at most once: the
 same node given twice in one assignment (two `$id`, twice the instance, or one of each) is `INVALID_VALUE`.
+
+**A node that the entry names is never matched by place** (decided by the design arbiter, 2026-12-19; choice 55,
+"Precision"). The nodes an entry **names** are the instances that stand in it and the nodes whose id one of its model
+entries carries as `$id`, wherever they stand: at the top of the entry, under a node that is kept, under a node that is
+new (a cell of the `$list` form and its value are one name). The names are those of the **whole** entry, and they are
+known before any node is matched: the entry is first read once with the types of its places, its model entries only.
+Nothing of a leaf is read, so a `$id` key inside a `frozen`, an `opaque` or a `custom` value names nothing, and
+neither do the cell ids of a `$list` of primitives. That first reading writes nothing, creates nothing and mints no
+id. Then:
+- a named node goes to the place that names it and to no other. When the entry gives the place it held a model entry
+  **without `$id`**, that place is read as **empty**: a new node is built there, with the next rank of the step at
+  that point of the reading. The named node never receives the content given for its old place (no write, no
+  `hydrate` of a `custom`, nothing created under it for that content);
+- only the node is missing, the place stays: a field takes its new node, and a map key that the map held when the
+  assignment began is still a key the map keeps, at its rank among the keys, whatever node its value gives and even
+  if a name took its node away before the key was read (so a record never moves a key, see "A map"). A position in a
+  list read by position is not a place of that kind: it is a rank among the occupants, counted once the named ones
+  are set aside (see "A list of models");
+- so the node in place, for an entry without `$id`, is the node the place held **when the assignment began**, unless
+  the entry names it. What an entry gives therefore does not depend on the order in which it is read: a name that
+  stands before the old place of its node (in the order of the props, of the elements or of the keys) and a name that
+  stands after it give the same nodes, the same minted ids and the same batch;
+- a required field is never left empty by a name of the same entry: the entry has to give that field a model entry (a
+  missing key is `SCHEMA_ERROR`), and this entry puts a node there, a new one when the occupant is named elsewhere.
+  `REQUIRED_SLOT_VACATED` stays for a name that takes a node out of a required field that the entry does not cover
+  (elsewhere in the container) and that the step does not fill again;
+- a node named twice is `INVALID_VALUE` wherever the two names stand (the same list, two lists, a list and a field, a
+  map value, at any depth) and whatever their form, **and also when no instance holds the id**: two model entries
+  with the same unknown `$id` would be born as one node;
+- a name may stand below the old place of its node: `list.set(0, { name: 'w', kids: [{ $id: k, name: 'k' }] })`, where
+  `k` is the occupant of position 0, puts a new node at position 0 and `k` under it. `CYCLE` is for a name of the node
+  that holds the place of the assignment, or of a node above it;
+- the items of one `push`, `unshift`, `insert` or `splice` are read together: one set of names for the call, the items
+  that are instances included. What section 4 says of the items that are instances is unchanged.
 
 **A list of models.** The elements of the entry decide between two readings:
 - **by identity**, when at least one element is an instance or carries `$id` (always the case of the `$list` form,
@@ -753,7 +787,12 @@ same node given twice in one assignment (two `$id`, twice the instance, or one o
   position `i`, which stays and takes its content; the elements beyond the old length are new nodes, appended; the
   occupants beyond the new length leave. An entry without ids says nothing about identity, so the nodes in place are
   kept, position by position: after `[a, b, c]` is given the content of `[b, c]`, the instance `a` holds the content
-  of `b`, and a reader of `todos.at(0).title` wakes if that title differs.
+  of `b`, and a reader of `todos.at(0).title` wakes if that title differs. The occupants that the entry names
+  **elsewhere** (in a field, in another list, in a map) are set aside first, since they go to the place that names
+  them: the positions are counted on the occupants that remain, in their order. After `[a, b, c]`, an entry that
+  names `a` in a field and gives the list `[x, y]` keeps `b` for `x` and `c` for `y`; given `[x, y, z]`, it also
+  appends a new node for `z`. The position `a` held is not kept as a hole: an entry that describes the wanted tree,
+  with the moved node listed once at its new place, must leave the other elements where they are.
 
 An empty array empties the list either way.
 
@@ -767,7 +806,9 @@ reads in the order of the entry (the same id twice: `INVALID_VALUE`).
 entry by the table above against the occupant of the key), and the keys the entry does not hold are deleted. **A
 record carries no order**: the keys the map keeps stay where they are and the new keys are appended in the order of
 `Object.keys` (a JavaScript record puts integer-like keys first, so it cannot say the order of a map; a map given its
-own snapshot must not be reordered). The `$map` form carries the order: the map reads in the order of its array.
+own snapshot must not be reordered). The keys the map keeps are the keys it held when the assignment began and that
+the entry gives: a key whose node is named elsewhere in the entry is one of them, and stays where it is with the node
+its value gives. The `$map` form carries the order: the map reads in the order of its array.
 
 **A set.** By value: the values of the entry the set lacks are added, the values the entry lacks are removed, a value
 given twice counts once, and the set reads in the order of the entry.
@@ -830,7 +871,8 @@ by the assignment and dooms the root step like any mutator error (section 4), so
 - a required key that is missing: `SCHEMA_ERROR`; a value the field does not accept: `INVALID_VALUE`, whether the node
   is kept or new (`create` itself is not changed here: it answers `SCHEMA_ERROR` to a primitive of the wrong type in
   its input, which no test pins);
-- a node named twice in one entry, a `$id` of another type or not a non-empty string, a `$ref` without instance:
+- a node named twice in one entry (wherever the two names stand, and also a `$id` that no instance holds given
+  twice), a `$id` of another type or not a non-empty string, a `$ref` without instance:
   `INVALID_VALUE`; a `$id` or an instance that is an ancestor of the place: `CYCLE`; an instance of another container:
   `CROSS_CONTAINER_MOVE`; `push`, `unshift`, `insert`, `splice` of an entry whose `$id` names an element of the same
   list: `ALREADY_IN_LIST`.
@@ -839,10 +881,15 @@ by the assignment and dooms the root step like any mutator error (section 4), so
 path where the core refused the value before this choice. A reconciliation is one walk of the entry, in time
 proportional to its size; for a node that does not change it allocates no node, no cell and no id, and journals
 nothing. By identity, a list costs one lookup in its key index per element, and one walk to see that its order did not
-change. The judge is the `branch replace` cases of the bench (identical, one field changed, all changed; n = 2 000 and
-50 000; with and without readers; against MobX, which replaces the branch), measured with the plain input assigned
-(`r.branch = input`): the identical case must emit nothing and wake nobody, the one-field case must wake the readers
-of that field only, and no other case of the bench may lose more than the usual 5 %.
+change. The reading of the names that comes first costs one read of `$id` per model entry and nothing per leaf. An
+entry that names nothing pays only that: no set is built, no id is looked up, no place is checked against the names,
+and its lists need no scan of their own to know that they are read by position. An entry that names nodes pays one
+lookup in the id index and one insertion in a set per name (the set that refuses a node named twice), then one
+lookup in that set per place read without `$id`. The judge is the `branch replace` cases of the bench (identical, one
+field changed, all changed; n = 2 000 and 50 000; with and without readers; against MobX, which replaces the branch),
+measured with the plain input assigned (`r.branch = input`): the identical case must emit nothing and wake nobody, the
+one-field case must wake the readers of that field only, and no other case of the bench may lose more than the usual
+5 %.
 
 **`restore` (D4, to come).** `restore` reuses this reconciliation on the root, with a wire form as the entry: the
 instances still present are kept, and one ordinary batch carries the differences. What `restore` adds (the root and
@@ -897,7 +944,8 @@ recreates the same ids.
   never attached or that later dies still used its rank.
   An **entry** (section 5, "Assigning an entry"; choice 55) mints an id for each node and each primitive cell it
   makes Crafter create, in the order the entry is read: a node before the nodes nested in it, the props in the order
-  of the type, the elements in the order of the entry. A node that an entry keeps or moves uses no rank, and a node
+  of the type, the elements in the order of the entry (the first reading of an entry, which only collects its names,
+  mints nothing). A node that an entry keeps or moves uses no rank, and a node
   born with the `$id` its entry carries uses none either (nothing is minted for it). Which nodes are kept depends on
   the state, so the ranks do too: the same step on the same state mints the same ids.
 - **Key**: `step(fn, { key })`, else `batchId + 1` at the start of the root step. An empty step consumes no batch
@@ -1760,7 +1808,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       collection field, so nothing that worked changes meaning.
     - **Matching.** With `$id`: the node of that id (the occupant: kept; held elsewhere in the container: moved in;
       held by no instance: born with that id; of another type: `INVALID_VALUE`). Without `$id`: the node in place
-      (a field, a map key, a list position), or a new node with a minted id when the place is empty.
+      (a field, a map key, a list position), or a new node with a minted id when the place is empty or when its
+      occupant is named elsewhere in the entry (precision at the end of this choice).
     - **Lists of models**: by identity as soon as one element is an instance or carries `$id` (an element without
       `$id` is then a new node), by position otherwise (the rule of Ravioli 1.9's `reconcile`). **Lists of
       primitives**: by position (array) or by cell id (`$list`). **Maps**: by key; a record carries no order, `$map`
@@ -1962,6 +2011,178 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       atomic, and the valid case would be walked twice;
     - a typed write of entries in the typed constructors: a mapped type cannot give a property two types; left to
       the typed layer (lot B2).
+
+    **Precision, decided by the design arbiter (Fable), 2026-12-19: a node that the entry names is never matched by
+    place** (section 5, "Which node a model entry is for", "A list of models", "Errors", "Cost"; section 6 "Ids").
+
+    The question. The contract above matched each place on its own: with `$id` by id, without `$id` by the node in
+    place. It did not say what the node in place is when the same entry names that node somewhere else. The first
+    core (one descent, each place matched as it comes) then depends on the order of reading. With `Row` (`cell:
+    Todo`, required) and a list of rows read by position:
+
+    ```
+    rows before:  r0 { cell: c0 }, r1 { cell: c1 }
+    root.rows = [{ cell: X }, { cell: Y }, { cell: { $id: c1, ...Z } }]
+    ```
+
+    Read in order, `r1.cell` keeps `c1` and gives it `Y`; the third row, a new node, then takes `c1` away and gives
+    it `Z`: `r1.cell` is left empty (`REQUIRED_SLOT_VACATED`; with a nullable field, a `null` that the entry does not
+    say), and `c1` was written twice. With the name read before the place, the same entry gives a new node in
+    `r1.cell`. This is the failure of `test/replay/reconcile-replay.test.ts` at seed 1337.
+
+    The rule (the core author's proposal, kept and completed; normative text in section 5):
+    - **Two readings.** The names of the whole entry are collected first (instances and `$id`, read with the types
+      of the places, model entries only); nothing is written, created or minted by that reading. Then the entry is
+      reconciled as before, with one change: **a place read without `$id` whose occupant is named elsewhere in the
+      entry is read as empty**, so a new node is built there with the next rank of the step.
+    - **Independent of the order.** The node in place is the one the place held when the assignment began, unless
+      the entry names it; a named node is written once, with the content of the entry that names it. Names before
+      and names after the place give the same nodes, the same minted ids, the same batch.
+    - **A node named twice**: `INVALID_VALUE`, wherever the two names stand (the same list, two lists, a list and a
+      field, a map value) and whatever their form; also the same `$id` twice when no instance holds it.
+    - **A node named in a field (or in another list) that is an element of a list.** The list read by identity: the
+      node is an occupant that no element names, it leaves the list and goes to its name (unchanged). The list read
+      by position: the named occupants are set aside first and the positions are counted on the occupants that
+      remain.
+    - **A required field.** Never left empty by a name of the same entry (the entry must give the field a model
+      entry, which puts a new node there). `REQUIRED_SLOT_VACATED` stays for a required field that the entry does
+      not cover.
+    - **A map key.** The key stays at its rank when a name takes its node away, whether the name is read before or
+      after the key: given as a record, a key that the map held when the assignment began is never a new key.
+    - **A name below the old place of its node** wraps it under a new node; `CYCLE` is for a name of the node that
+      holds the place of the assignment, or of one above.
+    - **One call, one set of names**: the items of one `push`, `unshift`, `insert` or `splice` are read together.
+    - **Cost**: one read of `$id` per model entry for the first reading. An entry without names builds no set and
+      skips the scan each list made to choose between identity and position; an entry with names fills, in the
+      first reading, the set that the walk kept anyway to refuse a node named twice.
+
+    **Who changes: both.** The core, because its result depends on the order of reading. The generator, because its
+    oracle in `test/replay/tools/entries.ts` holds the same gap: `walkModel` takes for an entry without `$id` the
+    occupant of before the assignment, also when the entry names that node elsewhere, so at seed 1337 it asks for
+    `c1` at two places, which no core can give.
+
+    **Existing tests.** None of the tests 1 to 46 above gives an entry that names the occupant of a place it reads
+    without `$id` (read in the list above, not run): their expectations stand.
+
+    **Code** (core author):
+    - `src/reconcile.ts`: a first reading from each entry point (`assignEntry`, `assignColl`, and once for all the
+      items of a call in `ListNode.place`, `set`, `splice` and `MapNode.set`), guided by the type (the node props of a
+      model type, computed once per type: model, nullable model, list of models, map of models), which fills
+      `ctx.named` and the set of the `$id` seen (those that no instance holds too), and refuses a second name. Both
+      stay `null` when the reading met no instance and no `$id`: the entry names nothing;
+    - `rcMatch`: without `$id`, an occupant that `ctx.named` holds counts as no occupant (the caller detaches it as
+      it detaches any occupant that is replaced; its name attaches it again, "detached earlier in the step and not
+      yet dead"); `rcName` leaves the walk;
+    - `rcModelList`: no scan for `$id` when the entry names nothing; by position, the cells whose node `ctx.named`
+      holds are detached before the pairing;
+    - `rcMap`, record form: a key of before keeps its rank. A name read earlier removes the cell of its node (a move
+      out of a map removes the slot), and `rcMapPut` then appends the key: so the first reading notes the key order
+      of each map that holds a named node, and `rcMap` puts that order back (the keys of before that are kept, then
+      the new ones) when a cell was put again. Nothing of this runs for an entry without names;
+    - no repair after the fact: a node that has taken the content of its old place cannot be put right (see the
+      variants).
+
+    **Generator** (test author, `test/replay/tools/entries.ts`, `exec.ts`, `reconcile-replay.test.ts`):
+    - `planEntry` collects the named instances of the drawn entry before the walks (every instance given in it, and
+      `pre.byId.get($id)` for every model entry with `$id`), with the same descent as `walkModel`, `walkList` and
+      `walkMap`;
+    - `walkModel`: for an entry without `$id`, `base` is `null` when the occupant is named, the occupant otherwise;
+    - `walkList`, by position: element `i` is walked against the `i`-th element of `preItems` that is not named;
+    - `check`: where `base` is `null` and the entry has no `$id`, the node of the place must be a node that was not
+      alive before the assignment;
+    - `ctx.edited` is true as soon as a place is read as empty because its occupant is named;
+    - the check of the key order of a map place stays as it is: it already compares with the keys of before the
+      assignment, which is the rule;
+    - the case must be drawn on purpose, since the default 200 seeds never meet it (first seen at seed 1337): a new
+      edit of a list of models, "by position with named children" (the `$id` of every element stripped, the nested
+      entries keeping theirs, together with the existing drop, add and reverse), and a count
+      `EntryPlan.displaced` / `stats.displacedEntries` that `reconcile-replay.test.ts` requires to be above zero
+      when it runs at least 100 seeds.
+
+    **Tests to write** (test author; `test/named/reconcile.test.ts`, new group "a node named elsewhere in the entry
+    is never matched by place"; status against the uncommitted core by reading, not run). Local models: `Row`
+    (`cell: Todo`), `Grid` (`rows: list(Row)`, `spare: list(Row)`), `Shelf` (`first: nullable(Todo)`, `items:
+    list(Todo)`, `last: nullable(Todo)`, in that order), `Room` (`shelf: Shelf`), `Box` (`cfg: frozen({})`, `item:
+    Todo`), `Crate` (`box: Box`); `Outer` and `Tree` as above.
+    - 47. "a field whose occupant is named later in the entry takes a new node; the occupant moves and is written
+      once". Rig `Outer` (`inner: { a: 'A', b: 'B' }`, instances `a0`, `b0`): `root.inner = { a: todo('N'), b: {
+      $id: idOf(a0), title: 'A', done: false } }`. The step is accepted; `inner.b` is `a0`, title `'A'`; `inner.a`
+      is a new node of id `o:1:0`, title `'N'`; `b0` is dead; the batch replays on the wire before and its inverse
+      gives it back. Red (`REQUIRED_SLOT_VACATED`).
+    - 48. "the same with the name read before the place: the same result". `root.inner = { a: { $id: idOf(b0),
+      title: 'B', done: false }, b: todo('N') }`: `inner.a` is `b0`, `inner.b` is new with id `o:1:0`, `a0` is dead.
+      Pin (green).
+    - 49. "a list read by position sets aside the occupants named elsewhere: the others keep their node, whether the
+      name is read before or after the list". Rig `Room`, `items` `t0 t1 t2`. First `root.shelf = { first: { $id:
+      idOf(t0), title: 't0', done: false }, items: [todo('t1'), todo('t2')], last: null }`: `first` is `t0`, `items`
+      is `[t1, t2]` (same instances), the batch holds no `add`, no `remove` and no `replace`. Then, on a fresh rig,
+      `root.shelf = { first: null, items: [todo('t0'), todo('t2')], last: { $id: idOf(t1), title: 't1', done: false
+      } }`: `items` is `[t0, t2]`, `last` is `t1`, no `add`, no `remove`, no `replace`, nothing is dead. First half
+      pin (green), second half red (`t2` dies, `t1` takes the title `t2` then `t1`).
+    - 50. "by position, with an occupant named elsewhere and as many elements as before: the last element is a new
+      node". `root.shelf = { first: null, items: [todo('x'), todo('y'), todo('z')], last: { $id: idOf(t0), title:
+      't0', done: false } }`: `items` is `[t1, t2, n]` with titles `x y z`, `idOf(n)` is `o:1:0`, `last` is `t0`.
+      Red.
+    - 51. "a map key whose occupant is named under another key takes a new node and keeps its rank". Rig `Board`
+      whose input holds `byKey: { k1: todo('v1'), k2: todo('v2'), k3: todo('v3') }` (instances `v1 v2 v3`).
+      `root.byKey = { k1: todo('n'), k2: { $id: idOf(v1), title: 'v1', done: false }, k3: todo('v3') }`: `get('k2')`
+      is `v1`, `get('k1')` is new with id `o:1:0`, `v2` is dead, `v3` is kept, the keys read `k1, k2, k3`. Then, on a
+      fresh rig, the name read first: `root.byKey = { k1: { $id: idOf(v2), title: 'v2', done: false }, k2:
+      todo('n'), k3: todo('v3') }`: `get('k1')` is `v2`, `get('k2')` is new with id `o:1:0`, `v1` is dead, the keys
+      read `k1, k2, k3`. Both red (the first loses the key `k1`, the second reads `k1, k3, k2`).
+    - 52. "a node named twice is INVALID_VALUE wherever the two names stand, known or not". `Room`: the same `$id`
+      in `first` and in an element of `items`; the three instances in `items` and the `$id` of one of them in
+      `last`. `Tree` with two kids `k0`, `k1` and a node `g` under `k0`: `root.kids = [{ $id: idOf(k0), name: 'k0',
+      kids: [G] }, { $id: idOf(k1), name: 'k1', kids: [G] }]` where `G` is `{ $id: idOf(g), name: 'g', kids: [] }`
+      (two lists). An unknown `$id` (`'ext:1:1'`): twice in `items`, then once in `first` and once in `items`. Each
+      step is refused, the state unchanged, the instances the same and alive, no batch. The known cases pin
+      (green), the unknown ones red (the second name takes the node born by the first).
+    - 53. "a name that empties a required field outside the entry is still REQUIRED_SLOT_VACATED; filled again in
+      the same step it passes". `Holder`: `root.todos = [...root.todos.toArray(), { $id: idOf(root.outer.inner.a),
+      title: 'A', done: false }]` alone is refused; followed in the same step by `root.outer.inner.a = todo('f')`
+      it is accepted, and `outer.inner.a` is a new node. Pin (green).
+    - 54. "a node named under a new node while its old place is read by position (replay seed 1337)". Rig `Grid`,
+      rows `r0 { cell: c0 }`, `r1 { cell: c1 }`: `root.rows = [{ cell: todo('n') }, { cell: todo('c0') }, { cell: {
+      $id: idOf(c1), title: 'c1', done: false } }]`. Accepted; `r0`, `r1` and `c0` are the same instances, `c0` has
+      the title `'n'`; `r1.cell` is a new node of id `o:1:0`, title `'c0'`; `rows.at(2)` is a new row of id `o:1:1`
+      whose `cell` is `c1`, title `'c1'`; the batch replays and its inverse gives the wire before back. Then, on a
+      fresh rig, the name first: `root.rows = [{ cell: { $id: idOf(c1), title: 'c1', done: false } }, { cell:
+      todo('x') }]`: `r0.cell` is `c1`, `c0` is dead, `r1.cell` is new with id `o:1:0`. First half red, second pin.
+    - 55. "a name below the old place of its node wraps it under a new node: no CYCLE". `Tree`, `k =
+      root.kids.at(0)`: `root.kids.set(0, { name: 'w', kids: [{ $id: idOf(k), name: 'k', kids: [] }] })`:
+      `root.kids.at(0)` is a new node of id `o:1:0`, name `'w'`, and its `kids.at(0)` is `k`, alive. Red (`CYCLE`).
+    - 56. "the names are read with the types: a $id key inside a frozen value names nothing". Rig `Crate` (`box: {
+      cfg: {}, item: todo('I') }`), `it = root.box.item`: `root.box = { cfg: { $id: idOf(it) }, item: todo('I') }`:
+      `root.box.item` is `it` (kept by place), `cfg` holds the object given, the only patch is `replace /box/cfg`.
+      Pin (green).
+    - 57. "the items of one push share their names". Rig `Grid`, `rows` `[r0]`, `spare` `[s0 { cell: d0 }]`:
+      `root.rows.push({ $id: idOf(s0), cell: todo('n') }, { cell: { $id: idOf(d0), title: 'd0', done: false } })`:
+      accepted; `rows` is `[r0, s0, n]`, `spare` is empty, `s0.cell` is a new node of title `'n'`, `n.cell` is `d0`.
+      The minted ids are not asserted here. Red (`REQUIRED_SLOT_VACATED`: `d0` is kept in `s0.cell`, then taken).
+    - Replay: `reconcile-replay.test.ts` green on its default seeds and at `CRAFTER_SEED=1337`, with
+      `stats.displacedEntries` above zero.
+
+    Variants set aside:
+    - the place matched on the state the walk finds (no first reading): the result changes with the order of the
+      props in the type and of the elements in the entry, one order leaves a required field empty, and the node
+      takes two contents (two `hydrate` of a `custom`, nodes created for the first content and dropped, their ranks
+      used);
+    - the first walk kept, with a repair when a node already matched by place is named ("stolen"): the node has
+      taken the content of its old place by then, and what that content created under it has used ranks, so the
+      minted ids and the calls of `hydrate` would still tell the order; an exact repair is a rollback of part of
+      the assignment;
+    - such an entry refused (`INVALID_VALUE`): nothing in it is ambiguous, and it is the plain way to say "this node
+      goes there, and here comes new content" (a snapshot of the wanted tree where only the moved nodes carry their
+      id);
+    - by position, the place of a named occupant kept as a hole (element `i` against the position `i` of before,
+      new when that occupant is named): the entry that lists the remaining elements, the moved one taken out, would
+      rewrite every element after the hole and drop the last one;
+    - the names collected without the types (every `$id` key found in the entry): a `frozen` or an `opaque` value
+      may hold such a key, and the cells of a `$list` of primitives carry one;
+    - one set of names per item of a `push` or a `splice`: the result would depend on whether the core matches all
+      the items before it fills them;
+    - the first reading skipped when the entry "has no `$id`": knowing it is that reading. It is not the validation
+      set aside above either: it reads `$id` and the node props only, and no leaf.
 
 ### Added with decision D8 of Daniel, 2026-12-19: refused values, dates, number keys (tests: `test/named/refused-values.test.ts`, `test/named/dates.test.ts`, `test/named/map-number-keys.test.ts`, `test/types/dates.ts`, `test/types/map-number-keys.ts`)
 
