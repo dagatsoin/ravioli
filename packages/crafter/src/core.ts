@@ -562,6 +562,12 @@ export class Core {
   seal(batch: Batch | null): void {
     const pending = this.pending
     const changed = this.changed
+    // computed values with readers that were recomputed inside the step: their sources may be those of an
+    // intermediate state, so their readers are woken as candidates and the values are revalidated on the net state
+    let comps: Computed[] | null = null
+    if (this.compLog.length > 0) {
+      for (const e of this.compLog) if (e.comp.dependents.size > 0) (comps ||= []).push(e.comp)
+    }
     this.clearTouched()
     if (changed.size > 0) this.changed = new Set()
     this.depth = 0
@@ -571,12 +577,12 @@ export class Core {
       this.net = false
       this.batchId++
     }
-    this.wake(batch, pending, changed)
+    this.wake(batch, pending, changed, comps)
   }
 
-  wake(batch: Batch | null, pending: Autorun[], changed: Set<Chan>): void {
+  wake(batch: Batch | null, pending: Autorun[], changed: Set<Chan>, comps: Computed[] | null = null): void {
     const outer = this.waking
-    if (batch === null && pending.length === 0 && changed.size === 0) {
+    if (batch === null && pending.length === 0 && changed.size === 0 && comps === null) {
       // nothing to tell and nobody to wake
       if (!outer) {
         if (this.queue.length > 0) this.drain()
@@ -600,6 +606,18 @@ export class Core {
         }
       }
       for (const ch of changed) if (ch.observers) for (const o of Array.from(ch.observers)) mark(o)
+      if (comps !== null) {
+        for (const cp of comps) {
+          // revalidate on the net state (it takes the sources of a calculation on the final state back at its
+          // sources); a failing value is left to its readers, which see it as dirty
+          try {
+            cp.peek()
+          } catch {
+            /* the readers decide */
+          }
+          mark(cp)
+        }
+      }
       for (const a of Array.from(candidates).sort((x, y) => x.seq - y.seq)) {
         if (a.disposed || pending.includes(a)) continue
         this.guard(() => {
