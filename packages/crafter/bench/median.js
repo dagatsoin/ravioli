@@ -22,7 +22,8 @@ const verdict = (name, crafter, mobx) => {
 };
 
 const first = runs[0];
-const libs = ["mobx", "crafter", "crafterSub"];
+const libs = ["mobx", "crafter", "crafterSub", "crafterInv"];
+const hasInv = runs.some((r) => (r.variants || []).includes("crafterInv"));
 const cases = {};
 for (const r of runs) for (const k of Object.keys(r.cases)) cases[k] = true;
 const medians = {};
@@ -44,12 +45,15 @@ if (stopped.length) lines.push(`\nSTOPPED in ${stopped.length} pass(es): ${stopp
 lines.push("");
 // Wake counts (autorun re-runs over the timed steps) come from the first pass; they are deterministic.
 const wk = (k, lib) => { const w = first.wakes && first.wakes[k] ? first.wakes[k][lib] : undefined; return w === undefined ? "-" : String(w); };
-lines.push("| case | MobX | Crafter | Crafter / MobX | target | Crafter + batch subscriber | Sub / MobX | wakes MobX / Crafter / Sub |");
-lines.push("|---|---|---|---|---|---|---|---|");
-lines.push(`| creation | ${fmt(creation.mobx)} | ${fmt(creation.crafter)} | ${ratio(creation.crafter, creation.mobx)} | - | ${fmt(creation.crafterSub)} | ${ratio(creation.crafterSub, creation.mobx)} | - |`);
+const invH = hasInv ? " Crafter + subscriber + inverse | Inv / Sub |" : "";
+const invS = hasInv ? "---|---|" : "";
+lines.push(`| case | MobX | Crafter | Crafter / MobX | target | Crafter + batch subscriber | Sub / MobX | wakes MobX / Crafter / Sub |${invH}`);
+lines.push(`|---|---|---|---|---|---|---|---|${invS}`);
+const invC = (m) => (hasInv ? ` ${fmt(m.crafterInv)} | ${ratio(m.crafterInv, m.crafterSub)} |` : "");
+lines.push(`| creation | ${fmt(creation.mobx)} | ${fmt(creation.crafter)} | ${ratio(creation.crafter, creation.mobx)} | - | ${fmt(creation.crafterSub)} | ${ratio(creation.crafterSub, creation.mobx)} | - |${invC(creation)}`);
 for (const k of Object.keys(medians)) {
   const m = medians[k];
-  lines.push(`| ${k} | ${fmt(m.mobx)} | ${fmt(m.crafter)} | ${ratio(m.crafter, m.mobx)} | ${verdict(k, m.crafter, m.mobx)} | ${fmt(m.crafterSub)} | ${ratio(m.crafterSub, m.mobx)} | ${wk(k, "mobx")} / ${wk(k, "crafter")} / ${wk(k, "crafterSub")} |`);
+  lines.push(`| ${k} | ${fmt(m.mobx)} | ${fmt(m.crafter)} | ${ratio(m.crafter, m.mobx)} | ${verdict(k, m.crafter, m.mobx)} | ${fmt(m.crafterSub)} | ${ratio(m.crafterSub, m.mobx)} | ${wk(k, "mobx")} / ${wk(k, "crafter")} / ${wk(k, "crafterSub")} |${invC(m)}`);
 }
 fs.writeFileSync(`${prefix}.md`, lines.join("\n") + "\n");
 fs.writeFileSync(`${prefix}.json`, JSON.stringify({ nodes: first.nodes, steps: first.steps, passes: runs.length, creation, cases: medians, stopped }, null, 2));

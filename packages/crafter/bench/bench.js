@@ -31,6 +31,35 @@
 //
 // Exit code 3 = stopped because Crafter was more than --stop-ratio times slower than MobX on a case
 // (the partial JSON is still written).
+//
+// Fourth variant, opt-in (never in the default set, so the historical tables keep their three columns):
+//   crafterInv  same as crafterSub, with the container option `inverse: true` (the batch carries the inverse
+//               patches): the time of a step with an inverse batch, for the subscriber column.
+//
+// Extended cases (completion of the bench, before the Crafter / Ravioli split). They never touch the cases above
+// (same names, same code, same order: the extended ones come last), and each one builds its own small world, so they
+// run with no reader, once, after the readers passes; their key is "<name> [0 readers]".
+//   types xK field write / read (100) / create   K = 1, 4, 8, 16 distinct model types written in turn in one process
+//                                                (the megamorphic case). x1 and x4 are the controls. A "read (100)"
+//                                                case does 100 reads per operation (figure = us per 100 reads).
+//   frozen write / frozen read (100)             MobX equivalent: an observable.ref field
+//   reference write                              a nullify reference goes null -> target -> null (MobX: observable.ref)
+//   reference retarget                           a plain reference changes target (MobX: observable.ref)
+//   reference read (100)
+//   reference nullify (add target / delete target)   push a target and point to it, then pop it (nullify) in turn
+//                                                (MobX: the same two steps by hand, no integrity check: a lower bound)
+//   person add / delete (no reference)           the control of the previous one
+//   custom signal / custom replace object / custom read (100)   MobX: a nested observable
+//   opaque write / opaque read (100)             MobX: an observable.ref field
+//   applyBatch <case>                            Crafter only (MobX has no batch to apply): for each case of the
+//                                                list above that writes, the batches of the source container are
+//                                                recorded (JSON round trip) and applied one per operation on a twin
+//                                                made from the source's hydration; figure = us per batch. The twin
+//                                                of crafterSub and crafterInv has a batch subscriber.
+// A case that has no MobX equivalent is n/a in the mobx column; the table says so.
+//
+// Group the extended cases by process (--only) when the megamorphic effect must be isolated: the kernel functions
+// see every model type of the process, so the "types x16" cases leave the process megamorphic for all that follows.
 const fs = require("fs");
 const path = require("path");
 
@@ -49,10 +78,11 @@ const LIBS = opt("--lib", "both");
 // what --lib allows). A variant left out has no key in cases / wakes / creation / windows of the JSON.
 const VARIANTS = opt("--variants", undefined) ? opt("--variants").split(",").map((s) => s.trim()).filter(Boolean) : undefined;
 if (VARIANTS) {
-  const bad = VARIANTS.filter((v) => !["mobx", "crafter", "crafterSub"].includes(v));
-  if (bad.length || !VARIANTS.length) { console.error(`--variants: unknown ${bad.join(", ") || "(empty)"}; use mobx, crafter, crafterSub`); process.exit(1); }
+  const bad = VARIANTS.filter((v) => !["mobx", "crafter", "crafterSub", "crafterInv"].includes(v));
+  if (bad.length || !VARIANTS.length) { console.error(`--variants: unknown ${bad.join(", ") || "(empty)"}; use mobx, crafter, crafterSub, crafterInv`); process.exit(1); }
 }
-const wants = (name) => !VARIANTS || VARIANTS.includes(name);
+// crafterInv is opt-in: the default set stays mobx, crafter, crafterSub.
+const wants = (name) => (name === "crafterInv" ? !!VARIANTS && VARIANTS.includes(name) : !VARIANTS || VARIANTS.includes(name));
 const READERS =opt("--readers", "0,1000").split(",").map(Number);
 const ONLY = opt("--only", undefined) ? opt("--only").split(",").map((s) => s.trim()) : undefined;
 const CRAFTER_PATH = path.resolve(opt("--crafter", path.join(__dirname, ".build", "index.js")));
@@ -62,6 +92,9 @@ const WARMUP = Number(opt("--warm", 6)); // even: the first measured step is a p
 const WINDOWS = Math.max(1, Number(opt("--windows", 1)));
 const ROTATE = has("--rotate");
 const GC = typeof global.gc === "function" ? () => global.gc() : () => {};
+const TYPE_COUNTS = [1, 4, 8, 16];
+const READS = 100; // reads per operation of the "read (100)" cases
+const typeInput = (i, s) => ({ v: s, name: `t${s}`, [`p${i}`]: s });
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const fmt = (ms) => (ms === undefined || ms === null ? "-" : ms < 1 ? `${(ms * 1000).toFixed(1)} us` : `${ms.toFixed(2)} ms`);
@@ -91,7 +124,7 @@ const rootInput = (nodes) => {
 // Adapters. Each returns a handle: the same operations, each one doing its whole step.
 
 function loadCrafter() {
-  if (LIBS === "mobx" || (!wants("crafter") && !wants("crafterSub"))) return undefined;
+  if (LIBS === "mobx" || (!wants("crafter") && !wants("crafterSub") && !wants("crafterInv"))) return undefined;
   try {
     return require(CRAFTER_PATH);
   } catch (e) {
@@ -100,24 +133,118 @@ function loadCrafter() {
   }
 }
 
-function crafterAdapter(C, withSubscriber) {
-  const { createContainer, model, list, map, set, num, str } = C;
+// `inverse`: crafterInv, the container option `inverse: true` (always with the batch subscriber).
+function crafterAdapter(C, withSubscriber, inverse = false) {
+  const { createContainer, model, list, map, set, num, str, frozen, reference, custom, opaque, idOf } = C;
   const Meta = model("Meta", { v: num });
   const Item = model("Item", { name: str, n: num, meta: Meta });
   const Root = model("Root", { counter: num, list: list(Item), byId: map(Item), party: set(num) });
-  return {
-    name: withSubscriber ? "crafterSub" : "crafter",
-    create(nodes) {
-      const c = createContainer(Root, { input: rootInput(nodes) });
+  const subscribed = withSubscriber || inverse;
+  const open = (Schema, input) => {
+    const c = createContainer(Schema, inverse ? { input, inverse: true } : { input });
+    const box = { sink: 0 };
+    if (subscribed) c.subscribe((b) => { box.sink += b.patches.length; });
+    return { c, box };
+  };
+  const world = crafterWorlds();
+  function crafterWorlds() {
+    // ---- types: K distinct model types (different prop names, so different classes) written in turn
+    const T = Array.from({ length: Math.max(...TYPE_COUNTS) }, (_, i) => model(`T${i}`, { v: num, name: str, [`p${i}`]: num }));
+    const typeRoots = new Map();
+    const typeRoot = (K) => {
+      if (!typeRoots.has(K)) typeRoots.set(K, model(`TypesRoot${K}`, Object.fromEntries(T.slice(0, K).map((t, i) => [`m${i}`, t]))));
+      return typeRoots.get(K);
+    };
+    // ---- frozen
+    const Fz = model("Fz", { n: num, blob: frozen({ a: 0, b: "x" }) });
+    // ---- references
+    const Person = model("RPerson", { name: str });
+    const Pointer = model("RPointer", { who: reference(Person), soft: reference(Person, { onDelete: "nullify" }) });
+    const RefRoot = model("RefRoot", { people: list(Person), pointers: list(Pointer) });
+    // ---- custom and opaque
+    class Gauge {
+      constructor() { this.n = 0; this.ls = null; }
+      hydrate(st) { this.n = st.n; }
+      subscribe(l) { this.ls = l; return () => { if (this.ls === l) this.ls = null; }; }
+      set(n) { this.n = n; if (this.ls) this.ls({ n }); }
+    }
+    const Co = model("Co", { gauge: custom("Gauge", Gauge), sock: opaque("Socket", () => ({ id: 0 })) });
+    return {
+      types(K) {
+        const keys = Array.from({ length: K }, (_, i) => `m${i}`);
+        const { c, box } = open(typeRoot(K), Object.fromEntries(keys.map((k, i) => [k, typeInput(i, 0)])));
+        const nodes = keys.map((k) => c.root[k]);
+        return {
+          write: (s) => c.step(() => { nodes[s % K].v = s; }),
+          read: (s) => { let a = 0, i = s % K; for (let j = 0; j < READS; j++) { a += nodes[i].v; if (++i === K) i = 0; } box.sink += a; },
+          create: (s) => c.step((r) => { const i = s % K; r[keys[i]] = c.create(T[i], typeInput(i, s)); }),
+        };
+      },
+      frozen() {
+        const { c, box } = open(Fz, { n: 0 });
+        const r = c.root;
+        return {
+          write: (s) => c.step(() => { r.blob = { a: s, b: "x" }; }),
+          read: () => { let a = 0; for (let j = 0; j < READS; j++) a += r.blob.a; box.sink += a; },
+        };
+      },
+      refs() {
+        const P = 1000;
+        const { c, box } = open(RefRoot, { people: Array.from({ length: P }, (_, i) => ({ name: `p${i}` })) });
+        const people = c.root.people.toArray();
+        c.step((r) => { for (let i = 0; i < P; i++) r.pointers.push(c.create(Pointer, { who: { $ref: idOf(people[i]) }, soft: null })); });
+        const holders = c.root.pointers.toArray();
+        return {
+          write: (s) => c.step(() => { holders[s % 100].soft = ((s / 100) | 0) % 2 === 0 ? people[(s * 13 + 5) % P] : null; }),
+          retarget: (s) => c.step(() => { holders[s % 100].who = people[(s * 13 + 5) % P]; }),
+          read: (s) => { let a = 0, i = s % 100; for (let j = 0; j < READS; j++) { if (holders[i].who) a++; if (++i === 100) i = 0; } box.sink += a; },
+          nullify: (s) => c.step((r) => {
+            if (s % 2 === 0) { const p = c.create(Person, { name: `d${s}` }); r.people.push(p); holders[0].soft = p; } else r.people.pop();
+          }),
+          plain: (s) => c.step((r) => {
+            if (s % 2 === 0) r.people.push(c.create(Person, { name: `d${s}` })); else r.people.pop();
+          }),
+        };
+      },
+      co() {
+        const { c, box } = open(Co, { gauge: { $custom: "Gauge", state: { n: 0 } } });
+        const r = c.root;
+        const pool = [{ id: 1 }, { id: 2 }];
+        return {
+          signal: (s) => c.step(() => { r.gauge.set(s); }),
+          replace: (s) => c.step(() => { const g = new Gauge(); r.gauge = g; g.set(s + 1); }),
+          readCustom: () => { let a = 0; for (let j = 0; j < READS; j++) a += r.gauge.n; box.sink += a; },
+          opaqueWrite: (s) => c.step(() => { r.sock = pool[s & 1]; }),
+          readOpaque: () => { let a = 0; for (let j = 0; j < READS; j++) a += r.sock.id; box.sink += a; },
+        };
+      },
+      // The batches of `baseOp` on a source container, recorded as JSON, applied one per call on a twin.
+      apply(baseOp, total) {
+        const src = create(NODES);
+        const hydration = JSON.parse(JSON.stringify(src.container.getHydration()));
+        const batches = [];
+        src.container.subscribe((b) => { batches.push(JSON.parse(JSON.stringify(b))); });
+        // a step that changes nothing (the first ones of some cases) builds no batch: go on until there are enough
+        for (let s = 0; batches.length < total && s < total + 100; s++) baseOp(src, s);
+        if (batches.length < total) throw new Error(`${batches.length} batches for ${total} wanted`);
+        const twin = createContainer(Root, inverse ? { hydration, inverse: true } : { hydration });
+        const box = { sink: 0 };
+        if (subscribed) twin.subscribe((b) => { box.sink += b.patches.length; });
+        return { apply: (s) => twin.applyBatch(batches[s]) };
+      },
+    };
+  }
+  function create(nodes) {
+      const c = createContainer(Root, inverse ? { input: rootInput(nodes), inverse: true } : { input: rootInput(nodes) });
       let sink = 0;
-      if (withSubscriber) c.subscribe((batch) => { sink += batch.patches.length; });
+      if (subscribed) c.subscribe((batch) => { sink += batch.patches.length; });
       let fresh = 1e9;
       const root = c.root;
       const nativeReverse = typeof root.list.reverse === "function";
       const nativeSort = typeof root.list.sort === "function";
       const byN = (a, b) => a.n - b.n;
       return {
-        can: { sort: nativeSort },
+        can: { sort: nativeSort, applyBatch: true },
         reverseKind: nativeReverse ? "native reverse()" : "n/2 swap",
         sortKind: nativeSort ? "native sort(cmp)" : "n/a",
         autorun: (fn) => c.autorun(fn),
@@ -152,9 +279,10 @@ function crafterAdapter(C, withSubscriber) {
         }),
         moveItem: (s) => c.step((r) => { if (s % 2 === 0) r.list.move(0, 10); else r.list.move(10, 0); }),
         sink: () => sink,
+        container: c,
       };
-    },
-  };
+  }
+  return { name: inverse ? "crafterInv" : withSubscriber ? "crafterSub" : "crafter", create, world };
 }
 
 function mobxAdapter() {
@@ -208,6 +336,60 @@ function mobxAdapter() {
         sink: () => 0,
       };
     },
+    world: {
+      types(K) {
+        const keys = Array.from({ length: K }, (_, i) => `m${i}`);
+        const state = observable(Object.fromEntries(keys.map((k, i) => [k, typeInput(i, 0)])));
+        const nodes = keys.map((k) => state[k]);
+        let sink = 0;
+        return {
+          write: (s) => runInAction(() => { nodes[s % K].v = s; }),
+          read: (s) => { let a = 0, i = s % K; for (let j = 0; j < READS; j++) { a += nodes[i].v; if (++i === K) i = 0; } sink += a; },
+          create: (s) => runInAction(() => { const i = s % K; state[keys[i]] = typeInput(i, s); }),
+        };
+      },
+      frozen() {
+        const state = observable({ n: 0, blob: { a: 0, b: "x" } }, { blob: observable.ref });
+        let sink = 0;
+        return {
+          write: (s) => runInAction(() => { state.blob = { a: s, b: "x" }; }),
+          read: () => { let a = 0; for (let j = 0; j < READS; j++) a += state.blob.a; sink += a; },
+        };
+      },
+      // No reference type in MobX: a field that holds the object (observable.ref), no id, no integrity check.
+      refs() {
+        const P = 1000;
+        const people = Array.from({ length: P }, (_, i) => observable({ name: `p${i}` }));
+        const peopleArr = observable.array(people, { deep: false });
+        const holders = people.map((p) => observable({ who: p, soft: null }, { who: observable.ref, soft: observable.ref }));
+        let sink = 0;
+        return {
+          write: (s) => runInAction(() => { holders[s % 100].soft = ((s / 100) | 0) % 2 === 0 ? people[(s * 13 + 5) % P] : null; }),
+          retarget: (s) => runInAction(() => { holders[s % 100].who = people[(s * 13 + 5) % P]; }),
+          read: (s) => { let a = 0, i = s % 100; for (let j = 0; j < READS; j++) { if (holders[i].who) a++; if (++i === 100) i = 0; } sink += a; },
+          // by hand: the referrer is known and cleared before the target leaves
+          nullify: (s) => runInAction(() => {
+            if (s % 2 === 0) { const p = observable({ name: `d${s}` }); peopleArr.push(p); holders[0].soft = p; } else { holders[0].soft = null; peopleArr.pop(); }
+          }),
+          plain: (s) => runInAction(() => {
+            if (s % 2 === 0) peopleArr.push(observable({ name: `d${s}` })); else peopleArr.pop();
+          }),
+        };
+      },
+      co() {
+        const state = observable({ gauge: { n: 0 }, sock: { id: 0 } }, { sock: observable.ref });
+        const pool = [{ id: 1 }, { id: 2 }];
+        let sink = 0;
+        return {
+          signal: (s) => runInAction(() => { state.gauge.n = s; }),
+          replace: (s) => runInAction(() => { state.gauge = { n: s + 1 }; }),
+          readCustom: () => { let a = 0; for (let j = 0; j < READS; j++) a += state.gauge.n; sink += a; },
+          opaqueWrite: (s) => runInAction(() => { state.sock = pool[s & 1]; }),
+          readOpaque: () => { let a = 0; for (let j = 0; j < READS; j++) a += state.sock.id; sink += a; },
+        };
+      },
+      apply: undefined, // no batch to apply in MobX
+    },
   };
 }
 
@@ -215,7 +397,7 @@ function mobxAdapter() {
 // Cases: [name, steps, operation(handle, step, sizes)]
 
 const { listLen: L0, mapLen: M0 } = sizes(NODES);
-const CASES = [
+const BASE_CASES = [
   ["root field", STEPS, (h, s) => h.setCounter(s)],
   ["element field", STEPS, (h, s) => h.renameItem(s % Math.min(100, L0), `x${s}`)],
   ["push / pop", STEPS, (h, s) => h.pushOrPop(s)],
@@ -227,7 +409,40 @@ const CASES = [
   ["list sort", SORT_STEPS, (h, s) => h.sort(s), "sort"],
   ["insert at head", STEPS, (h, s) => h.unshiftOrShift(s)],
   ["move one element", STEPS, (h, s) => h.moveItem(s)],
-].filter(([name]) => !ONLY || ONLY.includes(name));
+];
+const CASES = BASE_CASES.filter(([name]) => !ONLY || ONLY.includes(name));
+
+// Extended cases: [name, steps, operation(handle, step), make(adapter) -> handle or undefined (n/a)].
+// One fresh world per case and per variant; no reader.
+const w = (name, steps, op, make) => [name, steps, op, make];
+const EXT_ALL = [];
+for (const K of TYPE_COUNTS) {
+  EXT_ALL.push(w(`types x${K} field write`, STEPS, (h, s) => h.write(s), (a) => a.world.types(K)));
+  EXT_ALL.push(w(`types x${K} field read (${READS})`, STEPS, (h, s) => h.read(s), (a) => a.world.types(K)));
+  EXT_ALL.push(w(`types x${K} create`, STEPS, (h, s) => h.create(s), (a) => a.world.types(K)));
+}
+EXT_ALL.push(
+  w("frozen write", STEPS, (h, s) => h.write(s), (a) => a.world.frozen()),
+  w(`frozen read (${READS})`, STEPS, (h, s) => h.read(s), (a) => a.world.frozen()),
+  w("reference write", STEPS, (h, s) => h.write(s), (a) => a.world.refs()),
+  w("reference retarget", STEPS, (h, s) => h.retarget(s), (a) => a.world.refs()),
+  w(`reference read (${READS})`, STEPS, (h, s) => h.read(s), (a) => a.world.refs()),
+  w("reference nullify (add target / delete target)", STEPS, (h, s) => h.nullify(s), (a) => a.world.refs()),
+  w("person add / delete (no reference)", STEPS, (h, s) => h.plain(s), (a) => a.world.refs()),
+  w("custom signal", STEPS, (h, s) => h.signal(s), (a) => a.world.co()),
+  w("custom replace object", STEPS, (h, s) => h.replace(s), (a) => a.world.co()),
+  w(`custom read (${READS})`, STEPS, (h, s) => h.readCustom(s), (a) => a.world.co()),
+  w("opaque write", STEPS, (h, s) => h.opaqueWrite(s), (a) => a.world.co()),
+  w(`opaque read (${READS})`, STEPS, (h, s) => h.readOpaque(s), (a) => a.world.co()),
+);
+// applyBatch: one case per case above that writes (reverse and sort keep their own step count).
+for (const [name, steps, op, needs] of BASE_CASES) {
+  if (name === "step without change") continue; // emits no batch
+  const total = WARMUP + WINDOWS * steps;
+  EXT_ALL.push(w(`applyBatch ${name}`, steps, (h, s) => h.apply(s),
+    (a) => (a.world.apply && (!needs || a.create(Math.min(NODES, 200)).can[needs]) ? a.world.apply(op, total) : undefined)));
+}
+const EXT = EXT_ALL.filter(([name]) => !ONLY || ONLY.includes(name));
 
 function setup(adapter, readers) {
   const h = adapter.create(NODES);
@@ -303,6 +518,7 @@ function main() {
   if (LIBS !== "crafter" && wants("mobx")) adapters.push(mobxAdapter());
   if (C && wants("crafter")) adapters.push(crafterAdapter(C, false));
   if (C && wants("crafterSub")) adapters.push(crafterAdapter(C, true));
+  if (C && wants("crafterInv")) adapters.push(crafterAdapter(C, true, true));
   const out = {
     node: process.version,
     nodes: NODES,
@@ -323,7 +539,7 @@ function main() {
     creation: {},
   };
   out.windows = {};
-  const crafterAd = adapters.find((a) => a.name === "crafter") || adapters.find((a) => a.name === "crafterSub");
+  const crafterAd = adapters.find((a) => a.name === "crafter") || adapters.find((a) => a.name === "crafterSub") || adapters.find((a) => a.name === "crafterInv");
   if (crafterAd) { const probe = crafterAd.create(Math.min(NODES, 200)); out.reverse = probe.reverseKind; out.sort = probe.sortKind; }
   console.log(`crafter bench: ${NODES} nodes, ${STEPS} steps per case, node ${process.version}, libs: ${adapters.map((a) => a.name).join(", ")}`);
   console.log(`  protocol: warm ${WARMUP}, ${WINDOWS} window(s), order ${ROTATE ? "rotated" : "fixed"}, gc ${out.gc ? "before each window" : "off (no --expose-gc)"}`);
@@ -341,7 +557,7 @@ function main() {
   }
   console.log(`  creation: ${adapters.map((a) => `${a.name} ${fmt(out.creation[a.name])}`).join("  |  ")}`);
 
-  for (const readers of READERS) {
+  for (const readers of CASES.length ? READERS : []) {
     const rigs = adapters.map((a) => ({ a, ...setup(a, readers) }));
     const label = rigs[0].readerCount ? `${rigs[0].readerCount} readers` : "0 readers";
     CASES.forEach(([name, steps, op, needs], caseIndex) => {
@@ -363,6 +579,28 @@ function main() {
     });
     save();
   }
+  // Extended cases: after every readers pass, so that their model types never touch the figures above.
+  EXT.forEach(([name, steps, op, make], i) => {
+    const key = `${name} [0 readers]`;
+    out.cases[key] = {};
+    out.wakes[key] = {};
+    const rigs = adapters.map((a) => {
+      const rig = { a, h: undefined, wakes: { n: 0 }, readerCount: 0 };
+      try { rig.h = make(a); } catch (e) { rig.error = String(e.message).split("\n")[0]; }
+      return rig;
+    });
+    const able = rigs.filter((r) => r.h);
+    for (const rig of rigs) if (!able.includes(rig)) { out.cases[key][rig.a.name] = null; out.wakes[key][rig.a.name] = rig.error ? `error: ${rig.error}` : "n/a"; }
+    if (able.length) runCase(able, op, steps, CASES.length + i, key, out);
+    const c = out.cases[key];
+    console.log(`  ${key}: ${adapters.map((a) => `${a.name} ${typeof out.wakes[key][a.name] === "string" ? out.wakes[key][a.name] : fmt(c[a.name])}`).join("  |  ")}`);
+    if (STOP && c.mobx && c.crafter && c.crafter > STOP_RATIO * c.mobx) {
+      stopped = `${key}: crafter ${fmt(c.crafter)} is more than ${STOP_RATIO}x mobx ${fmt(c.mobx)}`;
+      console.log(`STOP: ${stopped}`);
+      save();
+      process.exit(3);
+    }
+  });
   save();
 }
 

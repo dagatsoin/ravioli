@@ -24,6 +24,12 @@ root field, element field, push / pop, map value, set member (always key 7), set
 - `list reverse`: Crafter uses the native `list.reverse()` when it exists, else n/2 `swap`. The run prints which one. MobX: `replace(slice().reverse())`.
 - `list sort`: Crafter `list.sort(cmp)` when it exists, else the case is `n/a`. MobX: `replace(slice().sort(cmp))`.
 
+## Extended cases (before the Crafter / Ravioli split)
+
+They come after the cases above (same names, same figures for those), have no reader (key `<name> [0 readers]`), and each builds its own small world per variant. Names: `types xK field write`, `types xK field read (100)`, `types xK create` (K = 1, 4, 8, 16 distinct model types in one process; x1 and x4 are the controls), `frozen write`, `frozen read (100)`, `reference write`, `reference retarget`, `reference read (100)`, `reference nullify (add target / delete target)`, `person add / delete (no reference)`, `custom signal`, `custom replace object`, `custom read (100)`, `opaque write`, `opaque read (100)`, and `applyBatch <case>` for root field, element field, push / pop, map value, set member, set member (rotating), list reverse, list sort, insert at head, move one element (Crafter only; MobX is n/a; figure = us per batch). A "read (100)" figure is us per 100 reads. All are selectable by `--only`. MobX equivalents: `observable.ref` for frozen, reference (no integrity: lower bound) and opaque; a nested observable for custom.
+
+The fourth variant `crafterInv` (opt-in through `--variants mobx,crafter,crafterSub,crafterInv`) is `crafterSub` with the container option `inverse: true`. Run the `types xK` cases one K per process when the megamorphic effect must be isolated.
+
 ## Two protocols
 
 Cold (historical, kept for continuity with the earlier results; this is the default):
