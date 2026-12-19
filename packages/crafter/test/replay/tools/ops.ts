@@ -15,11 +15,16 @@ export type OpKind =
   | 'nested' | 'autorunCreate' | 'autorunDispose' | 'readDead' | 'readComputed'
   // only drawn when the generator option `reorder` is on (off by default)
   | 'listReverse' | 'listSort'
+  // only drawn when the generator option `reconcile` is on (off by default)
+  | 'assignEntry'
 
 /** Generator options. Everything is off by default: the default stream of a seed never changes. */
 export interface GenOptions {
   /** also draw `reverse()` and `sort(compare)` on lists */
   reorder?: boolean
+  /** also draw "assign an entry" on a node place (choice 55, spec/API.md section 5): `a` picks the place, `b` the share of
+   * edits, `c` the form (user snapshot or wire form), `d` the seed of the entry */
+  reconcile?: boolean
 }
 
 export interface Op {
@@ -59,11 +64,17 @@ const WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [
 ]
 
 const REORDER_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [...WEIGHTS, ['listReverse', 5], ['listSort', 7]]
+const RECONCILE_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [...WEIGHTS, ['assignEntry', 14]]
+const BOTH_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [...REORDER_WEIGHTS, ['assignEntry', 14]]
 
 const BIG = 1000000
 
+/** The table of weights: the options only add entries at the end, so the stream of a case without options is untouched. */
+const weightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
+  options.reorder === true ? (options.reconcile === true ? BOTH_WEIGHTS : REORDER_WEIGHTS) : options.reconcile === true ? RECONCILE_WEIGHTS : WEIGHTS
+
 export function genOp(rng: Rng, allowNested = true, options: GenOptions = {}): Op {
-  let k = rng.weighted(options.reorder === true ? REORDER_WEIGHTS : WEIGHTS)
+  let k = rng.weighted(weightsFor(options))
   if (k === 'nested' && !allowNested) k = 'setPrim'
   const op: Op = { k, a: rng.int(BIG), b: rng.int(BIG), c: rng.int(BIG), d: rng.int(BIG) }
   if (k === 'nested') {

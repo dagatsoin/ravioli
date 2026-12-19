@@ -157,6 +157,19 @@ describe('shape() against the typed constructors: a node moved to another list',
 })
 
 describe('shape() against the typed constructors: errors', () => {
+  // choice 55: `todos = []` is no longer a mistake, it is an ordinary write compared on both sides. It is a test of its
+  // own (not a step of `boardScript`) so that the scripted tests above stay green on a core that still refuses it.
+  it('todos = [] is an ordinary write: it empties the list on both sides, with the same batches', () => {
+    const typed = boardSide('typed', { inverse: true })
+    const shaped = boardSide('shape', { inverse: true })
+    for (const s of [typed, shaped]) s.c.step(() => { s.c.root.todos = [] })
+    expect(typed.c.root.todos.length).toBe(0)
+    expect(shaped.c.root.todos.length).toBe(0)
+    expect(copy(shaped.c.getSnapshot())).toEqual(copy(typed.c.getSnapshot()))
+    expect(typed.batches).toHaveLength(1)
+    expect(copy(shaped.batches)).toEqual(copy(typed.batches))
+  })
+
   it('a refused step leaves both sides identical to what they were', () => {
     const typed = boardSide('typed', {})
     const shaped = boardSide('shape', {})
@@ -188,7 +201,7 @@ describe('shape() against the typed constructors: errors', () => {
       s => () => { s.c.root.todos.push(s.c.root.todos.at(0)) }, // ALREADY_IN_LIST
       s => () => { s.c.root.todos.push(s.c.root.tags) }, // a list is not a Todo
       s => () => { s.c.root.todos.at(99) ; s.c.root.todos.move(0, 99) },
-      s => () => { s.c.root.todos = [] },
+      s => () => { s.c.root.todos = 5 }, // INVALID_VALUE (an array is an entry since choice 55)
     ]
     for (const m of mistakes) expect(codeOf(shaped, m(shaped))).toBe(codeOf(typed, m(typed)))
     expect(codeOf(typed, mistakes[0](typed))).not.toBe('none')

@@ -34,7 +34,7 @@ describe('death at commit', () => {
     expectCode(() => a1.kids.length, 'DEAD_INSTANCE')
   })
 
-  it('an element replaced by an equal copy: the old one dies, the copy has a new id, patches are remove then add', () => {
+  it('an element replaced by a created instance of equal content: the old one dies, the instance has a new id, patches are remove then add', () => {
     const { c, root, batches } = boardRig()
     const old = root.todos.at(0)
     const oldId = idOf(old)

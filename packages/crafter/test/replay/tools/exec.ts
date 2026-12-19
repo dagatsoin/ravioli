@@ -25,6 +25,7 @@
  *    resolve; dead instances throw.
  */
 import { applyPatches, fingerprint, fullPrint, toUserSnapshot } from './applier'
+import { EntryEnv, normModelLive, placesOf, planEntry } from './entries'
 import { Case, Op } from './ops'
 import { Rng } from './rng'
 import {
@@ -35,19 +36,19 @@ import {
 // ---------------------------------------------------------------------------------------------------
 // live state walk
 
-interface Slot {
+export interface Slot {
   kind: 'list' | 'map' | 'null' | 'req'
   owner: any
   field: string
   coll?: any
   target: string
 }
-interface ModelNode {
+export interface ModelNode {
   inst: any
   spec: ModelSpec
   via: Slot | null
 }
-interface Collected {
+export interface Collected {
   models: ModelNode[]
   slots: Slot[]
   lists: Array<{ coll: any; item: ItemSpec; owner: any; field: string }>
@@ -98,13 +99,13 @@ function walk(schema: SchemaSpec, inst: any, spec: ModelSpec, via: Slot | null, 
   }
 }
 
-function collect(schema: SchemaSpec, root: any): Collected {
+export function collect(schema: SchemaSpec, root: any): Collected {
   const out: Collected = { models: [], slots: [], lists: [], maps: [], sets: [], vacated: [] }
   walk(schema, root, schema.models[0], null, out)
   return out
 }
 
-function subtreeOf(schema: SchemaSpec, node: ModelNode): Set<any> {
+export function subtreeOf(schema: SchemaSpec, node: ModelNode): Set<any> {
   const out: Collected = { models: [], slots: [], lists: [], maps: [], sets: [], vacated: [] }
   walk(schema, node.inst, node.spec, null, out)
   return new Set(out.models.map(m => m.inst))
@@ -276,9 +277,12 @@ export interface ReplayStats {
   refused: Record<string, number>
   /** `reorder` patches seen in the delivered batches (spec/API.md section 6, choice 52) */
   reorders: number
+  /** entries assigned by the operation `assignEntry` (choice 55), and the ones that were exactly the content of their place */
+  entries: number
+  uneditedEntries: number
 }
 
-export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {}, reorders: 0 })
+export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {}, reorders: 0, entries: 0, uneditedEntries: 0 })
 
 export function runCase(c: Case, api: any, stats?: ReplayStats): string | null {
   try {
@@ -671,6 +675,36 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
         } else {
           v.owner[v.field] = copy
           check(v.owner[v.field] === copy, 'replaceByCopy: the copy is not in the slot of the original')
+        }
+        break
+      }
+      case 'assignEntry': {
+        // choice 55 (spec/API.md section 5, "Assigning an entry"): plain data given at a node place is reconciled with
+        // the node in place. `entries.ts` draws the entry and says what must come out; the checks run inside the step.
+        const place = pickBy(placesOf(col), op.a)
+        if (!place) break
+        const entryRng = new Rng((op.d * 31 + op.b * 17 + 5) >>> 0)
+        const env: EntryEnv = {
+          schema, api,
+          models: col.models.map(m => ({ inst: m.inst, spec: m.spec })),
+          subtreeOf: (inst, spec) => subtreeOf(schema, { inst, spec, via: null }),
+          refIdFor: target => refIdFor(col, entryRng.int(1000))(target),
+        }
+        const plan = planEntry(env, place, entryRng, op.c)
+        const rootName = schema.models[0].name
+        const printBefore = plan.edited ? '' : JSON.stringify(normModelLive(env, rootName, primary.root))
+        const modelsBefore = col.models.map(m => m.inst)
+        place.owner[place.field] = plan.entry
+        for (const problem of plan.check(place.owner[place.field])) failures.push(`assignEntry: ${problem}`)
+        if (!plan.edited) {
+          // an entry that is exactly the content of its place changes nothing and creates nothing
+          check(JSON.stringify(normModelLive(env, rootName, primary.root)) === printBefore, 'assignEntry: an entry that is the content of its place changed the state')
+          const modelsAfter = collect(schema, primary.root).models.map(m => m.inst)
+          check(modelsAfter.length === modelsBefore.length && modelsAfter.every((x, i) => x === modelsBefore[i]), 'assignEntry: an entry that is the content of its place changed the instances')
+        }
+        if (stats) {
+          stats.entries++
+          if (!plan.edited) stats.uneditedEntries++
         }
         break
       }

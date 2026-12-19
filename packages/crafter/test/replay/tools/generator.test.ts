@@ -71,6 +71,24 @@ describe('case generator', () => {
     ]) expect(kinds.has(k)).toBe(true)
   })
 
+  it('the option reconcile draws assignEntry, never without it, and leaves the streams of the other options alone', () => {
+    const kinds = (options: { reorder?: boolean; reconcile?: boolean }): Set<string> => {
+      const found = new Set<string>()
+      const visit = (ops: Op[]): void => ops.forEach(o => { found.add(o.k); if (o.ops) visit(o.ops) })
+      for (let seed = 1; seed <= 30; seed++) genCase(seed, 50, options).steps.forEach(s => visit(s.ops))
+      return found
+    }
+    expect(kinds({ reconcile: true }).has('assignEntry')).toBe(true)
+    expect(kinds({ reconcile: true, reorder: true }).has('assignEntry')).toBe(true)
+    expect(kinds({ reconcile: true, reorder: true }).has('listSort')).toBe(true)
+    for (const off of [{}, { reconcile: false }, { reorder: true }]) expect(kinds(off).has('assignEntry')).toBe(false)
+    // off by default: the case of a seed is the same with the option false or absent
+    for (let seed = 1; seed <= 10; seed++) {
+      expect(genCase(seed, 40, { reconcile: false })).toEqual(genCase(seed, 40))
+      expect(genCase(seed, 40, { reorder: true, reconcile: false })).toEqual(genCase(seed, 40, { reorder: true }))
+    }
+  })
+
   it('draws throwing steps, nested steps that throw, and outside autoruns', () => {
     const steps = Array.from({ length: 300 }, (_, i) => genStep(new Rng(i)))
     expect(steps.some(s => s.throwAfter !== null)).toBe(true)
