@@ -140,7 +140,8 @@ console.log(slows.length ? slows.map((s) => "- " + s).join("\n") : "none");
 
 // ---- witnesses: the figures of SPLIT-LOTS.md section 3 (us per step), 10 % rule on `before` -----------------
 const WITNESS = [
-  ["main", "root field", { 2000: 1.1, 50000: 1.3 }],
+  // n = 2 000: the plan says 1.1 (BENCH-COMPLETION, a loaded machine); the A/A pass of L0 measures 0.91 (12 passes), so 0.9
+  ["main", "root field", { 2000: 0.9, 50000: 1.3 }],
   ["types8", "types x8 field write", { 2000: 1.4, 50000: 1.4 }],
 ];
 console.log("\n## Witnesses (before of this session against the reference figures; more than 10 % away voids the session)\n");
@@ -186,7 +187,7 @@ if (AA) {
         pdevs.push(Math.abs(pr - 1));
       }
       if (!per.has(id)) per.set(id, {});
-      per.get(id)[k] = { trials: tr, exceed: ex, loss: ls, maxDev: mx };
+      per.get(id)[k] = { trials: tr, exceed: ex, loss: ls, lossOnly: lo, maxDev: mx };
       trials += tr; exceedTotal += ex; lossTotal += ls; lossOnly += lo; pexTotal += pex; if (ls) lossCases++; if (lo) lossOnlyCases++; if (ex) exceedCases++;
     }
     devs.sort((x, y) => x - y);
@@ -215,6 +216,12 @@ if (AA) {
     const { b } = paired(x.c);
     console.log(`| ${x.c.name} | ${x.c.n} | ${x.c.set} (${x.c.variant}) | ${x.kk === null ? "never (noise above threshold at k = " + P + ")" : x.kk} | ${(x.worst * 100).toFixed(1)} % | ${fmt(med(b), x.c.unit)} | ${(Math.max(...b) / Math.min(...b)).toFixed(3)} |`);
   }
+  // false LOSS verdicts per case: the cases that raise one at k >= 5 (a LOSS-only count of trials, of the trials of that k)
+  const fl = idList.filter((id) => { for (let k = 5; k <= P; k++) if (per.get(id)[k].lossOnly) return true; return false; });
+  console.log(`\nCases with a false LOSS at k >= 5 (trials with a false LOSS at k = 5, 6, ... ${P}, each out of the trials of that k):\n`);
+  console.log("| case | n | set (variant) | " + Array.from({ length: P - 4 }, (_, i) => "k=" + (i + 5)).join(" | ") + " |");
+  console.log("|---|---|---|" + Array.from({ length: P - 4 }, () => "---").join("|") + "|");
+  for (const id of fl) { const c = cases.get(id); const row = []; for (let k = 5; k <= P; k++) row.push(`${per.get(id)[k].lossOnly}/${per.get(id)[k].trials}`); console.log(`| ${c.name} | ${c.n} | ${c.set} (${c.variant}) | ${row.join(" | ")} |`); }
   const worstK = need.some((x) => x.kk === null) ? null : Math.max(...need.map((x) => x.kk));
   console.log(`\nNumber of passes that makes every case quiet: ${worstK === null ? "none up to " + P + " passes (see the cases marked never)" : worstK}.`);
   const q = rows.find((r) => r.exceedCases === 0 && r.lossCases === 0);
