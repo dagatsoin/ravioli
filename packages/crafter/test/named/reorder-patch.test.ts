@@ -4,7 +4,7 @@
  *
  * What is under test:
  *  - the form of a change of order is chosen from the tree before and the tree after (residents `r`, residents to move
- *    `m`; `reorder` when `m >= 3` and `8 * m > r`, else the `move` round trips), never from the methods called;
+ *    `m`; `reorder` when `m >= 3` and `16 * m > r`, else the `move` round trips), never from the methods called;
  *  - lists of models, lists of primitives (the key is the id of the cell), maps, sets;
  *  - the place of the Order phase (after the attach, before the values), the `after` of the arrivals, the path of a
  *    collection whose owner moved or sits under a newborn node;
@@ -157,12 +157,12 @@ function expectMovesForm(ps: any[], r: number, m: number, exact: boolean): void 
   const n = limboOut(ps).length
   expect(ps).toHaveLength(2 * n)
   expect(n).toBeGreaterThanOrEqual(m)
-  expect(n <= 2 || 8 * n <= r).toBe(true)
+  expect(n <= 2 || 16 * n <= r).toBe(true)
   if (exact) expect(n).toBe(m)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-describe('the threshold: m >= 3 and 8 * m > r (the table of the specification)', () => {
+describe('the threshold: m >= 3 and 16 * m > r (the table of the specification)', () => {
   type Row = { name: string; r: number; perm: number[]; m: number; form: 'moves' | 'reorder'; how?: 'reverse' }
   const rows: Row[] = [
     { name: 'r = 2, reversed: one move', r: 2, perm: reversedPerm(2), m: 1, form: 'moves' },
@@ -172,15 +172,29 @@ describe('the threshold: m >= 3 and 8 * m > r (the table of the specification)',
     { name: 'r = 4, reverse(): reorder', r: 4, perm: reversedPerm(4), m: 3, form: 'reorder', how: 'reverse' },
     { name: 'r = 5, a b c d e becomes d e b c a (m = 3): reorder', r: 5, perm: [3, 4, 1, 2, 0], m: 3, form: 'reorder' },
     { name: 'r = 16, the two halves exchanged (k = 8, m = 8): reorder', r: 16, perm: halvesPerm(16), m: 8, form: 'reorder' },
-    { name: 'r = 23, the last three at the head in reverse order (24 > 23): reorder', r: 23, perm: lastToHead(23, 3), m: 3, form: 'reorder' },
-    { name: 'r = 24, the last three at the head in reverse order (24 > 24 is false): moves', r: 24, perm: lastToHead(24, 3), m: 3, form: 'moves' },
-    { name: 'r = 24, the last four at the head in reverse order (32 > 24): reorder', r: 24, perm: lastToHead(24, 4), m: 4, form: 'reorder' },
-    { name: 'r = 100, 12 residents moved (96 > 100 is false): moves', r: 100, perm: lastToHead(100, 12), m: 12, form: 'moves' },
-    { name: 'r = 100, 13 residents moved (104 > 100): reorder', r: 100, perm: lastToHead(100, 13), m: 13, form: 'reorder' },
+    // (these two were the old boundary of ratio 8: with ratio 16 the last three at the head are a reorder up to r = 47)
+    { name: 'r = 23, the last three at the head in reverse order (48 > 23): reorder', r: 23, perm: lastToHead(23, 3), m: 3, form: 'reorder' },
+    { name: 'r = 24, the last three at the head in reverse order (48 > 24): reorder', r: 24, perm: lastToHead(24, 3), m: 3, form: 'reorder' },
+    { name: 'r = 24, the last four at the head in reverse order (64 > 24): reorder', r: 24, perm: lastToHead(24, 4), m: 4, form: 'reorder' },
+    { name: 'r = 47, the last three at the head in reverse order (48 > 47): reorder', r: 47, perm: lastToHead(47, 3), m: 3, form: 'reorder' },
+    { name: 'r = 48, the last three at the head in reverse order (48 > 48 is false): moves', r: 48, perm: lastToHead(48, 3), m: 3, form: 'moves' },
+    { name: 'r = 48, the last four at the head in reverse order (64 > 48): reorder', r: 48, perm: lastToHead(48, 4), m: 4, form: 'reorder' },
+    { name: 'r = 49, the last three at the head in reverse order (48 > 49 is false): moves', r: 49, perm: lastToHead(49, 3), m: 3, form: 'moves' },
+    { name: 'r = 49, the last four at the head in reverse order (64 > 49): reorder', r: 49, perm: lastToHead(49, 4), m: 4, form: 'reorder' },
+    { name: 'r = 64, three residents moved (48 > 64 is false): moves', r: 64, perm: lastToHead(64, 3), m: 3, form: 'moves' },
+    { name: 'r = 64, four residents moved (64 > 64 is false): moves', r: 64, perm: lastToHead(64, 4), m: 4, form: 'moves' },
+    { name: 'r = 64, five residents moved (80 > 64): reorder', r: 64, perm: lastToHead(64, 5), m: 5, form: 'reorder' },
+    { name: 'r = 100, 6 residents moved (96 > 100 is false): moves', r: 100, perm: lastToHead(100, 6), m: 6, form: 'moves' },
+    { name: 'r = 100, 7 residents moved (112 > 100): reorder', r: 100, perm: lastToHead(100, 7), m: 7, form: 'reorder' },
+    { name: 'r = 100, 12 residents moved (192 > 100; moves under the ratio 8): reorder', r: 100, perm: lastToHead(100, 12), m: 12, form: 'reorder' },
     { name: 'r = 6 250, reversed (m = 6 249): reorder', r: 6250, perm: reversedPerm(6250), m: 6249, form: 'reorder' },
     { name: 'r = 6 250, reverse(): reorder', r: 6250, perm: reversedPerm(6250), m: 6249, form: 'reorder', how: 'reverse' },
-    { name: 'r = 6 250, the last 781 at the head in reverse order (6 248 > 6 250 is false): moves', r: 6250, perm: lastToHead(6250, 781), m: 781, form: 'moves' },
-    { name: 'r = 6 250, the last 782 at the head in reverse order (6 256 > 6 250): reorder', r: 6250, perm: lastToHead(6250, 782), m: 782, form: 'reorder' },
+    { name: 'r = 6 250, the last 389 at the head in reverse order (6 224 > 6 250 is false): moves', r: 6250, perm: lastToHead(6250, 389), m: 389, form: 'moves' },
+    { name: 'r = 6 250, the last 390 at the head in reverse order (6 240 > 6 250 is false): moves', r: 6250, perm: lastToHead(6250, 390), m: 390, form: 'moves' },
+    { name: 'r = 6 250, the last 391 at the head in reverse order (6 256 > 6 250): reorder', r: 6250, perm: lastToHead(6250, 391), m: 391, form: 'reorder' },
+    { name: 'r = 6 250, the last 392 at the head in reverse order (6 272 > 6 250): reorder', r: 6250, perm: lastToHead(6250, 392), m: 392, form: 'reorder' },
+    { name: 'r = 6 250, the last 781 at the head in reverse order (12 496 > 6 250; moves under the ratio 8): reorder', r: 6250, perm: lastToHead(6250, 781), m: 781, form: 'reorder' },
+    { name: 'r = 6 250, the last 782 at the head in reverse order (12 512 > 6 250): reorder', r: 6250, perm: lastToHead(6250, 782), m: 782, form: 'reorder' },
   ]
 
   it.each(rows)('$name', ({ r, perm, m, form, how }) => {
@@ -254,15 +268,15 @@ describe('move, swap and set(i, x) never give a reorder, whatever the size of th
     expect(limboOut(patches).length).toBeLessThanOrEqual(2)
   })
 
-  it('the net rule, not the call: three moves that put the last three at the head of 23 elements make a reorder; of 24, they do not', () => {
-    const threeMoves = (root: any): void => { root.items.move(22, 0); root.items.move(22, 1); root.items.move(22, 2) }
-    const small = bagRig({ items: 23, more: 0 })
+  it('the net rule, not the call: three moves that put the last three at the head of 47 elements make a reorder; of 48, they do not', () => {
+    const threeMoves = (root: any): void => { root.items.move(46, 0); root.items.move(46, 1); root.items.move(46, 2) }
+    const small = bagRig({ items: 47, more: 0 })
     const smallBefore = keysOf(small.c, 'items')
     const a = play(small, threeMoves, true)
-    expect(a.patches).toEqual([{ op: 'reorder', path: '/items', order: lastToHead(23, 3).map(i => smallBefore[i]) }])
-    const big = bagRig({ items: 24, more: 0 })
-    const b = play(big, root => { root.items.move(23, 0); root.items.move(23, 1); root.items.move(23, 2) }, true)
-    expectMovesForm(b.patches, 24, 3, true)
+    expect(a.patches).toEqual([{ op: 'reorder', path: '/items', order: lastToHead(47, 3).map(i => smallBefore[i]) }])
+    const big = bagRig({ items: 48, more: 0 })
+    const b = play(big, root => { root.items.move(47, 0); root.items.move(47, 1); root.items.move(47, 2) }, true)
+    expectMovesForm(b.patches, 48, 3, true)
   })
 
   it('a reorder step followed by moves that undo it is no change at all: no batch', () => {
@@ -274,36 +288,36 @@ describe('move, swap and set(i, x) never give a reorder, whatever the size of th
 })
 
 describe('residents count, not the length of the list', () => {
-  it('an arrival appended to 23 residents does not raise r: the last three residents at the head still make a reorder (24 > 23)', () => {
-    const rig = bagRig({ items: 23, more: 0 })
+  it('an arrival appended to 47 residents does not raise r: the last three residents at the head still make a reorder (48 > 47)', () => {
+    const rig = bagRig({ items: 47, more: 0 })
     const before = keysOf(rig.c, 'items')
     let x: any
     const { patches } = play(rig, (root, c) => {
       x = c.create(Item, { n: 99, label: 'x' })
       root.items.push(x)
-      root.items.move(22, 0); root.items.move(22, 1); root.items.move(22, 2)
+      root.items.move(46, 0); root.items.move(46, 1); root.items.move(46, 2)
     })
-    const order = [...lastToHead(23, 3).map(i => before[i]), idOf(x)]
+    const order = [...lastToHead(47, 3).map(i => before[i]), idOf(x)]
     expect(reorders(patches)).toEqual([{ op: 'reorder', path: '/items', order }])
     expect(patches.filter(p => p.op === 'add')).toHaveLength(1)
     expect(limboOut(patches)).toHaveLength(0)
   })
 
-  it('a leaver among 24 elements leaves 23 residents: the last three residents at the head make a reorder, as with 23 elements', () => {
-    const rig = bagRig({ items: 24, more: 0 })
+  it('a leaver among 48 elements leaves 47 residents: the last three residents at the head make a reorder, as with 47 elements', () => {
+    const rig = bagRig({ items: 48, more: 0 })
     const before = keysOf(rig.c, 'items')
     const { patches } = play(rig, root => {
       root.items.splice(0, 1)
-      root.items.move(22, 0); root.items.move(22, 1); root.items.move(22, 2)
+      root.items.move(46, 0); root.items.move(46, 1); root.items.move(46, 2)
     })
-    const order = lastToHead(23, 3).map(i => before[i + 1])
+    const order = lastToHead(47, 3).map(i => before[i + 1])
     expect(reorders(patches)).toEqual([{ op: 'reorder', path: '/items', order }])
     expect(patches.filter(p => p.op === 'remove')).toHaveLength(1)
   })
 
-  it('the same three moves with no leaver (24 residents) stay moves', () => {
-    const rig = bagRig({ items: 24, more: 0 })
-    const { patches } = play(rig, root => { root.items.move(23, 0); root.items.move(23, 1); root.items.move(23, 2) })
+  it('the same three moves with no leaver (48 residents) stay moves', () => {
+    const rig = bagRig({ items: 48, more: 0 })
+    const { patches } = play(rig, root => { root.items.move(47, 0); root.items.move(47, 1); root.items.move(47, 2) })
     expect(reorders(patches)).toHaveLength(0)
   })
 
@@ -423,6 +437,38 @@ describe('every kind of collection', () => {
     const { patches } = play(rig, root => applyPerm(root.tags, 'set', [2, 1, 0]), true)
     expect(reorders(patches)).toHaveLength(0)
     expect(limboOut(patches).length).toBeLessThanOrEqual(2)
+  })
+
+  describe('maps and sets follow the same threshold as lists: m >= 3 and 16 * m > r', () => {
+    type KRow = { r: number; m: number; form: 'moves' | 'reorder' }
+    const krows: KRow[] = [
+      { r: 47, m: 3, form: 'reorder' },
+      { r: 48, m: 3, form: 'moves' },
+      { r: 48, m: 4, form: 'reorder' },
+      { r: 49, m: 3, form: 'moves' },
+      { r: 100, m: 6, form: 'moves' },
+      { r: 100, m: 7, form: 'reorder' },
+      { r: 100, m: 12, form: 'reorder' },
+      { r: 6250, m: 390, form: 'moves' },
+      { r: 6250, m: 391, form: 'reorder' },
+    ]
+    const kinds: Array<[Kind, 'scores' | 'byKey' | 'tags' | 'levels']> = [['map', 'scores'], ['map', 'byKey'], ['set', 'tags'], ['set', 'levels']]
+    const cases = kinds.flatMap(([kind, field]) => krows.map(row => ({ kind, field, ...row })))
+    it.each(cases)('$field: r = $r, m = $m: $form', ({ kind, field, r, m, form }) => {
+      const rig = bagRig({ [field]: r, more: 0 } as Sizes)
+      const before = keysOf(rig.c, field)
+      const perm = lastToHead(r, m)
+      const order = perm.map(i => before[i])
+      const out = play(rig, root => applyPerm(root[field], kind, perm), true)
+      expect(keysOf(rig.c, field)).toEqual(order)
+      if (form === 'reorder') {
+        expect(out.patches).toEqual([{ op: 'reorder', path: `/${field}`, order }])
+        expect(out.inverse).toEqual([{ op: 'reorder', path: `/${field}`, order: before }])
+      } else {
+        expectMovesForm(out.patches, r, m, false)
+        expectMovesForm(out.inverse, r, m, false)
+      }
+    })
   })
 
   it('two collections reordered in one step: two reorders, whatever their order in the batch', () => {
@@ -1192,7 +1238,7 @@ describe('applyBatch of a reorder', () => {
       const ca = counts(a)
       const cb = counts(b)
       // [100, 110, 120, 130] sorted into [130, 120, 110, 100]: r = 4 cells, the longest common subsequence of the two
-      // orders has length 1 (any single cell), so m = 4 - 1 = 3; m >= 3 and 8 * 3 > 4: the spec (choice 52) wants a `reorder`.
+      // orders has length 1 (any single cell), so m = 4 - 1 = 3; m >= 3 and 16 * 3 > 4: the spec (choice 52) wants a `reorder`.
       // (The former target [110, 100, 130, 120] kept `110 130` in place: m = 2, so moves.)
       rig.c.step(() => rig.root.nums.sort((x: number, y: number) => y - x))
       expect(reorders(rig.batches[0].patches)).toHaveLength(1)
@@ -1280,7 +1326,7 @@ describe('applyBatch of a reorder', () => {
       expect(byKey).toBe(1)
     })
 
-    it('the producer wakes the same whichever form its batch takes (a reorder of 6, moves of 24)', () => {
+    it('the producer wakes the same whichever form its batch takes (a reorder of 6, moves of 48, a reorder of 48)', () => {
       const wake = (r: number, perm: number[]): number => {
         const rig = bagRig({ items: r, more: 0 })
         let runs = 0
@@ -1289,8 +1335,8 @@ describe('applyBatch of a reorder', () => {
         return runs
       }
       expect(wake(6, reversedPerm(6))).toBe(2)
-      expect(wake(24, lastToHead(24, 3))).toBe(2)
-      expect(wake(24, lastToHead(24, 4))).toBe(2)
+      expect(wake(48, lastToHead(48, 3))).toBe(2)
+      expect(wake(48, lastToHead(48, 4))).toBe(2)
     })
   })
 

@@ -264,7 +264,7 @@ interface List<T> extends Iterable<T> {
   A comparator that writes to the model is not supported (behaviour not guaranteed).
 - Patches (section 6, "Reordering inside a collection"; choice 52, which revises choice 36): the form is chosen from
   the net change of order at commit, never from the method called. When few elements must move (at most 2, or at
-  most one resident in 8): `move` operations through `/$limbo/<n>`, with as few moves as the net change of order
+  most one resident in 16): `move` operations through `/$limbo/<n>`, with as few moves as the net change of order
   needs. Otherwise: one `reorder` operation that carries the new order of the list. So `reverse()` of 2 or 3 elements
   gives 1 or 2 moves, and `reverse()` of 4 elements or more gives one `reorder`. A list of length 0 or 1, a `sort`
   that leaves the order as it is, and two `reverse()` in one step (net order unchanged) emit nothing (no batch, no
@@ -607,14 +607,14 @@ back to turn the order before into the order after. Neither `r` nor `m` changes 
 **Choice.**
 - `m = 0`: the residents kept their relative order. Nothing is emitted for the order (arrivals find their place by
   `after`).
-- `m >= 3` **and** `8 * m > r` (at least 3 residents must move, and more than one resident in 8): the **`reorder`
+- `m >= 3` **and** `16 * m > r` (at least 3 residents must move, and more than one resident in 16): the **`reorder`
   form**. No resident of this collection goes through the limbo, and phase 3 carries exactly one `reorder` for it.
   Leavers and arrivals keep their own patches, unchanged: an arrival's `after` is, as always, its left neighbour in
   the tree after, which is in the collection at that point (a resident, or an arrival placed before it); the place
   of the arrival is final once the `reorder` is applied.
-- otherwise (`m` is 1 or 2, or `8 * m <= r`): the **moves form**, the one that existed before choice 52, with no
+- otherwise (`m` is 1 or 2, or `16 * m <= r`): the **moves form**, the one that existed before choice 52, with no
   `reorder` for this collection: `n` residents make a round trip through the limbo (`move` out in phase 1, `move`
-  back with `after` in phase 2). `n >= m`, and `n` itself never meets the condition above (`n <= 2` or `8 * n <= r`).
+  back with `after` in phase 2). `n >= m`, and `n` itself never meets the condition above (`n <= 2` or `16 * n <= r`).
   `n = m` when the order was changed by `reverse()` or `sort()` (section 5); when the step left part of the
   collection untouched, `n` may be larger than `m` (finding the minimum would mean reading the whole collection for a
   small change).
@@ -624,18 +624,19 @@ back to turn the order before into the order after. Neither `r` nor `m` changes 
 | any | one `move(from, to)`, or the first element sent to the end | 1 | moves |
 | any | one `swap` of two elements that are not neighbours | 2 | moves |
 | 3 | reversed | 2 | moves |
-| 4 | reversed | 3 | `reorder` (24 > 4) |
-| 5 | `a b c d e` becomes `d e b c a` | 3 | `reorder` |
-| 16 | the two halves exchanged (`k` = 8) | 8 | `reorder` (64 > 16) |
-| 23 | the last three put at the head in reverse order | 3 | `reorder` (24 > 23) |
-| 24 | the last three put at the head in reverse order | 3 | moves (24 > 24 is false) |
-| 24 | the last four put at the head in reverse order | 4 | `reorder` (32 > 24) |
+| 4 | reversed | 3 | `reorder` (48 > 4) |
+| 5 | `a b c d e` becomes `d e b c a` | 3 | `reorder` (48 > 5) |
+| 16 | the two halves exchanged (`k` = 8) | 8 | `reorder` (128 > 16) |
+| 24 | the last three put at the head in reverse order | 3 | `reorder` (48 > 24) |
+| 47 | the last three put at the head in reverse order | 3 | `reorder` (48 > 47) |
+| 48 | the last three put at the head in reverse order | 3 | moves (48 > 48 is false) |
+| 48 | the last four put at the head in reverse order | 4 | `reorder` (64 > 48) |
 | 6 250 | reversed | 6 249 | `reorder` |
-| 6 250 | the last 781 put at the head in reverse order | 781 | moves (6 248 > 6 250 is false) |
-| 6 250 | the last 782 put at the head in reverse order | 782 | `reorder` (6 256 > 6 250) |
+| 6 250 | the last 390 put at the head in reverse order | 390 | moves (6 240 > 6 250 is false) |
+| 6 250 | the last 391 put at the head in reverse order | 391 | `reorder` (6 256 > 6 250) |
 
 So a step whose net effect on a collection is one `move`, one `swap`, or one `set(i, x)` with `x` taken from the same
-list never produces a `reorder`, whatever the size; and no change of order ever costs more than `max(2, r / 8)` round
+list never produces a `reorder`, whatever the size; and no change of order ever costs more than `max(2, r / 16)` round
 trips through the limbo.
 
 **With arrivals and leavers.** A list of models holds `a b c d e f`; one step removes `b`, reverses the list, adds
@@ -988,12 +989,44 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - **For lists, maps and sets alike.** `reverse` and `sort` exist on lists only, but the emitter judges the net
       change, and a map or a set that is cleared then filled again in another order has the same round trips
       through the limbo.
-    - **The emitter chooses, from before and after only**: `reorder` when `m >= 3` and `8 * m > r` (`r` residents,
+    - **The emitter chooses, from before and after only**: `reorder` when `m >= 3` and `16 * m > r` (`r` residents,
       `m` the smallest number of them to move), `move` round trips otherwise. So one `move` or one `swap` stays one
-      or two readable moves whatever the size of the list, a change of order never costs more than `max(2, r / 8)`
-      round trips, and at the switch point the `reorder` is already smaller in bytes than the moves it replaces
-      (about 11 bytes per key against about 140 per round trip). **The two constants (3 and 8) are provisional**:
+      or two readable moves whatever the size of the list, a change of order never costs more than `max(2, r / 16)`
+      round trips (the first version of this choice had the ratio 8, hence `r / 8`; see the thresholds note below).
+      At the switch point the `reorder` is no more than about a third larger in bytes than the moves it replaces
+      for a list (equal for a map, smaller for a set); it is about 11 bytes per list key against about 140 per round
+      trip. **The two constants (3 and 16) are provisional**:
       changing them changes which form is emitted, never the format nor what an applier must accept.
+    - **Thresholds decided by Daniel, 2026-12-19, from the benchmark.** The rule above (minimum 3 kept, ratio 16
+      instead of 8, the same for lists, maps and sets) is fixed by the spike of
+      [`packages/crafter/bench/results/glados/REORDER-PATCH.md`](../bench/results/glados/REORDER-PATCH.md)
+      (commit `0b042d3`, section 6 and 7).
+      - Machine and protocol: GLaDOS (4 cores, i5-3210M, Node v22.23.4), everything under `flock ~/crafter.lock nice -n 10`,
+        `node --expose-gc`. The spike forces each form without touching the source (the constants of the rule are
+        rewritten in memory, once with every change in the `move` form, once with every change in the `reorder`
+        form), on build `5c3458d` (builds compared in the same file: `9872212` before the patch, `ea840a6`,
+        `bd584ed`, `f7aae63`, `5c3458d` after). Per point (kind, `r`, `m`): a fresh container, one subscriber, 12
+        warm steps, 7 windows of about 30 ms, median of the windows; step with subscriber, size of the batch in
+        bytes, `applyBatch` of the same batch on a twin. Grid: `r` = 4, 8, ..., 2 048, 6 250 and `m` from 1 to `r`
+        (list) or to `r / 2` (map, set), 11 to 29 values per `r`, about 550 points, **one pass per point**: a single
+        reading is good to 10 to 20 %, the crossovers to about a factor 1.5 (other jobs ran on the machine).
+      - Break-even (collections of more than about 100 residents): the `reorder` form wins on the step alone from
+        `m` of about `r / 128` to `r / 64`, on the step plus `applyBatch` from `r / 64` to `r / 32`, and on the size
+        of the batch from `r / 16` (map, set) to `r / 11` (list). The ratio 8 sat above the size optimum and 8 to 16
+        times above the time optimum. For `r` up to about 64 the `reorder` form is faster even for `m` = 1, which
+        the minimum 3 does not use (a single `move` or `swap` stays readable; at most 22 microseconds and 70 bytes
+        are at stake).
+      - Figures at `r` = 6 250, list, `m` = 384 (`r / 16`, the move form against the reorder form): step with
+        subscriber 5.48 to 3.82 ms (-30 %), `applyBatch` 4.44 to 2.57 ms (-42 %), batch 52 506 to 69 488 bytes
+        (+32 %). Map: step 3.50 to 1.95 ms, `applyBatch` 3.67 to 2.21 ms, bytes 48 729 to 48 933 (equal). Set: step
+        2.93 to 1.89 ms, `applyBatch` 3.50 to 2.69 ms, bytes 48 345 to 42 684 (-12 %). At `m` = 768 (`r / 8`, the
+        old boundary) the list was already 29 % faster on the step and 78 % on `applyBatch`, 34 % smaller.
+      - Why 16 and not more: at 32 the batch is 2.5 to 2.7 times larger than the moves form at the boundary; 16 is
+        the largest ratio at which no measured axis gets worse than about a third. Ratio 16 gives a `reorder` from
+        `m` = 391 at `r` = 6 250 (782 before), from 65 at `r` = 1 024 (129 before), from 17 at `r` = 256 (33 before).
+      - Map and set, cleared and refilled in the reverse order (`m = r - 1`): the batch is 16 to 21 times smaller
+        (6 250 residents: map 806 824 to 48 933 bytes, set 800 575 to 42 684) and `applyBatch` 48 to 53 times faster
+        (map 58.9 to 1.11 ms, set 57.1 to 1.18 ms); the step is dominated by the mutation itself, so 2 to 2.3 times.
     - **Place**: its own phase, after the attach and before the values, at the final path, with the complete final
       order. Arrivals keep `after` = their left neighbour in the tree after.
     - **Inverse**: the same rule with before and after swapped; the choice is symmetric, so the inverse has a
@@ -1033,7 +1066,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     Cost notes for the core author (not normative). The choice must stay O(cells touched) for a small change: the
     number of round trips the present code finds (untouched cells kept in place) is at least `m`, so when it is
     below the threshold the moves form is right without more work. Only when it reaches the threshold is the exact
-    `m` needed, over all the residents (then the work is paid for: more than one resident in 8 was touched); if the
+    `m` needed, over all the residents (then the work is paid for: more than one resident in 16 was touched); if the
     exact `m` is below the threshold, the moves come from that exact computation. A cheap proof that the threshold is
     met: `m` is at least the number of descents (a resident whose rank before is lower than that of its left
     neighbour after), which settles `reverse` and nearly every `sort` in one walk, without sorting and without the

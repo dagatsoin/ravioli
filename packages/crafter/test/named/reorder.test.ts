@@ -4,7 +4,7 @@
  *
  * Rules under test: moves (same instances, same ids, no death); the id of a primitive cell follows its value; the
  * patches are chosen from the net change (choice 52, which revises choice 36): the existing `move` through the limbo,
- * as few as the net change needs, when at most 2 residents (or one in 8) must move, else one `reorder` carrying the
+ * as few as the net change needs, when at most 2 residents (or one in 16) must move, else one `reorder` carrying the
  * new order (the thresholds and the other collections are in reorder-patch.test.ts); a reorder with no net effect
  * emits nothing and wakes nobody; the order channel wakes, `length` never, `at(i)` follows the occupant; a refused
  * step gives the order and the identities back; a comparator error leaves the list intact and does not doom the step.
@@ -86,11 +86,11 @@ function play(field: string, reorder: (l: any) => void, rig: any = bagRig()): { 
   const after = cells(rig.c, field).map(x => x.id)
 
   // the form follows the net change (choice 52): with `m` residents to move out of `r` (n minus the longest run of cells
-  // that keep their relative order), one `reorder` when m >= 3 and 8 * m > r, else only moves, as few as `m`
+  // that keep their relative order), one `reorder` when m >= 3 and 16 * m > r, else only moves, as few as `m`
   expect(batch.patches.length).toBeGreaterThan(0)
   const r = before.length
   const m = r - lis(after.map(id => before.indexOf(id)))
-  if (m >= 3 && 8 * m > r) {
+  if (m >= 3 && 16 * m > r) {
     expect(batch.patches).toEqual([{ op: 'reorder', path: `/${field}`, order: after }])
     expect(batch.inverse).toEqual([{ op: 'reorder', path: `/${field}`, order: before }])
   } else {
@@ -142,7 +142,7 @@ describe('reverse(): a move of the same instances', () => {
     expect(none.batches).toHaveLength(0)
   })
 
-  it('emits one reorder (5 cells reversed: 4 of 5 must move, 32 > 5); the batch replays, the inverse undoes, a replica follows', () => {
+  it('emits one reorder (5 cells reversed: 4 of 5 must move, 64 > 5); the batch replays, the inverse undoes, a replica follows', () => {
     const { patches, before, after } = play('items', l => l.reverse())
     // 5 cells reversed: only the middle one can stay, 4 would move through the limbo: that is a reorder now
     expect(patches).toEqual([{ op: 'reorder', path: '/items', order: after }])
@@ -167,7 +167,7 @@ describe('reverse(): a move of the same instances', () => {
     const { patches } = play('nums', l => l.reverse(), rig)
     expect(cells(rig.c, 'nums')).toEqual(before.slice().reverse())
     expect(rig.root.nums.toArray()).toEqual([40, 20, 10, 30])
-    // 4 cells reversed: 3 must move (24 > 4), the key of a cell is its id
+    // 4 cells reversed: 3 must move (48 > 4), the key of a cell is its id
     expect(patches).toEqual([{ op: 'reorder', path: '/nums', order: before.map(x => x.id).reverse() }])
   })
 
@@ -205,7 +205,7 @@ describe('sort(compare): a stable move of the same instances', () => {
 
   it('emits one reorder; replays, inverse, replica', () => {
     // positions after the sort, in the old numbering: d=3 e=4 b=1 c=2 a=0 -> longest kept run 3,4 or 1,2: 2, so 3 residents
-    // move out of 5: 3 >= 3 and 24 > 5, a reorder (not three round trips through the limbo)
+    // move out of 5: 3 >= 3 and 48 > 5, a reorder (not three round trips through the limbo)
     const { patches, after } = play('items', l => l.sort(byN))
     expect(patches).toEqual([{ op: 'reorder', path: '/items', order: after }])
   })
