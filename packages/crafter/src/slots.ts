@@ -119,7 +119,7 @@ export const SlotOps = {
     const js = this.customText(state, code, prop)
     const obj = l.options?.create ? l.options.create() : new l.cls()
     this.hydrate(obj, JSON.parse(js))
-    return this.wireCustom(owner, prop, obj, js)
+    return this.wireCustom(owner, prop, obj, js, code)
   },
 
   /** The JSON text of a custom state (the known state Crafter owns); a state with none is refused with `code`. */
@@ -130,9 +130,9 @@ export const SlotOps = {
   },
 
   /** Attaches `obj` to the field: one object, one field; Crafter subscribes to it (the record keeps the unsubscribe). */
-  wireCustom(this: Core, owner: ModelNode, prop: string, obj: any, js: string): CRec {
+  wireCustom(this: Core, owner: ModelNode, prop: string, obj: any, js: string, code: 'INVALID_VALUE' | 'BAD_PATCH' = 'INVALID_VALUE'): CRec {
     // a state signalled during `subscribe` is the known state of the new record
-    const sub = this.subscribeObj(obj, owner, prop, false)
+    const sub = this.subscribeObj(obj, owner, prop, false, code)
     const rec = new CRec(obj, sub.has ? sub.js : js)
     rec.unsub = sub.un
     return rec
@@ -147,7 +147,7 @@ export const SlotOps = {
    * Subscribes to `obj`. A state it signals synchronously during `subscribe` is not a change of the step: it is
    * returned (`has`, `js`) to be the known state of the record, or dropped when `absorb`.
    */
-  subscribeObj(this: Core, obj: any, owner: ModelNode, prop: string, absorb: boolean): { un: () => void; has: boolean; js: string } {
+  subscribeObj(this: Core, obj: any, owner: ModelNode, prop: string, absorb: boolean, code: 'INVALID_VALUE' | 'BAD_PATCH' = 'INVALID_VALUE'): { un: () => void; has: boolean; js: string } {
     if (typeof obj.subscribe !== 'function' || typeof obj.hydrate !== 'function') {
       this.fail('SCHEMA_ERROR', `"${prop}": a custom object needs hydrate(state) and subscribe(listener)`)
     }
@@ -157,15 +157,30 @@ export const SlotOps = {
         `"${prop}": this custom object is already attached to a field; to share it, put it in a model that holds the custom field and share that model through a reference`,
       )
     }
-    const pre = { on: true, has: false, js: 'null' }
+    const pre = { on: true, has: false, js: 'null', bad: false }
     const un = obj.subscribe((s: any) => {
       if (!pre.on) return this.signal(owner, prop, obj, s)
       if (!absorb && this.hydrating === 0) {
-        pre.js = this.customText(s, 'INVALID_VALUE', prop)
-        pre.has = true
+        // never throw from inside `subscribe`: the unsubscribe is not in hand yet; the refusal comes after it
+        const js = jsonText(s)
+        if (js === null) pre.bad = true
+        else {
+          pre.js = js
+          pre.has = true
+        }
       }
     })
     pre.on = false
+    if (pre.bad) {
+      if (typeof un === 'function') {
+        try {
+          un()
+        } catch (e) {
+          this.onError(e)
+        }
+      }
+      this.fail(code, `"${prop}": the state of a custom object must have a JSON text`)
+    }
     if (typeof un !== 'function') this.fail('SCHEMA_ERROR', `"${prop}": subscribe must return the unsubscribe function`)
     attachedObjects.add(obj)
     return { un, has: pre.has, js: pre.js }
@@ -205,20 +220,24 @@ export const SlotOps = {
   /** The change signal of a custom object: a write of the step (an implicit root step outside any step). */
   signal(this: Core, n: ModelNode, prop: string, obj: any, state: any): void {
     if (this.hydrating > 0) return
+    // the text is taken now, during the listener call (choice 53), also for a signal that waits in the queue
+    const js = jsonText(state)
     // inside a step (the usual case) no closure is allocated
-    if (this.depth > 0) this.signalWrite(n, prop, obj, state)
-    else {
-      const write = (): void => this.signalWrite(n, prop, obj, state)
-      if (this.waking) this.queue.push(() => this.rootStep(write))
-      else this.rootStep(write)
-    }
+    if (this.depth > 0) this.signalWrite(n, prop, obj, js)
+    else if (this.waking) {
+      if (js === null) {
+        const cur = n.$v[prop]
+        if (n.$live && cur instanceof CRec && cur.obj === obj) this.fail('INVALID_VALUE', `"${prop}": the state of a custom object must have a JSON text`)
+        return
+      }
+      this.queue.push(() => this.rootStep(() => this.signalWrite(n, prop, obj, js)))
+    } else this.rootStep(() => this.signalWrite(n, prop, obj, js))
   },
 
-  /** The write of a signal, inside a step: one stringify, the text is the known state, the equality is that of the texts. */
-  signalWrite(this: Core, n: ModelNode, prop: string, obj: any, state: any): void {
+  /** The write of a signal, inside a step: the text (one stringify) is the known state, the equality is that of the texts. */
+  signalWrite(this: Core, n: ModelNode, prop: string, obj: any, js: string | null): void {
     const cur = n.$v[prop]
     if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
-    const js = jsonText(state)
     if (js === null) this.fail('INVALID_VALUE', `"${prop}": the state of a custom object must have a JSON text`)
     if (cur.js === js) return
     const rec = new CRec(obj, js)
