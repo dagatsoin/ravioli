@@ -103,9 +103,11 @@ describe('the keys of a number map', () => {
     expect(adds[1]).toEqual({ op: 'add', path: '/m/2.5', value: 'b', after: '1' })
     c.step(() => { root.m.set(2.5, 'B'); root.m.delete(-3) })
     expect(batches).toHaveLength(2)
+    // Emission rule (spec section 6): phase 1 detach (`remove`), phase 2 attach, phase 3 order, phase 4 values
+    // (`replace`). So the removal of -3 comes before the replacement of 2.5, as for a map with text keys.
     expect(batches[1].patches).toEqual([
-      { op: 'replace', path: '/m/2.5', value: 'B' },
       { op: 'remove', path: '/m/-3' },
+      { op: 'replace', path: '/m/2.5', value: 'B' },
     ])
   })
 
@@ -142,7 +144,10 @@ describe('the keys of a number map', () => {
     for (const b of batches) feed(replica, b)
     expect(replica.root.m.get(1)).toBe('A')
     expect(replica.root.m.get('1')).toBeUndefined()
-    expect(keysOf(replica.root.m)).toEqual([2.5, 1])
+    // By hand, in insertion order (decision D6): start [5]; step 1 adds 1 then 2.5 -> [5, 1, 2.5]; step 2 replaces the
+    // value of 1 (its place does not change) and removes 5 -> [1, 2.5]. A `set` of an existing key keeps its place.
+    expect(keysOf(root.m)).toEqual([1, 2.5])
+    expect(keysOf(replica.root.m)).toEqual([1, 2.5])
     expect(replica.getSnapshot()).toEqual(c.getSnapshot())
     expect(copyOf(replica.getHydration().state)).toEqual(wireOf(c))
   })
