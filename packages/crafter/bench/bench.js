@@ -95,6 +95,19 @@ const GC = typeof global.gc === "function" ? () => global.gc() : () => {};
 const TYPE_COUNTS = [1, 4, 8, 16];
 const READS = 100; // reads per operation of the "read (100)" cases
 const typeInput = (i, s) => ({ v: s, name: `t${s}`, [`p${i}`]: s });
+// A model branch of realistic size for the "branch replace" cases: two leaves, a nested model of two leaves and a list of
+// 10 models of three leaves. mode: "same" (identical content each time), "one" (one field changes each step),
+// "all" (every leaf changes each step). Assigned from a plain input.
+const BRANCH_READERS = 20;
+const branchInput = (mode, s) => {
+  const all = mode === "all";
+  return {
+    title: mode === "one" ? `t${s & 1}` : all ? `t${s}` : "t",
+    count: all ? s : 7,
+    nested: { a: all ? s : 1, b: all ? `b${s}` : "b" },
+    items: Array.from({ length: 10 }, (_, i) => ({ id: i, label: all ? `l${s}-${i}` : `l${i}`, qty: all ? s + i : i })),
+  };
+};
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const fmt = (ms) => (ms === undefined || ms === null ? "-" : ms < 1 ? `${(ms * 1000).toFixed(1)} us` : `${ms.toFixed(2)} ms`);
@@ -169,7 +182,27 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
       set(n) { this.n = n; if (this.ls) this.ls({ n }); }
     }
     const Co = model("Co", { gauge: custom("Gauge", Gauge), sock: opaque("Socket", () => ({ id: 0 })) });
+    // ---- branch replacement: a root with a branch (2 leaves, a nested model, a list of 10 models) and a filler list
+    // that brings the world to NODES nodes
+    const BPiece = model("BPiece", { id: num, label: str, qty: num });
+    const BNested = model("BNested", { a: num, b: str });
+    const Branch = model("Branch", { title: str, count: num, nested: BNested, items: list(BPiece) });
+    const BranchRoot = model("BranchRoot", { branch: Branch, filler: list(Item) });
     return {
+      // Replacement of the branch from a plain input: today a new instance each time. With readers: autoruns reading
+      // leaves of the branch through the root (re-resolved at each run).
+      branch(mode, readers) {
+        const items = Math.max(2, Math.floor(NODES / 4));
+        const { c, box } = open(BranchRoot, { branch: branchInput("same", 0), filler: Array.from({ length: items }, (_, id) => itemInput(id)) });
+        const root = c.root;
+        for (let i = 0; i < readers; i++) {
+          const j = i % 10;
+          if (i % 3 === 0) c.autorun(() => { box.sink += root.branch.title.length; });
+          else if (i % 3 === 1) c.autorun(() => { box.sink += root.branch.nested.a + root.branch.count; });
+          else c.autorun(() => { box.sink += root.branch.items.at(j).qty; });
+        }
+        return { replace: (s) => c.step((r) => { r.branch = c.create(Branch, branchInput(mode, s)); }) };
+      },
       types(K) {
         const keys = Array.from({ length: K }, (_, i) => `m${i}`);
         const { c, box } = open(typeRoot(K), Object.fromEntries(keys.map((k, i) => [k, typeInput(i, 0)])));
@@ -366,6 +399,19 @@ function mobxAdapter() {
       };
     },
     world: {
+      // MobX replaces the branch: the plain input is converted to a new deep observable and assigned.
+      branch(mode, readers) {
+        const items = Math.max(2, Math.floor(NODES / 4));
+        const state = observable({ branch: branchInput("same", 0), filler: Array.from({ length: items }, (_, id) => itemInput(id)) });
+        let sink = 0;
+        for (let i = 0; i < readers; i++) {
+          const j = i % 10;
+          if (i % 3 === 0) autorun(() => { sink += state.branch.title.length; });
+          else if (i % 3 === 1) autorun(() => { sink += state.branch.nested.a + state.branch.count; });
+          else autorun(() => { sink += state.branch.items[j].qty; });
+        }
+        return { replace: (s) => runInAction(() => { state.branch = branchInput(mode, s); }) };
+      },
       types(K) {
         const keys = Array.from({ length: K }, (_, i) => `m${i}`);
         const state = observable(Object.fromEntries(keys.map((k, i) => [k, typeInput(i, 0)])));
@@ -467,6 +513,15 @@ EXT_ALL.push(
 // Computed cases (a computed read by an autorun, its source written in a step; the world is the main world of n nodes).
 for (const [label, kind] of [["write", "write"], ["write + read in step", "inread"], ["switches sources in step", "switch"], ["chain x2", "chain2"], ["chain x3", "chain3"]]) {
   EXT_ALL.push(w(`computed ${label}`, STEPS, (h, s) => h.step(s), (a) => a.create(NODES).comp(kind)));
+}
+// Branch replacement (baseline of the reconcile-by-id lot, decision D7): a branch of 2 leaves + a nested model + a list of
+// 10 models is assigned from a plain input, with identical content, one field changed, or every leaf changed; with
+// 0 or BRANCH_READERS autoruns reading its leaves. Crafter makes a new instance (c.create) each time; MobX replaces the
+// branch by a new observable. n sets the size of the world around the branch (a filler list of n / 4 models).
+for (const [label, mode] of [["identical", "same"], ["one field changed", "one"], ["all changed", "all"]]) {
+  for (const readers of [0, BRANCH_READERS]) {
+    EXT_ALL.push(w(`branch replace ${label}${readers ? ` (${readers} readers)` : ""}`, STEPS, (h, s) => h.replace(s), (a) => a.world.branch(mode, readers)));
+  }
 }
 // applyBatch: one case per case above that writes (reverse and sort keep their own step count).
 for (const [name, steps, op, needs] of BASE_CASES) {

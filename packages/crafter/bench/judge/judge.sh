@@ -26,7 +26,10 @@
 #   crafter variant : main mainsort types1 types4 types8 types16 frozen ref co apply applysort
 #   crafter variant : computed (five computed cases: an autorun reads a computed, a source is written in a step;
 #                     also read in the step; sources that change within the step; chains of 2 and 3)
-#   crafterSub alone: sub-main sub-mainsort sub-types8 sub-computed
+#   crafter variant : branch (replacement of a model branch from a plain input: identical, one field changed, all
+#                     changed, with 0 and 20 readers; baseline of the reconcile-by-id lot D7), and branch-vs, the same
+#                     with mobx and crafter in one process (the ratio against MobX, in place)
+#   crafterSub alone: sub-main sub-mainsort sub-types8 sub-computed sub-branch
 #   crafterInv alone: inv-main inv-sort
 #   reorder bench   : rord-list rord-map rord-set (m movers, reduced grid), rord-full-list rord-full-map rord-full-set
 #                     (whole collection reordered), rord-sizes (batch bytes of reverse / sort); once per pass, not per n
@@ -97,6 +100,7 @@ build "$ASHA" "$BDIR_AFTER" || { log "BUILD FAILED $ASHA"; exit 1; }
 MAIN="root field,element field,push / pop,map value,set member,set member (rotating),step without change,insert at head,move one element"
 APPLY="applyBatch root field,applyBatch element field,applyBatch push / pop,applyBatch map value,applyBatch set member,applyBatch set member (rotating),applyBatch insert at head,applyBatch move one element"
 COMP="computed write,computed write + read in step,computed switches sources in step,computed chain x2,computed chain x3"
+BRANCH="branch replace identical,branch replace identical (20 readers),branch replace one field changed,branch replace one field changed (20 readers),branch replace all changed,branch replace all changed (20 readers)"
 HOT="--warm 20000 --windows 5 --steps 1000"
 cd "$PKG" || exit 1
 
@@ -130,8 +134,15 @@ while [ "$p" -le "$PASSES" ]; do
   for label in $ORDER; do
     if [ "$label" = before ]; then dir="$BDIR_BEFORE"; else dir="$BDIR_AFTER"; fi
     for kind in list map set; do
-      wanted "rord-$kind" && runx "rord-$kind" "$label" "$dir" "$p" reorder-spike.js "$dir" "$kind" --mode partial --rs "$RO_RS" --ms-list "$RO_MS" --win 5 --ms 25
-      wanted "rord-full-$kind" && runx "rord-full-$kind" "$label" "$dir" "$p" reorder-spike.js "$dir" "$kind" --mode full --rs "$RO_RS" --win 5 --ms 25
+      # r = 6250 costs minutes for a map or a set in the full mode and for a set in the partial mode (clear and refill,
+      # delete and add): the reduced grid stops at r = 1024 there; the list keeps r = 6250 (the n = 50 000 case).
+      case "$kind" in
+        list) RS_P="$RO_RS"; RS_F="$RO_RS";;
+        map) RS_P="$RO_RS"; RS_F="64,1024";;
+        *) RS_P="64,1024"; RS_F="64,1024";;
+      esac
+      wanted "rord-$kind" && runx "rord-$kind" "$label" "$dir" "$p" reorder-spike.js "$dir" "$kind" --mode partial --rs "$RS_P" --ms-list "$RO_MS" --win 5 --ms 25
+      wanted "rord-full-$kind" && runx "rord-full-$kind" "$label" "$dir" "$p" reorder-spike.js "$dir" "$kind" --mode full --rs "$RS_F" --win 5 --ms 25
     done
     wanted "rord-sizes" && runx "rord-sizes" "$label" "$dir" "$p" reorder-sizes.js "v=$dir"
   done
@@ -149,6 +160,9 @@ while [ "$p" -le "$PASSES" ]; do
       "co|crafter|$HOT|custom signal,custom replace object,custom read (100),opaque write,opaque read (100)"
       "apply|crafter|$HOT|$APPLY"
       "applysort|crafter|$SORT|applyBatch list reverse,applyBatch list sort"
+      "branch|crafter|$HOT|$BRANCH"
+      "branch-vs|mobx,crafter|$HOT|$BRANCH"
+      "sub-branch|crafterSub|$HOT|$BRANCH"
       "computed|crafter|$HOT|$COMP"
       "sub-computed|crafterSub|$HOT|$COMP"
       "sub-main|crafterSub|$HOT|$MAIN"

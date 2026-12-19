@@ -170,26 +170,32 @@ if (AA) {
   for (let k = 2; k <= P; k++) {
     const cs = combos(P, k);
     let trials = 0, exceedTotal = 0, lossTotal = 0, lossCases = 0, exceedCases = 0;
-    const devs = [];
+    let lossOnly = 0, lossOnlyCases = 0, pexTotal = 0;
+    const devs = [], pdevs = [];
     for (const id of idList) {
       const { b, a } = paired(cases.get(id));
-      let ex = 0, ls = 0, tr = 0, mx = 0;
+      let ex = 0, ls = 0, tr = 0, mx = 0, lo = 0, pex = 0;
       for (const S of cs) for (const dir2 of [0, 1]) {
         const bv = S.map((i) => (dir2 ? a[i] : b[i])), av = S.map((i) => (dir2 ? b[i] : a[i]));
         const r = judge(bv, av);
         const dev = Math.abs(r.ratio - 1);
-        tr++; if (dev > T) ex++; if (r.loss || r.gain) ls++; if (dev > mx) mx = dev; devs.push(dev);
+        tr++; if (dev > T) ex++; if (r.loss || r.gain) ls++; if (r.loss) lo++; if (dev > mx) mx = dev; devs.push(dev);
+        // diagnostic: the median of the per-pass ratios (before and after of one pass run seconds apart)
+        const pr = med(av.map((x, i) => x / bv[i]));
+        if (Math.abs(pr - 1) > T) pex++;
+        pdevs.push(Math.abs(pr - 1));
       }
       if (!per.has(id)) per.set(id, {});
       per.get(id)[k] = { trials: tr, exceed: ex, loss: ls, maxDev: mx };
-      trials += tr; exceedTotal += ex; lossTotal += ls; if (ls) lossCases++; if (ex) exceedCases++;
+      trials += tr; exceedTotal += ex; lossTotal += ls; lossOnly += lo; pexTotal += pex; if (ls) lossCases++; if (lo) lossOnlyCases++; if (ex) exceedCases++;
     }
     devs.sort((x, y) => x - y);
-    rows.push({ k, subsets: cs.length, trials, exceedTotal, lossTotal, lossCases, exceedCases, p95: devs[Math.floor(devs.length * 0.95)] || 0, max: devs[devs.length - 1] || 0 });
+    pdevs.sort((x, y) => x - y);
+    rows.push({ k, subsets: cs.length, trials, exceedTotal, lossTotal, lossCases, lossOnly, lossOnlyCases, pexTotal, pp95: pdevs[Math.floor(pdevs.length * 0.95)] || 0, exceedCases, p95: devs[Math.floor(devs.length * 0.95)] || 0, max: devs[devs.length - 1] || 0 });
   }
-  console.log(`| k passes | subsets | trials | cases with an exceed | exceeding trials | cases with a false verdict (loss or gain) | false verdict trials | p95 of |ratio-1| | max |ratio-1| |`);
-  console.log("|---|---|---|---|---|---|---|---|---|");
-  for (const r of rows) console.log(`| ${r.k} | ${r.subsets} | ${r.trials} | ${r.exceedCases} of ${idList.length} | ${r.exceedTotal} (${((100 * r.exceedTotal) / r.trials).toFixed(1)} %) | ${r.lossCases} | ${r.lossTotal} | ${(r.p95 * 100).toFixed(1)} % | ${(r.max * 100).toFixed(1)} % |`);
+  console.log(`| k passes | subsets | trials | cases with an exceed | exceeding trials | false LOSS (cases / trials) | false verdict, loss or gain (cases / trials) | p95 of abs(ratio-1) | max abs(ratio-1) | paired-ratio exceeding trials | p95 paired |`);
+  console.log("|---|---|---|---|---|---|---|---|---|---|---|");
+  for (const r of rows) console.log(`| ${r.k} | ${r.subsets} | ${r.trials} | ${r.exceedCases} of ${idList.length} | ${r.exceedTotal} (${((100 * r.exceedTotal) / r.trials).toFixed(1)} %) | ${r.lossOnlyCases} / ${r.lossOnly} | ${r.lossCases} / ${r.lossTotal} | ${(r.p95 * 100).toFixed(1)} % | ${(r.max * 100).toFixed(1)} % | ${r.pexTotal} (${((100 * r.pexTotal) / r.trials).toFixed(1)} %) | ${(r.pp95 * 100).toFixed(1)} % |`);
   // smallest k per case: quiet (no exceed, no false verdict) at k and at every larger k
   const need = [];
   for (const id of idList) {
@@ -213,4 +219,8 @@ if (AA) {
   console.log(`\nNumber of passes that makes every case quiet: ${worstK === null ? "none up to " + P + " passes (see the cases marked never)" : worstK}.`);
   const q = rows.find((r) => r.exceedCases === 0 && r.lossCases === 0);
   console.log(`First k at which no case exceeds in any trial: ${q ? q.k : "none up to " + P}.`);
+  const kL = rows.find((r) => r.lossOnly === 0);
+  console.log(`First k with no false LOSS verdict in any trial (the rule of the plan: ratio above 1.05 and ranges not overlapping): ${kL ? kL.k : "none up to " + P}.`);
+  const kL2 = rows.find((r) => r.lossOnly === 0 && rows.filter((x) => x.k >= r.k).every((x) => x.lossOnly === 0));
+  console.log(`Same, and for every larger k: ${kL2 ? kL2.k : "none up to " + P}.`);
 }
