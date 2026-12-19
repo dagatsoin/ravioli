@@ -19,7 +19,7 @@
  * are the ones that fail on that core; the others are controls that must pass on every core (a source that still
  * reaches the autorun through a registered channel, a net-zero change, a branch read again after the change).
  */
-import { createContainer, list, model, num } from '../../src'
+import { createContainer, custom, list, model, nullable, num, str } from '../../src'
 
 const Shop = model('Shop', { gold: num, price: num, fallback: num, other: num, k: num, x: num, y: num, z: num })
 
@@ -526,10 +526,11 @@ describe('computed sources in a step: random walk against a full recomputation (
 })
 
 /**
- * Decision W2: the wake-up does not depend on the reads made inside the step. A computed whose sources were released
- * (the node it reads from was removed in the step) is skipped at the wake-up: nobody is woken and nothing is thrown,
- * whether or not the step read the computed before the node was removed. The tests named "(defect)" read the computed
- * inside the step; they are red on a core where that read changes the outcome (autorun woken, DEAD_INSTANCE rethrown).
+ * Decision W2 (arbitrated): the wake-up does not depend on the reads made inside the step. It is the ordinary rule
+ * applied to the sources each computed had when the step began: a read inside the step leaves a trace only if it was
+ * made on the net state; the death of a node wakes nobody; the commit evaluates no computed on its own. The tests named
+ * "(defect)" read the computed inside the step; they are red on a core where that read changes the outcome (autorun
+ * woken, DEAD_INSTANCE rethrown).
  */
 describe('computed sources in a step: a computed over a node removed in the step (W2)', () => {
   const Item = model('W2Item', { x: num })
@@ -698,5 +699,328 @@ describe('computed sources in a step: a computed over a node removed in the step
     r.c.autorun(() => { r.seen.push(show(() => k.get())) })
     r.c.step(() => { r.b.x = 3; k.get(); r.b.x = 4; k.get() })
     expect(r.seen).toEqual(['2', '4'])
+  })
+})
+
+/**
+ * Decision W2, arbitrated: the wake-up is the ordinary rule applied to the sources each computed had at the start of
+ * the step. Every scenario runs twice, without and with a read of the computed inside the step, with the same
+ * expectation. The "(defect)" tests are the ones that fail on a core where the read changes the outcome.
+ */
+describe('computed sources in a step: wake-up on the sources at the start of the step (W2, arbitrated)', () => {
+  const Item = model('ArbItem', { x: num })
+  const Holder = model('ArbHolder', { items: list(Item), b: nullable(Item), y: num, pick: num, other: num })
+
+  type Rig = { c: any; root: any; a: any; b: any; seen: string[]; errors: unknown[] }
+
+  function rig(withOnError = false): Rig {
+    const errors: unknown[] = []
+    const c: any = createContainer(Holder, {
+      input: { items: [{ x: 1 }, { x: 2 }], b: null, y: 1, pick: 0, other: 0 } as any,
+      ...(withOnError ? { onError: (e: unknown) => { errors.push(e) } } : {}),
+    })
+    const root = c.root
+    return { c, root, a: root.items.at(0), b: root.items.at(1), seen: [], errors }
+  }
+
+  const show = (fn: () => unknown): string => {
+    try { return String(fn()) } catch (e: any) { return String(e.code ?? e.message) }
+  }
+
+  for (const read of [false, true]) {
+    const how = read ? 'with a read in the step' : 'without a read'
+
+    it(`T1 ${how}: a node born and removed in the step, a live source of before changes: woken, sees the net value`, () => {
+      const r = rig()
+      const k = r.c.computed(() => (r.root.b ? r.root.b.x : r.root.y))
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      expect(r.seen).toEqual(['1'])
+      r.c.step(() => {
+        r.root.b = r.c.create(Item, { x: 5 })
+        if (read) expect(k.get()).toBe(5)
+        r.root.b = null
+        r.root.y = 2
+      })
+      expect(k.get()).toBe(2)
+      expect(r.seen).toEqual(['1', '2'])
+    })
+
+    it(`T2 ${how}: a node born and removed in the step, nothing else changes: nobody is woken`, () => {
+      const r = rig()
+      const k = r.c.computed(() => (r.root.b ? r.root.b.x : r.root.y))
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.root.b = r.c.create(Item, { x: 5 })
+        if (read) expect(k.get()).toBe(5)
+        r.root.b = null
+      })
+      expect(k.get()).toBe(1)
+      expect(r.seen).toEqual(['1'])
+    })
+
+    it(`T3 ${how}: a live source of before changes, the read in the step had dropped it, the node dies: woken, meets DEAD_INSTANCE`, () => {
+      const r = rig()
+      const k = r.c.computed(() => (r.root.pick === 0 ? r.root.other + r.a.x : r.a.x))
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      expect(r.seen).toEqual(['1'])
+      r.c.step(() => {
+        r.root.pick = 1
+        if (read) expect(k.get()).toBe(1)
+        r.root.pick = 0
+        r.root.other = 1
+        r.root.items.shift()
+      })
+      expect(r.seen).toEqual(['1', 'DEAD_INSTANCE'])
+    })
+
+    it(`T3b ${how}: the same with an autorun that does not catch and an onError: one DEAD_INSTANCE reported`, () => {
+      const r = rig(true)
+      const k = r.c.computed(() => (r.root.pick === 0 ? r.root.other + r.a.x : r.a.x))
+      let runs = 0
+      r.c.autorun(() => { runs++; k.get() })
+      r.c.step(() => {
+        r.root.pick = 1
+        if (read) k.get()
+        r.root.pick = 0
+        r.root.other = 1
+        r.root.items.shift()
+      })
+      expect(runs).toBe(2)
+      expect(r.errors.map((e: any) => e.code)).toEqual(['DEAD_INSTANCE'])
+    })
+
+    it(`T4 ${how}: a source read only inside the step changes, the sources of before do not, the node dies: nobody is woken`, () => {
+      const r = rig(true)
+      const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.root.other))
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.root.pick = 1
+        if (read) expect(k.get()).toBe(0)
+        r.root.other = 9
+        r.root.pick = 0
+        r.root.items.shift()
+      })
+      expect(r.seen).toEqual(['1'])
+      expect(r.errors).toEqual([])
+      expect(show(() => k.get())).toBe('DEAD_INSTANCE')
+    })
+
+    it(`T4b ${how}: the same, the removed node was written in the step`, () => {
+      const r = rig(true)
+      const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.root.other))
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.a.x = 5
+        r.root.pick = 1
+        if (read) expect(k.get()).toBe(0)
+        r.root.other = 9
+        r.root.pick = 0
+        r.root.items.shift()
+      })
+      expect(r.seen).toEqual(['1'])
+      expect(r.errors).toEqual([])
+      expect(show(() => k.get())).toBe('DEAD_INSTANCE')
+    })
+
+    it(`T5 ${how}: a later step changes a live source of the computed: woken then, meets DEAD_INSTANCE`, () => {
+      const r = rig()
+      const k = r.c.computed(() => r.a.x + r.root.other)
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.a.x = 2
+        if (read) expect(k.get()).toBe(2)
+        r.root.items.shift()
+      })
+      expect(r.seen).toEqual(['1'])
+      r.c.step(() => { r.root.other = 1 })
+      expect(r.seen).toEqual(['1', 'DEAD_INSTANCE'])
+      r.c.step(() => { r.root.other = 2 })
+      expect(r.seen).toHaveLength(2)
+    })
+
+    it(`T6 ${how}: a diamond over the removed node: nobody is woken`, () => {
+      const r = rig(true)
+      const left = r.c.computed(() => r.a.x)
+      const right = r.c.computed(() => r.a.x * 10)
+      const sum = r.c.computed(() => left.get() + right.get())
+      r.c.autorun(() => { r.seen.push(show(() => sum.get())) })
+      expect(r.seen).toEqual(['11'])
+      r.c.step(() => {
+        r.a.x = 2
+        if (read) expect(sum.get()).toBe(22)
+        r.root.items.shift()
+      })
+      expect(r.seen).toEqual(['11'])
+      expect(r.errors).toEqual([])
+      expect(show(() => sum.get())).toBe('DEAD_INSTANCE')
+    })
+
+    it(`T6b ${how}: a diamond, one branch over the removed node, the other over a live source that changes: woken, DEAD_INSTANCE`, () => {
+      const r = rig()
+      const left = r.c.computed(() => r.a.x)
+      const right = r.c.computed(() => r.root.other)
+      const sum = r.c.computed(() => left.get() + right.get())
+      r.c.autorun(() => { r.seen.push(show(() => sum.get())) })
+      r.c.step(() => {
+        r.a.x = 2
+        if (read) expect(sum.get()).toBe(2)
+        r.root.items.shift()
+        r.root.other = 1
+      })
+      expect(r.seen).toEqual(['1', 'DEAD_INSTANCE'])
+    })
+
+    it(`T6c ${how}: a diamond, the join leaves the removed node for a live one that changes: woken, sees the value`, () => {
+      const r = rig()
+      const left = r.c.computed(() => r.a.x)
+      const right = r.c.computed(() => r.b.x)
+      const join = r.c.computed(() => (r.root.pick === 0 ? left.get() + right.get() : right.get()))
+      r.c.autorun(() => { r.seen.push(show(() => join.get())) })
+      expect(r.seen).toEqual(['3'])
+      r.c.step(() => {
+        r.a.x = 5
+        if (read) expect(join.get()).toBe(7)
+        r.root.pick = 1
+        r.root.items.shift()
+        r.b.x = 7
+      })
+      expect(r.seen).toEqual(['3', '7'])
+      expect(join.get()).toBe(7)
+    })
+
+    it(`T7 ${how}: two removed nodes: nobody is woken`, () => {
+      const r = rig(true)
+      const k = r.c.computed(() => r.a.x + r.b.x)
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.a.x = 5
+        r.b.x = 6
+        if (read) expect(k.get()).toBe(11)
+        r.root.items.shift()
+        r.root.items.shift()
+      })
+      expect(r.seen).toEqual(['3'])
+      expect(r.errors).toEqual([])
+      expect(show(() => k.get())).toBe('DEAD_INSTANCE')
+    })
+
+    it(`T7b ${how}: one of two nodes removed, the other written: woken, DEAD_INSTANCE`, () => {
+      const r = rig()
+      const k = r.c.computed(() => r.b.x + r.a.x)
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.a.x = 5
+        if (read) expect(k.get()).toBe(7)
+        r.root.items.shift()
+        r.b.x = 6
+      })
+      expect(r.seen).toEqual(['3', 'DEAD_INSTANCE'])
+    })
+
+    it(`T8 ${how}: an error of another kind, its cause is net: the reader is woken and gets it`, () => {
+      const r = rig()
+      const k = r.c.computed(() => { if (r.root.pick === 1) throw new Error('boom'); return r.root.y })
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.root.pick = 1
+        if (read) expect(show(() => k.get())).toBe('boom')
+        r.root.y = 2
+      })
+      expect(r.seen).toEqual(['1', 'boom'])
+    })
+
+    it(`T8b ${how}: an error of another kind, its cause goes back: nobody is woken`, () => {
+      const r = rig(true)
+      const k = r.c.computed(() => { if (r.root.pick === 1) throw new Error('boom'); return r.root.y })
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      r.c.step(() => {
+        r.root.pick = 1
+        if (read) expect(show(() => k.get())).toBe('boom')
+        r.root.pick = 0
+      })
+      expect(r.seen).toEqual(['1'])
+      expect(r.errors).toEqual([])
+      expect(k.get()).toBe(1)
+    })
+
+    it(`T10 ${how}: a computed that builds a new object, its source changed and restored: nobody is woken`, () => {
+      const r = rig()
+      const k = r.c.computed(() => ({ v: r.root.y * 2 }))
+      let runs = 0
+      r.c.autorun(() => { runs++; k.get() })
+      r.c.step(() => {
+        r.root.y = 5
+        if (read) expect(k.get().v).toBe(10)
+        r.root.y = 1
+      })
+      expect(runs).toBe(1)
+    })
+
+    it(`T11 ${how}: run counter: the commit does not evaluate a computed over a removed node`, () => {
+      const r = rig()
+      let evals = 0
+      const k = r.c.computed(() => { evals++; return r.a.x })
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      expect(evals).toBe(1)
+      r.c.step(() => {
+        r.a.x = 2
+        if (read) k.get()
+        r.root.items.shift()
+      })
+      expect(evals).toBe(read ? 2 : 1)
+    })
+  }
+
+  // A custom object replaced by one of the same state (spec section 5: "not a wake-up").
+  class Gauge {
+    n = 0
+    private listeners = new Set<(s: { n: number }) => void>()
+    hydrate(s: { n: number }): void { this.n = s.n }
+    subscribe(listener: (s: { n: number }) => void): () => void {
+      this.listeners.add(listener)
+      return () => { this.listeners.delete(listener) }
+    }
+    set(n: number): void {
+      this.n = n
+      for (const l of [...this.listeners]) l({ n })
+    }
+  }
+  const Panel = model('ArbPanel', { title: str, gauge: custom('Gauge', Gauge) })
+
+  for (const read of [false, true]) {
+    const how = read ? 'with a read in the step' : 'without a read'
+    it(`T9 ${how}: a custom object replaced by one of the same state: nobody is woken, the computed returns the new object`, () => {
+      const c: any = createContainer(Panel, { input: { title: 't', gauge: { $custom: 'Gauge', state: { n: 3 } } } as any })
+      const root = c.root
+      const k = c.computed(() => root.gauge)
+      let runs = 0
+      c.autorun(() => { runs++; void k.get() })
+      const twin = new Gauge()
+      c.step(() => {
+        root.gauge = twin
+        twin.set(3)
+        if (read) expect(k.get()).toBe(twin)
+      })
+      expect(runs).toBe(1)
+      expect(k.get()).toBe(twin)
+    })
+  }
+
+  it('the last read of the step, made on the net state, stays valid after the commit (run counter)', () => {
+    const r = rig()
+    let evals = 0
+    const k = r.c.computed(() => { evals++; return r.root.pick === 0 ? r.root.y : r.root.other })
+    r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+    r.c.step(() => {
+      r.root.pick = 1
+      k.get()
+      r.root.pick = 0
+      r.root.y = 3
+      expect(k.get()).toBe(3)
+    })
+    expect(r.seen).toEqual(['1', '3'])
+    expect(evals).toBe(3)
+    expect(k.get()).toBe(3)
+    expect(evals).toBe(3)
   })
 })
