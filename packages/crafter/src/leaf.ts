@@ -12,6 +12,13 @@ export const canonNum = (s: string): boolean => {
   return Number.isFinite(n) && String(n) === s
 }
 
+/** Plain data: an object whose prototype is `Object.prototype` or null (an entry of choice 55, or a record). */
+export const isRec = (x: any): boolean => {
+  if (x === null || typeof x !== 'object') return false
+  const p = Object.getPrototypeOf(x)
+  return p === Object.prototype || p === null
+}
+
 /** Gap between the order labels of consecutive cells when a collection is built or appended to. */
 export const GAP = 1024
 

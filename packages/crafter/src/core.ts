@@ -19,6 +19,7 @@ import { BuildOps } from './build'
 import { ApplyOps } from './apply'
 import { SlotOps } from './slots'
 import { SnapshotOps } from './snapshot'
+import { ReconcileOps } from './reconcile'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
 export type { Node }
@@ -126,7 +127,7 @@ export interface CoreOptions {
   alwaysEmit?: boolean
 }
 
-export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps {}
+export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps {}
 
 export class Core {
   root!: ModelNode
@@ -709,4 +710,4 @@ export class Core {
   }
 }
 
-Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps)
+Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps)

@@ -6,7 +6,8 @@
 import type { Core } from './core'
 import type { Obs } from './observe'
 import { CrafterError, RT } from './schema'
-import { numKeyText } from './leaf'
+import { isRec, numKeyText } from './leaf'
+import type { Pending, RCtx } from './reconcile'
 
 export class Chan {
   observers: Set<Obs> | null = null
@@ -178,7 +179,7 @@ export const primOk = (r: RT, v: any): boolean =>
   (r.kind === 'num' && typeof v === 'number' && Number.isFinite(v)) ||
   (r.kind === 'bool' && typeof v === 'boolean')
 
-interface Entry { key: string; v: any }
+interface Entry { key: string; v: any; ent?: Pending }
 
 // ---------------------------------------------------------------------------------------------------
 // list
@@ -221,12 +222,18 @@ export class ListNode extends Coll {
     this.$check()
     return c
   }
-  private prep(c: Core, x: any, sameListOk: boolean): Entry {
+  private prep(c: Core, x: any, sameListOk: boolean, ctx?: RCtx): Entry {
     if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a list does not hold null or undefined')
     if (this.$item.kind === 'model') {
+      // plain data is an entry (choice 55): the node it stands for is matched now, its content given once it is in place
+      let ent: Pending | undefined
+      if (isRec(x)) {
+        ent = c.entryFor(this, x, null, ctx)
+        x = ent.node
+      }
       if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
       if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
-      return { key: x.$id, v: x }
+      return { key: x.$id, v: x, ent }
     }
     if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid list item')
     const key = c.newId()
@@ -234,7 +241,8 @@ export class ListNode extends Coll {
     return { key, v: x }
   }
   private place(c: Core, items: any[]): Entry[] {
-    const es = items.map(x => this.prep(c, x, false))
+    const ctx = this.$item.kind === 'model' ? c.itemsCtx(this.$item, items) : undefined
+    const es = items.map(x => this.prep(c, x, false, ctx))
     for (const e of es) if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
     return es
   }
@@ -243,6 +251,8 @@ export class ListNode extends Coll {
   }
   private put(c: Core, after: Cell | null, es: Entry[]): void {
     for (const e of es) after = c.insertCell(this, e.key, e.v, after)
+    for (const e of es) if (e.ent) c.fillContent(e.ent)
+    for (const e of es) if (e.ent) c.rcRefs(e.ent.ctx)
   }
 
   push(...items: any[]): number {
@@ -276,7 +286,8 @@ export class ListNode extends Coll {
     const len = this.$len
     const s = start < 0 ? Math.max(len + start, 0) : Math.min(start, len)
     const del = deleteCount === undefined ? len - s : Math.max(0, Math.min(deleteCount, len - s))
-    const es = items.map(x => this.prep(c, x, false))
+    const ctx = this.$item.kind === 'model' ? c.itemsCtx(this.$item, items) : undefined
+    const es = items.map(x => this.prep(c, x, false, ctx))
     let cell = s < len ? c.cellAt(this, s)! : null
     const afterCell = cell ? cell.prev : this.$tail
     const removed: any[] = []
@@ -293,8 +304,14 @@ export class ListNode extends Coll {
     const c = this.wr()
     this.range(c, index, this.$len - 1)
     if (this.$len === 0) c.fail('INVALID_VALUE', 'index out of range')
-    const e = this.prep(c, item, true)
     const cur = c.cellAt(this, index)!
+    // plain data is an entry (choice 55): reconciled with the occupant of the position
+    let ent: Pending | undefined
+    if (this.$item.kind === 'model' && isRec(item)) {
+      ent = c.entryFor(this, item, cur.v)
+      item = ent.node
+    }
+    const e = this.prep(c, item, true)
     if (!isModel(e.v)) {
       if (Object.is(cur.v, e.v)) return
       c.noteAt(this, cur)
@@ -303,7 +320,10 @@ export class ListNode extends Coll {
       c.bumpColl(this, { key: cur.key })
       return
     }
-    if (cur.v === e.v) return
+    if (cur.v === e.v) {
+      if (ent) c.fillEntry(ent)
+      return
+    }
     let after: Cell | null = cur.prev
     if (e.v.$parent === this) {
       const xc = this.$idx.get(e.key)!
@@ -315,6 +335,7 @@ export class ListNode extends Coll {
     c.removeCell(this, cur)
     c.setLink(e.v, this, e.key)
     c.insertCell(this, e.key, e.v, after)
+    if (ent) c.fillEntry(ent)
   }
   move(from: number, to: number): void {
     const c = this.wr()
@@ -438,8 +459,17 @@ export class MapNode extends Coll {
     if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a map does not hold null or undefined')
     const cur = this.$idx.get(k)
     if (this.$item.kind === 'model') {
+      // plain data is an entry (choice 55): reconciled with the occupant of the key
+      let ent: Pending | undefined
+      if (isRec(x)) {
+        ent = c.entryFor(this, x, cur ? cur.v : null)
+        x = ent.node
+      }
       if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this map')
-      if (cur && cur.v === x) return this
+      if (cur && cur.v === x) {
+        if (ent) c.fillEntry(ent)
+        return this
+      }
       c.attach(x, this, k, this.$owner)
       const again = this.$idx.get(k)
       if (again) {
@@ -448,6 +478,7 @@ export class MapNode extends Coll {
         again.v = x
         c.bumpColl(this, { key: k, vals: true })
       } else c.insertCell(this, k, x, this.$tail)
+      if (ent) c.fillEntry(ent)
       return this
     }
     if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid map value')

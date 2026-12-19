@@ -4,7 +4,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Coll, isModel, isPrimRT, ModelNode, Node, primOk, RefSlot } from './nodes'
-import { CRec, deepFreeze, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import { CRec, deepFreeze, isRec, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
 import { dateOf } from './date'
 import type { Core } from './core'
 
@@ -276,7 +276,12 @@ export const SlotOps = {
         this.putSlot(n, prop, null)
         return
       }
-      if (!isModel(value) || !this.sameModelType(resolve(kind === 'model' ? r : r.inner), value)) {
+      if (!isModel(value)) {
+        // plain data is an entry (choice 55): reconciled with the node in place
+        if (isRec(value)) return this.assignEntry(n, prop, resolve(kind === 'model' ? r : r.inner), value)
+        this.fail('INVALID_VALUE', `"${prop}" expects a model instance or an entry`)
+      }
+      if (!this.sameModelType(resolve(kind === 'model' ? r : r.inner), value)) {
         this.fail('INVALID_VALUE', `"${prop}" expects a model instance`)
       }
       if (n.$v[prop] === value) return
@@ -286,7 +291,13 @@ export const SlotOps = {
       this.putSlot(n, prop, value)
       return
     }
-    if (kind === 'list' || kind === 'map' || kind === 'set') this.fail('INVALID_VALUE', `"${prop}" is a collection: it cannot be assigned`)
+    if (kind === 'list' || kind === 'map' || kind === 'set') {
+      // the collection stays; an entry (an array, a record, a wire form) is reconciled with its content (choice 55)
+      const c = n.$v[prop] as Coll
+      if (value === c) return
+      if (Array.isArray(value) || isRec(value)) return this.assignColl(c, value)
+      this.fail('INVALID_VALUE', `"${prop}" is a collection: give an array or a record`)
+    }
     // leaf
     const leafRT = leafType(r)
     if (value === undefined) this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
