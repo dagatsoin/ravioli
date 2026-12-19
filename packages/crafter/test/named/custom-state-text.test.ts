@@ -1,17 +1,15 @@
 /**
- * Guard tests for the state of a `custom` field (spec/API.md section 5 "Custom"; test/named/custom-subscribe.test.ts and
- * values.test.ts cover the lifecycle). Public API only. They pin what the core does today with the known state of a
- * `custom` field: net-equality of the signalled state, the published `replace {$custom, state}`, the rollback, and above
- * all what happens when the caller keeps a reference to a state object and mutates it after the fact. A change of the
- * way the core keeps that state (for example its JSON text) must leave all of this green, or change it knowingly.
+ * Tests for the state of a `custom` field (spec/API.md section 5 "Custom" and "Ownership of the state", choice 53;
+ * test/named/custom-subscribe.test.ts and values.test.ts cover the lifecycle). Public API only. Crafter owns the known
+ * state as its JSON text: net-equality of the signalled state, the published `replace {$custom, state}`, the rollback,
+ * and what happens when the caller keeps a reference to a state object and mutates it after the fact (nothing moves
+ * until the object signals).
  *
  * Two objects are used. `Store` copies the state it is given in `hydrate`. `Alias` keeps the very object it is given
- * (a legal, common way to write `hydrate`), so that the object and Crafter may share one state object.
- *
- * Sections marked "current core" pin behaviour that is not written in the spec (it follows from the implementation).
+ * (a legal, common way to write `hydrate`): Crafter gives it a copy made for the call, so nothing is shared.
  */
-import { createContainer, custom, model, str } from '../../src'
-import { copyOf, feed, replicaOf } from './fixtures'
+import { createContainer, custom, list, model, str } from '../../src'
+import { copyOf, expectCode, feed, replicaOf } from './fixtures'
 
 class Store {
   state: any = { n: 0 }
@@ -182,37 +180,39 @@ describe('rollback after a signal', () => {
   })
 })
 
-describe('the caller mutates the state it handed over (current core)', () => {
-  it('the input state object of the creation is kept as the known state: a later mutation of it shows in the snapshot, and nothing is emitted', () => {
+describe('the caller mutates the state it handed over', () => {
+  it('the input state object of the creation is not kept: a later mutation of it reaches nothing, and nothing is emitted', () => {
     const { c, root, batches, input } = rig({ n: 1 })
     const given = input.c.state
-    expect(root.c.hydrateCalls[0]).toBe(given)
-    expect(c.getSnapshot().c.state).toBe(given)
+    expect(root.c.hydrateCalls[0]).not.toBe(given)
+    expect(root.c.hydrateCalls[0]).toEqual({ n: 1 })
     given.n = 99
-    expect(c.getSnapshot().c).toEqual(stateOf({ n: 99 }))
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
+    expect(c.getHydration().state.c).toEqual(stateOf({ n: 1 }))
     expect(root.c.state).toEqual({ n: 1 })
     expect(batches).toHaveLength(0)
     expect(c.lastBatch).toBeUndefined()
     expect(c.batchId).toBe(0)
   })
 
-  it('then the object signals its own state, equal to the original one: it is a change against the mutated known state', () => {
+  it('then the object signals its own state, equal to the original one: no change (the known state never moved)', () => {
     const { c, root, batches, input } = rig({ n: 1 })
     input.c.state.n = 99
     root.c.signal()
-    expect(batches).toHaveLength(1)
-    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
-    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 99 }) }])
-    expect(c.lastBatch).toEqual(batches[0])
+    expect(batches).toHaveLength(0)
+    expect(c.lastBatch).toBeUndefined()
+    expect(c.batchId).toBe(0)
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
   })
 
-  it('then the object signals the mutated state: no change', () => {
+  it('then the object signals the mutated state: it is a change against the known state', () => {
     const { c, root, batches, input } = rig({ n: 1 })
     input.c.state.n = 99
     root.c.put({ n: 99 })
-    expect(batches).toHaveLength(0)
-    expect(c.lastBatch).toBeUndefined()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 99 }) }])
+    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
+    expect(c.lastBatch).toEqual(batches[0])
   })
 
   it('after a signal Crafter holds its own copy: a later mutation of the signalled object reaches nothing until it signals again', () => {
@@ -263,17 +263,18 @@ describe('the caller mutates the state it handed over (current core)', () => {
     expect(batches[1].inverse).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 5, tags: ['x'] }) }])
   })
 
-  it('an object that keeps the state it is hydrated with (Alias) shares one object with the known state: an in-place change then a signal is no change', () => {
+  it('an object that keeps the state it is hydrated with (Alias) shares no object with the known state: an in-place change shows only at the signal, as a change', () => {
     const { c, root, batches, input } = rig({ n: 1 }, AliasDoc)
     const obj = root.c
-    expect(obj.state).toBe(input.c.state)
-    expect(c.getSnapshot().c.state).toBe(obj.state)
+    expect(obj.state).not.toBe(input.c.state)
+    expect(c.getSnapshot().c.state).not.toBe(obj.state)
     obj.state.n = 2
-    obj.signal()
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
     expect(batches).toHaveLength(0)
-    expect(c.lastBatch).toBeUndefined()
-    expect(c.batchId).toBe(0)
-    // the snapshot reads the same object, so it already shows the mutation
+    obj.signal()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 2 }) }])
+    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 2 }))
   })
 
@@ -287,12 +288,21 @@ describe('the caller mutates the state it handed over (current core)', () => {
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 2 }))
   })
 
-  it('a rollback gives back to hydrate the known state object itself: the snapshot and the object share it afterwards (Alias)', () => {
-    const { c, root } = rig({ n: 1 }, AliasDoc)
+  it('a rollback gives back to hydrate a copy of the known state, not frozen, held by nobody else (Alias)', () => {
+    const { c, root, batches } = rig({ n: 1 }, AliasDoc)
     expect(() => c.step(() => { root.c.put({ n: 2 }); throw new Error('refused') })).toThrow('refused')
     const last = root.c.hydrateCalls[root.c.hydrateCalls.length - 1]
-    expect(last).toBe(c.getSnapshot().c.state)
+    expect(last).toEqual({ n: 1 })
+    expect(Object.isFrozen(last)).toBe(false)
+    expect(last).not.toBe(c.getSnapshot().c.state)
     expect(root.c.state).toBe(last)
+    root.c.state.n = 7
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
+    expect(batches).toHaveLength(0)
+    root.c.signal()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 7 }) }])
+    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
   })
 })
 
@@ -329,17 +339,26 @@ describe('a replica', () => {
     expect(replica.getSnapshot().c).toEqual(stateOf({ n: 1 }))
   })
 
-  it('the state received by hydrate is the one of the batch (current core): mutating that object later changes the replica snapshot (Alias)', () => {
+  it('the state received by hydrate is a copy, not the one of the batch: mutating it later reaches neither the replica snapshot nor the batch (Alias)', () => {
     const { c, root, batches } = rig({ n: 1 }, AliasDoc)
-    const replica = replicaOf(AliasDoc, c)
+    const replica: any = createContainer(AliasDoc, { hydration: copyOf(c.getHydration()), origin: 'r', inverse: true } as any)
+    const got: any[] = []
+    replica.subscribe((b: any) => got.push(b))
     root.c.put({ n: 2 })
     const wire = copyOf(batches[0])
     replica.applyBatch(wire)
     const received = replica.root.c.hydrateCalls[replica.root.c.hydrateCalls.length - 1]
-    expect(received).toBe(wire.patches[0].value.state)
+    expect(received).toEqual({ n: 2 })
+    expect(received).not.toBe(wire.patches[0].value.state)
     expect(replica.root.c.state).toBe(received)
     received.n = 77
-    expect(replica.getSnapshot().c).toEqual(stateOf({ n: 77 }))
+    expect(replica.getSnapshot().c).toEqual(stateOf({ n: 2 }))
+    expect(wire.patches[0].value.state).toEqual({ n: 2 })
+    const before = got.length
+    replica.root.c.signal()
+    expect(got).toHaveLength(before + 1)
+    expect(got[before].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 77 }) }])
+    expect(got[before].inverse).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 2 }) }])
   })
 })
 
@@ -366,7 +385,7 @@ describe('sizes and shapes of the state', () => {
     expect(text(c.getSnapshot().c.state)).toBe(text(next))
   })
 
-  it('the same content with the keys in another order is a change today (the equality is that of the JSON text); the batch carries the new order', () => {
+  it('the same content with the keys in another order is a change (the equality is that of the JSON text); the batch carries the new order', () => {
     const { c, root, batches } = rig({ a: 1, b: { x: 1, y: 2 } })
     let runs = 0
     c.autorun(() => { runs++; void root.c })
@@ -416,16 +435,175 @@ describe('the published state and the snapshots', () => {
     expect(c.getSnapshot().c.state).toEqual(root.c.state)
   })
 
-  it('current core: the state in a snapshot is the known state itself, so writing into it writes the known state (not a contract)', () => {
-    const { c, root, batches } = rig({ n: 1 })
-    root.c.put({ n: 2 })
+  it('the published state is deep-frozen (snapshot, hydration, patch, inverse): a write throws a TypeError and changes nothing', () => {
+    const { c, root, batches } = rig({ n: 1, xs: [1, { y: 2 }] })
+    root.c.put({ n: 2, xs: [1, { y: 2 }] })
     const snap = c.getSnapshot()
-    expect(c.getSnapshot().c.state).toBe(snap.c.state)
-    expect(batches[0].patches[0].value.state).toBe(snap.c.state)
-    snap.c.state.n = 50
-    expect(c.getSnapshot().c.state.n).toBe(50)
-    expect(c.getHydration().state.c.state.n).toBe(50)
-    expect(root.c.state.n).toBe(2)
+    const places: any[] = [
+      snap.c.state,
+      c.getHydration().state.c.state,
+      batches[0].patches[0].value.state,
+      batches[0].inverse[0].value.state,
+    ]
+    for (const s of places) {
+      expect(deepFrozen(s)).toBe(true)
+      expect(() => { 'use strict'; s.n = 50 }).toThrow(TypeError)
+      expect(() => { 'use strict'; s.xs.push(3) }).toThrow(TypeError)
+      expect(() => { 'use strict'; s.xs[1].y = 9 }).toThrow(TypeError)
+    }
+    expect(c.getSnapshot().c.state).toEqual({ n: 2, xs: [1, { y: 2 }] })
+    expect(c.getHydration().state.c.state).toEqual({ n: 2, xs: [1, { y: 2 }] })
+    expect(root.c.state).toEqual({ n: 2, xs: [1, { y: 2 }] })
     expect(batches).toHaveLength(1)
   })
+
+  it('the objects Crafter is given are never frozen: the input state, the signalled state, the state of a received batch', () => {
+    const { c, root, input } = rig({ n: 1, xs: [1] })
+    const signalled = { n: 2, xs: [1, 2] }
+    root.c.put(signalled)
+    expect(deepFrozen(input.c.state)).toBe(false)
+    expect(Object.isFrozen(input.c.state)).toBe(false)
+    expect(Object.isFrozen(signalled)).toBe(false)
+    expect(Object.isFrozen(signalled.xs)).toBe(false)
+    const replica = replicaOf(Doc, c)
+    const wire = { id: 1, origin: 'o', patches: [{ op: 'replace', path: '/c', value: stateOf({ n: 3, xs: [3] }) }] }
+    replica.applyBatch(wire)
+    expect(Object.isFrozen(wire.patches[0].value.state)).toBe(false)
+    expect(Object.isFrozen(wire.patches[0].value.state.xs)).toBe(false)
+    signalled.n = 5
+    signalled.xs.push(9)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 2, xs: [1, 2] }))
+  })
+
+  it('the argument of hydrate is not frozen, at construction and at reception', () => {
+    const { c, root, batches } = rig({ n: 1, xs: [1] }, AliasDoc)
+    const first = root.c.hydrateCalls[0]
+    expect(Object.isFrozen(first)).toBe(false)
+    expect(Object.isFrozen(first.xs)).toBe(false)
+    const replica = replicaOf(AliasDoc, c)
+    root.c.put({ n: 2, xs: [2] })
+    feed(replica, batches[0])
+    const received = replica.root.c.hydrateCalls[replica.root.c.hydrateCalls.length - 1]
+    expect(received).toEqual({ n: 2, xs: [2] })
+    expect(Object.isFrozen(received)).toBe(false)
+    expect(Object.isFrozen(received.xs)).toBe(false)
+    first.xs.push(5)
+    received.xs.push(5)
+  })
+
+  it('the object that signals keeps writing in its state: Crafter does not freeze what it was given', () => {
+    const { c, root, batches } = rig({ n: 1 })
+    root.c.put({ n: 2 })
+    root.c.state.n = 3
+    root.c.signal()
+    expect(batches).toHaveLength(2)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 3 }))
+  })
+
+  it('two containers built from one input object, with a class that keeps what hydrate gives it, share no state object', () => {
+    const input: any = { title: 't', c: stateOf({ n: 1, xs: [1] }) }
+    const a: any = createContainer(AliasDoc, { input, inverse: true } as any)
+    const b: any = createContainer(AliasDoc, { input, inverse: true } as any)
+    const ba: any[] = []
+    const bb: any[] = []
+    a.subscribe((x: any) => ba.push(x))
+    b.subscribe((x: any) => bb.push(x))
+    expect(a.root.c.state).not.toBe(b.root.c.state)
+    expect(a.root.c.state).not.toBe(input.c.state)
+    a.root.c.state.n = 2
+    a.root.c.state.xs.push(2)
+    expect(b.root.c.state).toEqual({ n: 1, xs: [1] })
+    expect(b.getSnapshot().c).toEqual(stateOf({ n: 1, xs: [1] }))
+    expect(input.c.state).toEqual({ n: 1, xs: [1] })
+    a.root.c.signal()
+    expect(ba).toHaveLength(1)
+    expect(bb).toHaveLength(0)
+    expect(a.getSnapshot().c).toEqual(stateOf({ n: 2, xs: [1, 2] }))
+    expect(b.getSnapshot().c).toEqual(stateOf({ n: 1, xs: [1] }))
+  })
 })
+
+describe('a state inside an add', () => {
+  const Item = model('Item', { c: custom('Store', Alias) })
+  const Bag = model('Bag', { items: list(Item) })
+
+  it('an emitted add carries a deep-frozen state; the object that signals is not frozen', () => {
+    const c: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    c.step(() => { c.root.items.push(c.create(Item, { c: stateOf({ n: 1, xs: [1] }) })) })
+    expect(batches).toHaveLength(1)
+    const add = batches[0].patches.find((p: any) => p.op === 'add')
+    const state = add.value.c.state
+    expect(state).toEqual({ n: 1, xs: [1] })
+    expect(deepFrozen(state)).toBe(true)
+    expect(() => { 'use strict'; state.n = 2 }).toThrow(TypeError)
+    const obj = c.root.items.toArray()[0].c
+    expect(Object.isFrozen(obj.state)).toBe(false)
+    obj.state.n = 5
+    expect(state).toEqual({ n: 1, xs: [1] })
+  })
+
+  it('a received add does not keep the state of the batch: hydrate gets a copy, writing in the batch reaches nothing', () => {
+    const c: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    c.step(() => { c.root.items.push(c.create(Item, { c: stateOf({ n: 1 }) })) })
+    const replica: any = createContainer(Bag, { input: { items: [] } as any, origin: 'r' } as any)
+    const wire = copyOf(batches[0])
+    replica.applyBatch(wire)
+    const add = wire.patches.find((p: any) => p.op === 'add')
+    const obj = replica.root.items.toArray()[0].c
+    expect(obj.hydrateCalls[0]).toEqual({ n: 1 })
+    expect(obj.hydrateCalls[0]).not.toBe(add.value.c.state)
+    expect(Object.isFrozen(add.value.c.state)).toBe(false)
+    add.value.c.state.n = 99
+    obj.state.n = 7
+    expect(replica.getSnapshot().items[0].c).toEqual(stateOf({ n: 1 }))
+  })
+})
+
+describe('a state that has no JSON text', () => {
+  const noText: Array<[string, () => any]> = [
+    ['undefined', () => undefined],
+    ['a cycle', () => { const s: any = { n: 1 }; s.self = s; return s }],
+    ['a BigInt', () => ({ n: BigInt(1) })],
+  ]
+
+  it.each(noText)('%s in an input: INVALID_VALUE', (_name, make) => {
+    expectCode(() => createContainer(Doc, { input: { title: 't', c: stateOf(make()) } } as any), 'INVALID_VALUE')
+  })
+
+  it.each(noText)('%s in a signal: INVALID_VALUE, the step is refused and nothing is published', (_name, make) => {
+    const { c, root, batches } = rig({ n: 1 })
+    expectCode(() => c.step(() => { root.c.put(make()) }), 'INVALID_VALUE')
+    expect(batches).toHaveLength(0)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
+    expect(c.batchId).toBe(0)
+  })
+
+  it.each(noText)('%s in a received batch: BAD_PATCH, nothing applied', (_name, make) => {
+    const { c } = rig({ n: 1 })
+    const replica = replicaOf(Doc, c)
+    expectCode(
+      () => replica.applyBatch({ id: 1, origin: 'o', patches: [{ op: 'replace', path: '/c', value: stateOf(make()) }] }),
+      'BAD_PATCH',
+    )
+    expect(replica.getSnapshot().c).toEqual(stateOf({ n: 1 }))
+  })
+
+  it('a published state given back as an input is accepted', () => {
+    const { c, root } = rig({ n: 1, xs: [1] })
+    root.c.put({ n: 2, xs: [2] })
+    const given = c.getSnapshot().c
+    const again: any = createContainer(Doc, { input: { title: 't', c: given } } as any)
+    expect(again.getSnapshot().c).toEqual(stateOf({ n: 2, xs: [2] }))
+    expect(again.root.c.state).toEqual({ n: 2, xs: [2] })
+  })
+})
+
+function deepFrozen(v: any): boolean {
+  if (v === null || typeof v !== 'object') return true
+  if (!Object.isFrozen(v)) return false
+  return Object.values(v).every(deepFrozen)
+}
