@@ -389,7 +389,7 @@ describe('a date field: replicas and wire', () => {
 
   it('24. in an entry (choice 55): the same time changes nothing, another time puts a new object', () => {
     const Holder = model('Holder', { ev: Ev })
-    const { c, root, batches } = rigOf(Holder, { ev: { name: 'e', due: new Date(T0) } })
+    const { c, root, batches } = rigOf(Holder, { ev: { name: 'e', due: new Date(T0) } }, { inverse: true })
     const held = root.ev.due
     const sameTimes: any[] = [new Date(T0), new CrafterDate(T0), marker(T0)]
     for (const given of sameTimes) {

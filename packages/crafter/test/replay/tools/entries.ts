@@ -476,6 +476,56 @@ const scanRefs = (v: any, into: string[]): void => {
   for (const k of Object.keys(v)) if (k !== '$ref') scanRefs(v[k], into)
 }
 
+/** The model entries of an entry (itself included), instances left out. */
+function modelEntriesBelow(ctx: Pick<Ctx, 'env' | 'insts'>, name: string, e: any, out: Set<any>): void {
+  if (e === null || e === undefined || isInst(ctx, e)) return
+  out.add(e)
+  for (const f of modelOf(ctx.env.schema, name).fields) {
+    const s = f.spec
+    const v = e[f.name]
+    if (v === null || v === undefined) continue
+    if ((s.k === 'model' || s.k === 'nullModel')) modelEntriesBelow(ctx, s.name, v, out)
+    else if (s.k === 'list' && s.item.k === 'model') for (const x of Array.isArray(v) ? v : v.$list.map((c: any) => c.value)) modelEntriesBelow(ctx, s.item.name, x, out)
+    else if (s.k === 'map' && s.item.k === 'model') for (const x of Array.isArray(v.$map) ? v.$map.map((c: any) => c.value) : Object.keys(v).map(k => v[k])) modelEntriesBelow(ctx, s.item.name, x, out)
+  }
+}
+
+/**
+ * Makes the entry name the occupant of a place that it reads without `$id`: a model entry X (no `$id`, matched with an
+ * occupant O) and another model entry Y of the same model, outside X, that gets the `$id` of O. Y is read first (it names
+ * O), so X is read as empty and builds a new node. Undone when the walk shows no displacement (X read by position in a
+ * list that is now read by identity, for example). Returns whether the entry was changed.
+ */
+function provokeDisplacement(ctx: Ctx, pre: Pre, s: FieldSpec, slot: any, entry: any, rng: Rng): boolean {
+  const named0 = new Set<any>()
+  namesOf(ctx, pre, s, entry, named0)
+  const found: Array<{ name: string; e: any; base: any }> = []
+  const collect: Walk = { ctx, pre, named: named0, visit: (name, e, base) => { if (!isInst(ctx, e)) found.push({ name, e, base }) } }
+  walkPlace(collect, s, slot, entry, NOACT)
+  const xs = found.filter(f => f.e.$id === undefined && f.base !== null && f.base !== undefined && !named0.has(f.base))
+  if (xs.length === 0) return false
+  const x = rng.pick(xs)
+  const inside = new Set<any>()
+  modelEntriesBelow(ctx, x.name, x.e, inside)
+  const ys = found.filter(f => f.name === x.name && !inside.has(f.e))
+  if (ys.length === 0) return false
+  const y = rng.pick(ys)
+  const had = Object.prototype.hasOwnProperty.call(y.e, '$id')
+  const before = y.e.$id
+  y.e.$id = env_idOf(ctx, x.base)
+  let count = 0
+  const named1 = new Set<any>()
+  namesOf(ctx, pre, s, entry, named1)
+  const probe: Walk = { ctx, pre, named: named1, displaced: () => { count++ }, visit: () => {} }
+  walkPlace(probe, s, slot, entry, NOACT)
+  if (count > 0) return true
+  if (had) y.e.$id = before
+  else delete y.e.$id
+  return false
+}
+
+const env_idOf = (ctx: Pick<Ctx, 'env'>, inst: any): string => ctx.env.api.idOf(inst)
+
 // ---------------------------------------------------------------------------------------------------
 
 /**
@@ -504,6 +554,13 @@ export function planEntry(env: EntryEnv, place: Place, rng: Rng, form: number): 
   const pre = preOf(env)
   const named = new Set<any>()
   namesOf(ctx, pre, place.spec, entry, named)
+  // The case "an occupant named elsewhere" (spec/API.md choice 55, precision): the default draw almost never makes an entry
+  // name the occupant of a place that is read without `$id`, so it is provoked on purpose (half of the entries that can
+  // carry it). It draws after everything else, and only in this operation, so no other option's stream changes.
+  if (rng.bool(0.5) && provokeDisplacement(ctx, pre, place.spec, slotBefore(place.spec, live), entry, rng)) {
+    named.clear()
+    namesOf(ctx, pre, place.spec, entry, named)
+  }
   let displaced = 0
   const slot = slotBefore(place.spec, live)
   const oldKeys: string[] = place.spec.k === 'map' ? (Array.from(live.keys()) as string[]) : []

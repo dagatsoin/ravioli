@@ -1178,7 +1178,15 @@ describe('a node named elsewhere in the entry is never matched by place', () => 
     const rig = rigOf(Crate, { box: { cfg: {}, item: todo('I') } } as any, { inverse: true })
     const { root } = rig
     const it0 = root.box.item
-    const { batch } = play(rig, r => { r.box = { cfg: { $id: idOf(it0) }, item: todo('I') } })
+    // `play` is not used here: the schema-free reference applier of the tests reads any object that carries a `$id` as a
+    // node, so it refuses a `replace` of a frozen value that has one (a fault of the tool, not of the core). The batch is
+    // replayed by a replica instead, which reads the wire with the schema.
+    const replica = replicaOf(Crate, rig.c)
+    rig.c.step((r: any) => { r.box = { cfg: { $id: idOf(it0) }, item: todo('I') } })
+    expect(rig.batches).toHaveLength(1)
+    const batch = rig.batches[0]
+    feed(replica, batch)
+    expect(wireOf(replica)).toEqual(wireOf(rig.c))
     expect(root.box.item).toBe(it0)
     expect(root.box.cfg).toEqual({ $id: idOf(it0) })
     expect(batch.patches).toHaveLength(1)
@@ -1207,5 +1215,131 @@ describe('a node named elsewhere in the entry is never matched by place', () => 
     expect(s0.cell.title).toBe('n')
     expect(root.rows.at(2).cell).toBe(d0)
     expect(isAlive(d0)).toBe(true)
+  })
+})
+
+// ---- findings of the review of 838d2b5 --------------------------------------------------------------------------------
+// (the four tests below are red on 838d2b5 and say what the core must do; spec/API.md section 5)
+
+const Cabinet = model('Cabinet', { first: nullable(Todo), byKey: map(Todo) })
+const CabinetBack = model('CabinetBack', { byKey: map(Todo), first: nullable(Todo) })
+const Press = model('Press', { m: Cabinet })
+const PressBack = model('PressBack', { m: CabinetBack })
+
+describe('review findings of the first reconcile code', () => {
+  const threeKeys = (): any => ({ k1: todo('v1'), k2: todo('v2'), k3: todo('v3') })
+
+  // B1
+  it('a map key that the map held when the assignment began keeps its rank, even if a name took its node away before the key was read', () => {
+    // `first` is read before `byKey` and names the node of k1: k1 builds a new node, and keeps the first rank
+    const rig = rigOf(Press, { m: { first: null, byKey: threeKeys() } } as any, { inverse: true })
+    const v1 = rig.root.m.byKey.get('k1')
+    play(rig, r => {
+      r.m = {
+        first: { $id: idOf(v1), title: 'v1', done: false },
+        byKey: { k1: todo('n'), k2: todo('v2'), k3: todo('v3') },
+      }
+    })
+    expect(rig.root.m.first).toBe(v1)
+    expect(rig.root.m.byKey.get('k1')).not.toBe(v1)
+    expect(rig.root.m.byKey.get('k1').title).toBe('n')
+    expect(Array.from(rig.root.m.byKey.keys())).toEqual(['k1', 'k2', 'k3'])
+
+    // the order of the properties of the entry does not matter
+    const back = rigOf(Press, { m: { first: null, byKey: threeKeys() } } as any, { inverse: true })
+    const w1 = back.root.m.byKey.get('k1')
+    play(back, r => {
+      r.m = {
+        byKey: { k1: todo('n'), k2: todo('v2'), k3: todo('v3') },
+        first: { $id: idOf(w1), title: 'v1', done: false },
+      }
+    })
+    expect(back.root.m.first).toBe(w1)
+    expect(Array.from(back.root.m.byKey.keys())).toEqual(['k1', 'k2', 'k3'])
+  })
+
+  // B1, the fields declared in the other order
+  it('the same when the map field is declared before the field that names the node', () => {
+    const rig = rigOf(PressBack, { m: { first: null, byKey: threeKeys() } } as any, { inverse: true })
+    const v1 = rig.root.m.byKey.get('k1')
+    play(rig, r => {
+      r.m = {
+        first: { $id: idOf(v1), title: 'v1', done: false },
+        byKey: { k1: todo('n'), k2: todo('v2'), k3: todo('v3') },
+      }
+    })
+    expect(rig.root.m.first).toBe(v1)
+    expect(Array.from(rig.root.m.byKey.keys())).toEqual(['k1', 'k2', 'k3'])
+  })
+
+  // B2
+  describe('the ids of the entries of one push, unshift, insert or splice are in depth first order, as written by hand', () => {
+    const rowsRig = (): any => rigOf(Grid, { rows: [], spare: [] }, { inverse: true })
+    const entries = (): any[] => [{ cell: todo('a') }, { cell: todo('b') }]
+    /** Row a, its cell, Row b, its cell. */
+    const idsOfRows = (root: any): string[] => root.rows.toArray().flatMap((r: any) => [idOf(r), idOf(r.cell)])
+    const depthFirst = ['o:1:0', 'o:1:1', 'o:1:2', 'o:1:3']
+
+    const calls: Array<[string, (rows: any, items: any[]) => void]> = [
+      ['push', (rows, items) => { rows.push(...items) }],
+      ['unshift', (rows, items) => { rows.unshift(...items) }],
+      ['insert', (rows, items) => { rows.insert(0, ...items) }],
+      ['splice', (rows, items) => { rows.splice(0, 0, ...items) }],
+    ]
+    for (const [name, call] of calls) {
+      it(`${name} of two entries`, () => {
+        const rig = rowsRig()
+        play(rig, r => { call(r.rows, entries()) })
+        expect(rig.root.rows.toArray().map((r: any) => r.cell.title)).toEqual(['a', 'b'])
+        expect(idsOfRows(rig.root)).toEqual(depthFirst)
+      })
+      it(`${name} of two created instances (control: the same ids)`, () => {
+        const rig = rowsRig()
+        play(rig, (r, c) => { call(r.rows, entries().map(e => c.create(Row, e))) })
+        expect(idsOfRows(rig.root)).toEqual(depthFirst)
+      })
+    }
+    it('root.rows = [...] gives the same ids (control)', () => {
+      const rig = rowsRig()
+      play(rig, r => { r.rows = entries() })
+      expect(idsOfRows(rig.root)).toEqual(depthFirst)
+    })
+  })
+
+  // B3
+  it('a key given as undefined in a record of a map is an absent key: the key is removed', () => {
+    const rig = richRig()
+    const [x, y] = [rig.root.byKey.get('k1'), rig.root.byKey.get('k2')]
+    const { batch } = play(rig, r => { r.byKey = { k1: undefined, k2: todo('y2'), k3: todo('z') } })
+    expect(Array.from(rig.root.byKey.keys())).toEqual(['k2', 'k3'])
+    expect(isAlive(x)).toBe(false)
+    expect(rig.root.byKey.get('k2')).toBe(y)
+    expect(y.title).toBe('y2')
+    expect(opsOf(batch)).toContain('remove')
+  })
+
+  it('a key given as undefined in a record of a map of primitives is an absent key too', () => {
+    const rig = richRig()
+    play(rig, r => { r.scores = { a: 1, b: undefined, c: 30 } })
+    expect(Array.from(rig.root.scores.keys())).toEqual(['a', 'c'])
+    expect(rig.root.scores.get('c')).toBe(30)
+  })
+
+  it('a record given only undefined keys empties the map; a key that was not there and is undefined is not added', () => {
+    const rig = richRig()
+    play(rig, r => { r.byKey = { k1: undefined, k2: undefined, k9: undefined } })
+    expect(rig.root.byKey.size).toBe(0)
+  })
+
+  // B4
+  it('push(a, a) with a already in the list is ALREADY_IN_LIST, not INVALID_VALUE; the step leaves no trace', () => {
+    const { c, root } = boardRig({ inverse: true })
+    const a = root.todos.at(0)
+    const before = copyOf(c.getHydration())
+    expectCode(() => c.step(() => { root.todos.push(a, a) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.step(() => { root.todos.unshift(a, a) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.step(() => { root.todos.insert(1, a, a) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.step(() => { root.todos.splice(1, 0, a, a) }), 'ALREADY_IN_LIST')
+    expect(copyOf(c.getHydration())).toEqual(before)
   })
 })
