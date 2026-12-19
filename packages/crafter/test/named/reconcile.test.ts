@@ -10,7 +10,7 @@
  * matched by place.
  */
 import {
-  createContainer, custom, frozen, getSnapshot, idOf, isAlive, list, model, nullable, num, opaque, reference,
+  createContainer, custom, frozen, getSnapshot, idOf, isAlive, list, map, model, nullable, num, opaque, reference,
 } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 import {

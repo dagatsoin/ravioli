@@ -512,7 +512,19 @@ function provokeDisplacement(ctx: Ctx, pre: Pre, s: FieldSpec, slot: any, entry:
   const y = rng.pick(ys)
   const had = Object.prototype.hasOwnProperty.call(y.e, '$id')
   const before = y.e.$id
-  y.e.$id = env_idOf(ctx, x.base)
+  // the wire form of a list gives the id twice, on the cell and on the value: both change together
+  const setCells = (v: any, id: string): void => {
+    if (v === null || typeof v !== 'object') return
+    if (Array.isArray(v)) {
+      v.forEach(c => setCells(c, id))
+      return
+    }
+    if (v.value === y.e && typeof v.$id === 'string') v.$id = id
+    for (const k of Object.keys(v)) if (k !== 'value' || v.value !== y.e) setCells(v[k], id)
+  }
+  const naming = env_idOf(ctx, x.base)
+  y.e.$id = naming
+  if (typeof before === 'string') setCells(entry, naming)
   let count = 0
   const named1 = new Set<any>()
   namesOf(ctx, pre, s, entry, named1)
@@ -521,6 +533,7 @@ function provokeDisplacement(ctx: Ctx, pre: Pre, s: FieldSpec, slot: any, entry:
   if (count > 0) return true
   if (had) y.e.$id = before
   else delete y.e.$id
+  if (typeof before === 'string') setCells(entry, before)
   return false
 }
 
