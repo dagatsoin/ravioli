@@ -24,8 +24,14 @@
 #
 # SETS (one process each, per n, per pass, per build):
 #   crafter variant : main mainsort types1 types4 types8 types16 frozen ref co apply applysort
-#   crafterSub alone: sub-main sub-mainsort sub-types8
+#   crafter variant : computed (five computed cases: an autorun reads a computed, a source is written in a step;
+#                     also read in the step; sources that change within the step; chains of 2 and 3)
+#   crafterSub alone: sub-main sub-mainsort sub-types8 sub-computed
 #   crafterInv alone: inv-main inv-sort
+#   reorder bench   : rord-list rord-map rord-set (m movers, reduced grid), rord-full-list rord-full-map rord-full-set
+#                     (whole collection reordered), rord-sizes (batch bytes of reverse / sort); once per pass, not per n
+#                     (bench/reorder/reorder-spike.js: step with a subscriber in the move, reorder and default forms,
+#                     applyBatch, bytes; see bench/README.md)
 set -u
 PKG="${CRAFTER_PKG:-$HOME/crafter/packages/crafter}"
 REPO="$(cd "$PKG/../.." && pwd)"
@@ -90,6 +96,7 @@ build "$ASHA" "$BDIR_AFTER" || { log "BUILD FAILED $ASHA"; exit 1; }
 
 MAIN="root field,element field,push / pop,map value,set member,set member (rotating),step without change,insert at head,move one element"
 APPLY="applyBatch root field,applyBatch element field,applyBatch push / pop,applyBatch map value,applyBatch set member,applyBatch set member (rotating),applyBatch insert at head,applyBatch move one element"
+COMP="computed write,computed write + read in step,computed switches sources in step,computed chain x2,computed chain x3"
 HOT="--warm 20000 --windows 5 --steps 1000"
 cd "$PKG" || exit 1
 
@@ -104,9 +111,30 @@ run() { # set variant n label dir pass args... (the case list is the last argume
   log "END $set n$n $label p$p rc=$?"
 }
 
+runx() { # set label dir pass script args... : a jsonl bench of bench/reorder, written under .part then renamed
+  local set=$1 label=$2 dir=$3 p=$4 script=$5; shift 5
+  local out="$R/$set-n0-$label-p$p.jsonl"
+  if [ -s "$out" ]; then return 0; fi
+  log "load $(cut -d' ' -f1 /proc/loadavg) START $set $label p$p"
+  flock "$HOME/crafter.lock" nice -n 10 node --expose-gc "$PKG/bench/reorder/$script" "$@" > "$out.part" 2> "$out.err"
+  local rc=$?
+  [ $rc = 0 ] && mv "$out.part" "$out"
+  log "END $set $label p$p rc=$rc"
+}
+# Reduced grid of the reorder threshold bench (bench/reorder): r in 64, 1024, 6250; m on a short list; full reorders.
+RO_RS="64,1024,6250"; RO_MS="1,3,8,32,128,1024,6250"
+
 p=$FROM
 while [ "$p" -le "$PASSES" ]; do
   if [ $((p % 2)) = 1 ]; then ORDER="before after"; else ORDER="after before"; fi
+  for label in $ORDER; do
+    if [ "$label" = before ]; then dir="$BDIR_BEFORE"; else dir="$BDIR_AFTER"; fi
+    for kind in list map set; do
+      wanted "rord-$kind" && runx "rord-$kind" "$label" "$dir" "$p" reorder-spike.js "$dir" "$kind" --mode partial --rs "$RO_RS" --ms-list "$RO_MS" --win 5 --ms 25
+      wanted "rord-full-$kind" && runx "rord-full-$kind" "$label" "$dir" "$p" reorder-spike.js "$dir" "$kind" --mode full --rs "$RO_RS" --win 5 --ms 25
+    done
+    wanted "rord-sizes" && runx "rord-sizes" "$label" "$dir" "$p" reorder-sizes.js "v=$dir"
+  done
   for n in ${NS//,/ }; do
     if [ "$n" = 2000 ]; then SORT="--warm 200 --windows 5 --steps 1000 --sort-steps 100"; else SORT="--warm 20 --windows 3 --steps 1000 --sort-steps 20"; fi
     SPECS=(
@@ -121,6 +149,8 @@ while [ "$p" -le "$PASSES" ]; do
       "co|crafter|$HOT|custom signal,custom replace object,custom read (100),opaque write,opaque read (100)"
       "apply|crafter|$HOT|$APPLY"
       "applysort|crafter|$SORT|applyBatch list reverse,applyBatch list sort"
+      "computed|crafter|$HOT|$COMP"
+      "sub-computed|crafterSub|$HOT|$COMP"
       "sub-main|crafterSub|$HOT|$MAIN"
       "sub-mainsort|crafterSub|$SORT|list reverse,list sort"
       "sub-types8|crafterSub|$HOT|types x8 field write,types x8 field read (100),types x8 create"

@@ -51,11 +51,43 @@ for (const f of fs.readdirSync(dir)) {
   }
 }
 
+// ---- reorder bench (jsonl of bench/reorder): every figure becomes a case; us -> ms, bytes stay bytes ---------
+for (const f of fs.readdirSync(dir)) {
+  const m = f.match(/^(rord-[a-z-]+)-n0-(before|after)-p(\d+)\.jsonl$/);
+  if (!m) continue;
+  const [, set, label, pStr] = m;
+  const p = Number(pStr);
+  if (p > MAXP) continue;
+  for (const l of fs.readFileSync(dir + "/" + f, "utf8").split("\n")) {
+    if (!l.startsWith("{")) continue;
+    let x;
+    try { x = JSON.parse(l); } catch (e) { continue; }
+    if (x.error || x.unpatchable) continue;
+    if (set === "rord-sizes") {
+      if (x.bytes === undefined) continue;
+      const base = `${x.name} n=${x.nodes} inverse=${x.inverse}`;
+      add(`${set}|0|bytes|${base} bytes`, { set, n: 0, variant: "bytes", name: `${base} bytes`, unit: "bytes" }, label, p, x.bytes);
+      add(`${set}|0|bytes|${base} patches`, { set, n: 0, variant: "bytes", name: `${base} patches`, unit: "bytes" }, label, p, x.patches);
+      continue;
+    }
+    const base = `${x.kind} ${x.mode} r=${x.r} m=${x.m_req}`;
+    const us = (name, v, unit = "ms") => add(`${set}|0|reorder|${base} ${name}`, { set, n: 0, variant: "reorder", name: `${base} ${name}`, unit }, label, p, unit === "ms" ? v / 1000 : v);
+    us("step no subscriber", x.nosub_us);
+    for (const form of ["move", "reorder", "default"]) {
+      if (!x[form]) continue;
+      us(`step ${form}`, x[form].step_us);
+      us(`apply ${form}`, x[form].apply_us);
+      us(`bytes ${form}`, x[form].bytes, "bytes");
+    }
+  }
+}
+
 // ---- helpers ----------------------------------------------------------------------------------------------
 const med = (xs) => { const s = xs.slice().sort((a, b) => a - b); const h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
 const fmt = (ms, unit) => {
   if (ms === undefined) return "-";
   if (unit === "ms-abs") return `${ms.toFixed(1)} ms`;
+  if (unit === "bytes") return `${ms}`;
   return ms < 1 ? `${(ms * 1000).toFixed(2)} us` : `${ms.toFixed(3)} ms`;
 };
 const range = (xs, unit) => `${fmt(Math.min(...xs), unit)} .. ${fmt(Math.max(...xs), unit)}`;
@@ -87,7 +119,7 @@ for (const id of ids) {
   const c = cases.get(id);
   const { ps, b, a } = paired(c);
   if (!ps.length) continue;
-  const head = `n = ${c.n}, set ${c.set} (${c.variant})`;
+  const head = c.set.startsWith("rord-") ? `reorder bench, set ${c.set} (us; bytes and patch counts are plain numbers)` : `n = ${c.n}, set ${c.set} (${c.variant})`;
   if (head !== curHead) {
     curHead = head;
     console.log(`\n### ${head}\n`);

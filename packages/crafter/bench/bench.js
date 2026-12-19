@@ -279,6 +279,22 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
           else r.list.shift();
         }),
         moveItem: (s) => c.step((r) => { if (s % 2 === 0) r.list.move(0, 10); else r.list.move(10, 0); }),
+        // Computed cases on this world: an autorun reads `top`; the step writes the source (`counter`). Kinds: write,
+        // inread (the step also reads `top`), switch (`top = gold >= 50 ? price : 0`, the step flips gold and reads
+        // `top` inside the step: the sources of the computed change within the step), chain2, chain3.
+        comp: (kind) => {
+          let acc = 0;
+          const item0 = root.list.at(0);
+          let top;
+          if (kind === "chain2") { const a = c.computed(() => root.counter * 2); top = c.computed(() => a.get() + 1); }
+          else if (kind === "chain3") { const a = c.computed(() => root.counter * 2); const b2 = c.computed(() => a.get() + 1); top = c.computed(() => b2.get() + 1); }
+          else if (kind === "switch") top = c.computed(() => (item0.n >= 50 ? root.counter : 0));
+          else top = c.computed(() => root.counter * 2);
+          c.autorun(() => { acc += top.get(); });
+          if (kind === "inread") return { step: (s) => c.step((r) => { r.counter = s + 1; acc += top.get(); }) };
+          if (kind === "switch") return { step: (s) => c.step((r) => { item0.n = s % 2 === 0 ? 60 : 40; r.counter = s + 1; acc += top.get(); }) };
+          return { step: (s) => c.step((r) => { r.counter = s + 1; }) };
+        },
         sink: () => sink,
         container: c,
       };
@@ -288,7 +304,7 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
 
 function mobxAdapter() {
   const mobx = require(path.resolve(__dirname, "../../../node_modules/mobx"));
-  const { observable, runInAction, autorun } = mobx;
+  const { observable, runInAction, autorun, computed } = mobx;
   return {
     name: "mobx",
     version: require(path.resolve(__dirname, "../../../node_modules/mobx/package.json")).version,
@@ -334,6 +350,18 @@ function mobxAdapter() {
           const move = (from, to) => { const [x] = state.list.splice(from, 1); state.list.splice(to, 0, x); };
           if (s % 2 === 0) move(0, 10); else move(10, 0);
         }),
+        comp: (kind) => {
+          let acc = 0;
+          let top;
+          if (kind === "chain2") { const a = computed(() => state.counter * 2); top = computed(() => a.get() + 1); }
+          else if (kind === "chain3") { const a = computed(() => state.counter * 2); const b2 = computed(() => a.get() + 1); top = computed(() => b2.get() + 1); }
+          else if (kind === "switch") top = computed(() => (state.list[0].n >= 50 ? state.counter : 0));
+          else top = computed(() => state.counter * 2);
+          autorun(() => { acc += top.get(); });
+          if (kind === "inread") return { step: (s) => runInAction(() => { state.counter = s + 1; acc += top.get(); }) };
+          if (kind === "switch") return { step: (s) => runInAction(() => { state.list[0].n = s % 2 === 0 ? 60 : 40; state.counter = s + 1; acc += top.get(); }) };
+          return { step: (s) => runInAction(() => { state.counter = s + 1; }) };
+        },
         sink: () => 0,
       };
     },
@@ -436,6 +464,10 @@ EXT_ALL.push(
   w("opaque write", STEPS, (h, s) => h.opaqueWrite(s), (a) => a.world.co()),
   w(`opaque read (${READS})`, STEPS, (h, s) => h.readOpaque(s), (a) => a.world.co()),
 );
+// Computed cases (a computed read by an autorun, its source written in a step; the world is the main world of n nodes).
+for (const [label, kind] of [["write", "write"], ["write + read in step", "inread"], ["switches sources in step", "switch"], ["chain x2", "chain2"], ["chain x3", "chain3"]]) {
+  EXT_ALL.push(w(`computed ${label}`, STEPS, (h, s) => h.step(s), (a) => a.create(NODES).comp(kind)));
+}
 // applyBatch: one case per case above that writes (reverse and sort keep their own step count).
 for (const [name, steps, op, needs] of BASE_CASES) {
   if (name === "step without change") continue; // emits no batch
