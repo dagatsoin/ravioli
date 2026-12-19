@@ -621,7 +621,7 @@ describe('computed sources in a step: a computed over a node removed in the step
       expect(r.seen).toEqual(['2'])
     })
 
-    it(`${tag}${how}, the autorun also reads a live source that changes: it is woken, once`, () => {
+    it(`${how}, the autorun also reads a live source that changes: it is woken, once (control)`, () => {
       const r = w2Rig()
       const k = r.c.computed(() => r.a.x)
       r.c.autorun(() => { r.seen.push(`${r.root.other}|${show(() => k.get())}`) })
@@ -676,7 +676,7 @@ describe('computed sources in a step: a computed over a node removed in the step
     expect(k.get()).toBe(7)
   })
 
-  it('(defect) the same, with a read of the computed inside the step before the node is removed', () => {
+  it('the same, with a read of the computed inside the step before the node is removed (control)', () => {
     const r = w2Rig()
     const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.b.x))
     r.c.autorun(() => { r.seen.push(show(() => k.get())) })
