@@ -3,7 +3,7 @@
  * Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { resolve } from './schema'
-import { Cell, Coll, isModel, ModelNode, Node } from './nodes'
+import { Cell, Coll, isModel, MapNode, ModelNode, Node } from './nodes'
 import { esc, leafWire, lis, sameLeaf, wlis } from './leaf'
 import type { Core, Patch, View } from './core'
 
@@ -209,7 +209,8 @@ export const EmitOps = {
           if (v.$kind === 'list') {
             o[prop] = { $list: cs.filter(t => !waiting(t)).map(t => ({ $id: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
           } else if (v.$kind === 'map') {
-            o[prop] = { $map: cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
+            const entries = cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) }))
+            o[prop] = (v as MapNode).$num ? { $map: entries, $keys: 'number' } : { $map: entries }
           } else o[prop] = { $set: cs.map(t => A.val(t)) }
         } else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
         else o[prop] = leafWire(n.$t.props[prop], v)

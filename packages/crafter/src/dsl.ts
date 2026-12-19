@@ -4,7 +4,8 @@
  * A model type IS the shape; any other type is an object holding its `Field` in `$f` (a thunk when it is lazy).
  */
 import { CrafterError } from './schema'
-import { assertPlain, BOOL, EXTERN, Field, FieldSpec, JSON_SLOT, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR } from './shape'
+import { CrafterDate } from './date'
+import { assertPlain, BOOL, DATE, EXTERN, Field, FieldSpec, JSON_SLOT, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR } from './shape'
 import {
   AnyType, CustomObject, DeepReadonly, IdentifiedType, Json, List, ModelType, PrimitiveType, Props, StateOf, Type,
 } from './types'
@@ -42,10 +43,22 @@ export function list<T extends AnyType>(item: T): Type<List<T['$value']>, T['$sn
   return typed(lift(item, s => ({ slot: LIST, ...itemOf(s) })))
 }
 
+/** A date: immutable, compared by its time, replaced and never modified (choice 56). A leaf of a model field. */
+export const date = typed<Type<CrafterDate, { $custom: 'Date'; state: number }, Date | CrafterDate | { $custom: 'Date'; state: number }>>({ slot: DATE })
+
 export function map<T extends AnyType>(
   item: T,
-): Type<Map<string, T['$value']>, Record<string, T['$snapshot']>, Record<string, T['$input']>, true> {
-  return typed(lift(item, s => ({ slot: MAP, ...itemOf(s) })))
+  options?: { key?: 'string' },
+): Type<Map<string, T['$value']>, Record<string, T['$snapshot']>, Record<string, T['$input']>, true>
+export function map<T extends AnyType>(
+  item: T,
+  options: { key: 'number' },
+): Type<Map<number, T['$value']>, Record<number, T['$snapshot']>, Record<number, T['$input']>, true>
+export function map(item: any, options?: { key?: string }): any {
+  // any kind of key but the two known ones is kept as an invalid number: the seal refuses it (SCHEMA_ERROR)
+  const k = options?.key
+  const key = k === undefined || k === 'string' ? STR : k === 'number' ? NUM : 0
+  return typed(lift(item, s => ({ slot: MAP, ...itemOf(s), key })))
 }
 
 export function set<P extends PrimitiveType>(item: P): Type<Set<P['$value']>, P['$value'][], P['$value'][], true> {

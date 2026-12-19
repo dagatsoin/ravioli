@@ -6,6 +6,7 @@
 import type { Core } from './core'
 import type { Obs } from './observe'
 import { CrafterError, RT } from './schema'
+import { numKeyText } from './leaf'
 
 export class Chan {
   observers: Set<Obs> | null = null
@@ -366,23 +367,39 @@ export class ListNode extends Coll {
 // map
 
 export class MapNode extends Coll {
+  /**
+   * The keys are numbers (choice 56). The cells always hold the key as a text: `String(key)` for a number, which is the
+   * segment of a path, the `$key` of the wire form and the `after` / `order` of the patches. A text map pays one test.
+   */
+  $num = false
   private rd(): Core { this.$check(); return this.$c }
   get size(): number {
     this.rd().track(this, 'len')
     return this.$len
   }
-  get(k: string): any {
-    this.rd().trackKey(this, k)
-    return this.$idx.get(k)?.v
+  /** The cell key of a key given to `get`, `has` or `delete`; null when the map cannot hold it (it finds nothing). */
+  private find(k: any): string | null {
+    return this.$num ? numKeyText(k) : typeof k === 'string' ? k : null
   }
-  has(k: string): boolean {
-    this.rd().trackKey(this, k)
-    return this.$idx.has(k)
+  get(k: any): any {
+    const c = this.rd()
+    const s = this.find(k)
+    if (s === null) return undefined
+    c.trackKey(this, s)
+    return this.$idx.get(s)?.v
   }
-  keys(): IterableIterator<string> {
+  has(k: any): boolean {
+    const c = this.rd()
+    const s = this.find(k)
+    if (s === null) return false
+    c.trackKey(this, s)
+    return this.$idx.has(s)
+  }
+  keys(): IterableIterator<any> {
     this.rd().track(this, 'order')
-    const out: string[] = []
-    for (let t = this.$head; t; t = t.next) out.push(t.key)
+    const out: any[] = []
+    if (this.$num) for (let t = this.$head; t; t = t.next) out.push(Number(t.key))
+    else for (let t = this.$head; t; t = t.next) out.push(t.key)
     return out[Symbol.iterator]()
   }
   values(): IterableIterator<any> {
@@ -393,18 +410,19 @@ export class MapNode extends Coll {
     for (let t = this.$head; t; t = t.next) out.push(t.v)
     return out[Symbol.iterator]()
   }
-  entries(): IterableIterator<[string, any]> {
+  entries(): IterableIterator<[any, any]> {
     const c = this.rd()
     c.track(this, 'order')
     c.track(this, 'vals')
-    const out: Array<[string, any]> = []
-    for (let t = this.$head; t; t = t.next) out.push([t.key, t.v])
+    const out: Array<[any, any]> = []
+    if (this.$num) for (let t = this.$head; t; t = t.next) out.push([Number(t.key), t.v])
+    else for (let t = this.$head; t; t = t.next) out.push([t.key, t.v])
     return out[Symbol.iterator]()
   }
-  [Symbol.iterator](): IterableIterator<[string, any]> {
+  [Symbol.iterator](): IterableIterator<[any, any]> {
     return this.entries()
   }
-  forEach(fn: (v: any, k: string, m: any) => void): void {
+  forEach(fn: (v: any, k: any, m: any) => void): void {
     for (const [k, v] of this.entries()) fn(v, k, this)
   }
   private wr(): Core {
@@ -413,9 +431,10 @@ export class MapNode extends Coll {
     this.$check()
     return c
   }
-  set(k: string, x: any): this {
+  set(key: any, x: any): this {
     const c = this.wr()
-    if (typeof k !== 'string') c.fail('INVALID_VALUE', 'map keys are strings')
+    const k = this.find(key)
+    if (k === null) return c.fail('INVALID_VALUE', this.$num ? 'the keys of this map are finite numbers' : 'the keys of this map are strings')
     if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a map does not hold null or undefined')
     const cur = this.$idx.get(k)
     if (this.$item.kind === 'model') {
@@ -440,8 +459,10 @@ export class MapNode extends Coll {
     } else c.insertCell(this, k, x, this.$tail)
     return this
   }
-  delete(k: string): boolean {
+  delete(key: any): boolean {
     const c = this.wr()
+    const k = this.find(key)
+    if (k === null) return false
     const cur = this.$idx.get(k)
     if (!cur) return false
     c.removeCell(this, cur)

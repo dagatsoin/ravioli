@@ -1,7 +1,7 @@
 /**
  * Snapshots and wire forms of a subtree. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
-import { Coll, ModelNode } from './nodes'
+import { Coll, MapNode, ModelNode } from './nodes'
 import { leafWire } from './leaf'
 import type { Core } from './core'
 
@@ -55,7 +55,8 @@ export const SnapshotOps = {
       for (let t = n.$head; t; t = t.next) {
         out.push(n.$kind === 'list' ? { $id: t.key, value: this.wireOf(t.v) } : n.$kind === 'map' ? { $key: t.key, value: this.wireOf(t.v) } : t.v)
       }
-      return n.$kind === 'list' ? { $list: out } : n.$kind === 'map' ? { $map: out } : { $set: out }
+      if (n.$kind === 'map') return (n as MapNode).$num ? { $map: out, $keys: 'number' } : { $map: out }
+      return n.$kind === 'list' ? { $list: out } : { $set: out }
     }
     return n
   },

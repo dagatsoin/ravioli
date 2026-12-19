@@ -5,8 +5,9 @@ import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
 
 export * from './schema'
 export * from './dsl'
+export { CrafterDate } from './date'
 export {
-  BOOL, EXTERN, JSON_SLOT as JSON, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR,
+  BOOL, DATE, EXTERN, JSON_SLOT as JSON, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR,
 } from './shape'
 export type { Field, FieldSpec, Shape } from './shape'
 export * from './types'

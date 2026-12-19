@@ -2,8 +2,9 @@
  * Replica: applying a received batch. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Cell, Coll, isPrimRT, ModelNode, Node, primOk } from './nodes'
-import { CRec, deepFreeze, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, primOk } from './nodes'
+import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import { dateOfMarker } from './date'
 import type { Batch, Core, Patch } from './core'
 
 export const ApplyOps = {
@@ -128,6 +129,7 @@ export const ApplyOps = {
         this.putSlot(parent, seg, item)
         return
       }
+      if (parent.$kind === 'map' && (parent as MapNode).$num && !canonNum(seg)) bad(`"${seg}" is not the text of a finite number: a key of a number map`)
       if (parent.$idx.has(seg)) bad(`element "${seg}" already exists`)
       if (after === undefined) bad('"after" is required when inserting into a collection')
       let afterCell: Cell | null = null
@@ -279,6 +281,17 @@ export const ApplyOps = {
                     this.putSlot(parent, t.seg, rec)
                   }
                 } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.state, 'BAD_PATCH'))
+              }
+            } else if (inner.kind === 'date') {
+              // a state received is a new object, never a `hydrate` of the one held; the same time is nothing
+              const cur = parent.$v[t.seg]
+              if (p.value === null) {
+                if (r.kind !== 'nullable') bad('null is not valid here')
+                if (cur !== null) this.putSlot(parent, t.seg, null)
+              } else {
+                const d = dateOfMarker(p.value)
+                if (d === null) bad('invalid date state')
+                if (!sameLeaf(r, cur, d)) this.putSlot(parent, t.seg, d)
               }
             } else if (inner.kind === 'frozen') {
               if (!jsonOk(p.value)) bad('invalid value')

@@ -4,7 +4,8 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, primOk, SetNode } from './nodes'
-import { deepFreeze, GAP, jsonOk, refNullable, RRec } from './leaf'
+import { canonNum, deepFreeze, GAP, jsonOk, refNullable, RRec } from './leaf'
+import { dateOf, dateOfMarker } from './date'
 import type { Core } from './core'
 
 /**
@@ -103,6 +104,12 @@ export const BuildOps = {
         this.linkRef(owner, prop, t)
         return new RRec(t.$id, t)
       }
+      case 'date': {
+        if (!has || given === null) throw new CrafterError('SCHEMA_ERROR', `missing date "${prop}" in the input`)
+        const d = dateOf(given) ?? dateOfMarker(given)
+        if (d === null) throw new CrafterError('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "Date", state }`)
+        return d
+      }
       case 'custom':
         if (!has || given === null || typeof given !== 'object' || given.$custom !== r.name) {
           throw new CrafterError('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", state } in the input`)
@@ -120,6 +127,7 @@ export const BuildOps = {
     c.$item = resolve(r.item)
     c.$owner = owner
     c.$prop = prop
+    if (r.num === true) (c as MapNode).$num = true
     const k = c.$item.kind
     if (r.kind !== 'set' && !(isPrimRT(c.$item) || k === 'model')) {
       throw new CrafterError('SCHEMA_ERROR', 'collection items must be primitives or models')
@@ -158,7 +166,9 @@ export const BuildOps = {
         this.rawPush(c, key, v)
       }
     } else if (c.$kind === 'map') {
+      const num = (c as MapNode).$num
       for (const k of Object.keys(given)) {
+        if (num && !canonNum(k)) throw new CrafterError('INVALID_VALUE', `"${k}" is not the text of a finite number: a key of a number map`)
         const v = item(given[k])
         if (isModel(v)) v.$pkey = k
         this.rawPush(c, k, v)
@@ -236,8 +246,10 @@ export const BuildOps = {
             this.rawPush(c, key, val(key, e.value))
           }
         } else if (r.kind === 'map') {
+          const num = (c as MapNode).$num
+          if (x.$keys !== (num ? 'number' : undefined)) throw new CrafterError('BAD_PATCH', `"${prop}": $keys must be ${num ? '"number"' : 'absent'}`)
           for (const e of x.$map) {
-            if (typeof e.$key !== 'string' || c.$idx.has(e.$key)) throw new CrafterError('BAD_PATCH', 'bad map key')
+            if (typeof e.$key !== 'string' || c.$idx.has(e.$key) || (num && !canonNum(e.$key))) throw new CrafterError('BAD_PATCH', 'bad map key')
             this.rawPush(c, e.$key, val(e.$key, e.value))
           }
         } else {
@@ -262,6 +274,11 @@ export const BuildOps = {
         const rec = new RRec(x.$ref, null)
         this.unresolved.push({ n: owner, prop, rec })
         return rec
+      }
+      case 'date': {
+        const d = dateOfMarker(x)
+        if (d === null) throw new CrafterError('BAD_PATCH', `"${prop}" needs { $custom: "Date", state: <milliseconds> }`)
+        return d
       }
       case 'custom':
         if (x === null || typeof x !== 'object' || x.$custom !== r.name) throw new CrafterError('BAD_PATCH', `"${prop}" needs a $custom state`)

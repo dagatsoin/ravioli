@@ -1,6 +1,16 @@
 /** Pure helpers of the kernel: leaf values (custom, reference, frozen, opaque), JSON checks, path escaping, LIS. */
 import { resolve, RT } from './schema'
 import type { ModelNode } from './nodes'
+import { CrafterDate } from './date'
+
+/** The text of a number key as a cell key, or null when `k` is not a finite number (`-0` is `0`). */
+export const numKeyText = (k: unknown): string | null => (typeof k === 'number' && Number.isFinite(k) ? String(k) : null)
+
+/** Is `s` the canonical text of a finite number (`String(Number(s)) === s`: not '01', '1.0', '-0', '', 'NaN')? */
+export const canonNum = (s: string): boolean => {
+  const n = Number(s)
+  return Number.isFinite(n) && String(n) === s
+}
 
 /** Gap between the order labels of consecutive cells when a collection is built or appended to. */
 export const GAP = 1024
@@ -83,17 +93,24 @@ export function leafType(r: RT): RT {
 export function sameLeaf(r: RT, a: any, b: any): boolean {
   if (Object.is(a, b)) return true
   const l = leafType(r)
-  if (l.kind === 'reference') return a instanceof RRec && b instanceof RRec && a.id === b.id
-  if (l.kind === 'custom') return a instanceof CRec && b instanceof CRec && a.js === b.js
+  // the records of a reference, a custom object and a date are objects: a primitive goes straight to the frozen test
+  if (typeof a === 'object' && a !== null) {
+    if (l.kind === 'reference') return a instanceof RRec && b instanceof RRec && a.id === b.id
+    if (l.kind === 'custom') return a instanceof CRec && b instanceof CRec && a.js === b.js
+    if (l.kind === 'date') return a instanceof CrafterDate && b instanceof CrafterDate && a.getTime() === b.getTime()
+  }
   return l.kind === 'frozen' && l.options?.compare === 'content' && JSON.stringify(a) === JSON.stringify(b)
 }
 
 /** The wire form (and user snapshot) of a leaf value. */
 export function leafWire(r: RT, v: any): any {
   const l = leafType(r)
-  if (l.kind === 'reference') return v === null ? null : { $ref: v.id }
   if (l.kind === 'opaque') return v === null ? null : { $opaque: l.name }
-  if (l.kind === 'custom') return v === null ? null : { $custom: l.name, state: v.state }
+  // the records of a reference, a custom object and a date are objects: null and the primitives are their own wire form
+  if (v === null || typeof v !== 'object') return v
+  if (l.kind === 'reference') return { $ref: v.id }
+  if (l.kind === 'custom') return { $custom: l.name, state: v.state }
+  if (l.kind === 'date') return { $custom: 'Date', state: v.getTime() }
   return v
 }
 

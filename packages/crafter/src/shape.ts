@@ -17,9 +17,10 @@ export const NODE: number = 8
 export const LIST: number = 9
 export const MAP: number = 10
 export const SET: number = 11
+export const DATE: number = 12
 
 export interface FieldSpec {
-  /** One of the eleven slot kinds. */
+  /** One of the twelve slot kinds. */
   slot: number
   /** Any kind. */
   nullable?: boolean
@@ -27,6 +28,8 @@ export interface FieldSpec {
   shape?: Shape
   /** LIST, MAP, SET of primitives: STR, NUM or BOOL. */
   item?: number
+  /** MAP: the kind of the keys, STR (the default) or NUM. */
+  key?: number
   /** REF: deleting the target sets the field to null (needs `nullable`). */
   nullify?: boolean
   /** JSON: net equality by content. */
@@ -77,9 +80,11 @@ function baseOf(s: FieldSpec): RT {
       return { kind: 'reference', target: s.shape, options: s.nullify ? { onDelete: 'nullify' } : undefined }
     case NODE:
       return isShape(s.shape) ? s.shape : invalid('a node field needs a shape')
+    case DATE: return { kind: 'date' }
     case LIST: case MAP: case SET: {
+      if (s.slot === MAP && s.key !== undefined && s.key !== STR && s.key !== NUM) return invalid('the keys of a map are STR or NUM')
       const item = isShape(s.shape) ? s.shape : primOf(s.item) ?? invalid('collection items must be primitives or models')
-      return { kind: s.slot === LIST ? 'list' : s.slot === MAP ? 'map' : 'set', item }
+      return { kind: s.slot === LIST ? 'list' : s.slot === MAP ? 'map' : 'set', item, num: s.slot === MAP && s.key === NUM }
     }
     default:
       return invalid(`unknown slot kind ${String(s.slot)}`)
@@ -172,7 +177,7 @@ function check(t: RT, seen: Set<RT>): void {
       check(item, seen)
       break
     }
-    case 'opaque': case 'custom': case 'frozen':
+    case 'opaque': case 'custom': case 'frozen': case 'date':
       break
   }
 }

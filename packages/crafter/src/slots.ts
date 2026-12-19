@@ -5,6 +5,7 @@
 import { CrafterError, resolve, RT } from './schema'
 import { Coll, isModel, isPrimRT, ModelNode, Node, primOk, RefSlot } from './nodes'
 import { CRec, deepFreeze, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import { dateOf } from './date'
 import type { Core } from './core'
 
 /** The custom objects attached to a field (of any container): an object is attached to one field at a time. */
@@ -332,10 +333,19 @@ export const SlotOps = {
       return
     }
     if (value === null || !isPrimRT(leafRT) || !primOk(leafRT, value)) {
+      if (leafRT.kind === 'date') return this.writeDate(n, prop, r, value)
       this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
     }
     if (Object.is(n.$v[prop], value)) return
     this.putSlot(n, prop, value)
+  },
+
+  /** Writes a date field: a CrafterDate is held as it is, a native Date is copied; the same time as the held one is no change. */
+  writeDate(this: Core, n: ModelNode, prop: string, r: RT, value: any): void {
+    const d = dateOf(value)
+    if (d === null) this.fail('INVALID_VALUE', `"${prop}" expects a Date or a CrafterDate that has a time`)
+    if (sameLeaf(r, n.$v[prop], d)) return
+    this.putSlot(n, prop, d)
   },
 
   /** The resolved type of a field, kept per type (a `late` type is not unwrapped at every write). */
