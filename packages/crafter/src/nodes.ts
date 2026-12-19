@@ -240,38 +240,52 @@ export class ListNode extends Coll {
     if (this.$idx.has(key)) c.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
     return { key, v: x }
   }
-  private place(c: Core, items: any[]): Entry[] {
-    const ctx = this.$item.kind === 'model' ? c.itemsCtx(this.$item, items) : undefined
-    const es = items.map(x => this.prep(c, x, false, ctx))
-    for (const e of es) if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
-    return es
+  /** The names of the items of one call: read only when an item is an entry (instances alone name nothing that matters). */
+  private namesOf(c: Core, items: any[]): RCtx | undefined {
+    if (this.$item.kind !== 'model') return undefined
+    for (let i = 0; i < items.length; i++) if (isRec(items[i])) return c.itemsCtx(this.$item, items)
+    return undefined
   }
   private range(c: Core, i: number, max: number): void {
     if (!Number.isInteger(i) || i < 0 || i > max) c.fail('INVALID_VALUE', `index ${i} is out of range`)
   }
-  private put(c: Core, after: Cell | null, es: Entry[]): void {
-    for (const e of es) after = c.insertCell(this, e.key, e.v, after)
-    for (const e of es) if (e.ent) c.fillContent(e.ent)
-    for (const e of es) if (e.ent) c.rcRefs(e.ent.ctx)
+  /**
+   * Places the items one after the other (as the same calls written by hand would): each one is matched (minting its id),
+   * attached, inserted, and given its content (minting the ids of its own nodes) before the next is read, so the ids
+   * come depth first. `pre` holds the items already matched by the caller (`splice`), `undefined` for the others.
+   */
+  private put(c: Core, after: Cell | null, items: any[], ctx: RCtx | undefined, pre?: Array<Entry | undefined>): void {
+    let refs: RCtx | null = null
+    for (let i = 0; i < items.length; i++) {
+      const e = (pre !== undefined && pre[i]) || this.prep(c, items[i], false, ctx)
+      if (isModel(e.v)) {
+        if (e.v.$parent === this) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
+        c.attach(e.v, this, e.key, this.$owner)
+      }
+      after = c.insertCell(this, e.key, e.v, after)
+      if (e.ent) {
+        c.fillContent(e.ent)
+        refs = e.ent.ctx
+      }
+    }
+    // the references of the entries, once every item is in place (the names are shared by the call)
+    if (refs !== null) c.rcRefs(refs)
   }
 
   push(...items: any[]): number {
     const c = this.wr()
-    const es = this.place(c, items)
-    this.put(c, this.$tail, es)
+    this.put(c, this.$tail, items, this.namesOf(c, items))
     return this.$len
   }
   unshift(...items: any[]): number {
     const c = this.wr()
-    const es = this.place(c, items)
-    this.put(c, null, es)
+    this.put(c, null, items, this.namesOf(c, items))
     return this.$len
   }
   insert(index: number, ...items: any[]): void {
     const c = this.wr()
     this.range(c, index, this.$len)
-    const es = this.place(c, items)
-    this.put(c, index === 0 ? null : c.cellAt(this, index - 1)!, es)
+    this.put(c, index === 0 ? null : c.cellAt(this, index - 1)!, items, this.namesOf(c, items))
   }
   pop(): any {
     const c = this.wr()
@@ -286,8 +300,10 @@ export class ListNode extends Coll {
     const len = this.$len
     const s = start < 0 ? Math.max(len + start, 0) : Math.min(start, len)
     const del = deleteCount === undefined ? len - s : Math.max(0, Math.min(deleteCount, len - s))
-    const ctx = this.$item.kind === 'model' ? c.itemsCtx(this.$item, items) : undefined
-    const es = items.map(x => this.prep(c, x, false, ctx))
+    const ctx = this.namesOf(c, items)
+    // the items that can name a node (instances, entries with a `$id`) are matched before the cells leave, as always; an
+    // entry without `$id` is a new node, matched in its turn (its id is minted after the nodes of the items before it)
+    const es = items.map(x => (ctx !== undefined && isRec(x) && x.$id === undefined ? undefined : this.prep(c, x, false, ctx)))
     let cell = s < len ? c.cellAt(this, s)! : null
     const afterCell = cell ? cell.prev : this.$tail
     const removed: any[] = []
@@ -296,8 +312,7 @@ export class ListNode extends Coll {
       removed.push(c.removeCell(this, cell!).v)
       cell = nxt
     }
-    for (const e of es) if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
-    this.put(c, afterCell, es)
+    this.put(c, afterCell, items, ctx, es)
     return removed
   }
   set(index: number, item: any): void {

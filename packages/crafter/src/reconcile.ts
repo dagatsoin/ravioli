@@ -30,6 +30,11 @@ export interface RCtx {
   /** Set by `rcMatch`: the node is new (its content is built), and whether the entry has a content to give it. */
   fresh: boolean
   content: boolean
+  /**
+   * The keys, in order, that a map of models held before a node of it was taken away by a name of this assignment (or
+   * before the map itself was read, whichever came first): a key the map held when the assignment began keeps its rank.
+   */
+  snap: Map<MapNode, string[]> | null
 }
 
 /** An entry matched with its node, whose content waits for the node to be in place (`push`, `set`...). */
@@ -41,7 +46,26 @@ export interface Pending {
   content: boolean
 }
 
-const newCtx = (): RCtx => ({ named: null, refs: null, fresh: false, content: false })
+const newCtx = (): RCtx => ({ named: null, refs: null, fresh: false, content: false, snap: null })
+
+/** The keys of a map, in order. */
+const keysOf = (c: Coll): string[] => {
+  const out: string[] = []
+  for (let t = c.$head; t; t = t.next) out.push(t.key)
+  return out
+}
+
+/** A node that is about to leave the place it holds because of a name: the map that holds it is read first (once). */
+const snapMap = (ctx: RCtx, x: ModelNode, occ: ModelNode | null): void => {
+  if (x === occ) return
+  const p: any = x.$parent
+  if (p === null || p.$kind !== 'map') return
+  const s = (ctx.snap ||= new Map())
+  if (!s.has(p)) s.set(p, keysOf(p))
+}
+
+/** Is the key held by a record that was given for a map? `undefined` is an absent key (spec section 5). */
+const given = (g: any, k: string): boolean => Object.prototype.hasOwnProperty.call(g, k) && g[k] !== undefined
 
 /** A prop whose value may hold model entries: a model (0), a list or a set of models (1), a map of models (2). */
 export interface Struct {
@@ -246,6 +270,7 @@ export const ReconcileOps = {
     if (isModel(e)) {
       e.$check()
       if (e.$t !== t) this.fail('INVALID_VALUE', 'wrong instance type')
+      snapMap(ctx, e, occ)
       ctx.fresh = false
       ctx.content = false
       return e
@@ -258,6 +283,7 @@ export const ReconcileOps = {
       let x: ModelNode | null | undefined = occ !== null && occ.$id === id ? occ : this.ids.get(id)
       if (x) {
         if (x.$t !== t) this.fail('INVALID_VALUE', `the $id "${id}" is not the id of a ${t.name}`)
+        snapMap(ctx, x, occ)
         ctx.fresh = false
         return x
       }
@@ -693,12 +719,17 @@ export const ReconcileOps = {
       return
     }
     // a record carries no order: the kept keys stay in place, the new ones are appended in the order of Object.keys
-    const ks = Object.keys(g)
-    // a name read first can take the node of a key out of the map: the keys that were there are put back in their order
+    // a key given as `undefined` is an absent key
+    let ks = Object.keys(g)
+    let k = 0
+    for (let i = 0; i < ks.length; i++) if (g[ks[i]] !== undefined) k++
+    if (k !== ks.length) ks = ks.filter(x => g[x] !== undefined)
+    // a name read before the map can take the node of a key out of it: the keys that the map held when the assignment
+    // began are put back in their order (`ctx.snap` holds them when a name took a node away, else the map is read now)
     let before: string[] | null = null
     if (ctx.named !== null && c.$item.kind === 'model') {
-      before = []
-      for (let t = c.$head; t; t = t.next) before.push(t.key)
+      before = ctx.snap !== null ? ctx.snap.get(c) ?? null : null
+      if (before === null) (ctx.snap ||= new Map()).set(c, (before = keysOf(c)))
     }
     for (let i = 0; i < ks.length; i++) {
       if (num && !canonNum(ks[i])) this.fail('INVALID_VALUE', `"${ks[i]}" is not the text of a finite number: a key of a number map`)
@@ -707,14 +738,14 @@ export const ReconcileOps = {
     if (c.$len > ks.length) {
       for (let t = c.$head; t; ) {
         const nx: Cell | null = t.next
-        if (!Object.prototype.hasOwnProperty.call(g, t.key)) this.removeCell(c, t)
+        if (!given(g, t.key)) this.removeCell(c, t)
         t = nx
       }
     }
     if (before !== null) {
       const want: string[] = []
       const had = new Set(before)
-      for (let i = 0; i < before.length; i++) if (Object.prototype.hasOwnProperty.call(g, before[i])) want.push(before[i])
+      for (let i = 0; i < before.length; i++) if (given(g, before[i])) want.push(before[i])
       for (let i = 0; i < ks.length; i++) if (!had.has(ks[i])) want.push(ks[i])
       const vals: any[] = new Array(want.length)
       let ok = true
