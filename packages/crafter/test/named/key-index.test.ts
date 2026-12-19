@@ -673,3 +673,107 @@ function mulberry32(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A rebuild of the key index inside a step that is then refused. Emptying a big collection, or deleting more fresh keys
+// than the live count plus a margin, is the moment an index is likely to compact itself: when the step throws, the
+// state before the step has to come back exactly, and later mutations have to go on from it.
+
+describe.each(DRIVER_CASES)('key index, rebuild inside a refused step, %s', (_name, d) => {
+  const all = (count: number): string[] => Array.from({ length: count }, (_, i) => `n${i}`)
+
+  it('a collection of 100 emptied then a throw: the state before comes back (wire, has, get, size, order), then mutations go on', () => {
+    const rg = rig(d)
+    fill(rg, 100)
+    const wire = wireOf(rg.c)
+    playRefused(rg, all(100).map(del))
+    expect(wireOf(rg.c)).toBe(wire)
+    expect(d.size(rg.root)).toBe(100)
+    expect(d.keys(rg.root)).toEqual(all(100))
+    for (const k of all(100)) expect(d.has(rg.root, k)).toBe(true)
+    // mutations that continue: delete from the middle, add at the end, re-add a deleted key, empty for real
+    play(rg, [del('n50'), add('z', 7)])
+    checkFull(rg)
+    play(rg, [add('n50', 8)])
+    expect(d.keys(rg.root).slice(-2)).toEqual(['z', 'n50'])
+    checkFull(rg)
+    play(rg, all(100).map(del))
+    expect(d.keys(rg.root)).toEqual(['z']) // n50 was re-added and is deleted with the rest
+    checkFull(rg)
+    play(rg, [del('z')])
+    expect(d.size(rg.root)).toBe(0)
+    checkFull(rg)
+    play(rg, [add('a', 1), add('b', 2)])
+    checkFull(rg)
+  })
+
+  it('emptied, a few elements added back, then a throw: the state before comes back; a repeated refusal changes nothing', () => {
+    const rg = rig(d)
+    fill(rg, 100)
+    const wire = wireOf(rg.c)
+    for (let i = 0; i < 5; i++) {
+      playRefused(rg, [...all(100).map(del), add('x', 1), add('n7', 2), add('n3', 3)])
+      expect(wireOf(rg.c)).toBe(wire)
+    }
+    play(rg, [del('n0')])
+    checkFull(rg)
+  })
+
+  it('fresh keys added then deleted beyond the threshold (dead > live + 16), then a throw: exact state, mutations go on', () => {
+    for (const live of [0, 3, 100]) {
+      const rg = rig(d)
+      fill(rg, live)
+      const wire = wireOf(rg.c)
+      const fresh = Array.from({ length: live + 40 }, (_, i) => `n${1000 + i}`)
+      playRefused(rg, [...fresh.map(k => add(k, 1)), ...fresh.map(del)])
+      expect(wireOf(rg.c)).toBe(wire)
+      for (const k of fresh) {
+        expect(d.has(rg.root, k)).toBe(false)
+        expect(d.val(rg.root, k)).toBeUndefined()
+      }
+      expect(d.size(rg.root)).toBe(live)
+      // the same, with fresh keys that are partly kept in the refused step, then the keys are added for real
+      playRefused(rg, [...fresh.map(k => add(k, 2)), ...fresh.slice(0, -3).map(del)])
+      expect(wireOf(rg.c)).toBe(wire)
+      play(rg, fresh.map(k => add(k, 3)))
+      checkFull(rg)
+      play(rg, fresh.map(del))
+      checkFull(rg)
+      expect(d.size(rg.root)).toBe(live)
+    }
+  })
+
+  it('fresh keys deleted in several waves inside one refused step, interleaved with live deletions', () => {
+    const rg = rig(d)
+    fill(rg, 100)
+    const wire = wireOf(rg.c)
+    const ops: Op[] = []
+    for (let wave = 0; wave < 4; wave++) {
+      const fresh = Array.from({ length: 60 }, (_, i) => `n${2000 + wave * 100 + i}`)
+      ops.push(...fresh.map(k => add(k, wave)), ...fresh.map(del), del(`n${wave}`))
+    }
+    playRefused(rg, ops)
+    expect(wireOf(rg.c)).toBe(wire)
+    expect(d.keys(rg.root)).toEqual(all(100))
+    // the same step accepted: the live deletions only
+    play(rg, ops)
+    expect(d.keys(rg.root)).toEqual(all(100).slice(4))
+    checkFull(rg)
+  })
+
+  it('a refused rebuild step, then churn on the same key through the thresholds: always the right state', () => {
+    const rg = rig(d)
+    fill(rg, 100)
+    playRefused(rg, all(100).map(del))
+    for (let i = 0; i < 300; i++) {
+      play(rg, [add('x', i)])
+      checkLight(rg, 'x')
+      play(rg, [del('x')])
+      checkLight(rg, 'x')
+    }
+    checkFull(rg)
+    playRefused(rg, all(100).map(del))
+    play(rg, [del('n10'), add('n10', 5)])
+    checkFull(rg)
+  })
+})

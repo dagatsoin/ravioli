@@ -1191,7 +1191,10 @@ describe('applyBatch of a reorder', () => {
       const b = replicaOf(Bag, rig.c)
       const ca = counts(a)
       const cb = counts(b)
-      rig.c.step(() => rig.root.nums.sort((x: number, y: number) => [110, 100, 130, 120].indexOf(x) - [110, 100, 130, 120].indexOf(y)))
+      // [100, 110, 120, 130] sorted into [130, 120, 110, 100]: r = 4 cells, the longest common subsequence of the two
+      // orders has length 1 (any single cell), so m = 4 - 1 = 3; m >= 3 and 8 * 3 > 4: the spec (choice 52) wants a `reorder`.
+      // (The former target [110, 100, 130, 120] kept `110 130` in place: m = 2, so moves.)
+      rig.c.step(() => rig.root.nums.sort((x: number, y: number) => y - x))
       expect(reorders(rig.batches[0].patches)).toHaveLength(1)
       const after = keysOf(rig.c, 'nums')
       feed(a, rig.batches[0])
@@ -1199,7 +1202,7 @@ describe('applyBatch of a reorder', () => {
       expect(ca).toEqual(cb)
       expect(ca.iter).toBe(2)
       expect(ca.at).toEqual([2, 2, 2, 2])
-      expect(a.root.nums.toArray()).toEqual([110, 100, 130, 120])
+      expect(a.root.nums.toArray()).toEqual([130, 120, 110, 100])
     })
 
     it('a map: iteration (keys, values, entries) wakes once, size, get and has never', () => {
