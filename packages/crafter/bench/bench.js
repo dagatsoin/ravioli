@@ -224,8 +224,9 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         const hydration = JSON.parse(JSON.stringify(src.container.getHydration()));
         const batches = [];
         src.container.subscribe((b) => { batches.push(JSON.parse(JSON.stringify(b))); });
-        // a step that changes nothing (the first ones of some cases) builds no batch: go on until there are enough
-        for (let s = 0; batches.length < total && s < total + 100; s++) baseOp(src, s);
+        // a step that changes nothing (the first ones of some cases, deletes of absent keys of the rotating set)
+        // builds no batch: go on until there are enough
+        for (let s = 0; batches.length < total && s < 4 * total + 1000; s++) baseOp(src, s);
         if (batches.length < total) throw new Error(`${batches.length} batches for ${total} wanted`);
         const twin = createContainer(Root, inverse ? { hydration, inverse: true } : { hydration });
         const box = { sink: 0 };
