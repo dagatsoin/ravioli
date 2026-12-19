@@ -47,9 +47,11 @@ late<T extends Type>(fn: () => T): T
 `string | number | boolean | null | Json[] | { [k: string]: Json }`. `PrimitiveType` is `str | num | bool`.
 
 Rules:
-- `Props` is a record `name -> Type`. A prop name must not start with `$` (reserved by the wire form), and must not be
-  `__proto__` (provisional choice of the technical director, to be validated by Daniel; choice 49):
-  `SCHEMA_ERROR` when the model is built.
+- `Props` is a record `name -> Type`, a plain object. A prop name must not start with `$` (reserved by the wire form),
+  and must not be `__proto__` (provisional choice of the technical director, to be validated by Daniel; choice 49):
+  `SCHEMA_ERROR` when the model is built. Props written as a literal with a `__proto__: type` key are not a plain
+  object (that key sets the prototype, and the prop would vanish unseen): `SCHEMA_ERROR` when the model is built too
+  (choice 54).
 - **List and map items** are a primitive (`str`, `num`, `bool`) or a `model` (or a `late` type that resolves to one).
   Anything else is a `SCHEMA_ERROR` at runtime (no list of lists, no list of nullable, no list of references in this
   first version). The compiler does not reject it, so that a `late` annotated as `Type<V, S, I>` is accepted as an item.
@@ -58,18 +60,24 @@ Rules:
   its target. Plain `reference(T)` is never null; with `{ onDelete: 'nullify' }` it is `T | null`.
 - **`nullable(t)`**: Value never `undefined`. Input of a nullable field may be omitted (defaults to `null`).
 - **`custom`**: `cls` is called with no argument (`new cls()`) unless `options.create` is given. If `cls.length > 0`
-  and there is no `create`, and the field is not `nullable`, building the container throws `SCHEMA_ERROR`.
+  and there is no `create`, and the field is not `nullable`, building the container throws `SCHEMA_ERROR` (a rule of
+  the engine, raised by the seal: "Shape API" below; `custom()` itself checks nothing).
 - **`opaque`**: the factory `create` is **optional** (decision of Daniel, 2026-12-17; choice 39). With a factory,
   `create()` builds the initial value and the value made when a marker is received (patch or hydration). Without
   one (`opaque<'Socket', Socket>('Socket')`, `T` given explicitly, nothing to infer it from), a marker received
   gives `null` if the field is `nullable`, else the field **keeps its local value**, which may differ from one
   instance to another, without error. Declaring an `opaque` without a factory is allowed (no `SCHEMA_ERROR`).
-- **`late(() => T)`**: for recursion. TypeScript needs an explicit annotation on the const (section 8).
+- **`late(() => T)`**: for recursion, **in a field position only** (a prop of a model, a list or map item, the inside
+  of `nullable`, the target of `reference`). TypeScript needs an explicit annotation on the const (section 8). Given
+  as the root of `createContainer` or as the type of `create`, a `late` type is not a shape: `SCHEMA_ERROR` (choice
+  54; the compiler does not catch it, since `late` returns `T`). Pass the model itself: where a container is created
+  or `create` is called, the model exists.
 
 ### Shape API (the entry of the engine; lot E1)
 
 `shape(name, fields)` is the only way a schema reaches the engine. The typed constructors above (`model`, `list`, ...)
-are a layer over it (`src/dsl.ts`): `model()` returns the shape itself, cast to its `ModelType`.
+are a layer over it (`src/dsl.ts`): `model()` returns the shape itself, cast to its `ModelType`. The rules of this
+section (which error, which code, at which moment) were settled by the design arbiter: choice 54.
 
 ```ts
 const STR = 1, NUM = 2, BOOL = 3, JSON = 4, LOCAL = 5, EXTERN = 6, REF = 7, NODE = 8, LIST = 9, MAP = 10, SET = 11  // numbers
@@ -78,14 +86,14 @@ interface FieldSpec {
   nullable?: boolean        // any kind
   shape?: Shape             // NODE: the child; REF: the target; LIST, MAP: the item when it is a node
   item?: number             // LIST, MAP, SET of primitives: STR, NUM or BOOL
-  nullify?: boolean         // REF: deleting the target sets the field to null (needs nullable)
+  nullify?: boolean         // REF: deleting the target sets the field to null; only with nullable: true
   eqContent?: boolean       // JSON: net equality by content
   init?: unknown            // JSON: value when the key is absent from the input
-  name?: string             // LOCAL, EXTERN: the name written in the wire marker
+  name?: string             // LOCAL, EXTERN: the name written in the wire marker; required for these two kinds
   create?: () => unknown    // LOCAL, EXTERN: factory
-  cls?: new (...args: any[]) => object   // EXTERN: class checked on write
+  cls?: new (...args: any[]) => object   // EXTERN: class checked on write; required for this kind
 }
-type Field = FieldSpec | (() => FieldSpec)   // a thunk is for recursion: it is called once, by the seal
+type Field = FieldSpec | (() => FieldSpec)   // a thunk is for recursion, at field level only: called once, by the seal
 interface Shape { readonly name: string }
 shape(name: string, fields: Record<string, Field>): Shape
 ```
@@ -94,18 +102,54 @@ The correspondence with the typed constructors: `str`, `num`, `bool` are `STR`, 
 (`init`, `eqContent` for `compare: 'content'`); `opaque` is `LOCAL` (`name`, `create`); `custom` is `EXTERN` (`name`,
 `cls`, `create`); `reference(T)` is `REF` with `shape: T`, and `{ onDelete: 'nullify' }` is `nullify: true` together
 with `nullable: true`; a model as a field is `NODE`; `list`, `map`, `set` are `LIST`, `MAP`, `SET`; `nullable` is the
-flag; `late` is a thunk.
+flag; `late` is a thunk (a field, never a root).
 
-- **At `shape()`** (the moment is the one of `model()`): a field name that starts with `$`, or is `__proto__`, is
-  `SCHEMA_ERROR`. `fields` and every `FieldSpec` are copied and read once: changing them afterwards changes nothing.
-  No thunk is called.
-- **At the seal**, the first `createContainer` or `create` that meets the shape (every shape reached from it is sealed
-  with it; thunks are called here, once per shape for the whole process): `SCHEMA_ERROR` for an unknown slot number, a
-  `NODE` or `REF` without a shape, a `LIST` or `MAP` item that is neither `STR`, `NUM`, `BOOL` nor a shape, a `SET` item
-  that is not `STR`, `NUM` or `BOOL`, a `nullify` reference that is not nullable, a `REF` target that is not a shape,
-  an `EXTERN` class that needs constructor arguments without `create` and not nullable, and a root that is not a shape.
-  The seal comes before everything else in `create`, so a bad shape is `SCHEMA_ERROR` even outside a step. A shape that
-  fails is not marked sealed: the next container raises again. A shape that is never used never raises.
+A declaration that is refused is refused with a `CrafterError` of code `SCHEMA_ERROR`, at one of two moments and at
+no other.
+
+- **At `shape()`** (the moment is the one of `model()`), two checks and nothing else; no thunk is called:
+  - `fields` must be a **plain object**: its prototype is `Object.prototype` or `null`. An array, a class instance,
+    `null` and `undefined` are refused, and so is the case the rule is made for: a literal written with a
+    `__proto__: value` key. That key declares no field, it sets the prototype of the literal, so `Object.keys` never
+    sees it and the field would vanish without a word;
+  - a field name that starts with `$`, or is `__proto__` (an own key of that name, as `Object.defineProperty` or
+    `JSON.parse` make one), is refused.
+
+  The fields are the own enumerable string keys of `fields`, in their order. `fields` and every `FieldSpec` are copied
+  and read once: changing them afterwards changes nothing.
+- **At the seal**: everything about the content of a field. Every shape reached from the sealed one is sealed with it;
+  thunks are called here, once per shape for the whole process. Refused:
+
+  | kind | refused at the seal |
+  |---|---|
+  | any | a slot number that is not one of the eleven (a field that is no `FieldSpec` at all, `undefined` or `null` for instance, is such a field) |
+  | `NODE` | `shape` is not a shape |
+  | `REF` | `shape` is not a shape; `nullify: true` without `nullable: true` |
+  | `LIST`, `MAP` | an item that is neither a shape nor `STR`, `NUM`, `BOOL` |
+  | `SET` | an item that is not `STR`, `NUM` or `BOOL` |
+  | `LOCAL` | `name` is not a string; `create` is neither absent (`undefined`) nor a function |
+  | `EXTERN` | `name` is not a string; `cls` is not a function; `create` is neither absent (`undefined`) nor a function; the field is not nullable, has no `create`, and `cls.length > 0` |
+
+  - **`nullify` never makes a field nullable**: `nullable` alone says whether `null` is a value of the field, for the
+    engine and for anyone who reads a `FieldSpec`. `nullify: true` with `nullable` absent or false is refused, not
+    completed. On another kind than `REF`, `nullify` is not read.
+  - **The arity rule of `EXTERN` is a rule of the engine**, not of the typed constructors: the engine is the one that
+    calls `new cls()` with no argument when there is no `create`, and only the sealed field knows whether it is
+    nullable. It stays in Crafter when the typed constructors leave the package (lot B2).
+- **Where the seal happens**, and in which order:
+  - `createContainer(root, options)`: a `root` that is not a shape is refused; then the root is sealed; then the tree
+    is built from the input or the hydration.
+  - `container.create(type, input)`: **the step comes first**. Outside a step the call is `WRITE_OUTSIDE_STEP`,
+    whatever `type` is: nothing is sealed and no thunk is called. Inside a step: a `type` that is not a shape is
+    refused; then the shape is sealed if it is not yet; then the instance is built. A `SCHEMA_ERROR` raised here is
+    thrown by the call to `create` and **dooms the root step**, like any `CrafterError` of a mutator (section 4): if
+    the function lets it out, `step` rethrows it; if the function catches it, the step is refused with `STEP_DOOMED`.
+  - **A shape** is a value returned by `shape()` (so by `model()`), and nothing else: the result of another typed
+    constructor (`str`, `list(...)`, a `late` type), a `FieldSpec`, a thunk, an object that merely has a `name`,
+    `null` and `undefined` are not shapes.
+  - A shape that fails is not marked sealed: the next container or `create` raises again. A shape that is never used
+    never raises. The seal belongs to the process, not to a container: a shape sealed by a `create` stays sealed when
+    the step of that `create` is refused.
 - One `shape()` call is one node class for every container; two calls with the same name are two independent shapes.
 - `createContainer(shape)` is loosely typed (`Container<any>`); the typed constructors give the typed container.
 
@@ -138,7 +182,8 @@ interface Container<M> {
   readonly lastBatch: Batch | undefined       // last batch built (section 3, "alwaysEmit"); always undefined without the option
   step<R>(fn: (root: Instance<M>) => R, options?: StepOptions): R    // see section 4
   // StepOptions = { key?: string | number }   the step key of the ids minted by a root step (section 6 "Ids")
-  create<T extends Type>(type: T, input: InputOf<T>): Instance<T>   // detached instance, only inside a step
+  create<T extends Type>(type: T, input: InputOf<T>): Instance<T>   // detached instance of a model (a shape: section 2,
+                                                                    // "Shape API"), only inside a step
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
@@ -242,7 +287,9 @@ as on any container, and wake after `applyBatch`.
   commit check. If a step breaks several commit checks, any of their codes is acceptable.
 - **A required model field vacated by a move reads as `null` inside the step** (the commit then refuses with
   `REQUIRED_SLOT_VACATED` unless the field was filled again).
-- A `CrafterError` raised by a mutator (invalid value, cycle, ...) dooms the root step in the same way.
+- A `CrafterError` raised by a mutator (invalid value, cycle, ...) dooms the root step in the same way. `create` is
+  one of them: a `SCHEMA_ERROR` it raises inside a step (a type that is not a shape, a shape that fails its seal, a
+  missing required key) dooms the step too (section 2, "Shape API"; choice 54).
 - **Commit checks** (judged on the net result of the step; a removal followed by a re-insertion is a move, not a
   deletion):
   - a required slot (non-nullable model field) left empty by a move: `REQUIRED_SLOT_VACATED`;
@@ -747,7 +794,7 @@ woken by the `reorder`.
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
 | `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included), or a batch that ends with a dangling reference |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
-| `SCHEMA_ERROR` | invalid declaration (reserved prop name, bad item type, unusable custom class, missing default) |
+| `SCHEMA_ERROR` | invalid declaration (reserved prop name, fields that are not a plain object, bad item type, unusable custom class, a field without what its kind needs, a root or a `create` type that is not a shape: section 2, "Shape API"), missing default |
 
 A refused step leaves the container usable and unchanged.
 
@@ -1227,3 +1274,141 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - a hash of the text instead of the text: the same stringify to pay, and collisions;
     - a container option to turn the freeze off: two contracts to test; to reconsider only if the measure of the
       subscriber column shows the freeze to matter.
+
+### Added with the contract of the Shape API (lot E1; tests: `test/named/shape.test.ts`, `test/named/shape-equivalence.test.ts`)
+
+54. **Decided by the design arbiter (Fable), 2026-12-19.** **The Shape API raises `SCHEMA_ERROR` at two moments only,
+    `shape()` and the seal; in `create` the step is checked before the seal and a schema error dooms the step; the
+    entries of the engine take a shape and nothing else** (section 2: "Shape API", `Props`, `custom`, `late`; section
+    4; section 7). The section was first written by the author of the code of lot E1 (`9d9ae66`), where the plan
+    wanted the contract before the tests. The Opus review found nothing blocking and left six points, settled here.
+    **Point 2 narrows what worked before the lot: to be validated by Daniel.** The five others keep or restore the
+    behaviour of before the lot, or turn a `TypeError` or a silence into `SCHEMA_ERROR`.
+    1. **`nullify: true` without `nullable: true` is refused**, at the seal. `nullable` alone says whether `null` is a
+       value of a field; `nullify` only says what the deletion of the target does. On another kind than `REF`,
+       `nullify` is not read. Set aside: `nullify` implies `nullable` (two ways to say that a field takes `null`, and
+       every reader of a `FieldSpec` would have to compute `nullable || nullify`); the check at `shape()` (a thunk
+       field cannot be read there, and the content of the fields has one moment, the seal).
+    2. **A `late` type is for fields; as a root it is not a shape.** `createContainer(late(() => M))` and
+       `create(late(() => M), input)` are `SCHEMA_ERROR`, at the moment and with the effect of any value that is not
+       a shape (point 3). Before lot E1 both worked, with no test and no line of this contract; since the lot the
+       first is `SCHEMA_ERROR` and the second a `TypeError` that does not doom the step. Reason: `late` exists for
+       recursion, and at the call of `createContainer` or `create` the model is at hand; the thunk is a field of the
+       Shape API, called once by the seal, so that no code of the typed layer runs between the start and the commit
+       of a step (`CRAFTER-RAVIOLI-SPLIT.md` 4.4); and after lot B2 `container.create` is the engine's own method,
+       which would have to know an object of the typed layer to unwrap it. The compiler does not catch it (`late`
+       returns `T`). Set aside: the entries accept a lazy root, a thunk that returns a shape (code of the typed layer
+       inside a step, at every `create`, for a call that never needs it); `createContainer` alone unwraps it in the
+       typed layer (one entry accepts what the other refuses); a type marker that removes `late` types from the roots
+       (it would also remove `reference(late(...))`, which section 8 allows).
+    3. **In `create`: the step, then the seal; an error of the seal dooms the step.** Outside a step `create` is
+       `WRITE_OUTSIDE_STEP` whatever the type, and seals nothing. Inside a step a type that is not a shape, or a
+       shape that fails its seal, is `SCHEMA_ERROR` out of `create`, and the root step is doomed: caught by the
+       function, the step is `STEP_DOOMED`. This is the behaviour of before the lot (`create` checked the step first,
+       and a schema error met while building doomed the step). Set aside: the seal before the step and without doom,
+       the code of the lot (`try { c.create(Bad, {}) } catch {}` made a valid step where it was `STEP_DOOMED`, and a
+       `CrafterError` raised inside a step that refuses nothing is a second kind of error, against section 4); the
+       seal before the step but with doom (outside a step two errors would compete, section 7 gives
+       `WRITE_OUTSIDE_STEP` without condition, and a refused call would have called thunks).
+    4. **The arity rule of `EXTERN` stays in the seal of the engine**: not nullable, no `create`, `cls.length > 0` is
+       `SCHEMA_ERROR` at the seal. The engine is the caller of `new cls()`, and only the sealed field knows
+       `nullable`. It stays in Crafter after lot B2; `custom()` checks nothing. This replaces the line of
+       `SPLIT-LOTS.md` (lot E1) that put the rule in `dsl.ts`. Set aside: the check in `custom()` or in `model()` (the
+       typed layer cannot tell at `custom()` whether the field will be nullable, and a check in `model()` would move
+       the error from the first container to the declaration, against `test/named/values.test.ts`); a thunk made by
+       `model()` that throws at the seal (the moment kept, but an engine rule hidden in a trick of the typed layer,
+       and nothing for another producer of shapes).
+    5. **What a kind needs is checked at the seal, `SCHEMA_ERROR`**: `EXTERN` needs `cls`, a function; `LOCAL` and
+       `EXTERN` need `name`, a string; `create` is absent or a function. Today the first is a `TypeError` at the
+       seal (or nothing when the field is nullable), the others a marker without a name or a `TypeError` at the first
+       use. Set aside: `cls` alone (the same hole one key further); the checks at `shape()` (thunk fields, as in
+       point 1); `EXTERN` without `cls` accepted, with no class check on write (without `create` the engine could
+       build no object for a state it receives).
+    6. **`fields` must be a plain object** (prototype `Object.prototype` or `null`), checked at `shape()`; the same
+       for the `props` of `model()`, checked by `model()`, which builds its own `fields`. A literal `__proto__: value`
+       key sets the prototype whenever `value` is an object or a function, which every valid field is, so the rule
+       catches every field lost that way; an own key named `__proto__` is still refused by its name (choice 49).
+       Set aside: leaving it silent (a field vanishes, nothing says so); walking the prototype chain for inherited
+       fields (they would become fields, or the error would depend on what the prototype holds); refusing only a
+       prototype that looks like a field (a guess).
+
+    **Tests** (test author, before the code; status against the code of `9d9ae66` by reading, not run). Helpers of
+    `test/named/fixtures.ts` (`expectCode`, `rigOf`). `Good = shape('G', { n: num() })`, `c` a container of `Good`
+    with the input `{ n: 1 }` and one subscriber.
+    - `test/named/shape.test.ts`, **to change**: "create() seals too: a bad shape given to create is refused, the
+      container stays usable" becomes "create() outside a step is WRITE_OUTSIDE_STEP whatever the shape, and seals
+      nothing". With `Bad = shape('CreateBad', { x: () => { calls++; return { slot: 99 } } })`: `c.create(Bad, {})`
+      outside a step is `WRITE_OUTSIDE_STEP`, `calls` is 0, and the container still steps. Red (`SCHEMA_ERROR`,
+      `calls` 1). The header of the file loses "Assumed contract (to be confirmed ...)" for a reference to this
+      choice, and gives the order of `create`.
+    - `test/named/shape.test.ts`, **to add** in "shape(): the declaration":
+      - "fields written with a literal __proto__ key are refused at once: SCHEMA_ERROR". `shape('P', { __proto__:
+        { slot: STR } } as any)` and `shape('P', { a: str(), __proto__: () => num() } as any)`, written as literals
+        (not a computed key, not `defineProperty`). Red (no error, the field is lost).
+      - "fields that are not a plain object are refused at once: SCHEMA_ERROR". `[str()]`, `new Map()`,
+        `Object.create({ a: str() })`, an instance of a class, `null`, `undefined`. Red (accepted, or `TypeError`).
+      - "control: fields with a null prototype are accepted". An `Object.create(null)` given `a: str()`, then a
+        container whose snapshot is `{ a: 'x' }`. Green.
+    - `test/named/shape.test.ts`, **to add** in "shape(): errors raised at the seal, not at the declaration" (each
+      one: `shape()` does not throw, the first `createContainer` is `SCHEMA_ERROR`):
+      - "a nullify REF that is not nullable is refused at the seal; nullify is not read on another kind".
+        `{ slot: REF, shape: P, nullify: true }` and the same with `nullable: false`; `{ slot: STR, nullify: true }`
+        is a plain string field. Green (pin).
+      - "an EXTERN class that declares constructor parameters needs create, or a nullable field". `NeedsArg` with
+        `constructor(public x: number)`: refused as a plain field and as a thunk field; with `create: () => new
+        NeedsArg(0)` the container builds and hydrates the state; with `nullable: true` and no `create` it builds
+        and the field is `null`. Green (pin).
+      - "an EXTERN without cls, or with a cls that is not a function, is refused at the seal". `{ slot: EXTERN, name:
+        'C' }` with the input `{ x: { $custom: 'C', state: {} } }`; the same field with `nullable: true` and the
+        input `{}`; `cls: {}`. Red (`TypeError`, or a container that builds).
+      - "a LOCAL or an EXTERN without a name string is refused at the seal". `{ slot: LOCAL }`, `{ slot: LOCAL, name:
+        5 }`, `{ slot: EXTERN, cls: Counter, nullable: true }`, each with the input `{}`. Red (the container builds).
+      - "a create that is not a function is refused at the seal". `{ slot: LOCAL, name: 'S', create: 5 }`, the same
+        with `nullable: true`, `{ slot: EXTERN, name: 'Counter', cls: Counter, create: 'x', nullable: true }`, each
+        with the input `{}`. Red (`TypeError`, or a container that builds).
+      - "a field that is not a FieldSpec is refused at the seal". `shape('U', { a: undefined as any })`, and `null`.
+        Green (pin).
+      - "the root of a container must be a shape: anything else is SCHEMA_ERROR" (existing, **to extend**): also
+        `null`, `undefined`, `'Good'`, `{ slot: NODE, shape: Good }`, `() => Good`. Red for `null` and `undefined`
+        (`TypeError`).
+    - `test/named/shape.test.ts`, **to add**, new group "shape(): create(), the step and the seal":
+      - "a bad shape given to create inside a step is SCHEMA_ERROR, and the step is refused with it".
+        `c.step(() => { c.root.n = 2; c.create(Bad, {}) })` is `SCHEMA_ERROR`, twice in a row (not marked sealed);
+        the snapshot is `{ n: 1 }`, no batch, `batchId` 0. Green (pin).
+      - "a seal error caught inside the step dooms it: STEP_DOOMED". `c.step(() => { c.root.n = 2; try {
+        c.create(Bad, {}) } catch {} })` is `STEP_DOOMED`; the snapshot is `{ n: 1 }`, no batch, `batchId` 0; the
+        next step, `c.root.n = 3`, is accepted with batch 1. Red (the step is accepted).
+      - "the type given to create must be a shape: SCHEMA_ERROR inside a step, which dooms it". For `{ name: 'x' }`,
+        `{ slot: NODE, shape: Good }`, `() => Good`, `'Good'`, `null`, `undefined`: `c.step(() => c.create(v, {}))` is
+        `SCHEMA_ERROR`, the same call caught inside the step gives `STEP_DOOMED`, and outside a step it is
+        `WRITE_OUTSIDE_STEP`. Red (`TypeError`).
+      - "a shape sealed by a create stays sealed when the step is refused". A shape with a counting thunk, created
+        in a step whose function then throws: the thunk was called once; a second step creates it again: still
+        once. Green (pin).
+    - `test/named/shape-equivalence.test.ts`, **to add**, new group "shape() against the typed constructors: the
+      entries take a model", with `M = model('M', { n: num })` and a container of it:
+      - "a late type is not a root: createContainer(late(() => M)) is SCHEMA_ERROR". Green (pin).
+      - "create() of a late type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step". For
+        `late(() => M)`, `str`, `list(M)`, `nullable(M)`: `c.step(() => c.create(t, { n: 1 }))` is `SCHEMA_ERROR`,
+        caught inside the step it is `STEP_DOOMED`; control in the same test: `c.create(M, { n: 1 })` works. Red
+        (`TypeError`).
+      - "model() refuses props written with a literal __proto__ key: SCHEMA_ERROR". `model('P', { a: str,
+        __proto__: num } as any)`, written as a literal. Red (no error, the prop is lost).
+
+    No other existing test changes: the old suites never call `create` with a bad shape outside a step, never give a
+    `late` type as a root, and always give `name` and `cls`.
+
+    **Code** (core author, after the tests; none of the eleven engine files):
+    - `src/index.ts`: `ContainerImpl.create` checks the step first, then refuses what is not a shape, then seals; a
+      `CrafterError` of these two dooms the root step before it is rethrown (`core.assertStep()` and `core.doomed`
+      are enough). All of it sits in the branch of a type that is not yet sealed: the path of a sealed shape reads
+      `$sealed` as today, with at most the test that the type is not `null` or `undefined` before it. The constructor
+      refuses `null` and `undefined` with `SCHEMA_ERROR` instead of a `TypeError`. The comment "before the step is
+      looked at" goes.
+    - `src/shape.ts`: `shape()` refuses `fields` that are not a plain object, before it reads the keys; the
+      conversion of a field gives an invalid descriptor for an `EXTERN` whose `cls` is not a function, a `LOCAL` or
+      `EXTERN` whose `name` is not a string, a `create` that is neither `undefined` nor a function (so that the arity
+      test never reads `cls.length` of a missing class); `seal()` no longer returns in silence for what is not a
+      shape (or `index.ts` refuses it before the call). The arity test stays where it is.
+    - `src/dsl.ts`: `model()` refuses `props` that are not a plain object. No arity check, nothing for `late`.
+    - Measure: reduced, TYPES create only (the one path touched, `create` of a sealed shape); no case may lose.
