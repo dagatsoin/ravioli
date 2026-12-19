@@ -65,11 +65,19 @@ export interface EntryPlan {
   edited: boolean
   /** the instances that the entry names itself (an instance given in place of an entry) */
   instances: number
+  /** the places read as empty because their occupant is named elsewhere in the entry (0: the entry displaces nothing) */
+  displaced: number
   /** the problems found in the place after the assignment (empty: the postconditions hold) */
   check: (placeNow: any) => string[]
 }
 
 const NOACT = Symbol('no actual node')
+
+/**
+ * Entries drawn so far (all runs of this module) that displace a node: a place read without `$id` whose occupant is named
+ * elsewhere in the entry. `reconcile-replay.test.ts` requires it above zero (the counter lives here, `exec.ts` stays as it is).
+ */
+export const stats = { displacedEntries: 0 }
 
 const primValue = (k: Prim, rng: Rng): any => (k === 'str' ? rng.pick(STRINGS) : k === 'num' ? rng.int(5) : rng.bool())
 
@@ -346,7 +354,38 @@ interface Pre {
 interface Walk {
   ctx: Pick<Ctx, 'env' | 'insts'>
   pre: Pre
+  /** the nodes the whole entry names (instances and `$id` of live nodes), known before any place is matched */
+  named: Set<any>
+  /** called when a place read without `$id` is read as empty because its occupant is named elsewhere */
+  displaced?: () => void
   visit: (name: string, entry: any, base: any, actual: any) => void
+}
+
+/**
+ * The first reading of the entry (spec/API.md section 5, "A node that the entry names is never matched by place"): the
+ * live nodes named by an instance or by the `$id` of a model entry, wherever they stand, read with the types of the
+ * places and model entries only (a leaf is not read: a `$id` key inside a frozen value names nothing).
+ */
+function namesOf(ctx: Pick<Ctx, 'env' | 'insts'>, pre: Pre, s: FieldSpec | ItemSpec, e: any, into: Set<any>): void {
+  if (e === null || e === undefined) return
+  const model = (name: string, x: any): void => {
+    if (isInst(ctx, x)) {
+      into.add(x)
+      return
+    }
+    if (typeof x.$id === 'string') {
+      const n = pre.byId.get(x.$id)
+      if (n !== undefined) into.add(n)
+    }
+    for (const f of modelOf(ctx.env.schema, name).fields) namesOf(ctx, pre, f.spec, x[f.name], into)
+  }
+  if (s.k === 'model' || s.k === 'nullModel') model(s.name, e)
+  else if (s.k === 'list' && s.item.k === 'model') {
+    for (const x of Array.isArray(e) ? e : e.$list.map((c: any) => c.value)) model(s.item.name, x)
+  } else if (s.k === 'map' && s.item.k === 'model') {
+    const values: any[] = Array.isArray(e.$map) ? e.$map.map((c: any) => c.value) : Object.keys(e).map(k => e[k])
+    for (const x of values) model(s.item.name, x)
+  }
 }
 
 function preOf(env: EntryEnv): Pre {
@@ -375,7 +414,13 @@ function walkModel(w: Walk, name: string, entry: any, occupant: any, actual: any
     return
   }
   const id = typeof entry.$id === 'string' ? entry.$id : undefined
-  const base = id !== undefined ? (w.pre.byId.get(id) ?? null) : occupant
+  let base: any
+  if (id !== undefined) base = w.pre.byId.get(id) ?? null
+  else if (occupant !== null && occupant !== undefined && w.named.has(occupant)) {
+    // the occupant is named elsewhere in the entry: this place is read as empty, a new node is built here
+    base = null
+    if (w.displaced) w.displaced()
+  } else base = occupant
   w.visit(name, entry, base, actual)
   const kids = base !== null && base !== undefined ? w.pre.kids.get(base) : undefined
   for (const f of modelOf(w.ctx.env.schema, name).fields) {
@@ -395,8 +440,10 @@ function walkModel(w: Walk, name: string, entry: any, occupant: any, actual: any
 function walkList(w: Walk, name: string, v: any, preItems: any[], actual: any): void {
   const items: any[] = Array.isArray(v) ? v : v.$list.map((c: any) => c.value)
   const byIdentity = items.some(x => isInst(w.ctx, x) || typeof x.$id === 'string')
+  // by position, the occupants that the entry names elsewhere are set aside: the positions count the others
+  const unnamed = byIdentity ? preItems : preItems.filter(p => !w.named.has(p))
   items.forEach((x, i) => {
-    walkModel(w, name, x, byIdentity ? null : (preItems[i] ?? null), child(actual, a => a.at(i)))
+    walkModel(w, name, x, byIdentity ? null : (unnamed[i] ?? null), child(actual, a => a.at(i)))
   })
 }
 
@@ -442,15 +489,33 @@ export function planEntry(env: EntryEnv, place: Place, rng: Rng, form: number): 
     edited: false, insts: new Map(), refs: [], added: [],
   }
   const live = place.owner[place.field]
-  const entry = buildField(ctx, place.spec, live)
+  let entry = buildField(ctx, place.spec, live)
+  // The case "by position with named children" (spec/API.md choice 55, precision): the `$id` of every element of a list
+  // of models is stripped, the nested entries keep theirs, so the list is read by position while its children name nodes
+  // that the positions would otherwise match. The default seeds never meet it, so it is drawn on purpose. It draws after
+  // everything else, so the entry of every other case is the one it was before.
+  if (place.spec.k === 'list' && place.spec.item.k === 'model' && ctx.ids) {
+    const items: any[] = Array.isArray(entry) ? entry : entry.$list.map((c: any) => c.value)
+    if (items.length > 1 && !items.some(x => isInst(ctx, x)) && rng.bool(0.5)) {
+      for (const x of items) delete x.$id
+      entry = items
+    }
+  }
   const pre = preOf(env)
+  const named = new Set<any>()
+  namesOf(ctx, pre, place.spec, entry, named)
+  let displaced = 0
   const slot = slotBefore(place.spec, live)
   const oldKeys: string[] = place.spec.k === 'map' ? (Array.from(live.keys()) as string[]) : []
 
   // the nodes the entry keeps, and the ones that leave
   const kept = new Set<any>()
   const w: Walk = {
-    ctx, pre,
+    ctx, pre, named,
+    displaced: () => {
+      displaced++
+      ctx.edited = true
+    },
     visit: (name, e, base) => {
       if (base === null || base === undefined) return
       kept.add(base)
@@ -491,7 +556,7 @@ export function planEntry(env: EntryEnv, place: Place, rng: Rng, form: number): 
     const got = JSON.stringify(normLive(env, s, placeNow))
     if (got !== expected) problems.push(`the content of the place is not the content of the entry\nentry:  ${expected}\nplace:  ${got}`)
     const verify: Walk = {
-      ctx, pre,
+      ctx, pre, named,
       visit: (name, e, base, actual) => {
         if (actual === NOACT) return
         if (actual === null || actual === undefined) {
@@ -502,8 +567,11 @@ export function planEntry(env: EntryEnv, place: Place, rng: Rng, form: number): 
           if (actual !== e) problems.push(`${name}: an instance given in the entry is not the node of its place`)
         } else if (base !== null && base !== undefined) {
           if (actual !== base) problems.push(`${name}: the node ${env.api.idOf(base)} that the entry keeps (or moves here) is not the node of its place`)
-        } else if (typeof e.$id === 'string' && env.api.idOf(actual) !== e.$id) {
-          problems.push(`${name}: a node born with the id ${e.$id} has the id ${env.api.idOf(actual)}`)
+        } else if (typeof e.$id === 'string') {
+          if (env.api.idOf(actual) !== e.$id) problems.push(`${name}: a node born with the id ${e.$id} has the id ${env.api.idOf(actual)}`)
+        } else if (pre.byId.get(env.api.idOf(actual)) === actual) {
+          // no `$id` and no node in place (an empty place, or an occupant named elsewhere): a node that did not exist before
+          problems.push(`${name}: a place read as empty holds the node ${env.api.idOf(actual)}, which existed before the assignment`)
         }
       },
     }
@@ -528,5 +596,6 @@ export function planEntry(env: EntryEnv, place: Place, rng: Rng, form: number): 
     return problems
   }
 
-  return { entry, edited: ctx.edited, instances: ctx.insts.size, check }
+  stats.displacedEntries += displaced > 0 ? 1 : 0
+  return { entry, edited: ctx.edited, instances: ctx.insts.size, displaced, check }
 }

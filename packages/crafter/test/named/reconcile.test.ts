@@ -6,9 +6,12 @@
  *
  * The 46 tests are the list of choice 55, in its order (the number of each is in a comment above it). They are red on a
  * core that refuses plain data at a node place, except the ones that the choice calls a pin or a control (7, 30 for its
- * first half, 40).
+ * first half, 40). Tests 47 to 57 (last group) are the precision of that choice: a node that the entry names is never
+ * matched by place.
  */
-import { createContainer, custom, frozen, getSnapshot, idOf, isAlive, list, model, num, opaque, reference } from '../../src'
+import {
+  createContainer, custom, frozen, getSnapshot, idOf, isAlive, list, model, nullable, num, opaque, reference,
+} from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 import {
   Board, boardRig, boardTable, byPath, copyOf, expectBatchReplays, expectCode, expectSameIdentities, feed, idsOf, Pair,
@@ -924,5 +927,285 @@ describe('replica, inverse, ids', () => {
     c.step(() => { root.todos = [todo('t0'), todo('T1')] })
     expect(c.lastBatch).toBeDefined()
     expect(c.lastBatch.patches).toHaveLength(1)
+  })
+})
+
+// ---- a node named elsewhere in the entry is never matched by place --------------------------------------------------------
+// (choice 55, "Precision, decided by the design arbiter, 2026-12-19"; tests 47 to 57)
+
+const Row = model('Row', { cell: Todo })
+const Grid = model('Grid', { rows: list(Row), spare: list(Row) })
+const Shelf = model('Shelf', { first: nullable(Todo), items: list(Todo), last: nullable(Todo) })
+const Room = model('Room', { shelf: Shelf })
+const Box = model('Box', { cfg: frozen({}), item: Todo })
+const Crate = model('Crate', { box: Box })
+
+const roomRig = (): any =>
+  rigOf(Room, { shelf: { first: null, items: [todo('t0'), todo('t1'), todo('t2')], last: null } }, { inverse: true })
+
+const gridRig = (): any =>
+  rigOf(Grid, { rows: [{ cell: todo('c0') }, { cell: todo('c1') }], spare: [] }, { inverse: true })
+
+const hasNoneOf = (batch: any, ops: string[]): void => {
+  for (const op of opsOf(batch)) expect(ops).not.toContain(op)
+}
+
+describe('a node named elsewhere in the entry is never matched by place', () => {
+  // 47
+  it('a field whose occupant is named later in the entry takes a new node; the occupant moves and is written once', () => {
+    const rig = rigOf(Outer, { n: 1, inner: { a: todo('A'), b: todo('B') } }, { inverse: true })
+    const { root } = rig
+    const a0 = root.inner.a
+    const b0 = root.inner.b
+    play(rig, r => { r.inner = { a: todo('N'), b: { $id: idOf(a0), title: 'A', done: false } } })
+    expect(root.inner.b).toBe(a0)
+    expect(a0.title).toBe('A')
+    expect(root.inner.a).not.toBe(a0)
+    expect(root.inner.a).not.toBe(b0)
+    expect(idOf(root.inner.a)).toBe('o:1:0')
+    expect(root.inner.a.title).toBe('N')
+    expect(isAlive(b0)).toBe(false)
+  })
+
+  // 48
+  it('the same with the name read before the place: the same result', () => {
+    const rig = rigOf(Outer, { n: 1, inner: { a: todo('A'), b: todo('B') } }, { inverse: true })
+    const { root } = rig
+    const a0 = root.inner.a
+    const b0 = root.inner.b
+    play(rig, r => { r.inner = { a: { $id: idOf(b0), title: 'B', done: false }, b: todo('N') } })
+    expect(root.inner.a).toBe(b0)
+    expect(b0.title).toBe('B')
+    expect(root.inner.b).not.toBe(a0)
+    expect(root.inner.b).not.toBe(b0)
+    expect(idOf(root.inner.b)).toBe('o:1:0')
+    expect(root.inner.b.title).toBe('N')
+    expect(isAlive(a0)).toBe(false)
+  })
+
+  // 49
+  it('a list read by position sets aside the occupants named elsewhere: the others keep their node, whether the name is read before or after the list', () => {
+    const one = roomRig()
+    const [t0, t1, t2] = one.root.shelf.items.toArray()
+    const first = play(one, r => {
+      r.shelf = { first: { $id: idOf(t0), title: 't0', done: false }, items: [todo('t1'), todo('t2')], last: null }
+    })
+    expect(one.root.shelf.first).toBe(t0)
+    expectSame(one.root.shelf.items.toArray(), [t1, t2])
+    hasNoneOf(first.batch, ['add', 'remove', 'replace'])
+
+    const two = roomRig()
+    const [u0, u1, u2] = two.root.shelf.items.toArray()
+    const second = play(two, r => {
+      r.shelf = { first: null, items: [todo('t0'), todo('t2')], last: { $id: idOf(u1), title: 't1', done: false } }
+    })
+    expectSame(two.root.shelf.items.toArray(), [u0, u2])
+    expect(two.root.shelf.last).toBe(u1)
+    hasNoneOf(second.batch, ['add', 'remove', 'replace'])
+    for (const t of [u0, u1, u2]) expect(isAlive(t)).toBe(true)
+  })
+
+  // 50
+  it('by position, with an occupant named elsewhere and as many elements as before: the last element is a new node', () => {
+    const rig = roomRig()
+    const [t0, t1, t2] = rig.root.shelf.items.toArray()
+    play(rig, r => {
+      r.shelf = {
+        first: null, items: [todo('x'), todo('y'), todo('z')], last: { $id: idOf(t0), title: 't0', done: false },
+      }
+    })
+    const items = rig.root.shelf.items.toArray()
+    expect(items).toHaveLength(3)
+    expect(items[0]).toBe(t1)
+    expect(items[1]).toBe(t2)
+    expect(items.map((t: any) => t.title)).toEqual(['x', 'y', 'z'])
+    expect(idOf(items[2])).toBe('o:1:0')
+    expect(rig.root.shelf.last).toBe(t0)
+    expect(t0.title).toBe('t0')
+  })
+
+  // 51
+  it('a map key whose occupant is named under another key takes a new node and keeps its rank', () => {
+    const boardOf = (): any =>
+      rigOf(Board, { name: 'b', byKey: { k1: todo('v1'), k2: todo('v2'), k3: todo('v3') } } as any, { inverse: true })
+    const one = boardOf()
+    const [v1, v2, v3] = ['k1', 'k2', 'k3'].map(k => one.root.byKey.get(k))
+    play(one, r => {
+      r.byKey = { k1: todo('n'), k2: { $id: idOf(v1), title: 'v1', done: false }, k3: todo('v3') }
+    })
+    expect(one.root.byKey.get('k2')).toBe(v1)
+    expect(one.root.byKey.get('k1')).not.toBe(v1)
+    expect(idOf(one.root.byKey.get('k1'))).toBe('o:1:0')
+    expect(one.root.byKey.get('k1').title).toBe('n')
+    expect(isAlive(v2)).toBe(false)
+    expect(one.root.byKey.get('k3')).toBe(v3)
+    expect(Array.from(one.root.byKey.keys())).toEqual(['k1', 'k2', 'k3'])
+
+    const two = boardOf()
+    const [w1, w2, w3] = ['k1', 'k2', 'k3'].map(k => two.root.byKey.get(k))
+    play(two, r => {
+      r.byKey = { k1: { $id: idOf(w2), title: 'v2', done: false }, k2: todo('n'), k3: todo('v3') }
+    })
+    expect(two.root.byKey.get('k1')).toBe(w2)
+    expect(two.root.byKey.get('k2')).not.toBe(w2)
+    expect(idOf(two.root.byKey.get('k2'))).toBe('o:1:0')
+    expect(two.root.byKey.get('k2').title).toBe('n')
+    expect(isAlive(w1)).toBe(false)
+    expect(two.root.byKey.get('k3')).toBe(w3)
+    expect(Array.from(two.root.byKey.keys())).toEqual(['k1', 'k2', 'k3'])
+  })
+
+  // 52
+  it('a node named twice is INVALID_VALUE wherever the two names stand, known or not', () => {
+    const rig = roomRig()
+    const { c, root, batches } = rig
+    const items = root.shelf.items.toArray()
+    const before = copyOf(c.getHydration())
+    const id0 = idOf(items[0])
+    // the same known $id in a field and in an element of a list
+    expectCode(() => c.step(() => {
+      root.shelf = { first: named(id0, 't0'), items: [named(id0, 't0'), todo('x')], last: null }
+    }), 'INVALID_VALUE')
+    // the three instances in the list, and the $id of one of them in a field
+    expectCode(() => c.step(() => {
+      root.shelf = { first: null, items: [items[0], items[1], items[2]], last: named(idOf(items[1]), 't1') }
+    }), 'INVALID_VALUE')
+    // an unknown $id, twice in the list
+    expectCode(() => c.step(() => {
+      root.shelf = { first: null, items: [named('ext:1:1', 'u'), named('ext:1:1', 'v')], last: null }
+    }), 'INVALID_VALUE')
+    // an unknown $id, once in a field and once in the list
+    expectCode(() => c.step(() => {
+      root.shelf = { first: named('ext:1:1', 'u'), items: [named('ext:1:1', 'v')], last: null }
+    }), 'INVALID_VALUE')
+    expect(copyOf(c.getHydration())).toEqual(before)
+    expect(batches).toHaveLength(0)
+    expectSame(root.shelf.items.toArray(), items)
+    for (const t of items) expect(isAlive(t)).toBe(true)
+
+    // two lists: the same node under two kids
+    const tree = rigOf(Tree, {
+      name: 'r', kids: [{ name: 'k0', kids: [{ name: 'g', kids: [] }] }, { name: 'k1', kids: [] }],
+    } as any)
+    const [k0, k1] = tree.root.kids.toArray()
+    const g = k0.kids.at(0)
+    const G = (): any => ({ $id: idOf(g), name: 'g', kids: [] })
+    const treeBefore = copyOf(tree.c.getHydration())
+    expectCode(() => tree.c.step(() => {
+      tree.root.kids = [{ $id: idOf(k0), name: 'k0', kids: [G()] }, { $id: idOf(k1), name: 'k1', kids: [G()] }]
+    }), 'INVALID_VALUE')
+    expect(copyOf(tree.c.getHydration())).toEqual(treeBefore)
+    expect(tree.batches).toHaveLength(0)
+    for (const x of [k0, k1, g]) expect(isAlive(x)).toBe(true)
+  })
+
+  // 53
+  it('a name that empties a required field outside the entry is still REQUIRED_SLOT_VACATED; filled again in the same step it passes', () => {
+    const { c, root, batches } = holderRig()
+    const a = root.outer.inner.a
+    const idA = idOf(a)
+    const before = copyOf(c.getHydration())
+    expectCode(() => c.step(() => {
+      root.todos = [...root.todos.toArray(), { $id: idA, title: 'A', done: false }]
+    }), 'REQUIRED_SLOT_VACATED')
+    expect(copyOf(c.getHydration())).toEqual(before)
+    expect(batches).toHaveLength(0)
+    c.step(() => {
+      root.todos = [...root.todos.toArray(), { $id: idA, title: 'A', done: false }]
+      root.outer.inner.a = todo('f')
+    })
+    expect(root.todos.at(3)).toBe(a)
+    expect(root.outer.inner.a).not.toBe(a)
+    expect(root.outer.inner.a.title).toBe('f')
+    expect(isAlive(a)).toBe(true)
+  })
+
+  // 54
+  it('a node named under a new node while its old place is read by position (replay seed 1337)', () => {
+    const one = gridRig()
+    const [r0, r1] = one.root.rows.toArray()
+    const c0 = r0.cell
+    const c1 = r1.cell
+    play(one, r => {
+      r.rows = [{ cell: todo('n') }, { cell: todo('c0') }, { cell: { $id: idOf(c1), title: 'c1', done: false } }]
+    })
+    expect(one.root.rows.length).toBe(3)
+    expect(one.root.rows.at(0)).toBe(r0)
+    expect(one.root.rows.at(1)).toBe(r1)
+    expect(r0.cell).toBe(c0)
+    expect(c0.title).toBe('n')
+    expect(r1.cell).not.toBe(c1)
+    expect(idOf(r1.cell)).toBe('o:1:0')
+    expect(r1.cell.title).toBe('c0')
+    const third = one.root.rows.at(2)
+    expect(idOf(third)).toBe('o:1:1')
+    expect(third.cell).toBe(c1)
+    expect(c1.title).toBe('c1')
+    expect(isAlive(c1)).toBe(true)
+
+    const two = gridRig()
+    const [s0, s1] = two.root.rows.toArray()
+    const d0 = s0.cell
+    const d1 = s1.cell
+    play(two, r => {
+      r.rows = [{ cell: { $id: idOf(d1), title: 'c1', done: false } }, { cell: todo('x') }]
+    })
+    expect(two.root.rows.length).toBe(2)
+    expect(s0.cell).toBe(d1)
+    expect(isAlive(d0)).toBe(false)
+    expect(idOf(s1.cell)).toBe('o:1:0')
+    expect(s1.cell.title).toBe('x')
+  })
+
+  // 55
+  it('a name below the old place of its node wraps it under a new node: no CYCLE', () => {
+    const rig = rigOf(Tree, { name: 'r', kids: [{ name: 'k0', kids: [] }] } as any, { inverse: true })
+    const { root } = rig
+    const k = root.kids.at(0)
+    play(rig, r => {
+      r.kids.set(0, { name: 'w', kids: [{ $id: idOf(k), name: 'k', kids: [] }] })
+    })
+    const w = root.kids.at(0)
+    expect(w).not.toBe(k)
+    expect(idOf(w)).toBe('o:1:0')
+    expect(w.name).toBe('w')
+    expect(w.kids.at(0)).toBe(k)
+    expect(isAlive(k)).toBe(true)
+  })
+
+  // 56
+  it('the names are read with the types: a $id key inside a frozen value names nothing', () => {
+    const rig = rigOf(Crate, { box: { cfg: {}, item: todo('I') } } as any, { inverse: true })
+    const { root } = rig
+    const it0 = root.box.item
+    const { batch } = play(rig, r => { r.box = { cfg: { $id: idOf(it0) }, item: todo('I') } })
+    expect(root.box.item).toBe(it0)
+    expect(root.box.cfg).toEqual({ $id: idOf(it0) })
+    expect(batch.patches).toHaveLength(1)
+    expect(batch.patches[0].op).toBe('replace')
+    expect(batch.patches[0].path).toBe('/box/cfg')
+  })
+
+  // 57
+  it('the items of one push share their names', () => {
+    const rig = rigOf(Grid, { rows: [{ cell: todo('r') }], spare: [{ cell: todo('d0') }] }, { inverse: true })
+    const { root } = rig
+    const r0 = root.rows.at(0)
+    const s0 = root.spare.at(0)
+    const d0 = s0.cell
+    play(rig, r => {
+      r.rows.push(
+        { $id: idOf(s0), cell: todo('n') },
+        { cell: { $id: idOf(d0), title: 'd0', done: false } },
+      )
+    })
+    expect(root.rows.length).toBe(3)
+    expect(root.rows.at(0)).toBe(r0)
+    expect(root.rows.at(1)).toBe(s0)
+    expect(root.spare.length).toBe(0)
+    expect(s0.cell).not.toBe(d0)
+    expect(s0.cell.title).toBe('n')
+    expect(root.rows.at(2).cell).toBe(d0)
+    expect(isAlive(d0)).toBe(true)
   })
 })

@@ -16,6 +16,7 @@
  *   CRAFTER_SEEDS, CRAFTER_STEPS, CRAFTER_SEED_START, CRAFTER_SEED
  */
 import * as crafter from '../../src'
+import { stats as entryStats } from './tools/entries'
 import { newStats, runCase } from './tools/exec'
 import { genCase } from './tools/ops'
 import { caseSize, shrinkCase } from './tools/shrink'
@@ -56,6 +57,10 @@ describe('random replay with assigned entries', () => {
       const detail = JSON.stringify(stats)
       expect({ what: 'entries assigned', ok: stats.entries > 0, detail }).toEqual({ what: 'entries assigned', ok: true, detail })
       expect({ what: 'unedited entries assigned', ok: stats.uneditedEntries > 0, detail }).toEqual({ what: 'unedited entries assigned', ok: true, detail })
+      // an entry that names the occupant of a place it reads without `$id` (the 200 default seeds only meet it because
+      // the generator draws it on purpose; spec/API.md choice 55, precision): the counter is kept by `tools/entries.ts`
+      const displaced = entryStats.displacedEntries
+      expect({ what: 'displaced entries assigned', ok: displaced > 0, displaced }).toEqual({ what: 'displaced entries assigned', ok: true, displaced })
     }
   })
 })
