@@ -62,8 +62,15 @@ function baseOf(s: FieldSpec): RT {
     case NUM: return PNUM
     case BOOL: return PBOOL
     case JSON_SLOT: return { kind: 'frozen', initial: s.init, options: s.eqContent ? { compare: 'content' } : undefined }
-    case LOCAL: return { kind: 'opaque', name: s.name, create: s.create }
-    case EXTERN: return { kind: 'custom', name: s.name, cls: s.cls, options: s.create ? { create: s.create } : undefined }
+    case LOCAL:
+      if (typeof s.name !== 'string') return invalid('a local field needs a name string')
+      if (s.create !== undefined && typeof s.create !== 'function') return invalid('create must be a function')
+      return { kind: 'opaque', name: s.name, create: s.create }
+    case EXTERN:
+      if (typeof s.cls !== 'function') return invalid('an extern field needs cls, a class')
+      if (typeof s.name !== 'string') return invalid('an extern field needs a name string')
+      if (s.create !== undefined && typeof s.create !== 'function') return invalid('create must be a function')
+      return { kind: 'custom', name: s.name, cls: s.cls, options: s.create ? { create: s.create } : undefined }
     case REF:
       if (!isShape(s.shape)) return invalid('a reference targets a shape')
       if (s.nullify && !s.nullable) return invalid('a nullify reference must be nullable')
@@ -96,7 +103,16 @@ function fieldRT(f: Field): RT {
   return toRT({ ...f })
 }
 
+/** `fields` and `props` are plain objects (prototype `Object.prototype` or `null`): anything else loses fields in silence. */
+export function assertPlain(o: unknown, what: string): void {
+  const p = typeof o === 'object' && o !== null ? Object.getPrototypeOf(o) : undefined
+  if (p !== Object.prototype && p !== null) {
+    throw new CrafterError('SCHEMA_ERROR', `${what} must be a plain object (a literal "__proto__" key, a class instance, an array... lose fields)`)
+  }
+}
+
 export function shape(name: string, fields: Record<string, Field>): Shape {
+  assertPlain(fields, 'the fields of a shape')
   const keys = Object.keys(fields)
   const props: Record<string, RT> = {}
   for (const k of keys) {
@@ -112,8 +128,8 @@ export function shape(name: string, fields: Record<string, Field>): Shape {
  * that meets it. Thunks are called here (once: they are memoised). Nothing is marked sealed when an error is raised.
  */
 export function seal(t: RT): void {
-  t = resolve(t)
-  if (t.kind !== 'model' || t.$sealed === true) return
+  if (!isShape(t)) throw new CrafterError('SCHEMA_ERROR', 'a container or a create takes a shape (a model), nothing else')
+  if (t.$sealed === true) return
   const seen = new Set<RT>()
   check(t, seen)
   for (const m of seen) if (m.kind === 'model') m.$sealed = true

@@ -1,5 +1,5 @@
 import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from './core'
-import { CrafterError, resolve, RT } from './schema'
+import { CrafterError, RT } from './schema'
 import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
 
@@ -45,9 +45,8 @@ class ContainerImpl {
   core: Core
   constructor(schema: RT, options: ContainerOptions<any>) {
     const core = (this.core = new Core(options))
-    const t = resolve(schema)
-    if (t.kind !== 'model') throw new CrafterError('SCHEMA_ERROR', 'the root of a container must be a model')
-    seal(t)
+    const t = schema
+    seal(t) // SCHEMA_ERROR for anything that is not a shape (null, undefined, a late type, a field...)
     if (options.hydration) {
       core.root = core.fromWire(t, options.hydration.state)
       core.resolveRefs(false)
@@ -61,8 +60,18 @@ class ContainerImpl {
   get lastBatch(): Batch | undefined { return this.core.lastBatch }
   step(fn: (root: any) => any, options?: { key?: string | number }): any { return this.core.step(fn, options) }
   create(type: RT, input: any): any {
-    if (type.$sealed !== true) seal(type) // before the step is looked at: a bad shape is SCHEMA_ERROR anywhere
+    if (type == null || type.$sealed !== true) this.sealInStep(type)
     return this.core.create(type, input)
+  }
+  /** Choice 54: the step is checked first (nothing is sealed outside one); a schema error then dooms the step. */
+  private sealInStep(type: RT): void {
+    this.core.assertStep()
+    try {
+      seal(type)
+    } catch (e) {
+      if (e instanceof CrafterError) this.core.doomed = true
+      throw e
+    }
   }
   getSnapshot(): any { return this.core.snapshot(this.core.root) }
   getHydration(): Hydration { return { batch: this.core.batchId, state: this.core.wireOf(this.core.root) } }

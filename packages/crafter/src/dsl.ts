@@ -4,7 +4,7 @@
  * A model type IS the shape; any other type is an object holding its `Field` in `$f` (a thunk when it is lazy).
  */
 import { CrafterError } from './schema'
-import { BOOL, EXTERN, Field, FieldSpec, JSON_SLOT, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR } from './shape'
+import { assertPlain, BOOL, EXTERN, Field, FieldSpec, JSON_SLOT, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR } from './shape'
 import {
   AnyType, CustomObject, DeepReadonly, IdentifiedType, Json, List, ModelType, PrimitiveType, Props, StateOf, Type,
 } from './types'
@@ -29,6 +29,7 @@ export const num = typed<Type<number, number, number>>({ slot: NUM })
 export const bool = typed<Type<boolean, boolean, boolean>>({ slot: BOOL })
 
 export function model<N extends string, P extends Props>(name: N, props: P): ModelType<N, P> {
+  assertPlain(props, 'the props of a model')
   const fields: Record<string, Field> = {}
   for (const k of Object.keys(props)) {
     // defined, not assigned: `fields.__proto__ = x` would set a prototype, and shape() would never see the name
