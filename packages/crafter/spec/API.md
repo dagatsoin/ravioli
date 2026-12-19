@@ -284,6 +284,14 @@ as on any container, and wake after `applyBatch`.
 
 ## 4. Steps
 
+> **Note on the word "transaction"** (Daniel, 2026-12-19; the API below still uses `step(fn)`, its renaming is pending).
+> In databases, a transaction is an atomic unit of work: everything is committed or everything is rolled back; that is
+> the established meaning. MobX uses the word in a weak sense, without rollback (it only batches notifications), and
+> points to `action` instead. Nesting follows the model of SQL savepoints: a nested transaction that fails rolls back
+> to its savepoint (its mark in the undo log) and the enclosing work goes on. Crafter therefore keeps `transaction` for
+> the atomic unit; a nested transaction reports its refusal by its return value, not by an exception. MobX's
+> `transaction` is not exposed. MobX names are taken where their meaning is right, not blindly.
+
 `container.step(fn, options?)` runs `fn(root)` as a root step and returns what `fn` returns.
 
 - **Step key**: `options.key` (a string or a finite number) is the key of the root step, used in the ids of the
