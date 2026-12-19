@@ -293,6 +293,15 @@ as on any container, and wake after `applyBatch`.
 > to its savepoint (its mark in the undo log) and the enclosing work goes on. Crafter therefore keeps `transaction` for
 > the atomic unit; a nested transaction reports its refusal by its return value, not by an exception. MobX's
 > `transaction` is not exposed. MobX names are taken where their meaning is right, not blindly.
+>
+> **Who refuses** (Daniel, 2026-12-19; framing to validate before any code of `transaction` or `refuse`). In SAM an
+> action does not read the state and refuses nothing: it computes a proposal from its input and presents it to the
+> model. The model's acceptors read the state, accept or refuse, then write. So `refuse()` and nested transactions
+> serve the acceptors and the mutations of the model, never SAM actions: an acceptor is an atomic nested block, and
+> partial acceptance (D3) is the sum of the acceptors' verdicts. In Ravioli an action has no write access to the state
+> and receives neither verdict nor reason (the reason is published in the representation). In Crafter's simple
+> MobX-like mode (`observable()`, outside SAM), `action()` writes directly to the state, as in MobX: it is not a SAM
+> action, and the shared name is a known source of confusion.
 
 `container.step(fn, options?)` runs `fn(root)` as a root step and returns what `fn` returns.
 
@@ -1073,7 +1082,8 @@ only `custom` an observable object holds is a date, which never signals.)
 > renamed); (2) the nested action: inline today, and its failure dooms the root (`STEP_DOOMED`); as a nested
 > transaction it would be a savepoint, undone alone; (3) the form of a refusal: an exception today; a transaction
 > reports it by its return value, and `action` would keep rethrowing what `fn` throws. The tests that pin (2) are
-> named in choice 57.
+> named in choice 57. Note (Daniel, 2026-12-19): this `action` is the MobX-like one of `observable()`, which writes
+> the state directly; it is not a SAM action (section 4, "Who refuses").
 
 **`autorun` and `computed`** are `container.autorun` and `container.computed` of section 5 ("Autorun", "Computed"),
 on the shared container, with every rule of that section (at most once per commit, only on a net change, never
