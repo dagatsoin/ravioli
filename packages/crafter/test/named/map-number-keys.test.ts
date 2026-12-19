@@ -3,8 +3,7 @@
  * `map(V, { key: 'number' })`. RED until `map` takes the option. Public API only. The numbers below are those of the
  * choice's list of tests (25 to 40).
  *
- * Test 40 waits for the lot of reconciliation (choice 55: an entry): it is declared with `it.todo`, to be written
- * with that lot, not before.
+ * Test 40 (choice 55: an entry) is red until the reconciliation lot is in the code.
  */
 import { createContainer, map, model, str } from '../../src'
 import { copyOf, expectBatchReplays, expectCode, feed, replicaOf, rigOf, Todo, todo, wireOf } from './fixtures'
@@ -253,5 +252,31 @@ describe('the keys of a number map', () => {
     expectCode(() => createContainer(Bad), 'SCHEMA_ERROR')
   })
 
-  it.todo('40. WAITS FOR THE RECONCILE LOT (choice 55): in an entry, a record of number texts reconciles by key')
+  it('40. in an entry (choice 55): a record of number texts reconciles by key', () => {
+    const Holder = model('Holder', { n: N })
+    const { c, root, batches } = rigOf(Holder, { n: { m: { 1: 'a', 2: 'b', 3: 'c' }, byId: {}, t: {} } }, { inverse: true })
+    const m = root.n.m
+    // the same record: nothing
+    c.step(() => { root.n = { m: { '1': 'a', '2': 'b', '3': 'c' }, byId: {}, t: {} } })
+    expect(batches).toHaveLength(0)
+    expect(root.n.m).toBe(m)
+    // one key leaves, one is rewritten, one arrives (a number text with a fraction): the map is the same object
+    c.step(() => { root.n = { m: { '2': 'B', '3': 'c', '2.5': 'x' }, byId: {}, t: {} } })
+    expect(root.n.m).toBe(m)
+    expect(keysOf(root.n.m)).toEqual([2, 3, 2.5])
+    expect(root.n.m.get(2)).toBe('B')
+    expect(root.n.m.get(2.5)).toBe('x')
+    expect(root.n.m.has(1)).toBe(false)
+    expect(batches).toHaveLength(1)
+    const patches = batches[0].patches
+    expect(patches.filter((p: any) => p.op === 'remove')).toEqual([{ op: 'remove', path: '/n/m/1' }])
+    expect(patches.filter((p: any) => p.op === 'replace')).toEqual([{ op: 'replace', path: '/n/m/2', value: 'B' }])
+    expect(patches.filter((p: any) => p.op === 'add').map((p: any) => p.path)).toEqual(['/n/m/2.5'])
+    expect(patches.every((p: any) => ['remove', 'replace', 'add', 'move'].includes(p.op))).toBe(true)
+    // a text that is not the canonical text of a finite number is INVALID_VALUE: nothing changes, no batch
+    const snap = JSON.stringify(c.getSnapshot())
+    expectCode(() => c.step(() => { root.n = { m: { '01': 'x' }, byId: {}, t: {} } }), 'INVALID_VALUE')
+    expect(JSON.stringify(c.getSnapshot())).toBe(snap)
+    expect(batches).toHaveLength(1)
+  })
 })

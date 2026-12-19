@@ -221,7 +221,10 @@ function buildField(ctx: Ctx, s: FieldSpec, v: any): any {
             return n
           }
         }
-        return rng.bool(0.5) ? null : undefined
+        // the empty value of a model place is null; undefined is INVALID_VALUE (spec/API.md section 4).
+        // The draw is kept so that the random stream (and so every seed) stays the same.
+        rng.bool(0.5)
+        return null
       }
       if (rng.bool(ctx.p * 0.5)) {
         ctx.edited = true

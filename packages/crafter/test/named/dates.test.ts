@@ -3,8 +3,7 @@
  * its immutable class `CrafterDate`. RED until `src` exports `date` and `CrafterDate`.
  * Public API only. The numbers below are those of the choice's list of tests (5 to 24).
  *
- * Test 24 waits for the lot of reconciliation (choice 55: an entry): it is declared with `it.todo`, to be written
- * with that lot, not before.
+ * Test 24 (choice 55: an entry) is red until the reconciliation lot is in the code.
  */
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 import { CrafterDate, createContainer, date, list, map, model, nullable, str } from '../../src'
@@ -388,5 +387,31 @@ describe('a date field: replicas and wire', () => {
     expectCode(() => createContainer(InMap), 'SCHEMA_ERROR')
   })
 
-  it.todo('24. WAITS FOR THE RECONCILE LOT (choice 55): in an entry, the same time changes nothing, another time puts a new object')
+  it('24. in an entry (choice 55): the same time changes nothing, another time puts a new object', () => {
+    const Holder = model('Holder', { ev: Ev })
+    const { c, root, batches } = rigOf(Holder, { ev: { name: 'e', due: new Date(T0) } })
+    const held = root.ev.due
+    const sameTimes: any[] = [new Date(T0), new CrafterDate(T0), marker(T0)]
+    for (const given of sameTimes) {
+      c.step(() => { root.ev = { name: 'e', due: given } })
+      expect(root.ev.due).toBe(held)
+    }
+    expect(batches).toHaveLength(0)
+    expect(c.batchId).toBe(0)
+
+    c.step(() => { root.ev = { name: 'e', due: new Date(T1) } })
+    expect(root.ev.due).not.toBe(held)
+    expect(root.ev.due).toBeInstanceOf(CrafterDate)
+    expect(root.ev.due.getTime()).toBe(T1)
+    expect(held.getTime()).toBe(T0)
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/ev/due', value: marker(T1) }])
+    expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/ev/due', value: marker(T0) }])
+
+    // an absent nullable date is null: an entry with a time for `end` sets it, the next one without it empties it
+    c.step(() => { root.ev = { name: 'e', due: marker(T1), end: marker(T0) } })
+    expect(root.ev.end.getTime()).toBe(T0)
+    c.step(() => { root.ev = { name: 'e', due: marker(T1) } })
+    expect(root.ev.end).toBeNull()
+  })
 })

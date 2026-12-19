@@ -333,8 +333,9 @@ describe('a list of models given instances or $id: by identity', () => {
   it('the instances filtered: the others leave, the kept ones are the same instances', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const [a, b, cc] = root.todos.toArray()
+    const idb = idOf(b) // read before the step: a dead node has no id (DEAD_INSTANCE)
     c.step(() => { root.todos = root.todos.toArray().filter((t: any) => t.title !== 't1') })
-    expect(batches[0].patches).toEqual([{ op: 'remove', path: `/todos/${idOf(b)}` }])
+    expect(batches[0].patches).toEqual([{ op: 'remove', path: `/todos/${idb}` }])
     expectSame(root.todos.toArray(), [a, cc])
     expect(isAlive(b)).toBe(false)
   })
@@ -376,6 +377,7 @@ describe('a list of models given instances or $id: by identity', () => {
   it('the wire form of the list is an entry: given back it changes nothing; with a cell taken out it removes that element', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const [a, b, cc] = root.todos.toArray()
+    const idb = idOf(b) // read before the step: a dead node has no id (DEAD_INSTANCE)
     c.step(() => { root.todos = copyOf(c.getHydration().state.todos) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
@@ -383,7 +385,7 @@ describe('a list of models given instances or $id: by identity', () => {
     w.$list.splice(1, 1)
     c.step(() => { root.todos = w })
     expect(batches).toHaveLength(1)
-    expect(batches[0].patches).toEqual([{ op: 'remove', path: `/todos/${idOf(b)}` }])
+    expect(batches[0].patches).toEqual([{ op: 'remove', path: `/todos/${idb}` }])
     expectSame(root.todos.toArray(), [a, cc])
     expect(isAlive(b)).toBe(false)
   })
