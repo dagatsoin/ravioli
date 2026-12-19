@@ -137,31 +137,39 @@ export const EmitOps = {
   },
 
   emit(this: Core, D: View, A: View): Patch[] {
-    // leaves only (no link, no collection touched): a model is in the tree before iff after, so only `replace` patches,
-    // in the order of the touched models; no closure, no Map, no sort
-    if (this.linkTouched.length === 0 && this.collsTouched.length === 0) {
-      const out: Patch[] = []
-      for (const n of this.modelsTouched) {
-        if (!this.pub(A, n)) continue
-        let base: string | null = null
-        for (const prop of n.$touched) {
-          const r = this.fieldOf(n, prop)
-          if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
-          const ov = D.leaf(n, prop)
-          const nv = A.leaf(n, prop)
-          if (sameLeaf(n.$t.props[prop], ov, nv)) continue
-          if (base === null) base = this.path(A, n)
-          out.push({ op: 'replace', path: base + '/' + esc(prop), value: leafWire(n.$t.props[prop], nv) })
-        }
+    return this.linkTouched.length === 0 && this.collsTouched.length === 0 ? this.emitLeaves(D, A) : this.emitTree(D, A)
+  },
+
+  /**
+   * Leaves only (no link, no collection touched): a model is in the tree before iff after, so only `replace` patches, in
+   * the order of the touched models; no closure, no Map, no sort. Apart from `emitTree` on purpose: a function whose inner
+   * closures capture its variables allocates their context on entry, even for a step that never reaches them.
+   */
+  emitLeaves(this: Core, D: View, A: View): Patch[] {
+    const out: Patch[] = []
+    for (const n of this.modelsTouched) {
+      if (!this.pub(A, n)) continue
+      let base: string | null = null
+      for (const prop of n.$touched) {
+        const r = this.fieldOf(n, prop)
+        if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
+        const ov = D.leaf(n, prop)
+        const nv = A.leaf(n, prop)
+        if (sameLeaf(n.$t.props[prop], ov, nv)) continue
+        if (base === null) base = this.path(A, n)
+        out.push({ op: 'replace', path: base + '/' + esc(prop), value: leafWire(n.$t.props[prop], nv) })
       }
-      return out
     }
+    return out
+  },
+
+  emitTree(this: Core, D: View, A: View): Patch[] {
     interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
     const detach: Item[] = []
     const attach: Item[] = []
     const values: Patch[] = []
-    const cellValues: Patch[] = []
-    const reorders: Patch[] = []
+    let cellValues: Patch[] | null = null
+    let reorders: Patch[] | null = null
     let limbo = 0
     const collIds = new Map<Coll, number>()
     const collId = (c: Coll | null): number => {
@@ -256,7 +264,7 @@ export const EmitOps = {
       // A bulk change of order (reverse, sort...) is decided by a small function first: no patch of its own for the
       // cells of a collection of models (their arrivals and leavers come from the links), and nothing else to decide.
       const bulk = bulkOrder(D, A, c, prim)
-      if (bulk) reorders.push({ op: 'reorder', path: baseA, order: bulk.map(t => t.key) })
+      if (bulk) (reorders || (reorders = [])).push({ op: 'reorder', path: baseA, order: bulk.map(t => t.key) })
       if (bulk && !prim) continue
       const stays: Cell[] = []
       let replaced: Cell[] | null = null
@@ -276,7 +284,7 @@ export const EmitOps = {
         } else if (inD && inA && (prim || D.val(t) === A.val(t))) {
           stays.push(t)
           if (prim && c.$kind !== 'set' && !Object.is(D.val(t), A.val(t))) {
-            cellValues.push({ op: 'replace', path: `${baseA}/${esc(t.key)}`, value: A.val(t) })
+            (cellValues || (cellValues = [])).push({ op: 'replace', path: `${baseA}/${esc(t.key)}`, value: A.val(t) })
           }
         } else if (inD && inA) (replaced || (replaced = [])).push(t)
       }
@@ -315,7 +323,7 @@ export const EmitOps = {
           if (m < 3 || 8 * m <= seq.length) order = null
         }
         if (order) {
-          reorders.push({ op: 'reorder', path: baseA, order: order.map(t => t.key) })
+          (reorders || (reorders = [])).push({ op: 'reorder', path: baseA, order: order.map(t => t.key) })
         } else {
           for (const t of movers) {
             const slot = limbo++
@@ -347,7 +355,13 @@ export const EmitOps = {
 
     detach.sort((a, b) => b.depth - a.depth)
     attach.sort((a, b) => a.depth - b.depth || a.coll - b.coll || a.ord - b.ord)
-    return [...detach.map(i => i.patch()), ...attach.map(i => i.patch()), ...reorders, ...values, ...cellValues]
+    const out: Patch[] = []
+    for (const i of detach) out.push(i.patch())
+    for (const i of attach) out.push(i.patch())
+    if (reorders) for (const p of reorders) out.push(p)
+    for (const p of values) out.push(p)
+    if (cellValues) for (const p of cellValues) out.push(p)
+    return out
   },
 }
 export type EmitOps = typeof EmitOps
