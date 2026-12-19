@@ -53,6 +53,26 @@ export class Computed implements Obs {
     return false
   }
 
+  /**
+   * True when the cache was computed on the present state: nothing it read was written or released since, and every
+   * computed it read is in the same case, with the value seen then. Never runs a function (unlike `peek`).
+   */
+  fresh(memo: Map<Computed, boolean>): boolean {
+    let r = memo.get(this)
+    if (r !== undefined) return r
+    r = this.has
+    if (r) {
+      for (const [src, seen] of this.sources) {
+        if (src instanceof Chan ? src.stamp > this.clock || !src.listed : !src.fresh(memo) || !Object.is(src.value, seen)) {
+          r = false
+          break
+        }
+      }
+    }
+    memo.set(this, r)
+    return r
+  }
+
   /** Revalidates without tracking. */
   peek(): any {
     if (this.stale()) this.recompute()
