@@ -164,6 +164,8 @@ export class Core {
   /** Flat log of the inverse-index changes: (target, slot, added) triples. */
   refLog: any[] = []
   compLog: Array<{ comp: Computed; has: boolean; value: any; clock: number; sources: Map<Chan | Computed, any>; cstep: number }> = []
+  /** Channels let go of by a node removed in the step (kept only while a computed was recomputed in it, see `seal`). */
+  freed: Set<Chan> | null = null
   keepStamp: Chan[] = []
   linkTouched: ModelNode[] = []
   collsTouched: Coll[] = []
@@ -372,6 +374,7 @@ export class Core {
     if (this.refLog.length > 0) this.refLog.length = 0
     if (this.compLog.length > 0) this.compLog.length = 0
     if (this.keepStamp.length > 0) this.keepStamp.length = 0
+    if (this.freed !== null) this.freed = null
   }
 
   /** Gives every slot its old state, from what it kept at its first write: O(slots touched). */
@@ -549,6 +552,7 @@ export class Core {
       // a computed value that read the node keeps the source: its stamp moves, so the next read recomputes and meets
       // the dead node (DEAD_INSTANCE) instead of returning the cached value; nobody is woken for that
       ch.stamp = ++this.clock
+      if (this.compLog.length > 0) (this.freed ||= new Set()).add(ch)
       if (ch.observers) {
         for (const ob of ch.observers) if (!(ob instanceof Computed)) ob.sources.delete(ch)
         ch.observers.clear()
@@ -566,7 +570,18 @@ export class Core {
     // intermediate state, so their readers are woken as candidates and the values are revalidated on the net state
     let comps: Computed[] | null = null
     if (this.compLog.length > 0) {
-      for (const e of this.compLog) if (e.comp.dependents.size > 0) (comps ||= []).push(e.comp)
+      // a computed that reads a node removed in the step is not revalidated: the outcome must not depend on whether
+      // the step read it (without the read nobody is woken); a live source that changed wakes it through `changed`
+      const freed = this.freed
+      if (freed === null) {
+        for (const e of this.compLog) if (e.comp.dependents.size > 0) (comps ||= []).push(e.comp)
+      } else {
+        const lost = (cp: Computed): boolean => {
+          for (const s of cp.sources.keys()) if (s instanceof Computed ? lost(s) : freed.has(s)) return true
+          return false
+        }
+        for (const e of this.compLog) if (e.comp.dependents.size > 0 && !lost(e.comp)) (comps ||= []).push(e.comp)
+      }
     }
     this.clearTouched()
     if (changed.size > 0) this.changed = new Set()
