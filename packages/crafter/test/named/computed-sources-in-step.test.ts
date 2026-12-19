@@ -19,7 +19,7 @@
  * are the ones that fail on that core; the others are controls that must pass on every core (a source that still
  * reaches the autorun through a registered channel, a net-zero change, a branch read again after the change).
  */
-import { createContainer, model, num } from '../../src'
+import { createContainer, list, model, num } from '../../src'
 
 const Shop = model('Shop', { gold: num, price: num, fallback: num, other: num, k: num, x: num, y: num, z: num })
 
@@ -522,5 +522,181 @@ describe('computed sources in a step: random walk against a full recomputation (
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8])('(defect) seed %i: after each commit every autorun that reads a different value was woken', (seed) => {
     walk(seed)
+  })
+})
+
+/**
+ * Decision W2: the wake-up does not depend on the reads made inside the step. A computed whose sources were released
+ * (the node it reads from was removed in the step) is skipped at the wake-up: nobody is woken and nothing is thrown,
+ * whether or not the step read the computed before the node was removed. The tests named "(defect)" read the computed
+ * inside the step; they are red on a core where that read changes the outcome (autorun woken, DEAD_INSTANCE rethrown).
+ */
+describe('computed sources in a step: a computed over a node removed in the step (W2)', () => {
+  const Item = model('W2Item', { x: num })
+  const Holder = model('W2Holder', { items: list(Item), pick: num, other: num })
+
+  type Rig = {
+    c: any
+    root: any
+    a: any
+    b: any
+    seen: string[]
+    errors: unknown[]
+  }
+
+  function w2Rig(withOnError = false): Rig {
+    const errors: unknown[] = []
+    const c: any = createContainer(Holder, {
+      input: { items: [{ x: 1 }, { x: 2 }], pick: 0, other: 0 } as any,
+      ...(withOnError ? { onError: (e: unknown) => { errors.push(e) } } : {}),
+    })
+    const root = c.root
+    return { c, root, a: root.items.at(0), b: root.items.at(1), seen: [], errors }
+  }
+
+  const show = (fn: () => unknown): string => {
+    try { return String(fn()) } catch (e: any) { return String(e.code) }
+  }
+
+  /** The step of the scenario: write to the node, read `reads` times, remove the node. Returns what the step returns. */
+  function runStep(r: Rig, read: () => unknown, reads: number): string {
+    return r.c.step(() => {
+      r.a.x = 2
+      for (let i = 0; i < reads; i++) read()
+      r.root.items.shift()
+      return 'value of the step'
+    })
+  }
+
+  for (const reads of [0, 1, 3]) {
+    const tag = reads === 0 ? '' : '(defect) '
+    const how = reads === 0 ? 'no read in the step' : reads === 1 ? 'one read in the step' : 'three reads in the step'
+
+    it(`${tag}${how}: nobody is woken, nothing is thrown, the value of the step is returned`, () => {
+      const r = w2Rig()
+      const k = r.c.computed(() => r.a.x)
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      expect(r.seen).toEqual(['1'])
+      let result: string | undefined
+      expect(() => { result = runStep(r, () => k.get(), reads) }).not.toThrow()
+      expect(result).toBe('value of the step')
+      expect(r.seen).toEqual(['1'])
+    })
+
+    it(`${tag}${how}, with an onError: no error is reported and nobody is woken`, () => {
+      const r = w2Rig(true)
+      const k = r.c.computed(() => r.a.x)
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      const result = runStep(r, () => k.get(), reads)
+      expect(result).toBe('value of the step')
+      expect(r.seen).toEqual(['1'])
+      expect(r.errors).toEqual([])
+    })
+
+    it(`${tag}${how}, an autorun that does not catch: no error, no wake-up`, () => {
+      const r = w2Rig()
+      const k = r.c.computed(() => r.a.x)
+      let runs = 0
+      r.c.autorun(() => { runs++; k.get() })
+      expect(() => runStep(r, () => k.get(), reads)).not.toThrow()
+      expect(runs).toBe(1)
+    })
+
+    it(`${tag}${how}, a computed of a computed: nobody is woken, nothing is thrown`, () => {
+      const r = w2Rig()
+      const inner = r.c.computed(() => r.a.x)
+      const outer = r.c.computed(() => inner.get() + 1)
+      r.c.autorun(() => { r.seen.push(show(() => outer.get())) })
+      expect(r.seen).toEqual(['2'])
+      expect(() => runStep(r, () => outer.get(), reads)).not.toThrow()
+      expect(r.seen).toEqual(['2'])
+    })
+
+    it(`${tag}${how}, a computed of a computed read at the inner level only`, () => {
+      const r = w2Rig()
+      const inner = r.c.computed(() => r.a.x)
+      const outer = r.c.computed(() => inner.get() + 1)
+      r.c.autorun(() => { r.seen.push(show(() => outer.get())) })
+      expect(() => runStep(r, () => inner.get(), reads)).not.toThrow()
+      expect(r.seen).toEqual(['2'])
+    })
+
+    it(`${tag}${how}, the autorun also reads a live source that changes: it is woken, once`, () => {
+      const r = w2Rig()
+      const k = r.c.computed(() => r.a.x)
+      r.c.autorun(() => { r.seen.push(`${r.root.other}|${show(() => k.get())}`) })
+      expect(r.seen).toEqual(['0|1'])
+      r.c.step(() => {
+        r.a.x = 2
+        for (let i = 0; i < reads; i++) k.get()
+        r.root.items.shift()
+        r.root.other = 1
+      })
+      expect(r.seen).toHaveLength(2)
+      expect(r.seen[1].startsWith('1|')).toBe(true)
+    })
+
+    it(`${tag}${how}, the autorun also reads a live source that does not change: nobody is woken`, () => {
+      const r = w2Rig()
+      const k = r.c.computed(() => r.a.x)
+      let runs = 0
+      r.c.autorun(() => { runs++; void r.root.other; show(() => k.get()) })
+      expect(() => runStep(r, () => k.get(), reads)).not.toThrow()
+      expect(runs).toBe(1)
+    })
+  }
+
+  it('the outcome does not depend on the history: the same autorun record with and without reads', () => {
+    const outcome = (reads: number): { seen: string[]; thrown: boolean; result: string | undefined } => {
+      const r = w2Rig()
+      const k = r.c.computed(() => r.a.x)
+      r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+      let thrown = false
+      let result: string | undefined
+      try { result = runStep(r, () => k.get(), reads) } catch { thrown = true }
+      return { seen: r.seen, thrown, result }
+    }
+    const base = outcome(0)
+    expect(outcome(1)).toEqual(base)
+    expect(outcome(3)).toEqual(base)
+  })
+
+  it('a node removed, then another live node read by the computed: the autorun is woken normally (control)', () => {
+    const r = w2Rig()
+    const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.b.x))
+    r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+    expect(r.seen).toEqual(['1'])
+    r.c.step(() => {
+      r.a.x = 5
+      r.root.pick = 1
+      r.root.items.shift() // a is removed, k now reads b
+      r.b.x = 7
+    })
+    expect(r.seen).toEqual(['1', '7'])
+    expect(k.get()).toBe(7)
+  })
+
+  it('(defect) the same, with a read of the computed inside the step before the node is removed', () => {
+    const r = w2Rig()
+    const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.b.x))
+    r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+    r.c.step(() => {
+      r.a.x = 5
+      expect(k.get()).toBe(5)
+      r.root.pick = 1
+      expect(k.get()).toBe(2)
+      r.root.items.shift()
+      r.b.x = 7
+    })
+    expect(r.seen).toEqual(['1', '7'])
+    expect(k.get()).toBe(7)
+  })
+
+  it('a live node only: the node is not removed, a read in the step changes nothing (control)', () => {
+    const r = w2Rig()
+    const k = r.c.computed(() => r.b.x)
+    r.c.autorun(() => { r.seen.push(show(() => k.get())) })
+    r.c.step(() => { r.b.x = 3; k.get(); r.b.x = 4; k.get() })
+    expect(r.seen).toEqual(['2', '4'])
   })
 })
