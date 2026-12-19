@@ -56,3 +56,20 @@ bench/median.sh 2000 5 --warm 3000 --windows 7 --rotate     # node needs --expos
 - `--variants <list>`: comma list among `mobx`, `crafter`, `crafterSub`; only those variants are created and measured (default: the three). Use it to run each variant in its own process (`--variants crafter`, then `--variants crafterSub`, then `--variants mobx`), so one variant's JIT profile cannot change another's. A variant left out has no key in `cases`, `wakes`, `creation` and `windows` of the JSON (`median.js` prints `-` for it); the JSON also gets `variants` (the list that ran). `--variants mobx,crafter` keeps the pair together. An unknown name is an error (exit 1). Same columns and format otherwise; the 2x stop rule needs both `mobx` and `crafter` in the run.
 
 Other options: `--readers 0,1000`, `--only "a,b"`, `--sort-steps N` (steps of reverse and sort), `--lib`, `--no-stop`, `--stop-ratio`. The 2x stop rule is on by default; with the cold protocol it can fire on a first, still cold case, so use `--no-stop` for a full table.
+
+## Judging a lot of the split (`bench/judge/`, lot L0)
+
+One driver and one aggregator that judge a lot of the Crafter / Ravioli split at 5 %: the parent commit against the lot's commit, on GLaDOS.
+
+- `judge/judge.sh`: takes `--before <sha>` and `--after <sha>`, builds both (worktree `~/crafter-builds/l0-wt-<sha>`, build `~/crafter-builds/l0-build-<sha>`, the same `tsc` line as `build.sh`), then runs the protected cases in the reference protocol (`node --expose-gc bench/bench.js --warm 20000 --windows 5 --steps 1000 --rotate --no-stop --readers 0`) at n = 2 000 and 50 000. One variant per process (`crafter`, `crafterSub` alone, `crafterInv` alone), one case group per process, one K of `types xK` per process, list reverse / sort and their `applyBatch` with the reduced warm-up of `BENCH-COMPLETION.md`. Passes are alternated (before, after, then after, before), every process under `flock ~/crafter.lock nice -n 10`. The same `bench.js` runs for both builds. A pass whose json exists is skipped: a stopped run resumes with the same command. `--before` equal to `--after` is an A/A run (the second build gets the suffix `-aa`).
+- `judge/judge-agg.js <folder>`: per case, the median over the passes of each build, the range of the passes, the ratio after / before, and the verdict: `LOSS` when the median ratio is above 1.05 and the ranges of the passes do not overlap (min after above max before), `gain` at 0.90 or less without overlap, `slow?` above 1.05 with overlap, else `ok`. It also lists the losses and gains, checks the witnesses (`root field`, `types x8 field write`) against the reference figures of the plan, and reports world creation. With `--aa` it adds the noise analysis: every subset of k passes judged as a lot, before and after swapped, and the smallest k that keeps each case under 5 %.
+
+```
+git -C <worktree> push glados:crafter-remote.git feature/crafter-coeur:feature/crafter-coeur
+ssh glados 'cd ~/crafter && git pull --ff-only'
+ssh glados 'bash -s -- --before <parent> --after <lot> --passes <N> --name <name> --detach' < bench/judge/judge.sh   # N: see results/glados/AA-PASS.md
+ssh glados 'tail -3 ~/crafter-judge/<name>/log.txt'
+ssh glados 'node ~/crafter/packages/crafter/bench/judge/judge-agg.js ~/crafter-judge/<name>' > verdict.md
+```
+
+Cases: root field, element field, push / pop, map value, set member (and rotating), step without change, insert at head, move one element, list reverse / sort, `types x1 / x4 / x8 / x16` (write, read (100), create), frozen, reference (with nullify and the control), custom and opaque, `applyBatch` (all), `crafterSub` (main, reverse / sort, `types x8`), `crafterInv` (root field, move one element, reverse), and world creation. The sets are named in the header of `judge.sh` (`--sets` selects some). A session is void when `before` is more than 10 % away from the reference figures of the plan on the witnesses (the aggregator says so).
