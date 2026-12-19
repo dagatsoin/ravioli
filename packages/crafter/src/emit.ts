@@ -8,15 +8,26 @@ import { esc, leafWire, lis, sameLeaf, wlis } from './leaf'
 import type { Core, Patch, View } from './core'
 
 /**
+ * Ratio of the `reorder` form (choice 52 of spec/API.md): a change of order takes the `reorder` patch when `m >= 3` and
+ * `REORDER_RATIO * m > r` (`r` residents, `m` of them to move), the same rule for lists, maps and sets.
+ * Decided by Daniel on 2026-12-19 from the threshold spike on GLaDOS (i5-3210M, Node 22.23.4; the `move` form and the
+ * `reorder` form forced in turn on the same net change, r from 4 to 6 250, m from 1 to r, step with a subscriber,
+ * `applyBatch` of the twin, bytes of the batch; section 6 of bench/results/glados/REORDER-PATCH.md). At r = 6 250 and
+ * m = 384 (a list): the step goes from 5.48 to 3.82 ms, `applyBatch` from 4.44 to 2.57 ms, the batch grows by 32 %
+ * (52 506 to 69 488 bytes). It was 8; 16 is the largest ratio at which no measured axis gets worse than about a third.
+ */
+const REORDER_RATIO = 16
+
+/**
  * The order after of a collection whose change of order is certain to take the `reorder` form (choice 52), or null.
  * Kept small and apart from `emit` on purpose: V8 optimizes a small function after a few calls, a large one only after
  * many, and a bulk change of order is one call that runs a loop over every cell.
  *
- * The form needs `m >= 3` and `8 * m > r` (`r` residents, `m` of them to move). Only the touched residents can move, so
+ * The form needs `m >= 3` and `REORDER_RATIO * m > r`. Only the touched residents can move, so
  * `m <= stays` (counted over the touched cells only): the collection is read, in the order after, only when `stays`
- * reaches the threshold (`r < 8 * stays`, so the read is O(m)). Taking one resident out removes at most one descent of
- * the ranks before read in the order after: `m >= d`, which is enough for a reverse or a sort. Anything less sure
- * (an exact `m` is then needed) is left to the caller.
+ * reaches the threshold (`r < REORDER_RATIO * stays`, so the read is O(m)). Taking one resident out removes at most
+ * one descent of the ranks before read in the order after: `m >= d`, which is enough for a reverse or a sort.
+ * Anything less sure (an exact `m` is then needed) is left to the caller.
  */
 function bulkOrder(D: View, A: View, c: Coll, prim: boolean): Cell[] | null {
   if (c.$cells.length < 3) return null
@@ -27,7 +38,7 @@ function bulkOrder(D: View, A: View, c: Coll, prim: boolean): Cell[] | null {
     if (D.live(t) && (prim || D.val(t) === A.val(t))) stays++
     else arrivals++
   }
-  if (stays < 3 || 8 * stays <= A.len(c) - arrivals) return null
+  if (stays < 3 || REORDER_RATIO * stays <= A.len(c) - arrivals) return null
   const order = A.cells(c)
   let r = 0
   let d = 0
@@ -39,7 +50,7 @@ function bulkOrder(D: View, A: View, c: Coll, prim: boolean): Cell[] | null {
     last = o
     r++
   }
-  return d >= 3 && 8 * d > r ? order : null
+  return d >= 3 && REORDER_RATIO * d > r ? order : null
 }
 
 export const EmitOps = {
@@ -310,17 +321,17 @@ export const EmitOps = {
         })
         // `movers.length` is at least `m` (the untouched cells kept in place and the kept ones form a common subsequence
         // of the residents): the exact `m` (r - k, longest increasing subsequence of the ranks) is only computed when
-        // this count reaches the threshold of the `reorder` form (`m >= 3` and `8 * m > r`).
+        // this count reaches the threshold of the `reorder` form (`m >= 3` and `REORDER_RATIO * m > r`).
         const n = movers.length
         let order: Cell[] | null = null
         let arrivals = 0
         if (n >= 3) for (const t of c.$cells) if (A.live(t) && !(D.live(t) && (prim || D.val(t) === A.val(t)))) arrivals++
-        if (n >= 3 && 8 * n > A.len(c) - arrivals) {
+        if (n >= 3 && REORDER_RATIO * n > A.len(c) - arrivals) {
           order = A.cells(c)
           const seq: number[] = []
           for (const t of order) if (D.live(t) && (prim || D.val(t) === A.val(t))) seq.push(D.ord(t))
           const m = seq.length - lis(seq).size
-          if (m < 3 || 8 * m <= seq.length) order = null
+          if (m < 3 || REORDER_RATIO * m <= seq.length) order = null
         }
         if (order) {
           (reorders || (reorders = [])).push({ op: 'reorder', path: baseA, order: order.map(t => t.key) })
