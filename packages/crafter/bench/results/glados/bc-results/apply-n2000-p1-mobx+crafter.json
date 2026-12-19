@@ -1,0 +1,165 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "variants": [
+    "mobx",
+    "crafter"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "applyBatch root field [0 readers]": {
+      "mobx": null,
+      "crafter": 0.006829775035381317
+    },
+    "applyBatch element field [0 readers]": {
+      "mobx": null,
+      "crafter": 0.01172836297750473
+    },
+    "applyBatch push / pop [0 readers]": {
+      "mobx": null,
+      "crafter": 0.015674373984336853
+    },
+    "applyBatch map value [0 readers]": {
+      "mobx": null,
+      "crafter": 0.010739122033119202
+    },
+    "applyBatch set member [0 readers]": {
+      "mobx": null,
+      "crafter": 0.013844998002052307
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "mobx": null,
+      "crafter": 0.013496218979358673
+    },
+    "applyBatch insert at head [0 readers]": {
+      "mobx": null,
+      "crafter": 0.01227827501296997
+    },
+    "applyBatch move one element [0 readers]": {
+      "mobx": null,
+      "crafter": 0.024727455019950866
+    }
+  },
+  "wakes": {
+    "applyBatch root field [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch element field [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch push / pop [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch map value [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch set member [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch insert at head [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch move one element [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    }
+  },
+  "creation": {
+    "mobx": 46.08848798274994,
+    "crafter": 4.687419950962067
+  },
+  "windows": {
+    "applyBatch root field [0 readers]": {
+      "crafter": [
+        0.011778523981571197,
+        0.00581556099653244,
+        0.008100329041481018,
+        0.004654621005058288,
+        0.006829775035381317
+      ]
+    },
+    "applyBatch element field [0 readers]": {
+      "crafter": [
+        0.01172836297750473,
+        0.013261173009872437,
+        0.009478214025497436,
+        0.008362052023410798,
+        0.011877126038074493
+      ]
+    },
+    "applyBatch push / pop [0 readers]": {
+      "crafter": [
+        0.01608456599712372,
+        0.016224054038524626,
+        0.01465890496969223,
+        0.015674373984336853,
+        0.010856335997581483
+      ]
+    },
+    "applyBatch map value [0 readers]": {
+      "crafter": [
+        0.009760623991489411,
+        0.014781877040863037,
+        0.012955817997455597,
+        0.008001412987709046,
+        0.010739122033119202
+      ]
+    },
+    "applyBatch set member [0 readers]": {
+      "crafter": [
+        0.016979214012622833,
+        0.013844998002052307,
+        0.011035737991333007,
+        0.014424381017684937,
+        0.010817485988140106
+      ]
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "crafter": [
+        0.013496218979358673,
+        0.020253686964511873,
+        0.01275319904088974,
+        0.015261209011077881,
+        0.011957493007183075
+      ]
+    },
+    "applyBatch insert at head [0 readers]": {
+      "crafter": [
+        0.01227827501296997,
+        0.0129565389752388,
+        0.011661943972110749,
+        0.011611913979053498,
+        0.01418646401166916
+      ]
+    },
+    "applyBatch move one element [0 readers]": {
+      "crafter": [
+        0.02706895399093628,
+        0.024727455019950866,
+        0.02711413997411728,
+        0.020182211995124818,
+        0.01706625896692276
+      ]
+    }
+  }
+}

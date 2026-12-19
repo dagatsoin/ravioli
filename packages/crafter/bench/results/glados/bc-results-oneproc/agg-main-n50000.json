@@ -1,0 +1,68 @@
+{
+  "nodes": 50000,
+  "steps": 1000,
+  "passes": 3,
+  "creation": {
+    "mobx": 376.0299579501152,
+    "crafter": 53.79508900642395,
+    "crafterSub": 55.287478029727936,
+    "crafterInv": 50.97539299726486
+  },
+  "cases": {
+    "root field [0 readers]": {
+      "mobx": 0.001247747004032135,
+      "crafter": 0.0015358030200004578,
+      "crafterSub": 0.005070169985294342,
+      "crafterInv": 0.005552124977111816
+    },
+    "element field [0 readers]": {
+      "mobx": 0.004660959005355835,
+      "crafter": 0.0025741429924964906,
+      "crafterSub": 0.006231394052505493,
+      "crafterInv": 0.010095739006996155
+    },
+    "push / pop [0 readers]": {
+      "mobx": 0.020628557980060577,
+      "crafter": 0.010170924007892608,
+      "crafterSub": 0.01899746698141098,
+      "crafterInv": 0.022242332994937896
+    },
+    "map value [0 readers]": {
+      "mobx": 0.002756754994392395,
+      "crafter": 0.005416158974170685,
+      "crafterSub": 0.006164281964302063,
+      "crafterInv": 0.010903883993625641
+    },
+    "set member [0 readers]": {
+      "mobx": 0.0031076890230178835,
+      "crafter": 0.0038223320245742796,
+      "crafterSub": 0.008773182034492493,
+      "crafterInv": 0.011184944033622742
+    },
+    "set member (rotating) [0 readers]": {
+      "mobx": 0.0013359429836273193,
+      "crafter": 0.0029577749967575075,
+      "crafterSub": 0.00944319897890091,
+      "crafterInv": 0.013640435993671417
+    },
+    "step without change [0 readers]": {
+      "mobx": 0.0014338939785957336,
+      "crafter": 0.0006567229628562927,
+      "crafterSub": 0.0006597930192947388,
+      "crafterInv": 0.0006640980243682862
+    },
+    "insert at head [0 readers]": {
+      "mobx": 0.029819308042526246,
+      "crafter": 0.026628907978534698,
+      "crafterSub": 0.03059214299917221,
+      "crafterInv": 0.03893298399448395
+    },
+    "move one element [0 readers]": {
+      "mobx": 0.02814716500043869,
+      "crafter": 0.028278581976890566,
+      "crafterSub": 0.044490406990051266,
+      "crafterInv": 0.05117303103208542
+    }
+  },
+  "stopped": []
+}

@@ -1,0 +1,54 @@
+{
+  "nodes": 2000,
+  "steps": 1000,
+  "passes": 9,
+  "creation": {
+    "mobx": 46.08848798274994,
+    "crafter": 4.4649879932403564,
+    "crafterSub": 6.65091598033905,
+    "crafterInv": 6.008893966674805
+  },
+  "cases": {
+    "applyBatch root field [0 readers]": {
+      "crafter": 0.006829775035381317,
+      "crafterSub": 0.006457278966903687,
+      "crafterInv": 0.007893863022327424
+    },
+    "applyBatch element field [0 readers]": {
+      "crafter": 0.011569342970848084,
+      "crafterSub": 0.013053088009357453,
+      "crafterInv": 0.008607330024242401
+    },
+    "applyBatch push / pop [0 readers]": {
+      "crafter": 0.015674373984336853,
+      "crafterSub": 0.015740902006626128,
+      "crafterInv": 0.017311782002449035
+    },
+    "applyBatch map value [0 readers]": {
+      "crafter": 0.011029439985752105,
+      "crafterSub": 0.014334676027297974,
+      "crafterInv": 0.015419668972492218
+    },
+    "applyBatch set member [0 readers]": {
+      "crafter": 0.013844998002052307,
+      "crafterSub": 0.013422791957855224,
+      "crafterInv": 0.012811109960079193
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "crafter": 0.013338661968708039,
+      "crafterSub": 0.01255777096748352,
+      "crafterInv": 0.013378645002841949
+    },
+    "applyBatch insert at head [0 readers]": {
+      "crafter": 0.015982479989528654,
+      "crafterSub": 0.015070201992988587,
+      "crafterInv": 0.017363396048545837
+    },
+    "applyBatch move one element [0 readers]": {
+      "crafter": 0.02592619699239731,
+      "crafterSub": 0.025684680998325347,
+      "crafterInv": 0.024665122985839845
+    }
+  },
+  "stopped": []
+}

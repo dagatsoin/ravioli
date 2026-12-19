@@ -1,0 +1,409 @@
+14:09:27 load 2.55 START main n2000 p1 mobx,crafter
+14:09:34 END main n2000 p1 mobx,crafter rc=0
+14:09:34 load 2.43 START mainsort n2000 p1 mobx,crafter
+14:09:40 END mainsort n2000 p1 mobx,crafter rc=0
+14:09:40 load 2.31 START types1 n2000 p1 mobx,crafter
+14:09:47 END types1 n2000 p1 mobx,crafter rc=0
+14:09:47 load 2.11 START types4 n2000 p1 mobx,crafter
+14:09:55 END types4 n2000 p1 mobx,crafter rc=0
+14:09:55 load 2.02 START types8 n2000 p1 mobx,crafter
+14:10:00 END types8 n2000 p1 mobx,crafter rc=0
+14:10:00 load 1.94 START types16 n2000 p1 mobx,crafter
+14:10:05 END types16 n2000 p1 mobx,crafter rc=0
+14:10:05 load 1.86 START frozen n2000 p1 mobx,crafter
+14:10:09 END frozen n2000 p1 mobx,crafter rc=0
+14:10:09 load 1.79 START ref n2000 p1 mobx,crafter
+14:10:15 END ref n2000 p1 mobx,crafter rc=0
+14:10:15 load 1.73 START co n2000 p1 mobx,crafter
+14:10:20 END co n2000 p1 mobx,crafter rc=0
+14:10:20 load 1.67 START apply n2000 p1 mobx,crafter
+14:10:28 END apply n2000 p1 mobx,crafter rc=0
+14:10:28 load 1.57 START applysort n2000 p1 mobx,crafter
+14:10:31 END applysort n2000 p1 mobx,crafter rc=0
+14:10:31 load 1.57 START main n2000 p1 crafterSub
+14:10:34 END main n2000 p1 crafterSub rc=0
+14:10:34 load 1.52 START mainsort n2000 p1 crafterSub
+14:10:38 END mainsort n2000 p1 crafterSub rc=0
+14:10:38 load 1.48 START types1 n2000 p1 crafterSub
+14:10:44 END types1 n2000 p1 crafterSub rc=0
+14:10:44 load 1.44 START types4 n2000 p1 crafterSub
+14:10:51 END types4 n2000 p1 crafterSub rc=0
+14:10:51 load 1.41 START types8 n2000 p1 crafterSub
+14:10:58 END types8 n2000 p1 crafterSub rc=0
+14:10:58 load 1.34 START types16 n2000 p1 crafterSub
+14:11:04 END types16 n2000 p1 crafterSub rc=0
+14:11:04 load 1.31 START frozen n2000 p1 crafterSub
+14:11:08 END frozen n2000 p1 crafterSub rc=0
+14:11:08 load 1.29 START ref n2000 p1 crafterSub
+14:11:13 END ref n2000 p1 crafterSub rc=0
+14:11:13 load 1.27 START co n2000 p1 crafterSub
+14:11:20 END co n2000 p1 crafterSub rc=0
+14:11:20 load 1.24 START apply n2000 p1 crafterSub
+14:11:24 END apply n2000 p1 crafterSub rc=0
+14:11:25 load 1.38 START applysort n2000 p1 crafterSub
+14:11:25 END applysort n2000 p1 crafterSub rc=0
+14:11:25 load 1.38 START main n2000 p1 crafterInv
+14:11:27 END main n2000 p1 crafterInv rc=0
+14:11:28 load 1.51 START mainsort n2000 p1 crafterInv
+14:11:28 END mainsort n2000 p1 crafterInv rc=0
+14:11:28 load 1.51 START types1 n2000 p1 crafterInv
+14:11:29 END types1 n2000 p1 crafterInv rc=0
+14:11:29 load 1.51 START types4 n2000 p1 crafterInv
+14:11:29 END types4 n2000 p1 crafterInv rc=0
+14:11:29 load 1.51 START types8 n2000 p1 crafterInv
+14:11:30 END types8 n2000 p1 crafterInv rc=0
+14:11:30 load 1.51 START types16 n2000 p1 crafterInv
+14:11:31 END types16 n2000 p1 crafterInv rc=0
+14:11:31 load 1.51 START frozen n2000 p1 crafterInv
+14:11:32 END frozen n2000 p1 crafterInv rc=0
+14:11:32 load 1.51 START ref n2000 p1 crafterInv
+14:11:33 END ref n2000 p1 crafterInv rc=0
+14:11:33 load 1.47 START co n2000 p1 crafterInv
+14:11:34 END co n2000 p1 crafterInv rc=0
+14:11:34 load 1.47 START apply n2000 p1 crafterInv
+14:11:40 END apply n2000 p1 crafterInv rc=0
+14:11:40 load 1.76 START applysort n2000 p1 crafterInv
+14:11:41 END applysort n2000 p1 crafterInv rc=0
+14:11:41 load 1.76 START main n50000 p1 mobx,crafter
+14:11:49 END main n50000 p1 mobx,crafter rc=0
+14:11:49 load 1.64 START mainsort n50000 p1 mobx,crafter
+14:11:52 END mainsort n50000 p1 mobx,crafter rc=0
+14:11:52 load 1.59 START types1 n50000 p1 mobx,crafter
+14:11:55 END types1 n50000 p1 mobx,crafter rc=0
+14:11:55 load 1.59 START types4 n50000 p1 mobx,crafter
+14:11:58 END types4 n50000 p1 mobx,crafter rc=0
+14:11:58 load 1.54 START types8 n50000 p1 mobx,crafter
+14:12:01 END types8 n50000 p1 mobx,crafter rc=0
+14:12:01 load 1.54 START types16 n50000 p1 mobx,crafter
+14:12:04 END types16 n50000 p1 mobx,crafter rc=0
+14:12:04 load 1.50 START frozen n50000 p1 mobx,crafter
+14:12:06 END frozen n50000 p1 mobx,crafter rc=0
+14:12:06 load 1.50 START ref n50000 p1 mobx,crafter
+14:12:09 END ref n50000 p1 mobx,crafter rc=0
+14:12:09 load 1.78 START co n50000 p1 mobx,crafter
+14:12:12 END co n50000 p1 mobx,crafter rc=0
+14:12:13 load 1.72 START apply n50000 p1 mobx,crafter
+14:12:21 END apply n50000 p1 mobx,crafter rc=0
+14:12:21 load 1.90 START applysort n50000 p1 mobx,crafter
+14:12:23 END applysort n50000 p1 mobx,crafter rc=0
+14:12:23 load 1.83 START main n50000 p1 crafterSub
+14:12:26 END main n50000 p1 crafterSub rc=0
+14:12:26 load 1.83 START mainsort n50000 p1 crafterSub
+14:12:27 END mainsort n50000 p1 crafterSub rc=0
+14:12:27 load 1.76 START types1 n50000 p1 crafterSub
+14:12:28 END types1 n50000 p1 crafterSub rc=0
+14:12:28 load 1.76 START types4 n50000 p1 crafterSub
+14:12:29 END types4 n50000 p1 crafterSub rc=0
+14:12:29 load 1.76 START types8 n50000 p1 crafterSub
+14:12:30 END types8 n50000 p1 crafterSub rc=0
+14:12:30 load 1.76 START types16 n50000 p1 crafterSub
+14:12:31 END types16 n50000 p1 crafterSub rc=0
+14:12:31 load 1.76 START frozen n50000 p1 crafterSub
+14:12:31 END frozen n50000 p1 crafterSub rc=0
+14:12:31 load 1.76 START ref n50000 p1 crafterSub
+14:12:33 END ref n50000 p1 crafterSub rc=0
+14:12:33 load 1.70 START co n50000 p1 crafterSub
+14:12:34 END co n50000 p1 crafterSub rc=0
+14:12:34 load 1.70 START apply n50000 p1 crafterSub
+14:12:41 END apply n50000 p1 crafterSub rc=0
+14:12:41 load 1.64 START applysort n50000 p1 crafterSub
+14:12:42 END applysort n50000 p1 crafterSub rc=0
+14:12:42 load 1.59 START main n50000 p1 crafterInv
+14:12:46 END main n50000 p1 crafterInv rc=0
+14:12:46 load 1.59 START mainsort n50000 p1 crafterInv
+14:12:47 END mainsort n50000 p1 crafterInv rc=0
+14:12:47 load 1.59 START types1 n50000 p1 crafterInv
+14:12:48 END types1 n50000 p1 crafterInv rc=0
+14:12:48 load 1.54 START types4 n50000 p1 crafterInv
+14:12:49 END types4 n50000 p1 crafterInv rc=0
+14:12:49 load 1.54 START types8 n50000 p1 crafterInv
+14:12:50 END types8 n50000 p1 crafterInv rc=0
+14:12:50 load 1.54 START types16 n50000 p1 crafterInv
+14:12:51 END types16 n50000 p1 crafterInv rc=0
+14:12:51 load 1.54 START frozen n50000 p1 crafterInv
+14:12:51 END frozen n50000 p1 crafterInv rc=0
+14:12:51 load 1.54 START ref n50000 p1 crafterInv
+14:12:53 END ref n50000 p1 crafterInv rc=0
+14:12:53 load 1.58 START co n50000 p1 crafterInv
+14:12:54 END co n50000 p1 crafterInv rc=0
+14:12:54 load 1.58 START apply n50000 p1 crafterInv
+14:13:02 END apply n50000 p1 crafterInv rc=0
+14:13:02 load 1.56 START applysort n50000 p1 crafterInv
+14:13:04 END applysort n50000 p1 crafterInv rc=0
+14:13:04 load 1.56 START main n2000 p2 mobx,crafter
+14:13:07 END main n2000 p2 mobx,crafter rc=0
+14:13:07 load 1.60 START mainsort n2000 p2 mobx,crafter
+14:13:08 END mainsort n2000 p2 mobx,crafter rc=0
+14:13:08 load 1.60 START types1 n2000 p2 mobx,crafter
+14:13:09 END types1 n2000 p2 mobx,crafter rc=0
+14:13:09 load 1.60 START types4 n2000 p2 mobx,crafter
+14:13:11 END types4 n2000 p2 mobx,crafter rc=0
+14:13:11 load 1.60 START types8 n2000 p2 mobx,crafter
+14:13:12 END types8 n2000 p2 mobx,crafter rc=0
+14:13:12 load 1.55 START types16 n2000 p2 mobx,crafter
+14:13:14 END types16 n2000 p2 mobx,crafter rc=0
+14:13:14 load 1.55 START frozen n2000 p2 mobx,crafter
+14:13:15 END frozen n2000 p2 mobx,crafter rc=0
+14:13:15 load 1.55 START ref n2000 p2 mobx,crafter
+14:13:17 END ref n2000 p2 mobx,crafter rc=0
+14:13:17 load 1.75 START co n2000 p2 mobx,crafter
+14:13:19 END co n2000 p2 mobx,crafter rc=0
+14:13:19 load 1.75 START apply n2000 p2 mobx,crafter
+14:13:24 END apply n2000 p2 mobx,crafter rc=0
+14:13:24 load 1.69 START applysort n2000 p2 mobx,crafter
+14:13:25 END applysort n2000 p2 mobx,crafter rc=0
+14:13:25 load 1.69 START main n2000 p2 crafterSub
+14:13:26 END main n2000 p2 crafterSub rc=0
+14:13:26 load 1.69 START mainsort n2000 p2 crafterSub
+14:13:27 END mainsort n2000 p2 crafterSub rc=0
+14:13:27 load 1.69 START types1 n2000 p2 crafterSub
+14:13:27 END types1 n2000 p2 crafterSub rc=0
+14:13:27 load 1.63 START types4 n2000 p2 crafterSub
+14:13:28 END types4 n2000 p2 crafterSub rc=0
+14:13:28 load 1.63 START types8 n2000 p2 crafterSub
+14:13:29 END types8 n2000 p2 crafterSub rc=0
+14:13:29 load 1.63 START types16 n2000 p2 crafterSub
+14:13:30 END types16 n2000 p2 crafterSub rc=0
+14:13:30 load 1.63 START frozen n2000 p2 crafterSub
+14:13:30 END frozen n2000 p2 crafterSub rc=0
+14:13:30 load 1.63 START ref n2000 p2 crafterSub
+14:13:31 END ref n2000 p2 crafterSub rc=0
+14:13:31 load 1.63 START co n2000 p2 crafterSub
+14:13:32 END co n2000 p2 crafterSub rc=0
+14:13:32 load 1.90 START apply n2000 p2 crafterSub
+14:13:37 END apply n2000 p2 crafterSub rc=0
+14:13:37 load 2.07 START applysort n2000 p2 crafterSub
+14:13:37 END applysort n2000 p2 crafterSub rc=0
+14:13:37 load 2.07 START main n2000 p2 crafterInv
+14:13:40 END main n2000 p2 crafterInv rc=0
+14:13:40 load 2.07 START mainsort n2000 p2 crafterInv
+14:13:40 END mainsort n2000 p2 crafterInv rc=0
+14:13:40 load 2.07 START types1 n2000 p2 crafterInv
+14:13:41 END types1 n2000 p2 crafterInv rc=0
+14:13:41 load 2.07 START types4 n2000 p2 crafterInv
+14:13:42 END types4 n2000 p2 crafterInv rc=0
+14:13:42 load 2.07 START types8 n2000 p2 crafterInv
+14:13:43 END types8 n2000 p2 crafterInv rc=0
+14:13:43 load 2.15 START types16 n2000 p2 crafterInv
+14:13:44 END types16 n2000 p2 crafterInv rc=0
+14:13:44 load 2.15 START frozen n2000 p2 crafterInv
+14:13:44 END frozen n2000 p2 crafterInv rc=0
+14:13:44 load 2.15 START ref n2000 p2 crafterInv
+14:13:46 END ref n2000 p2 crafterInv rc=0
+14:13:46 load 2.15 START co n2000 p2 crafterInv
+14:13:47 END co n2000 p2 crafterInv rc=0
+14:13:47 load 2.15 START apply n2000 p2 crafterInv
+14:13:53 END apply n2000 p2 crafterInv rc=0
+14:13:53 load 1.97 START applysort n2000 p2 crafterInv
+14:13:53 END applysort n2000 p2 crafterInv rc=0
+14:13:53 load 1.97 START main n50000 p2 mobx,crafter
+14:14:14 END main n50000 p2 mobx,crafter rc=0
+14:14:14 load 1.69 START mainsort n50000 p2 mobx,crafter
+14:14:29 END mainsort n50000 p2 mobx,crafter rc=0
+14:14:29 load 1.54 START types1 n50000 p2 mobx,crafter
+14:14:43 END types1 n50000 p2 mobx,crafter rc=0
+14:14:43 load 1.42 START types4 n50000 p2 mobx,crafter
+14:14:58 END types4 n50000 p2 mobx,crafter rc=0
+14:14:58 load 1.65 START types8 n50000 p2 mobx,crafter
+14:15:13 END types8 n50000 p2 mobx,crafter rc=0
+14:15:13 load 1.50 START types16 n50000 p2 mobx,crafter
+14:15:16 END types16 n50000 p2 mobx,crafter rc=0
+14:15:16 load 1.50 START frozen n50000 p2 mobx,crafter
+14:15:30 END frozen n50000 p2 mobx,crafter rc=0
+14:15:30 load 1.61 START ref n50000 p2 mobx,crafter
+14:15:37 END ref n50000 p2 mobx,crafter rc=0
+14:15:37 load 1.56 START co n50000 p2 mobx,crafter
+14:15:43 END co n50000 p2 mobx,crafter rc=0
+14:15:43 load 1.77 START apply n50000 p2 mobx,crafter
+14:15:55 END apply n50000 p2 mobx,crafter rc=0
+14:15:55 load 1.65 START applysort n50000 p2 mobx,crafter
+14:15:59 END applysort n50000 p2 mobx,crafter rc=0
+14:15:59 load 1.60 START main n50000 p2 crafterSub
+14:16:05 END main n50000 p2 crafterSub rc=0
+14:16:05 load 1.55 START mainsort n50000 p2 crafterSub
+14:16:08 END mainsort n50000 p2 crafterSub rc=0
+14:16:08 load 1.51 START types1 n50000 p2 crafterSub
+14:16:12 END types1 n50000 p2 crafterSub rc=0
+14:16:12 load 1.51 START types4 n50000 p2 crafterSub
+14:16:16 END types4 n50000 p2 crafterSub rc=0
+14:16:16 load 1.47 START types8 n50000 p2 crafterSub
+14:16:23 END types8 n50000 p2 crafterSub rc=0
+14:16:23 load 1.71 START types16 n50000 p2 crafterSub
+14:16:30 END types16 n50000 p2 crafterSub rc=0
+14:16:30 load 1.66 START frozen n50000 p2 crafterSub
+14:16:36 END frozen n50000 p2 crafterSub rc=0
+14:16:36 load 1.60 START ref n50000 p2 crafterSub
+14:16:41 END ref n50000 p2 crafterSub rc=0
+14:16:41 load 1.56 START co n50000 p2 crafterSub
+14:16:48 END co n50000 p2 crafterSub rc=0
+14:16:48 load 1.47 START apply n50000 p2 crafterSub
+14:16:58 END apply n50000 p2 crafterSub rc=0
+14:16:58 load 1.40 START applysort n50000 p2 crafterSub
+14:17:05 END applysort n50000 p2 crafterSub rc=0
+14:17:06 load 1.36 START main n50000 p2 crafterInv
+14:17:15 END main n50000 p2 crafterInv rc=0
+14:17:15 load 1.63 START mainsort n50000 p2 crafterInv
+14:17:19 END mainsort n50000 p2 crafterInv rc=0
+14:17:19 load 1.58 START types1 n50000 p2 crafterInv
+14:17:23 END types1 n50000 p2 crafterInv rc=0
+14:17:23 load 1.53 START types4 n50000 p2 crafterInv
+14:17:26 END types4 n50000 p2 crafterInv rc=0
+14:17:26 load 1.53 START types8 n50000 p2 crafterInv
+14:17:30 END types8 n50000 p2 crafterInv rc=0
+14:17:30 load 1.49 START types16 n50000 p2 crafterInv
+14:17:33 END types16 n50000 p2 crafterInv rc=0
+14:17:33 load 1.45 START frozen n50000 p2 crafterInv
+14:17:37 END frozen n50000 p2 crafterInv rc=0
+14:17:37 load 1.73 START ref n50000 p2 crafterInv
+14:17:42 END ref n50000 p2 crafterInv rc=0
+14:17:42 load 1.67 START co n50000 p2 crafterInv
+14:17:46 END co n50000 p2 crafterInv rc=0
+14:17:46 load 1.67 START apply n50000 p2 crafterInv
+14:18:00 END apply n50000 p2 crafterInv rc=0
+14:18:00 load 1.52 START applysort n50000 p2 crafterInv
+14:18:08 END applysort n50000 p2 crafterInv rc=0
+14:18:08 load 1.44 START main n2000 p3 mobx,crafter
+14:18:15 END main n2000 p3 mobx,crafter rc=0
+14:18:15 load 1.65 START mainsort n2000 p3 mobx,crafter
+14:18:21 END mainsort n2000 p3 mobx,crafter rc=0
+14:18:21 load 1.60 START types1 n2000 p3 mobx,crafter
+14:18:26 END types1 n2000 p3 mobx,crafter rc=0
+14:18:26 load 1.55 START types4 n2000 p3 mobx,crafter
+14:18:33 END types4 n2000 p3 mobx,crafter rc=0
+14:18:33 load 1.46 START types8 n2000 p3 mobx,crafter
+14:18:40 END types8 n2000 p3 mobx,crafter rc=0
+14:18:40 load 1.43 START types16 n2000 p3 mobx,crafter
+14:18:48 END types16 n2000 p3 mobx,crafter rc=0
+14:18:48 load 1.36 START frozen n2000 p3 mobx,crafter
+14:18:52 END frozen n2000 p3 mobx,crafter rc=0
+14:18:52 load 1.33 START ref n2000 p3 mobx,crafter
+14:18:56 END ref n2000 p3 mobx,crafter rc=0
+14:18:56 load 1.33 START co n2000 p3 mobx,crafter
+14:19:01 END co n2000 p3 mobx,crafter rc=0
+14:19:01 load 1.30 START apply n2000 p3 mobx,crafter
+14:19:08 END apply n2000 p3 mobx,crafter rc=0
+14:19:08 load 1.50 START applysort n2000 p3 mobx,crafter
+14:19:12 END applysort n2000 p3 mobx,crafter rc=0
+14:19:12 load 1.50 START main n2000 p3 crafterSub
+14:19:28 END main n2000 p3 crafterSub rc=0
+14:19:28 load 1.52 START mainsort n2000 p3 crafterSub
+14:19:44 END mainsort n2000 p3 crafterSub rc=0
+14:19:44 load 1.40 START types1 n2000 p3 crafterSub
+14:19:48 END types1 n2000 p3 crafterSub rc=0
+14:19:48 load 1.37 START types4 n2000 p3 crafterSub
+14:20:06 END types4 n2000 p3 crafterSub rc=0
+14:20:06 load 1.29 START types8 n2000 p3 crafterSub
+14:20:23 END types8 n2000 p3 crafterSub rc=0
+14:20:23 load 1.20 START types16 n2000 p3 crafterSub
+14:20:41 END types16 n2000 p3 crafterSub rc=0
+14:20:41 load 1.32 START frozen n2000 p3 crafterSub
+14:20:57 END frozen n2000 p3 crafterSub rc=0
+14:20:57 load 1.32 START ref n2000 p3 crafterSub
+14:21:04 END ref n2000 p3 crafterSub rc=0
+14:21:04 load 1.42 START co n2000 p3 crafterSub
+14:21:11 END co n2000 p3 crafterSub rc=0
+14:21:11 load 1.39 START apply n2000 p3 crafterSub
+14:21:21 END apply n2000 p3 crafterSub rc=0
+14:21:21 load 1.41 START applysort n2000 p3 crafterSub
+14:21:27 END applysort n2000 p3 crafterSub rc=0
+14:21:27 load 1.58 START main n2000 p3 crafterInv
+14:21:32 END main n2000 p3 crafterInv rc=0
+14:21:32 load 1.58 START mainsort n2000 p3 crafterInv
+14:21:35 END mainsort n2000 p3 crafterInv rc=0
+14:21:35 load 1.54 START types1 n2000 p3 crafterInv
+14:21:38 END types1 n2000 p3 crafterInv rc=0
+14:21:38 load 1.49 START types4 n2000 p3 crafterInv
+14:21:42 END types4 n2000 p3 crafterInv rc=0
+14:21:42 load 1.49 START types8 n2000 p3 crafterInv
+14:21:46 END types8 n2000 p3 crafterInv rc=0
+14:21:46 load 1.45 START types16 n2000 p3 crafterInv
+14:21:50 END types16 n2000 p3 crafterInv rc=0
+14:21:50 load 1.42 START frozen n2000 p3 crafterInv
+14:21:54 END frozen n2000 p3 crafterInv rc=0
+14:21:54 load 1.38 START ref n2000 p3 crafterInv
+14:21:58 END ref n2000 p3 crafterInv rc=0
+14:21:58 load 1.51 START co n2000 p3 crafterInv
+14:22:03 END co n2000 p3 crafterInv rc=0
+14:22:03 load 1.47 START apply n2000 p3 crafterInv
+14:22:14 END apply n2000 p3 crafterInv rc=0
+14:22:14 load 1.48 START applysort n2000 p3 crafterInv
+14:22:18 END applysort n2000 p3 crafterInv rc=0
+14:22:18 load 1.44 START main n50000 p3 mobx,crafter
+14:22:33 END main n50000 p3 mobx,crafter rc=0
+14:22:33 load 1.42 START mainsort n50000 p3 mobx,crafter
+14:22:42 END mainsort n50000 p3 mobx,crafter rc=0
+14:22:42 load 1.39 START types1 n50000 p3 mobx,crafter
+14:22:50 END types1 n50000 p3 mobx,crafter rc=0
+14:22:50 load 1.33 START types4 n50000 p3 mobx,crafter
+14:22:59 END types4 n50000 p3 mobx,crafter rc=0
+14:22:59 load 1.28 START types8 n50000 p3 mobx,crafter
+14:23:08 END types8 n50000 p3 mobx,crafter rc=0
+14:23:08 load 1.23 START types16 n50000 p3 mobx,crafter
+14:23:14 END types16 n50000 p3 mobx,crafter rc=0
+14:23:14 load 1.22 START frozen n50000 p3 mobx,crafter
+14:23:18 END frozen n50000 p3 mobx,crafter rc=0
+14:23:18 load 1.44 START ref n50000 p3 mobx,crafter
+14:23:24 END ref n50000 p3 mobx,crafter rc=0
+14:23:24 load 1.40 START co n50000 p3 mobx,crafter
+14:23:31 END co n50000 p3 mobx,crafter rc=0
+14:23:31 load 1.37 START apply n50000 p3 mobx,crafter
+14:23:42 END apply n50000 p3 mobx,crafter rc=0
+14:23:42 load 1.29 START applysort n50000 p3 mobx,crafter
+14:23:48 END applysort n50000 p3 mobx,crafter rc=0
+14:23:48 load 1.27 START main n50000 p3 crafterSub
+14:23:55 END main n50000 p3 crafterSub rc=0
+14:23:55 load 1.24 START mainsort n50000 p3 crafterSub
+14:23:57 END mainsort n50000 p3 crafterSub rc=0
+14:23:57 load 1.24 START types1 n50000 p3 crafterSub
+14:24:03 END types1 n50000 p3 crafterSub rc=0
+14:24:03 load 1.28 START types4 n50000 p3 crafterSub
+14:24:08 END types4 n50000 p3 crafterSub rc=0
+14:24:08 load 1.26 START types8 n50000 p3 crafterSub
+14:24:15 END types8 n50000 p3 crafterSub rc=0
+14:24:15 load 1.24 START types16 n50000 p3 crafterSub
+14:24:21 END types16 n50000 p3 crafterSub rc=0
+14:24:21 load 1.22 START frozen n50000 p3 crafterSub
+14:24:28 END frozen n50000 p3 crafterSub rc=0
+14:24:28 load 1.18 START ref n50000 p3 crafterSub
+14:24:35 END ref n50000 p3 crafterSub rc=0
+14:24:35 load 1.17 START co n50000 p3 crafterSub
+14:24:42 END co n50000 p3 crafterSub rc=0
+14:24:42 load 1.16 START apply n50000 p3 crafterSub
+14:24:53 END apply n50000 p3 crafterSub rc=0
+14:24:53 load 1.50 START applysort n50000 p3 crafterSub
+14:24:54 END applysort n50000 p3 crafterSub rc=0
+14:24:54 load 1.50 START main n50000 p3 crafterInv
+14:24:58 END main n50000 p3 crafterInv rc=0
+14:24:58 load 1.54 START mainsort n50000 p3 crafterInv
+14:24:59 END mainsort n50000 p3 crafterInv rc=0
+14:24:59 load 1.54 START types1 n50000 p3 crafterInv
+14:25:00 END types1 n50000 p3 crafterInv rc=0
+14:25:00 load 1.54 START types4 n50000 p3 crafterInv
+14:25:01 END types4 n50000 p3 crafterInv rc=0
+14:25:01 load 1.54 START types8 n50000 p3 crafterInv
+14:25:02 END types8 n50000 p3 crafterInv rc=0
+14:25:02 load 1.54 START types16 n50000 p3 crafterInv
+14:25:03 END types16 n50000 p3 crafterInv rc=0
+14:25:03 load 1.57 START frozen n50000 p3 crafterInv
+14:25:03 END frozen n50000 p3 crafterInv rc=0
+14:25:03 load 1.57 START ref n50000 p3 crafterInv
+14:25:05 END ref n50000 p3 crafterInv rc=0
+14:25:05 load 1.57 START co n50000 p3 crafterInv
+14:25:06 END co n50000 p3 crafterInv rc=0
+14:25:06 load 1.57 START apply n50000 p3 crafterInv
+14:25:14 END apply n50000 p3 crafterInv rc=0
+14:25:14 load 1.71 START applysort n50000 p3 crafterInv
+14:25:16 END applysort n50000 p3 crafterInv rc=0
+14:25:16 load 1.71 START oldmain n2000 p1 mobx,crafter
+14:25:19 END oldmain n2000 p1 mobx,crafter rc=0
+14:25:19 load 1.82 START oldmain n2000 p1 crafterSub
+14:25:21 END oldmain n2000 p1 crafterSub rc=0
+14:25:21 load 1.82 START oldmain n2000 p2 mobx,crafter
+14:25:23 END oldmain n2000 p2 mobx,crafter rc=0
+14:25:23 load 2.15 START oldmain n2000 p2 crafterSub
+14:25:25 END oldmain n2000 p2 crafterSub rc=0
+14:25:25 load 2.15 START oldmain n2000 p3 mobx,crafter
+14:25:28 END oldmain n2000 p3 mobx,crafter rc=0
+14:25:28 load 2.46 START oldmain n2000 p3 crafterSub
+14:25:30 END oldmain n2000 p3 crafterSub rc=0
+14:25:30 ALL DONE

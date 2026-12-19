@@ -1,0 +1,52 @@
+{
+  "node": "v22.23.4",
+  "nodes": 50000,
+  "steps": 1000,
+  "sortSteps": 20,
+  "crafter": true,
+  "variants": [
+    "crafterInv"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20,
+  "windowCount": 3,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "list reverse [0 readers]": {
+      "crafterInv": 1.689367100596428
+    },
+    "list sort [0 readers]": {
+      "crafterInv": 2.522316798567772
+    }
+  },
+  "wakes": {
+    "list reverse [0 readers]": {
+      "crafterInv": 0
+    },
+    "list sort [0 readers]": {
+      "crafterInv": 0
+    }
+  },
+  "creation": {
+    "crafterInv": 74.35662800073624
+  },
+  "windows": {
+    "list reverse [0 readers]": {
+      "crafterInv": [
+        1.7191374987363814,
+        1.6840387493371964,
+        1.689367100596428
+      ]
+    },
+    "list sort [0 readers]": {
+      "crafterInv": [
+        2.522316798567772,
+        2.5179975003004076,
+        2.606140050292015
+      ]
+    }
+  }
+}

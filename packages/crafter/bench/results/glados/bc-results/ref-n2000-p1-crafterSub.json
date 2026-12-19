@@ -1,0 +1,101 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "crafter": true,
+  "variants": [
+    "crafterSub"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "reference write [0 readers]": {
+      "crafterSub": 0.0019181410074234008
+    },
+    "reference retarget [0 readers]": {
+      "crafterSub": 0.0033640379905700685
+    },
+    "reference read (100) [0 readers]": {
+      "crafterSub": 0.0032634130120277405
+    },
+    "reference nullify (add target / delete target) [0 readers]": {
+      "crafterSub": 0.013087924003601075
+    },
+    "person add / delete (no reference) [0 readers]": {
+      "crafterSub": 0.00870728200674057
+    }
+  },
+  "wakes": {
+    "reference write [0 readers]": {
+      "crafterSub": 0
+    },
+    "reference retarget [0 readers]": {
+      "crafterSub": 0
+    },
+    "reference read (100) [0 readers]": {
+      "crafterSub": 0
+    },
+    "reference nullify (add target / delete target) [0 readers]": {
+      "crafterSub": 0
+    },
+    "person add / delete (no reference) [0 readers]": {
+      "crafterSub": 0
+    }
+  },
+  "creation": {
+    "crafterSub": 6.070784032344818
+  },
+  "windows": {
+    "reference write [0 readers]": {
+      "crafterSub": [
+        0.0019181410074234008,
+        0.00210965096950531,
+        0.0018658419847488402,
+        0.001865145981311798,
+        0.0021770870089530946
+      ]
+    },
+    "reference retarget [0 readers]": {
+      "crafterSub": [
+        0.003830335021018982,
+        0.0042240110039711,
+        0.0030869489908218386,
+        0.0030467230081558227,
+        0.0033640379905700685
+      ]
+    },
+    "reference read (100) [0 readers]": {
+      "crafterSub": [
+        0.003159002959728241,
+        0.0032634130120277405,
+        0.003376511991024017,
+        0.0032322330474853517,
+        0.003400102972984314
+      ]
+    },
+    "reference nullify (add target / delete target) [0 readers]": {
+      "crafterSub": [
+        0.009507483005523681,
+        0.010380052030086517,
+        0.013087924003601075,
+        0.021730952978134155,
+        0.021356242954730986
+      ]
+    },
+    "person add / delete (no reference) [0 readers]": {
+      "crafterSub": [
+        0.012063300967216492,
+        0.008857686996459961,
+        0.00789836198091507,
+        0.008615408957004547,
+        0.00870728200674057
+      ]
+    }
+  }
+}

@@ -1,0 +1,9 @@
+crafter bench: 50000 nodes, 1000 steps per case, node v22.23.4, libs: crafterSub
+  protocol: warm 20000, 5 window(s), order rotated, gc before each window
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/bc-build-head
+  creation: crafterSub 69.53 ms
+  reference write [0 readers]: crafterSub 1.9 us
+  reference retarget [0 readers]: crafterSub 3.2 us
+  reference read (100) [0 readers]: crafterSub 3.3 us
+  reference nullify (add target / delete target) [0 readers]: crafterSub 15.7 us
+  person add / delete (no reference) [0 readers]: crafterSub 11.3 us

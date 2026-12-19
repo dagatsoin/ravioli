@@ -1,0 +1,44 @@
+{
+  "nodes": 2000,
+  "steps": 1000,
+  "passes": 9,
+  "creation": {
+    "mobx": 43.73743396997452,
+    "crafter": 5.902353048324585,
+    "crafterSub": 5.969637036323547,
+    "crafterInv": 5.783532023429871
+  },
+  "cases": {
+    "custom signal [0 readers]": {
+      "mobx": 0.0010875070095062256,
+      "crafter": 0.004767972052097321,
+      "crafterSub": 0.0048695020079612735,
+      "crafterInv": 0.005877690017223358
+    },
+    "custom replace object [0 readers]": {
+      "mobx": 0.012424723029136657,
+      "crafter": 0.005036466002464294,
+      "crafterSub": 0.006385303974151611,
+      "crafterInv": 0.009071102023124694
+    },
+    "custom read (100) [0 readers]": {
+      "mobx": 0.017402664959430693,
+      "crafter": 0.0012533829808235167,
+      "crafterSub": 0.0006709100008010865,
+      "crafterInv": 0.0006702640056610108
+    },
+    "opaque write [0 readers]": {
+      "mobx": 0.0008135180473327636,
+      "crafter": 0.0010553529858589171,
+      "crafterSub": 0.0017046859860420226,
+      "crafterInv": 0.005335556030273437
+    },
+    "opaque read (100) [0 readers]": {
+      "mobx": 0.008806651055812836,
+      "crafter": 0.002910593032836914,
+      "crafterSub": 0.002332104980945587,
+      "crafterInv": 0.0022999739646911623
+    }
+  },
+  "stopped": []
+}

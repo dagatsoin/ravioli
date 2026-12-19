@@ -1,0 +1,165 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "variants": [
+    "mobx",
+    "crafter"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "applyBatch root field [0 readers]": {
+      "mobx": null,
+      "crafter": 0.006796703994274139
+    },
+    "applyBatch element field [0 readers]": {
+      "mobx": null,
+      "crafter": 0.011569342970848084
+    },
+    "applyBatch push / pop [0 readers]": {
+      "mobx": null,
+      "crafter": 0.015404775023460389
+    },
+    "applyBatch map value [0 readers]": {
+      "mobx": null,
+      "crafter": 0.011029439985752105
+    },
+    "applyBatch set member [0 readers]": {
+      "mobx": null,
+      "crafter": 0.013969488978385925
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "mobx": null,
+      "crafter": 0.013338661968708039
+    },
+    "applyBatch insert at head [0 readers]": {
+      "mobx": null,
+      "crafter": 0.016547587037086486
+    },
+    "applyBatch move one element [0 readers]": {
+      "mobx": null,
+      "crafter": 0.02592619699239731
+    }
+  },
+  "wakes": {
+    "applyBatch root field [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch element field [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch push / pop [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch map value [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch set member [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch insert at head [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch move one element [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    }
+  },
+  "creation": {
+    "mobx": 44.85529899597168,
+    "crafter": 4.289685010910034
+  },
+  "windows": {
+    "applyBatch root field [0 readers]": {
+      "crafter": [
+        0.008549417972564697,
+        0.0047158790230751035,
+        0.006796703994274139,
+        0.006581053018569947,
+        0.007379126965999603
+      ]
+    },
+    "applyBatch element field [0 readers]": {
+      "crafter": [
+        0.011697693049907684,
+        0.012273801982402802,
+        0.011569342970848084,
+        0.010580766975879669,
+        0.008581282019615173
+      ]
+    },
+    "applyBatch push / pop [0 readers]": {
+      "crafter": [
+        0.015404775023460389,
+        0.019945962011814117,
+        0.016432469964027405,
+        0.014276151001453399,
+        0.015119751989841461
+      ]
+    },
+    "applyBatch map value [0 readers]": {
+      "crafter": [
+        0.015261412024497985,
+        0.012735973000526429,
+        0.011029439985752105,
+        0.010267338991165161,
+        0.009886819005012513
+      ]
+    },
+    "applyBatch set member [0 readers]": {
+      "crafter": [
+        0.016179717004299165,
+        0.014302151024341583,
+        0.009194072008132935,
+        0.013969488978385925,
+        0.01243810898065567
+      ]
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "crafter": [
+        0.014052387952804566,
+        0.013338661968708039,
+        0.010828345000743866,
+        0.014501435995101928,
+        0.011326300978660584
+      ]
+    },
+    "applyBatch insert at head [0 readers]": {
+      "crafter": [
+        0.01680466103553772,
+        0.016151555001735686,
+        0.01121337902545929,
+        0.016547587037086486,
+        0.016939237952232362
+      ]
+    },
+    "applyBatch move one element [0 readers]": {
+      "crafter": [
+        0.024330798029899597,
+        0.030062047004699707,
+        0.026527297019958495,
+        0.01984570598602295,
+        0.02592619699239731
+      ]
+    }
+  }
+}

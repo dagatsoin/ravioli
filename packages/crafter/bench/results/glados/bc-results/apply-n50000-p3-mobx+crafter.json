@@ -1,0 +1,165 @@
+{
+  "node": "v22.23.4",
+  "nodes": 50000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "variants": [
+    "mobx",
+    "crafter"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "applyBatch root field [0 readers]": {
+      "mobx": null,
+      "crafter": 0.013024945020675659
+    },
+    "applyBatch element field [0 readers]": {
+      "mobx": null,
+      "crafter": 0.012391626000404358
+    },
+    "applyBatch push / pop [0 readers]": {
+      "mobx": null,
+      "crafter": 0.01840644598007202
+    },
+    "applyBatch map value [0 readers]": {
+      "mobx": null,
+      "crafter": 0.010122005999088288
+    },
+    "applyBatch set member [0 readers]": {
+      "mobx": null,
+      "crafter": 0.01268786597251892
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "mobx": null,
+      "crafter": 0.012698345005512238
+    },
+    "applyBatch insert at head [0 readers]": {
+      "mobx": null,
+      "crafter": 0.016906973004341127
+    },
+    "applyBatch move one element [0 readers]": {
+      "mobx": null,
+      "crafter": 0.02951305103302002
+    }
+  },
+  "wakes": {
+    "applyBatch root field [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch element field [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch push / pop [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch map value [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch set member [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch insert at head [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    },
+    "applyBatch move one element [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0
+    }
+  },
+  "creation": {
+    "mobx": 384.4172810316086,
+    "crafter": 48.93920701742172
+  },
+  "windows": {
+    "applyBatch root field [0 readers]": {
+      "crafter": [
+        0.013024945020675659,
+        0.013728486001491546,
+        0.013287963986396789,
+        0.01163390702009201,
+        0.008919614017009735
+      ]
+    },
+    "applyBatch element field [0 readers]": {
+      "crafter": [
+        0.013352708995342254,
+        0.011576654016971588,
+        0.013282994031906128,
+        0.010445690989494324,
+        0.012391626000404358
+      ]
+    },
+    "applyBatch push / pop [0 readers]": {
+      "crafter": [
+        0.01682354497909546,
+        0.020056263983249664,
+        0.01811406296491623,
+        0.01840644598007202,
+        0.018879589974880217
+      ]
+    },
+    "applyBatch map value [0 readers]": {
+      "crafter": [
+        0.01633381199836731,
+        0.010122005999088288,
+        0.017005851030349732,
+        0.008933230042457581,
+        0.008844918012619019
+      ]
+    },
+    "applyBatch set member [0 readers]": {
+      "crafter": [
+        0.015107387006282806,
+        0.01268786597251892,
+        0.01212552100419998,
+        0.016641101002693177,
+        0.012424121022224427
+      ]
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "crafter": [
+        0.01597263300418854,
+        0.01008265197277069,
+        0.010697188973426818,
+        0.0136739199757576,
+        0.012698345005512238
+      ]
+    },
+    "applyBatch insert at head [0 readers]": {
+      "crafter": [
+        0.014806075990200042,
+        0.01935978901386261,
+        0.014017425000667572,
+        0.018269188046455383,
+        0.016906973004341127
+      ]
+    },
+    "applyBatch move one element [0 readers]": {
+      "crafter": [
+        0.03363473701477051,
+        0.02951305103302002,
+        0.027729245007038116,
+        0.030435053050518034,
+        0.022301072001457214
+      ]
+    }
+  }
+}

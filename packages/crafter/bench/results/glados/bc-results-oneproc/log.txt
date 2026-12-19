@@ -1,0 +1,133 @@
+13:59:37 load 0.23 START main n2000 p1
+13:59:45 END main n2000 p1 rc=0
+13:59:45 load 0.61 START mainsort n2000 p1
+13:59:46 END mainsort n2000 p1 rc=0
+13:59:46 load 0.61 START types1 n2000 p1
+13:59:48 END types1 n2000 p1 rc=0
+13:59:48 load 0.64 START types4 n2000 p1
+13:59:51 END types4 n2000 p1 rc=0
+13:59:51 load 0.64 START types8 n2000 p1
+13:59:55 END types8 n2000 p1 rc=0
+13:59:55 load 0.75 START types16 n2000 p1
+13:59:58 END types16 n2000 p1 rc=0
+13:59:58 load 0.77 START frozen n2000 p1
+13:59:59 END frozen n2000 p1 rc=0
+13:59:59 load 0.77 START ref n2000 p1
+14:00:04 END ref n2000 p1 rc=0
+14:00:04 load 0.87 START co n2000 p1
+14:00:08 END co n2000 p1 rc=0
+14:00:08 load 0.88 START apply n2000 p1
+14:00:24 END apply n2000 p1 rc=0
+14:00:24 load 1.43 START applysort n2000 p1
+14:00:25 END applysort n2000 p1 rc=0
+14:00:25 load 1.43 START main n50000 p1
+14:00:46 END main n50000 p1 rc=0
+14:00:46 load 2.05 START mainsort n50000 p1
+14:00:51 END mainsort n50000 p1 rc=0
+14:00:51 load 1.97 START types1 n50000 p1
+14:00:55 END types1 n50000 p1 rc=0
+14:00:55 load 2.21 START types4 n50000 p1
+14:01:00 END types4 n50000 p1 rc=0
+14:01:00 load 2.44 START types8 n50000 p1
+14:01:08 END types8 n50000 p1 rc=0
+14:01:08 load 2.94 START types16 n50000 p1
+14:01:13 END types16 n50000 p1 rc=0
+14:01:13 load 2.94 START frozen n50000 p1
+14:01:16 END frozen n50000 p1 rc=0
+14:01:16 load 2.94 START ref n50000 p1
+14:01:22 END ref n50000 p1 rc=0
+14:01:22 load 2.64 START co n50000 p1
+14:01:27 END co n50000 p1 rc=0
+14:01:27 load 2.59 START apply n50000 p1
+14:01:54 END apply n50000 p1 rc=0
+14:01:54 load 2.38 START applysort n50000 p1
+14:01:59 END applysort n50000 p1 rc=0
+14:01:59 load 2.27 START main n2000 p2
+14:02:07 END main n2000 p2 rc=0
+14:02:07 load 2.17 START mainsort n2000 p2
+14:02:08 END mainsort n2000 p2 rc=0
+14:02:08 load 2.16 START types1 n2000 p2
+14:02:10 END types1 n2000 p2 rc=0
+14:02:10 load 2.16 START types4 n2000 p2
+14:02:14 END types4 n2000 p2 rc=0
+14:02:14 load 2.14 START types8 n2000 p2
+14:02:17 END types8 n2000 p2 rc=0
+14:02:17 load 2.05 START types16 n2000 p2
+14:02:20 END types16 n2000 p2 rc=0
+14:02:20 load 2.05 START frozen n2000 p2
+14:02:21 END frozen n2000 p2 rc=0
+14:02:21 load 2.05 START ref n2000 p2
+14:02:27 END ref n2000 p2 rc=0
+14:02:27 load 2.05 START co n2000 p2
+14:02:30 END co n2000 p2 rc=0
+14:02:30 load 2.28 START apply n2000 p2
+14:02:46 END apply n2000 p2 rc=0
+14:02:46 load 2.53 START applysort n2000 p2
+14:02:47 END applysort n2000 p2 rc=0
+14:02:47 load 2.73 START main n50000 p2
+14:03:08 END main n50000 p2 rc=0
+14:03:08 load 2.81 START mainsort n50000 p2
+14:03:13 END mainsort n50000 p2 rc=0
+14:03:13 load 2.91 START types1 n50000 p2
+14:03:18 END types1 n50000 p2 rc=0
+14:03:18 load 2.75 START types4 n50000 p2
+14:03:22 END types4 n50000 p2 rc=0
+14:03:22 load 2.61 START types8 n50000 p2
+14:03:27 END types8 n50000 p2 rc=0
+14:03:27 load 2.80 START types16 n50000 p2
+14:03:32 END types16 n50000 p2 rc=0
+14:03:32 load 2.66 START frozen n50000 p2
+14:03:35 END frozen n50000 p2 rc=0
+14:03:35 load 2.66 START ref n50000 p2
+14:03:41 END ref n50000 p2 rc=0
+14:03:41 load 2.53 START co n50000 p2
+14:03:46 END co n50000 p2 rc=0
+14:03:46 load 2.72 START apply n50000 p2
+14:04:13 END apply n50000 p2 rc=0
+14:04:13 load 2.27 START applysort n50000 p2
+14:04:19 END applysort n50000 p2 rc=0
+14:04:19 load 2.32 START main n2000 p3
+14:04:26 END main n2000 p3 rc=0
+14:04:26 load 2.38 START mainsort n2000 p3
+14:04:39 END mainsort n2000 p3 rc=0
+14:04:39 load 2.07 START types1 n2000 p3
+14:04:54 END types1 n2000 p3 rc=0
+14:04:54 load 1.83 START types4 n2000 p3
+14:04:57 END types4 n2000 p3 rc=0
+14:04:57 load 1.83 START types8 n2000 p3
+14:05:00 END types8 n2000 p3 rc=0
+14:05:00 load 1.93 START types16 n2000 p3
+14:05:03 END types16 n2000 p3 rc=0
+14:05:03 load 1.85 START frozen n2000 p3
+14:05:05 END frozen n2000 p3 rc=0
+14:05:05 load 1.85 START ref n2000 p3
+14:05:10 END ref n2000 p3 rc=0
+14:05:10 load 1.79 START co n2000 p3
+14:05:13 END co n2000 p3 rc=0
+14:05:13 load 1.72 START apply n2000 p3
+14:05:29 END apply n2000 p3 rc=0
+14:05:29 load 1.91 START applysort n2000 p3
+14:05:31 END applysort n2000 p3 rc=0
+14:05:31 load 1.91 START main n50000 p3
+14:06:04 END main n50000 p3 rc=0
+14:06:04 load 2.10 START mainsort n50000 p3
+14:06:21 END mainsort n50000 p3 rc=0
+14:06:21 load 1.86 START types1 n50000 p3
+14:06:37 END types1 n50000 p3 rc=0
+14:06:37 load 1.67 START types4 n50000 p3
+14:06:53 END types4 n50000 p3 rc=0
+14:06:53 load 1.61 START types8 n50000 p3
+14:07:10 END types8 n50000 p3 rc=0
+14:07:10 load 1.47 START types16 n50000 p3
+14:07:15 END types16 n50000 p3 rc=0
+14:07:15 load 1.43 START frozen n50000 p3
+14:07:20 END frozen n50000 p3 rc=0
+14:07:20 load 1.40 START ref n50000 p3
+14:07:30 END ref n50000 p3 rc=0
+14:07:30 load 1.58 START co n50000 p3
+14:07:38 END co n50000 p3 rc=0
+14:07:38 load 1.65 START apply n50000 p3
+14:08:07 END apply n50000 p3 rc=0
+14:08:07 load 2.17 START applysort n50000 p3
+14:08:16 END applysort n50000 p3 rc=0
+14:08:16 ALL DONE

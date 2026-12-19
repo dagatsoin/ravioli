@@ -1,0 +1,6 @@
+crafter bench: 50000 nodes, 1000 steps per case, node v22.23.4, libs: mobx, crafter, crafterSub, crafterInv
+  protocol: warm 20, 3 window(s), order rotated, gc before each window
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/bc-build-head
+  creation: mobx 395.25 ms  |  crafter 53.12 ms  |  crafterSub 62.95 ms  |  crafterInv 48.27 ms
+  list reverse [0 readers]: mobx 1.14 ms  |  crafter 504.7 us  |  crafterSub 1.26 ms  |  crafterInv 2.09 ms
+  list sort [0 readers]: mobx 4.51 ms  |  crafter 1.38 ms  |  crafterSub 2.20 ms  |  crafterInv 2.65 ms

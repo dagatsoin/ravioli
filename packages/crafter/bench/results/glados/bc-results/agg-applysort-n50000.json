@@ -1,0 +1,24 @@
+{
+  "nodes": 50000,
+  "steps": 1000,
+  "passes": 9,
+  "creation": {
+    "mobx": 378.63375103473663,
+    "crafter": 54.965977013111115,
+    "crafterSub": 72.34373700618744,
+    "crafterInv": 70.5055969953537
+  },
+  "cases": {
+    "applyBatch list reverse [0 readers]": {
+      "crafter": 1.204984900355339,
+      "crafterSub": 1.2183328479528428,
+      "crafterInv": 1.1940595477819442
+    },
+    "applyBatch list sort [0 readers]": {
+      "crafter": 1.2225146502256394,
+      "crafterSub": 1.204993599653244,
+      "crafterInv": 1.2336917012929915
+    }
+  },
+  "stopped": []
+}

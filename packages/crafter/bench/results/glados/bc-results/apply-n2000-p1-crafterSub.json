@@ -1,0 +1,146 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "crafter": true,
+  "variants": [
+    "crafterSub"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "applyBatch root field [0 readers]": {
+      "crafterSub": 0.006581528007984162
+    },
+    "applyBatch element field [0 readers]": {
+      "crafterSub": 0.013204536020755768
+    },
+    "applyBatch push / pop [0 readers]": {
+      "crafterSub": 0.015615161001682282
+    },
+    "applyBatch map value [0 readers]": {
+      "crafterSub": 0.014334676027297974
+    },
+    "applyBatch set member [0 readers]": {
+      "crafterSub": 0.014109318971633911
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "crafterSub": 0.0145504390001297
+    },
+    "applyBatch insert at head [0 readers]": {
+      "crafterSub": 0.014402020037174225
+    },
+    "applyBatch move one element [0 readers]": {
+      "crafterSub": 0.025684680998325347
+    }
+  },
+  "wakes": {
+    "applyBatch root field [0 readers]": {
+      "crafterSub": 0
+    },
+    "applyBatch element field [0 readers]": {
+      "crafterSub": 0
+    },
+    "applyBatch push / pop [0 readers]": {
+      "crafterSub": 0
+    },
+    "applyBatch map value [0 readers]": {
+      "crafterSub": 0
+    },
+    "applyBatch set member [0 readers]": {
+      "crafterSub": 0
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "crafterSub": 0
+    },
+    "applyBatch insert at head [0 readers]": {
+      "crafterSub": 0
+    },
+    "applyBatch move one element [0 readers]": {
+      "crafterSub": 0
+    }
+  },
+  "creation": {
+    "crafterSub": 6.833055019378662
+  },
+  "windows": {
+    "applyBatch root field [0 readers]": {
+      "crafterSub": [
+        0.006011281967163086,
+        0.005943835020065308,
+        0.007308999001979828,
+        0.007693238019943237,
+        0.006581528007984162
+      ]
+    },
+    "applyBatch element field [0 readers]": {
+      "crafterSub": [
+        0.014388227999210359,
+        0.008052960991859436,
+        0.011469777047634125,
+        0.013204536020755768,
+        0.014735737025737763
+      ]
+    },
+    "applyBatch push / pop [0 readers]": {
+      "crafterSub": [
+        0.015615161001682282,
+        0.02035579401254654,
+        0.015174501001834869,
+        0.015451858997344971,
+        0.01566354101896286
+      ]
+    },
+    "applyBatch map value [0 readers]": {
+      "crafterSub": [
+        0.013069468975067139,
+        0.01658385103940964,
+        0.015244588971138,
+        0.014334676027297974,
+        0.010276138007640838
+      ]
+    },
+    "applyBatch set member [0 readers]": {
+      "crafterSub": [
+        0.012784256994724274,
+        0.014425912976264953,
+        0.009884029984474182,
+        0.014109318971633911,
+        0.014986470997333527
+      ]
+    },
+    "applyBatch set member (rotating) [0 readers]": {
+      "crafterSub": [
+        0.014165572047233581,
+        0.015199855983257293,
+        0.014312003016471862,
+        0.0145504390001297,
+        0.014552141010761261
+      ]
+    },
+    "applyBatch insert at head [0 readers]": {
+      "crafterSub": [
+        0.014359687030315399,
+        0.017086442947387696,
+        0.01282042497396469,
+        0.01623820298910141,
+        0.014402020037174225
+      ]
+    },
+    "applyBatch move one element [0 readers]": {
+      "crafterSub": [
+        0.025684680998325347,
+        0.026937729001045227,
+        0.030090494990348816,
+        0.020785184025764465,
+        0.022760517001152038
+      ]
+    }
+  }
+}

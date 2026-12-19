@@ -1,0 +1,101 @@
+{
+  "node": "v22.23.4",
+  "nodes": 50000,
+  "steps": 1000,
+  "sortSteps": 20,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "variants": [
+    "mobx",
+    "crafter",
+    "crafterSub",
+    "crafterInv"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20,
+  "windowCount": 3,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "list reverse [0 readers]": {
+      "mobx": 1.1396736472845077,
+      "crafter": 0.5047413498163223,
+      "crafterSub": 1.2554633527994157,
+      "crafterInv": 2.0871237993240355
+    },
+    "list sort [0 readers]": {
+      "mobx": 4.512062299251556,
+      "crafter": 1.3765130996704102,
+      "crafterSub": 2.197282201051712,
+      "crafterInv": 2.6483913987874983
+    }
+  },
+  "wakes": {
+    "list reverse [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0,
+      "crafterInv": 0
+    },
+    "list sort [0 readers]": {
+      "mobx": 0,
+      "crafter": 0,
+      "crafterSub": 0,
+      "crafterInv": 0
+    }
+  },
+  "creation": {
+    "mobx": 395.2463329434395,
+    "crafter": 53.11634802818298,
+    "crafterSub": 62.95440000295639,
+    "crafterInv": 48.269286036491394
+  },
+  "windows": {
+    "list reverse [0 readers]": {
+      "mobx": [
+        1.13029944896698,
+        1.1396736472845077,
+        1.3684398502111434
+      ],
+      "crafter": [
+        0.5023220986127853,
+        0.5087626993656158,
+        0.5047413498163223
+      ],
+      "crafterSub": [
+        0.896043449640274,
+        1.266166201233864,
+        1.2554633527994157
+      ],
+      "crafterInv": [
+        1.884501901268959,
+        2.199465501308441,
+        2.0871237993240355
+      ]
+    },
+    "list sort [0 readers]": {
+      "mobx": [
+        4.512062299251556,
+        4.464580598473549,
+        4.786837849020958
+      ],
+      "crafter": [
+        1.2121616005897522,
+        1.392653450369835,
+        1.3765130996704102
+      ],
+      "crafterSub": [
+        2.074736949801445,
+        2.527751249074936,
+        2.197282201051712
+      ],
+      "crafterInv": [
+        2.6483913987874983,
+        2.661390098929405,
+        2.632912802696228
+      ]
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "node": "v22.23.4",
+  "nodes": 50000,
+  "steps": 1000,
+  "sortSteps": 20,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "variants": [
+    "mobx",
+    "crafter",
+    "crafterSub",
+    "crafterInv"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20,
+  "windowCount": 3,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "applyBatch list reverse [0 readers]": {
+      "mobx": null,
+      "crafter": 1.2513098478317262,
+      "crafterSub": 1.3077531993389129,
+      "crafterInv": 1.3249933511018752
+    },
+    "applyBatch list sort [0 readers]": {
+      "mobx": null,
+      "crafter": 1.267238849401474,
+      "crafterSub": 1.2688199520111083,
+      "crafterInv": 1.2939916014671327
+    }
+  },
+  "wakes": {
+    "applyBatch list reverse [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0,
+      "crafterSub": 0,
+      "crafterInv": 0
+    },
+    "applyBatch list sort [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0,
+      "crafterSub": 0,
+      "crafterInv": 0
+    }
+  },
+  "creation": {
+    "mobx": 382.35233598947525,
+    "crafter": 55.48283100128174,
+    "crafterSub": 64.19614601135254,
+    "crafterInv": 47.041480004787445
+  },
+  "windows": {
+    "applyBatch list reverse [0 readers]": {
+      "crafter": [
+        1.2361870020627976,
+        1.2513098478317262,
+        1.2700301498174666
+      ],
+      "crafterSub": [
+        1.3077531993389129,
+        1.333873099088669,
+        1.2859412521123885
+      ],
+      "crafterInv": [
+        1.3249933511018752,
+        1.4635953515768052,
+        1.3052465498447419
+      ]
+    },
+    "applyBatch list sort [0 readers]": {
+      "crafter": [
+        1.286633151769638,
+        1.2580573499202727,
+        1.267238849401474
+      ],
+      "crafterSub": [
+        1.275389102101326,
+        1.2524158507585526,
+        1.2688199520111083
+      ],
+      "crafterInv": [
+        1.2939916014671327,
+        1.3043855488300324,
+        1.291898450255394
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "nodes": 50000,
+  "steps": 1000,
+  "passes": 3,
+  "creation": {
+    "mobx": 389.840529024601,
+    "crafter": 49.605004012584686,
+    "crafterSub": 53.65158003568649,
+    "crafterInv": 58.554663002491
+  },
+  "cases": {
+    "list reverse [0 readers]": {
+      "mobx": 1.1396736472845077,
+      "crafter": 0.7296810507774353,
+      "crafterSub": 1.2554633527994157,
+      "crafterInv": 2.0871237993240355
+    },
+    "list sort [0 readers]": {
+      "mobx": 4.512062299251556,
+      "crafter": 1.8023524016141892,
+      "crafterSub": 2.2103390991687775,
+      "crafterInv": 2.8853809505701067
+    }
+  },
+  "stopped": []
+}

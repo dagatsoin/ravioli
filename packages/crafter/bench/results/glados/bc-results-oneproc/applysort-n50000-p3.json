@@ -1,0 +1,91 @@
+{
+  "node": "v22.23.4",
+  "nodes": 50000,
+  "steps": 1000,
+  "sortSteps": 20,
+  "mobx": "6.15.0",
+  "crafter": true,
+  "variants": [
+    "mobx",
+    "crafter",
+    "crafterSub",
+    "crafterInv"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20,
+  "windowCount": 3,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "applyBatch list reverse [0 readers]": {
+      "mobx": null,
+      "crafter": 1.2426225513219833,
+      "crafterSub": 1.27882080078125,
+      "crafterInv": 1.2374255508184433
+    },
+    "applyBatch list sort [0 readers]": {
+      "mobx": null,
+      "crafter": 1.292662850022316,
+      "crafterSub": 1.2894582480192185,
+      "crafterInv": 1.2977798014879227
+    }
+  },
+  "wakes": {
+    "applyBatch list reverse [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0,
+      "crafterSub": 0,
+      "crafterInv": 0
+    },
+    "applyBatch list sort [0 readers]": {
+      "mobx": "n/a",
+      "crafter": 0,
+      "crafterSub": 0,
+      "crafterInv": 0
+    }
+  },
+  "creation": {
+    "mobx": 378.96118199825287,
+    "crafter": 50.55878400802612,
+    "crafterSub": 60.32279294729233,
+    "crafterInv": 59.40183800458908
+  },
+  "windows": {
+    "applyBatch list reverse [0 readers]": {
+      "crafter": [
+        1.2083749502897263,
+        1.2426225513219833,
+        1.2443401485681533
+      ],
+      "crafterSub": [
+        1.314750298857689,
+        1.27882080078125,
+        1.264086401462555
+      ],
+      "crafterInv": [
+        1.255341899394989,
+        1.2374255508184433,
+        1.2330985009670257
+      ]
+    },
+    "applyBatch list sort [0 readers]": {
+      "crafter": [
+        1.3235510498285294,
+        1.292662850022316,
+        1.2705022484064101
+      ],
+      "crafterSub": [
+        1.2649768501520158,
+        1.2894582480192185,
+        1.2895339995622634
+      ],
+      "crafterInv": [
+        1.2977798014879227,
+        1.3065860986709594,
+        1.2847799003124236
+      ]
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "node": "v22.23.4",
+  "nodes": 2000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "crafter": true,
+  "variants": [
+    "crafterSub"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "types x4 field write [0 readers]": {
+      "crafterSub": 0.0013821470141410829
+    },
+    "types x4 field read (100) [0 readers]": {
+      "crafterSub": 0.002511825978755951
+    },
+    "types x4 create [0 readers]": {
+      "crafterSub": 0.014302718043327332
+    }
+  },
+  "wakes": {
+    "types x4 field write [0 readers]": {
+      "crafterSub": 0
+    },
+    "types x4 field read (100) [0 readers]": {
+      "crafterSub": 0
+    },
+    "types x4 create [0 readers]": {
+      "crafterSub": 0
+    }
+  },
+  "creation": {
+    "crafterSub": 6.105696976184845
+  },
+  "windows": {
+    "types x4 field write [0 readers]": {
+      "crafterSub": [
+        0.0014090970158576964,
+        0.0013821470141410829,
+        0.0012437620162963868,
+        0.0012693740129470826,
+        0.001387296974658966
+      ]
+    },
+    "types x4 field read (100) [0 readers]": {
+      "crafterSub": [
+        0.002511825978755951,
+        0.002479056000709534,
+        0.0024698889851570128,
+        0.002635321021080017,
+        0.002648186981678009
+      ]
+    },
+    "types x4 create [0 readers]": {
+      "crafterSub": [
+        0.015556474983692168,
+        0.014302718043327332,
+        0.01285009503364563,
+        0.013928517997264862,
+        0.01507679796218872
+      ]
+    }
+  }
+}
