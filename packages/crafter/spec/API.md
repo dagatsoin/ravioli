@@ -148,7 +148,9 @@ or one that sits in `/$limbo` at that moment. A reference still without a publis
 makes the whole batch `BAD_PATCH`, nothing changes (a `nullify`d reference arrives as `replace <path> null`).
 A received `$opaque` marker becomes `create()` if the field declares a factory; else `null` if the field is nullable;
 else the field keeps its local value (section 2, `opaque`); a received `$custom` state is given to the existing object by
-`hydrate(state)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`.
+`hydrate(state)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`. In both
+cases `hydrate` receives a copy made for that call, never the `state` object of the batch, and Crafter keeps no
+object of the batch (section 5, "Ownership of the state", choice 53): the received batch stays as it was received.
 A replica accepts an `add` that carries the id of an instance that died earlier (the id is no longer in its index):
 a new instance is created for it. Within one batch the applier-side rule is stricter: a node id removed and added
 again in the same batch, or a patch placed at or under (or moving something out of) a node added by the same batch,
@@ -284,7 +286,8 @@ model: detach old, attach new). Re-inserting a key after deleting it in the same
 
 **User snapshot** (`getSnapshot`): model = plain object of prop snapshots; list = array; map = record; set = array;
 `frozen` = the value itself (shared, frozen); `opaque` = `{ $opaque: name }` (or `null`); `custom` =
-`{ $custom: name, state }` (renamed from `etat`, Daniel 2026-12-17) built from the last known state without calling the object; `reference` = `{ $ref: id }`
+`{ $custom: name, state }` (renamed from `etat`, Daniel 2026-12-17) built from the last known state without calling the object
+(`state` is deep-frozen: "Ownership of the state" below, choice 53); `reference` = `{ $ref: id }`
 (or `null`); nullable = value or `null`. No ids except those inside `$ref`. A snapshot is a deep, immutable-by-contract
 JSON value; asking again with no change in between returns an equal value.
 
@@ -313,7 +316,8 @@ interface CustomObject<S> {
 Both methods are required (a class lacking either is not a valid `custom` class: `SCHEMA_ERROR` at runtime, a compile
 error in the types).
 
-Crafter keeps the last known state per `custom` field (a leaf: copy-on-write, restored by a rollback). **Subscription
+Crafter keeps the last known state per `custom` field (a leaf: copy-on-write, restored by a rollback), as its JSON
+text ("Ownership of the state" below, choice 53). **Subscription
 lifecycle**: Crafter calls `subscribe` once when an object is attached to a field (at construction, at assignment, at
 the reception of a state that makes Crafter build the object: replica batch, hydration) and keeps the function that
 `subscribe` returned. It calls that function exactly once when the object leaves the field: replaced by another object
@@ -323,13 +327,49 @@ subscription of Crafter lives per `custom` field, the one of the object held by 
 number of replacements the replaced objects have no listener of Crafter left.
 
 The object calls its listener with the whole state after an internal change. That is a write of the current step;
-**outside a step it opens an implicit root step** holding that one write. At commit, if the state differs (deep JSON
-equality) from the last known state: `replace <path> {"$custom": name, "state": state}` (inverse: the previous state).
+**outside a step it opens an implicit root step** holding that one write. At commit, if the state differs (equality of
+the JSON texts, choice 53) from the last known state: `replace <path> {"$custom": name, "state": state}` (inverse: the previous state).
 `hydrate` calls made by Crafter (reception, rollback) never cause a signal back: a listener call made while Crafter is
 inside its own `hydrate` is ignored. Assigning a **new object** to the field is tracked like any replacement; the known
 state becomes the state that object signals (the new object must signal its state in the same step; until then the
 known state stays the previous one, and the divergence is the type's contract). Rollback restores the previous object
-**and** calls `hydrate(previous known state)` on it.
+**and** calls `hydrate(previous known state)` on it (with a copy made for that call, as for every `hydrate`).
+
+**Ownership of the state (choice 53).** The known state of a `custom` field is **the JSON text of the state**
+(`JSON.stringify(state)`), taken by Crafter at the moment a state comes in. Crafter keeps the text and nothing else:
+never an object it was given. A text cannot be changed by anyone, so no published state changes without a batch.
+
+- **In: a text is taken at once; the object given is neither kept nor frozen.** This holds for the `state` of an
+  input (`createContainer`, `create`), of a hydration, of a received patch (a `replace`, or inside the value of an
+  `add`), and for the state the object passes to its listener (the text is taken during the listener call, not at
+  commit; a state signalled during `subscribe` alike). Once the call has returned, whoever gave the object (the
+  caller, the received batch, the `custom` object) may keep it and write in it: Crafter does not see it, and nothing
+  published moves. A `custom` object that changes its state in place is seen when it signals, and then always: the
+  comparison is made against the text, which nobody else holds.
+- **`hydrate(state)` receives a copy made for that call**, parsed from the text: nobody else holds it and it is not
+  frozen, so the object may keep it and write in it. This holds for every call of `hydrate` (construction, reception,
+  rollback). It is never the object of the input, never the object of a received batch, never an object that Crafter
+  publishes.
+- **Out: the published state is deep-frozen.** The `state` read in a user snapshot, in `getHydration()`, and in a
+  patch value (`replace`, or inside an `add`) of `patches` and of `inverse`, so in `lastBatch` too, is a deep-frozen
+  JSON value parsed from the text. A write in it throws a `TypeError` in strict code and changes nothing in any case.
+  Crafter builds this value at most once per known state, at the first place that publishes it, and may give the same
+  frozen object at several places and several times (the patch of a batch, the inverse of the next one, every
+  snapshot until the state changes); **whether two places give the same object is not specified**. A published
+  `state` may be given back as an input, as a hydration or in a batch: Crafter takes its text like any other.
+  The types do not change (`state` is typed `StateOf<C>`, not `DeepReadonly`).
+- **Equality is the equality of the texts.** Two states are the same state if and only if `JSON.stringify` gives the
+  same string for both. This is what "deep JSON equality" means for `custom` everywhere in this document. So:
+  **the order of the keys counts** (the same members in another order are another state: one `replace` that carries the
+  new order, and a wake-up; a class builds its state with a stable key order); what JSON does not carry does not exist
+  (a member that is `undefined`, a function or a symbol is absent; `NaN` and the infinities are `null`; `-0` is `0`; an
+  object with `toJSON`, a `Date` for instance, is what `toJSON` returns); and the published state is always the round
+  trip `JSON.parse(text)`, the state given at creation included.
+- **A state with no JSON text** (`JSON.stringify` returns `undefined` or throws: `undefined`, a function, a cycle, a
+  `BigInt`) is `INVALID_VALUE` in an input and in a signal (the listener call throws and the step is doomed, as for a
+  mutator), and `BAD_PATCH` in a received batch or in a hydration.
+- An object assigned to the field that does not signal leaves the known state as it is (the same text). A rollback
+  gives back the previous known state (the same text, the same published value).
 
 **One object, one field (provisional).** Attaching an object that is already attached to a field (the same one or
 another, of this container or another) is refused with `CUSTOM_ALREADY_ATTACHED` (forbidden, confirmed by Daniel,
@@ -340,7 +380,7 @@ error, no change). Reason: an ambiguous signal path. A third-party class that ca
 `Decimal`) goes through a wrapper class that exposes them.
 
 - **The change signal is a write of the step and wakes the readers of the field.** What a reader of a `custom` field
-  sees is the known state, compared by deep JSON equality (not the identity of the object): a signal that changes
+  sees is the known state, compared by the equality of the JSON texts (choice 53; not the identity of the object): a signal that changes
   the state wakes the readers at commit; a signal that ends on the same state, or a replacement by an object that
   signals the same state, wakes nobody and emits nothing. **A `custom` object replaced by one of the same state is not
   a change** (decision of Daniel, 2026-12-17; choice 40): the new object is the one held from then on, but no batch,
@@ -999,3 +1039,115 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     neighbour after), which settles `reverse` and nearly every `sort` in one walk, without sorting and without the
     longest-subsequence computation. Nothing may change on the path without subscriber, nor for a step that touches
     no collection.
+
+### Added with the ownership of the `custom` state (profile: `bench/results/glados/CUSTOM-SIGNAL-PROFILE.md`; guard tests: `test/named/custom-state-text.test.ts`)
+
+53. **Decided by the design arbiter (Fable), 2026-12-19.** **Crafter owns the known state of a `custom` field as its
+    JSON text; what comes in is turned into text at once, `hydrate` gets a copy of its own, what goes out is
+    deep-frozen** (section 5, "Ownership of the state"; section 3, `applyBatch`). To be validated by Daniel: the two
+    points a user can meet are the frozen published `state` and the key order that counts.
+    Reason: the guard tests (`98dec57`) showed that the core kept the objects it was given. The input state object
+    was the known state, so writing in it changed the snapshot with no batch and made the baseline stale; a class that
+    keeps what `hydrate` gives it shared its state with Crafter, so an in-place change then a signal gave no batch; on a
+    replica the object held the `state` of the received batch; and the `state` of a snapshot was the known state
+    itself. Rule of the core: every published change goes through a batch, and a batch that was emitted never changes.
+    - **Owner**: Crafter, and what it owns is a string. The text is taken at creation (input, `create`, hydration,
+      `add` received), at reception (`replace` received) and at the signal (during the listener call, and during
+      `subscribe`). An assignment takes nothing: the known state stays the same text until the new object signals.
+      No object given to Crafter is kept, and none is frozen.
+    - **`hydrate`**: a copy parsed from the text for that call, not frozen, held by nobody else (construction,
+      reception, rollback).
+    - **Snapshot, `getHydration`, batch (`patches`, `inverse`, `lastBatch`)**: a deep-frozen value parsed from the
+      text, built at most once per known state; the same frozen object may serve several places (not specified, not
+      to be tested either way). Same rule as `frozen` ("the value itself, shared, frozen").
+    - **Equality**: equality of the texts. Key order counts; `undefined` members do not exist. A state with no JSON
+      text: `INVALID_VALUE` (input, signal), `BAD_PATCH` (received batch, hydration).
+    - **Cost on the signal**, the path to optimise (state `{ n }`; micro figures of the profile on GLaDOS: one
+      `JSON.stringify` 237 ns, one `JSON.parse` 291 ns; trial builds of the profile, on which jest was not run):
+
+      | path | before (`3f5d88b`) | with this choice |
+      |---|---|---|
+      | signal that changes the state, no subscriber, no `alwaysEmit` (the bench case) | 5 stringify + 1 parse; 3.4 us | **1 stringify**, then two comparisons of strings (at the signal, at commit); no parse, no freeze. Trial `cs-fix2`: median 1.5 us, worst run 2.9 us (MobX 1.1 us, limit 3.1 us) |
+      | signal of the known state | 2 stringify | 1 stringify |
+      | k signals in one step | 3k + 2 stringify, k parse | k stringify; a state that is not the final one is never parsed |
+      | a reader of the field (autorun) | 2 more stringify at commit | a comparison of strings |
+      | signal with a subscriber or `alwaysEmit` | 5 stringify + 1 parse; 4.1 to 4.3 us | 1 stringify + 1 parse + 1 deep freeze, at emission. Trial `cs-fix2`, three runs: 3.3, 3.5 and 4.5 us without the freeze; the freeze is one `Object.freeze` per object or array of the state, **not measured** (no target on this column) |
+      | the same with `inverse: true` | the same | nothing more when the previous state was already published; else one more parse and freeze, once |
+
+      So the target is met by the text alone, and neither the copy for `hydrate` nor the freeze is on the path of a
+      signal without subscriber: a `hydrate` copy is made only when `hydrate` is called, a frozen value only when a
+      state is published.
+    - **Cost elsewhere** (not measured; to measure with the code, no case may lose more than the usual 5 %):
+      creation of a `custom` field (input, `create`, hydration, `add` received) 1 stringify + 1 parse where there was
+      none (about 0.5 us for `{ n }`); `replace` received 1 stringify + 1 parse instead of 2 stringify; rollback one
+      parse per `custom` field written by the refused step; first snapshot or hydration that reads a state one parse
+      and one freeze, the next ones nothing (as today).
+    - **Tests of `test/named/custom-state-text.test.ts` that become false** (to be rewritten by a test author before
+      the code; the 24 others stand, `toEqual` on states and batches unchanged):
+      1. "the input state object of the creation is kept as the known state: a later mutation of it shows in the
+         snapshot, and nothing is emitted". New: `hydrateCalls[0]` is not the input state object and equals
+         `{ n: 1 }`; the snapshot `state` is not that object either; after `given.n = 99` the snapshot and the
+         hydration still show `{ n: 1 }`, the object state is `{ n: 1 }`, no batch, `lastBatch` undefined,
+         `batchId` 0.
+      2. "then the object signals its own state, equal to the original one: it is a change against the mutated known
+         state". New: after `input.c.state.n = 99`, `root.c.signal()` gives no batch (`lastBatch` undefined,
+         `batchId` 0, snapshot `{ n: 1 }`).
+      3. "then the object signals the mutated state: no change". New: `root.c.put({ n: 99 })` gives one batch,
+         `replace /c` with `{ n: 99 }`, inverse `{ n: 1 }`.
+      4. "an object that keeps the state it is hydrated with (Alias) shares one object with the known state: an
+         in-place change then a signal is no change". New: `obj.state` is not `input.c.state`, and the snapshot
+         `state` is not `obj.state`; after `obj.state.n = 2` the snapshot still shows `{ n: 1 }` and there is no
+         batch; `obj.signal()` then gives one batch, `replace /c` with `{ n: 2 }`, inverse `{ n: 1 }`, and the snapshot
+         shows `{ n: 2 }`.
+      5. "a rollback gives back to hydrate the known state object itself: the snapshot and the object share it
+         afterwards (Alias)". New: the last `hydrate` argument equals `{ n: 1 }`, is not frozen, is not the snapshot
+         `state`; `root.c.state` is that argument; after `root.c.state.n = 7` the snapshot still shows `{ n: 1 }`;
+         `root.c.signal()` then gives one batch, `replace /c` with `{ n: 7 }`, inverse `{ n: 1 }`.
+      6. "the state received by hydrate is the one of the batch (current core): mutating that object later changes the
+         replica snapshot (Alias)". New: the argument of `hydrate` equals `{ n: 2 }` and is not
+         `wire.patches[0].value.state`; `replica.root.c.state` is that argument; after `received.n = 77` the replica
+         snapshot still shows `{ n: 2 }` and `wire.patches[0].value.state` still equals `{ n: 2 }`; a signal of the
+         replica object then gives a batch of the replica, `replace /c` with `{ n: 77 }`, inverse `{ n: 2 }`.
+      7. "current core: the state in a snapshot is the known state itself, so writing into it writes the known state
+         (not a contract)". New: the `state` of the snapshot, of `getHydration()`, of `batches[0].patches[0].value`
+         and of `batches[0].inverse[0].value` are deep-frozen (`Object.isFrozen`, nested objects and arrays too);
+         `snap.c.state.n = 50` throws a `TypeError`; afterwards snapshot and hydration show `{ n: 2 }`,
+         `root.c.state.n` is 2, one batch. No `toBe` between these places.
+
+      Wording only (expectations unchanged): the title of the `describe` "the caller mutates the state it handed over
+      (current core)" and the header of the file lose "current core"; "the same content with the keys in another
+      order is a change today ..." loses "today" (it is the contract).
+      To add: the object passed to the listener is not frozen by Crafter after the signal (`Object.isFrozen` false,
+      the class still writes in it); the argument of `hydrate` is not frozen at construction, at reception and at
+      rollback; two containers built from one input object, with a class that keeps what `hydrate` gives it, do not
+      share a state object; the `state` inside the value of an emitted `add` is frozen and the one inside a received
+      `add` is not kept; a published `state` given back as an input is accepted; a state with no JSON text
+      (`INVALID_VALUE` in an input and in a signal, the step refused; `BAD_PATCH` in a received batch).
+      The other suites compare `hydrate` arguments and states with `toEqual` only (`custom-subscribe.test.ts`,
+      `values.test.ts`, `review-r2.test.ts`, read on 2026-12-19, not run): none is expected to change.
+
+    Variants set aside:
+    - the given object kept as the known state (the core of `3f5d88b`): the four holes above;
+    - an object copy at the entry (`JSON.parse`) compared by stringifying it at every signal: one parse and one
+      stringify more per signal than the text, which is the copy and the comparison at once;
+    - a new copy at every exit (a parse for each snapshot, hydration and patch): as safe, but every `getSnapshot`
+      would parse every `custom` state again (nothing today), and `inverse` would cost a second parse per signal;
+    - one shared object at the exits, not frozen (immutable by contract only): a write in a snapshot would change the
+      later snapshots, the hydration and the inverse of the next batch, while the equality goes on with the text;
+    - `hydrate` given the frozen published value (one parse less at creation, reception and rollback): a class that
+      keeps what it receives and writes in it would throw far from the cause, or fail silently in sloppy code;
+    - `hydrate` given the object of the input or of the received batch (no copy): two containers built from one input
+      would share a state through their objects, and a replica object could change a batch already received;
+    - freezing in place the object that was given (as `frozen` does at assignment): it would freeze the live state of
+      the `custom` object, or the caller's input;
+    - the text taken at commit instead of at the signal: one stringify per step whatever the number of signals, but
+      the state published would be the one of commit time, not the one that was signalled (a later in-place change
+      would be published without a signal);
+    - an equality blind to key order (a canonical text with sorted keys, or a structural comparison): no native
+      canonical stringify, so a walk written in JavaScript on the very path to optimise, or the known state kept as an
+      object; and the order is visible to whoever reads the state;
+    - `structuredClone` for the copies: it keeps what does not cross the wire (`undefined`, `Date`, `Map`), so a
+      producer and its replicas would not hold the same state, and it gives no text to compare;
+    - a hash of the text instead of the text: the same stringify to pay, and collisions;
+    - a container option to turn the freeze off: two contracts to test; to reconsider only if the measure of the
+      subscriber column shows the freeze to matter.
