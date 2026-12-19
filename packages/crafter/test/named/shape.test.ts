@@ -3,11 +3,13 @@
  * Public API only. Written before the code: every test is red until `src/index.ts` exports `shape` and the eleven slot
  * constants (`STR`, `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `LIST`, `MAP`, `SET`).
  *
- * Assumed contract (to be confirmed by the Shape API section of spec/API.md):
- * - `shape()` checks the field names at once (`$` prefix, `__proto__`), copies `fields`, reads each FieldSpec once,
- *   and calls no thunk;
- * - everything else (slot numbers, item kinds, a REF or a NODE without shape, the root of a container) is checked at
- *   the seal: the first container or `create` that meets the shape. The error is a CrafterError SCHEMA_ERROR;
+ * Contract: spec/API.md, section 2 "Shape API", settled by choice 54:
+ * - `shape()` checks that `fields` is a plain object and the field names at once (`$` prefix, `__proto__`), copies
+ *   `fields`, reads each FieldSpec once, and calls no thunk;
+ * - everything else (slot numbers, item kinds, what a kind needs, the root of a container) is checked at the seal: the
+ *   first container or `create` that meets the shape. The error is a CrafterError SCHEMA_ERROR;
+ * - `create(type, input)` checks the step first (WRITE_OUTSIDE_STEP whatever the type, nothing sealed), then that the
+ *   type is a shape, then seals; a SCHEMA_ERROR raised there dooms the root step;
  * - one shape is one node class, for every container.
  */
 import {
@@ -21,6 +23,17 @@ const bool = (extra: object = {}): any => ({ slot: BOOL, ...extra })
 
 class Socket {
   constructor(public id = 0) {}
+}
+
+class NeedsArg {
+  n = 0
+  listeners = new Set<(s: { n: number }) => void>()
+  constructor(public x: number) {}
+  hydrate(s: { n: number }): void { this.n = s.n }
+  subscribe(l: (s: { n: number }) => void): () => void {
+    this.listeners.add(l)
+    return () => { this.listeners.delete(l) }
+  }
 }
 
 class Counter {
@@ -62,6 +75,26 @@ describe('shape(): the declaration', () => {
     const fields: any = {}
     Object.defineProperty(fields, '__proto__', { value: str(), enumerable: true, configurable: true, writable: true })
     expectCode(() => shape('Proto', fields), 'SCHEMA_ERROR')
+  })
+
+  it('fields written with a literal __proto__ key are refused at once: SCHEMA_ERROR', () => {
+    expectCode(() => shape('P', { __proto__: { slot: STR } } as any), 'SCHEMA_ERROR')
+    expectCode(() => shape('P', { a: str(), __proto__: () => num() } as any), 'SCHEMA_ERROR')
+  })
+
+  it('fields that are not a plain object are refused at once: SCHEMA_ERROR', () => {
+    class Fields { a = str() }
+    for (const fields of [[str()], new Map(), Object.create({ a: str() }), new Fields(), null, undefined]) {
+      expectCode(() => shape('NotPlain', fields as any), 'SCHEMA_ERROR')
+    }
+  })
+
+  it('control: fields with a null prototype are accepted', () => {
+    const fields = Object.create(null)
+    fields.a = str()
+    const S = shape('NullProto', fields)
+    const { c } = rigOf(S, { a: 'x' })
+    expect(c.getSnapshot()).toEqual({ a: 'x' })
   })
 
   it('control: a name that merely contains proto or a dollar is accepted', () => {
@@ -121,17 +154,149 @@ describe('shape(): errors raised at the seal, not at the declaration', () => {
     expect(() => shape('Unused', { x: { slot: 99 } as any, l: { slot: LIST, item: LIST } })).not.toThrow()
   })
 
-  it('create() seals too: a bad shape given to create is refused, the container stays usable', () => {
+  it('create() outside a step is WRITE_OUTSIDE_STEP whatever the shape, and seals nothing', () => {
     const Good = shape('CreateGood', { n: num() })
-    const Bad = shape('CreateBad', { x: { slot: 99 } as any })
+    let calls = 0
+    const Bad = shape('CreateBad', { x: () => { calls++; return { slot: 99 } as any } })
     const c: any = createContainer(Good, { input: { n: 1 } })
-    expectCode(() => c.create(Bad, {}), 'SCHEMA_ERROR')
+    expectCode(() => c.create(Bad, {}), 'WRITE_OUTSIDE_STEP')
+    expect(calls).toBe(0)
     c.step(() => { c.root.n = 2 })
     expect(c.getSnapshot()).toEqual({ n: 2 })
   })
 
+  it('a nullify REF that is not nullable is refused at the seal; nullify is not read on another kind', () => {
+    const P = shape('NullifyTarget', { name: str() })
+    for (const extra of [{}, { nullable: false }]) {
+      let S: any
+      expect(() => { S = shape('NullifyBad', { r: { slot: REF, shape: P, nullify: true, ...extra } }) }).not.toThrow()
+      expectCode(() => createContainer(S, { input: {} as any }), 'SCHEMA_ERROR')
+    }
+    const Plain = shape('NullifyPlain', { s: { slot: STR, nullify: true } as any })
+    const { c } = rigOf(Plain, { s: 'x' })
+    expect(c.getSnapshot()).toEqual({ s: 'x' })
+  })
+
+  it('an EXTERN class that declares constructor parameters needs create, or a nullable field', () => {
+    const plain = shape('ArgPlain', { x: { slot: EXTERN, name: 'NeedsArg', cls: NeedsArg } })
+    const thunk = shape('ArgThunk', { x: () => ({ slot: EXTERN, name: 'NeedsArg', cls: NeedsArg }) })
+    const wire = { x: { $custom: 'NeedsArg', state: { n: 4 } } }
+    expectCode(() => createContainer(plain, { input: wire as any }), 'SCHEMA_ERROR')
+    expectCode(() => createContainer(thunk, { input: wire as any }), 'SCHEMA_ERROR')
+
+    const made = shape('ArgCreate', { x: { slot: EXTERN, name: 'NeedsArg', cls: NeedsArg, create: () => new NeedsArg(0) } })
+    const { root } = rigOf(made, wire)
+    expect(root.x).toBeInstanceOf(NeedsArg)
+    expect(root.x.n).toBe(4)
+
+    const optional = shape('ArgNullable', { x: { slot: EXTERN, name: 'NeedsArg', cls: NeedsArg, nullable: true } })
+    const nullable = rigOf(optional, {})
+    expect(nullable.root.x).toBeNull()
+    expect(nullable.c.getSnapshot()).toEqual({ x: null })
+  })
+
+  it('an EXTERN without cls, or with a cls that is not a function, is refused at the seal', () => {
+    const wire = { x: { $custom: 'C', state: {} } }
+    const noCls = shape('NoCls', { x: { slot: EXTERN, name: 'C' } as any })
+    expectCode(() => createContainer(noCls, { input: wire as any }), 'SCHEMA_ERROR')
+    const noClsNullable = shape('NoClsNullable', { x: { slot: EXTERN, name: 'C', nullable: true } as any })
+    expectCode(() => createContainer(noClsNullable, { input: {} as any }), 'SCHEMA_ERROR')
+    const objCls = shape('ObjCls', { x: { slot: EXTERN, name: 'C', cls: {} } as any })
+    expectCode(() => createContainer(objCls, { input: wire as any }), 'SCHEMA_ERROR')
+  })
+
+  it('a LOCAL or an EXTERN without a name string is refused at the seal', () => {
+    const fields: any[] = [
+      { slot: LOCAL },
+      { slot: LOCAL, name: 5 },
+      { slot: EXTERN, cls: Counter, nullable: true },
+    ]
+    fields.forEach((f, i) => {
+      const S = shape(`NoName${i}`, { x: f })
+      expectCode(() => createContainer(S, { input: {} as any }), 'SCHEMA_ERROR')
+    })
+  })
+
+  it('a create that is not a function is refused at the seal', () => {
+    const fields: any[] = [
+      { slot: LOCAL, name: 'S', create: 5 },
+      { slot: LOCAL, name: 'S', create: 5, nullable: true },
+      { slot: EXTERN, name: 'Counter', cls: Counter, create: 'x', nullable: true },
+    ]
+    fields.forEach((f, i) => {
+      const S = shape(`BadCreate${i}`, { x: f })
+      expectCode(() => createContainer(S, { input: {} as any }), 'SCHEMA_ERROR')
+    })
+  })
+
+  it('a field that is not a FieldSpec is refused at the seal', () => {
+    const values: any[] = [undefined, null]
+    values.forEach((f, i) => {
+      let S: any
+      expect(() => { S = shape(`NotSpec${i}`, { a: f }) }).not.toThrow()
+      expectCode(() => createContainer(S, { input: {} as any }), 'SCHEMA_ERROR')
+    })
+  })
+
   it('the root of a container must be a shape: anything else is SCHEMA_ERROR', () => {
     expectCode(() => createContainer({ name: 'x' } as any), 'SCHEMA_ERROR')
+    for (const root of [null, undefined, 'Good', { slot: NODE, shape: Todo }, () => Todo]) {
+      expectCode(() => createContainer(root as any), 'SCHEMA_ERROR')
+    }
+  })
+})
+
+describe('shape(): create(), the step and the seal', () => {
+  const Good = shape('StepGood', { n: num() })
+  let calls = 0
+  const Bad = shape('StepBad', { x: () => { calls++; return { slot: 99 } as any } })
+  const rig = (): any => rigOf(Good, { n: 1 })
+
+  it('a bad shape given to create inside a step is SCHEMA_ERROR, and the step is refused with it', () => {
+    const { c, root, batches } = rig()
+    expectCode(() => c.step(() => { root.n = 2; c.create(Bad, {}) }), 'SCHEMA_ERROR')
+    expectCode(() => c.step(() => { root.n = 2; c.create(Bad, {}) }), 'SCHEMA_ERROR') // not marked sealed
+    expect(c.getSnapshot()).toEqual({ n: 1 })
+    expect(batches).toHaveLength(0)
+    expect(c.batchId).toBe(0)
+  })
+
+  it('a seal error caught inside the step dooms it: STEP_DOOMED', () => {
+    const { c, root, batches } = rig()
+    expectCode(() => c.step(() => {
+      root.n = 2
+      try { c.create(Bad, {}) } catch { /* caught by the function */ }
+    }), 'STEP_DOOMED')
+    expect(c.getSnapshot()).toEqual({ n: 1 })
+    expect(batches).toHaveLength(0)
+    expect(c.batchId).toBe(0)
+    c.step(() => { root.n = 3 })
+    expect(c.getSnapshot()).toEqual({ n: 3 })
+    expect(c.batchId).toBe(1)
+  })
+
+  it('the type given to create must be a shape: SCHEMA_ERROR inside a step, which dooms it', () => {
+    const { c, root } = rig()
+    for (const v of [{ name: 'x' }, { slot: NODE, shape: Good }, () => Good, 'Good', null, undefined]) {
+      expectCode(() => c.step(() => c.create(v, {})), 'SCHEMA_ERROR')
+      expectCode(() => c.step(() => {
+        root.n = 2
+        try { c.create(v, {}) } catch { /* caught by the function */ }
+      }), 'STEP_DOOMED')
+      expectCode(() => c.create(v, {}), 'WRITE_OUTSIDE_STEP')
+    }
+    expect(c.getSnapshot()).toEqual({ n: 1 })
+    expect(c.batchId).toBe(0)
+  })
+
+  it('a shape sealed by a create stays sealed when the step is refused', () => {
+    let thunkCalls = 0
+    const Counted = shape('StepCounted', { v: () => { thunkCalls++; return num() } })
+    const { c } = rig()
+    expect(() => c.step(() => { c.create(Counted, { v: 1 }); throw new Error('refused') })).toThrow('refused')
+    expect(thunkCalls).toBe(1)
+    c.step(() => { c.create(Counted, { v: 2 }) })
+    expect(thunkCalls).toBe(1)
   })
 })
 

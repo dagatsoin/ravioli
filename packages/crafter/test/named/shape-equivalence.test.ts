@@ -7,10 +7,10 @@
  * `shape`, `STR`, `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `LIST`, `MAP`, `SET`).
  */
 import {
-  BOOL, createContainer, custom, EXTERN, frozen, idOf, JSON as JSON_SLOT, LIST, list, LOCAL, MAP, map, model, NODE,
-  nullable, NUM, num, opaque, REF, reference, SET, set, shape, STR, str,
+  BOOL, createContainer, custom, EXTERN, frozen, idOf, JSON as JSON_SLOT, late, LIST, list, LOCAL, MAP, map, model,
+  NODE, nullable, NUM, num, opaque, REF, reference, SET, set, shape, STR, str,
 } from '../../src'
-import { Board as TypedBoard, Todo as TypedTodo } from './fixtures'
+import { Board as TypedBoard, expectCode, Todo as TypedTodo } from './fixtures'
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
@@ -308,5 +308,34 @@ describe('shape() against the typed constructors: a model with every kind of lea
       run(shaped, { Mentor: ShapeMentor })
     })
     expect(shaped.batches.map(b => copy(b.inverse))).toEqual(typed.batches.map(b => copy(b.inverse)))
+  })
+})
+
+describe('shape() against the typed constructors: the entries take a model', () => {
+  const M = model('EntryM', { n: num })
+  const rig = (): any => createContainer(M, { input: { n: 1 } })
+
+  it('a late type is not a root: createContainer(late(() => M)) is SCHEMA_ERROR', () => {
+    expectCode(() => createContainer(late(() => M) as any), 'SCHEMA_ERROR')
+  })
+
+  it('create() of a late type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step', () => {
+    const types: any[] = [late(() => M), str, list(M), nullable(M)]
+    for (const t of types) {
+      const c = rig()
+      expectCode(() => c.step(() => c.create(t, { n: 1 })), 'SCHEMA_ERROR')
+      expectCode(() => c.step(() => {
+        c.root.n = 2
+        try { c.create(t, { n: 1 }) } catch { /* caught by the function */ }
+      }), 'STEP_DOOMED')
+      expect(copy(c.getSnapshot())).toEqual({ n: 1 })
+      expect(c.batchId).toBe(0)
+      // control: a model is accepted
+      c.step(() => { c.create(M, { n: 1 }) })
+    }
+  })
+
+  it('model() refuses props written with a literal __proto__ key: SCHEMA_ERROR', () => {
+    expectCode(() => model('P', { a: str, __proto__: num } as any), 'SCHEMA_ERROR')
   })
 })
