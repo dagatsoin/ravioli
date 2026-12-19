@@ -1,7 +1,7 @@
 /** Pure helpers of the kernel: leaf values (custom, reference, frozen, opaque), JSON checks, path escaping, LIS. */
 import { resolve, RT } from './schema'
 import type { ModelNode } from './nodes'
-import { CrafterDate } from './date'
+import { CrafterDate, dateToForm } from './date'
 
 /** The text of a number key as a cell key, or null when `k` is not a finite number (`-0` is `0`). */
 export const numKeyText = (k: unknown): string | null => (typeof k === 'number' && Number.isFinite(k) ? String(k) : null)
@@ -11,6 +11,20 @@ export const canonNum = (s: string): boolean => {
   const n = Number(s)
   return Number.isFinite(n) && String(n) === s
 }
+
+/**
+ * The value a primitive field (or item) of type `r` takes from `v`, or `undefined` when `v` is not a valid value of it
+ * (a string, a finite number, a boolean; never `undefined` itself). The one place that validates the primitives written
+ * to a node, and the one that would normalize them: provisional reading, awaiting Daniel's confirmation (plan,
+ * 2026-12-19): `-0` is kept distinct from `0` (`Object.is`), as the current spec says. To normalize it, return `0` for
+ * `-0` here: the writers store the value returned. The readers of a wire form (`apply.ts`, `build.ts`) only test it.
+ */
+export const primVal = (r: RT, v: any): any =>
+  (r.kind === 'str' && typeof v === 'string') ||
+  (r.kind === 'num' && typeof v === 'number' && Number.isFinite(v)) ||
+  (r.kind === 'bool' && typeof v === 'boolean')
+    ? v
+    : undefined
 
 /** Plain data: an object whose prototype is `Object.prototype` or null (an entry of choice 55, or a record). */
 export const isRec = (x: any): boolean => {
@@ -117,7 +131,7 @@ export function leafWire(r: RT, v: any): any {
   if (v === null || typeof v !== 'object') return v
   if (l.kind === 'reference') return { $ref: v.id }
   if (l.kind === 'custom') return { $custom: l.name, state: v.state }
-  if (l.kind === 'date') return { $custom: 'Date', state: v.getTime() }
+  if (l.kind === 'date') return dateToForm(v)
   return v
 }
 

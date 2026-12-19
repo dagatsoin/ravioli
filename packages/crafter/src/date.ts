@@ -71,9 +71,22 @@ export function dateOf(x: unknown): CrafterDate | null {
   return null
 }
 
-/** The `CrafterDate` of the marker `{ $custom: 'Date', state }`, or null when it is not a marker with a time. */
-export function dateOfMarker(x: any): CrafterDate | null {
-  if (x === null || typeof x !== 'object' || x.$custom !== 'Date' || typeof x.state !== 'number') return null
+/**
+ * The form of a date in a snapshot, a hydration, a patch and an entry: `{ $custom: DATE_FORM, state: <milliseconds> }`.
+ * Provisional reading, awaiting Daniel's confirmation (plan, 2026-12-19): the date is written like any custom object
+ * (a marker and a state). The form lives in this constant and in the pair `dateToForm` / `dateFromForm`, and nowhere
+ * else: the writer (`leafWire`) and every reader of the marker go through them.
+ */
+export const DATE_FORM = 'Date'
+
+/** The form of a date that has a time (what `leafWire` publishes). */
+export function dateToForm(d: CrafterDate): { $custom: typeof DATE_FORM; state: number } {
+  return { $custom: DATE_FORM, state: d.getTime() }
+}
+
+/** The `CrafterDate` of the form `{ $custom: DATE_FORM, state }`, or null when it is not that form with a time. */
+export function dateFromForm(x: any): CrafterDate | null {
+  if (x === null || typeof x !== 'object' || x.$custom !== DATE_FORM || typeof x.state !== 'number') return null
   const t = clip(x.state)
   return t === t && t === x.state ? new CrafterDate(t) : null
 }

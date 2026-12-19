@@ -3,9 +3,9 @@
  * assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, primOk, SetNode } from './nodes'
-import { canonNum, deepFreeze, GAP, jsonOk, refNullable, RRec } from './leaf'
-import { dateOf, dateOfMarker } from './date'
+import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, SetNode } from './nodes'
+import { canonNum, deepFreeze, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
+import { dateOf, dateFromForm, DATE_FORM } from './date'
 import type { Core } from './core'
 
 /**
@@ -65,8 +65,11 @@ export const BuildOps = {
   buildSlot(this: Core, owner: ModelNode, prop: string, r: RT, given: any, has: boolean, bornStep: number): any {
     switch (r.kind) {
       case 'str': case 'num': case 'bool':
-        if (!has || !primOk(r, given)) throw new CrafterError('SCHEMA_ERROR', `missing or invalid "${prop}" in the input`)
-        return given
+        if (has) {
+          const w = primVal(r, given)
+          if (w !== undefined) return w
+        }
+        throw new CrafterError('SCHEMA_ERROR', `missing or invalid "${prop}" in the input`)
       case 'model': {
         if (!has) throw new CrafterError('SCHEMA_ERROR', `missing model "${prop}" in the input`)
         const child = this.fromInput(r, given, bornStep)
@@ -106,8 +109,8 @@ export const BuildOps = {
       }
       case 'date': {
         if (!has || given === null) throw new CrafterError('SCHEMA_ERROR', `missing date "${prop}" in the input`)
-        const d = dateOf(given) ?? dateOfMarker(given)
-        if (d === null) throw new CrafterError('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "Date", state }`)
+        const d = dateOf(given) ?? dateFromForm(given)
+        if (d === null) throw new CrafterError('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "${DATE_FORM}", state }`)
         return d
       }
       case 'custom':
@@ -151,8 +154,9 @@ export const BuildOps = {
   fillColl(this: Core, c: Coll, given: any, bornStep: number): void {
     const item = (x: any): any => {
       if (c.$item.kind !== 'model') {
-        if (!primOk(c.$item, x)) throw new CrafterError('INVALID_VALUE', 'invalid collection item')
-        return x
+        const w = primVal(c.$item, x)
+        if (w === undefined) throw new CrafterError('INVALID_VALUE', 'invalid collection item')
+        return w
       }
       const n = this.fromInput(c.$item, x, bornStep)
       n.$parent = c
@@ -175,8 +179,9 @@ export const BuildOps = {
       }
     } else {
       for (const x of given as any[]) {
-        if (!primOk(c.$item, x)) throw new CrafterError('INVALID_VALUE', 'invalid set item')
-        if (!c.$idx.has(String(x))) this.rawPush(c, String(x), x)
+        const w = primVal(c.$item, x)
+        if (w === undefined) throw new CrafterError('INVALID_VALUE', 'invalid set item')
+        if (!c.$idx.has(String(w))) this.rawPush(c, String(w), w)
       }
     }
   },
@@ -230,7 +235,7 @@ export const BuildOps = {
         const c = this.newColl(r, owner, prop)
         const val = (key: string, y: any): any => {
           if (c.$item.kind !== 'model') {
-            if (strict && !primOk(c.$item, y)) throw new CrafterError('BAD_PATCH', `invalid value at "${prop}"`)
+            if (strict && primVal(c.$item, y) === undefined) throw new CrafterError('BAD_PATCH', `invalid value at "${prop}"`)
             return y
           }
           const m = this.fromWire(c.$item, y, bornStep)
@@ -254,7 +259,7 @@ export const BuildOps = {
           }
         } else {
           for (const v of x.$set) {
-            if (strict && !primOk(c.$item, v)) throw new CrafterError('BAD_PATCH', 'bad set value')
+            if (strict && primVal(c.$item, v) === undefined) throw new CrafterError('BAD_PATCH', 'bad set value')
             if (!c.$idx.has(String(v))) this.rawPush(c, String(v), v)
           }
         }
@@ -276,15 +281,15 @@ export const BuildOps = {
         return rec
       }
       case 'date': {
-        const d = dateOfMarker(x)
-        if (d === null) throw new CrafterError('BAD_PATCH', `"${prop}" needs { $custom: "Date", state: <milliseconds> }`)
+        const d = dateFromForm(x)
+        if (d === null) throw new CrafterError('BAD_PATCH', `"${prop}" needs { $custom: "${DATE_FORM}", state: <milliseconds> }`)
         return d
       }
       case 'custom':
         if (x === null || typeof x !== 'object' || x.$custom !== r.name) throw new CrafterError('BAD_PATCH', `"${prop}" needs a $custom state`)
         return this.makeCustom(owner, prop, r, x.state, 'BAD_PATCH')
       default:
-        if (strict && !(isPrimRT(r) && primOk(r, x))) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
+        if (strict && !(isPrimRT(r) && primVal(r, x) !== undefined)) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
         return x
     }
   },

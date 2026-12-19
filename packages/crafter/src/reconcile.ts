@@ -9,9 +9,9 @@
  * a node that does not change is read and compared, never written, journaled or allocated for.
  */
 import { resolve, RT } from './schema'
-import { Cell, Coll, isModel, MapNode, ModelNode, primOk } from './nodes'
-import { canonNum, CRec, deepFreeze, isRec, jsonOk, leafType, refNullable, RRec } from './leaf'
-import { dateOf, dateOfMarker } from './date'
+import { Cell, Coll, isModel, MapNode, ModelNode } from './nodes'
+import { canonNum, CRec, deepFreeze, isRec, jsonOk, leafType, primVal, refNullable, RRec } from './leaf'
+import { dateOf, dateFromForm, DATE_FORM } from './date'
 import type { Core } from './core'
 
 interface PendingRef {
@@ -62,6 +62,32 @@ const snapMap = (ctx: RCtx, x: ModelNode, occ: ModelNode | null): void => {
   if (p === null || p.$kind !== 'map') return
   const s = (ctx.snap ||= new Map())
   if (!s.has(p)) s.set(p, keysOf(p))
+}
+
+/**
+ * Does an instance given where `occ` stands (null: nothing stands there) replace the occupant? Provisional reading,
+ * awaiting Daniel's confirmation (plan, 2026-12-19): by identity, an assigned instance is the node of its place, so it
+ * replaces any occupant but itself. The other reading (by content) would also answer no for an instance that holds what
+ * the occupant holds. The one predicate behind: `writeSlot` of a model field, `rcNames`, `rcMatch`, `byIdentity`, and
+ * the `set` of a list and of a map.
+ */
+export const replacesOccupant = (occ: ModelNode | null, inst: ModelNode): boolean => occ !== inst
+
+/**
+ * Is an assigned list matched by identity (each element is its node, found by instance or `$id`) rather than by place?
+ * Provisional reading, awaiting Daniel's confirmation (plan, 2026-12-19): a list of entries that name nothing is matched
+ * by position (the node at place i takes the content of element i); `wire` is a list given in its wire form (cells with
+ * ids), `model` tells a list of models (a list of primitives has no node to name: it is by position or by cell id). The
+ * one predicate behind `rcModelList`, `rcPrimList` and `rcSame`.
+ */
+export const byIdentity = (arr: any[], model: boolean, wire: boolean): boolean => {
+  if (wire) return true
+  if (!model) return false
+  for (let i = 0; i < arr.length; i++) {
+    const e = arr[i]
+    if (isModel(e) ? replacesOccupant(null, e) : e !== null && typeof e === 'object' && e.$id !== undefined) return true
+  }
+  return false
 }
 
 /** Is the key held by a record that was given for a map? `undefined` is an absent key (spec section 5). */
@@ -119,9 +145,11 @@ export const ReconcileOps = {
         case 'str':
           if (cur !== g) return false
           break
-        case 'num':
-          if (typeof g !== 'number' || !Object.is(cur, g)) return false
+        case 'num': {
+          const w = primVal(r, g)
+          if (w === undefined || !Object.is(cur, w)) return false
           break
+        }
         case 'bool':
           if (cur !== g) return false
           break
@@ -132,13 +160,14 @@ export const ReconcileOps = {
           if (!Array.isArray(g) || g.length !== cur.$len) return false
           let t: Cell | null = cur.$head
           if (cur.$item.kind === 'model') {
-            const named = g.length > 0 && g[0] !== null && typeof g[0] === 'object' && g[0].$id !== undefined
+            const named = byIdentity(g, true, false)
             for (let j = 0; j < g.length; j++, t = t!.next) {
               const x = g[j]
               if (x === null || typeof x !== 'object' || (x.$id !== undefined) !== named || !this.rcSame(t!.v, x)) return false
             }
           } else {
-            for (let j = 0; j < g.length; j++, t = t!.next) if (!Object.is(t!.v, g[j])) return false
+            if (byIdentity(g, false, false)) return false
+            for (let j = 0; j < g.length; j++, t = t!.next) if (!Object.is(t!.v, primVal(cur.$item, g[j]))) return false
           }
           break
         }
@@ -223,7 +252,7 @@ export const ReconcileOps = {
   rcNames(this: Core, ctx: RCtx, t: RT, e: any): void {
     if (e === null || typeof e !== 'object') return
     if (isModel(e)) {
-      this.rcName(ctx, e.$id)
+      if (replacesOccupant(null, e)) this.rcName(ctx, e.$id)
       return
     }
     if (!isRec(e)) return
@@ -270,9 +299,10 @@ export const ReconcileOps = {
     if (isModel(e)) {
       e.$check()
       if (e.$t !== t) this.fail('INVALID_VALUE', 'wrong instance type')
-      snapMap(ctx, e, occ)
       ctx.fresh = false
       ctx.content = false
+      if (!replacesOccupant(occ, e)) return occ!
+      snapMap(ctx, e, occ)
       return e
     }
     if (!isRec(e)) this.fail('INVALID_VALUE', 'an entry is plain data or an instance')
@@ -331,8 +361,9 @@ export const ReconcileOps = {
     switch (r.kind) {
       case 'str': case 'num': case 'bool':
         if (g === undefined) this.fail('SCHEMA_ERROR', `missing "${prop}" in the entry`)
-        if (!primOk(r, g)) this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
-        return g
+        const w = primVal(r, g)
+        if (w === undefined) this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
+        return w
       case 'model': {
         if (g === undefined) this.fail('SCHEMA_ERROR', `missing model "${prop}" in the entry`)
         const child = this.rcMatch(ctx, r, g, null)
@@ -381,8 +412,8 @@ export const ReconcileOps = {
       }
       case 'date': {
         if (g === undefined || g === null) this.fail('SCHEMA_ERROR', `missing date "${prop}" in the entry`)
-        const d = dateOf(g) ?? dateOfMarker(g)
-        if (d === null) this.fail('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "Date", state }`)
+        const d = dateOf(g) ?? dateFromForm(g)
+        if (d === null) this.fail('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "${DATE_FORM}", state }`)
         return d
       }
       case 'custom':
@@ -433,24 +464,30 @@ export const ReconcileOps = {
       const g = e[prop]
       const r = this.fieldOf(n, prop)
       switch (r.kind) {
-        case 'str':
-          if (typeof g === 'string') {
-            if (n.$v[prop] !== g) this.putSlot(n, prop, g)
+        case 'str': {
+          const w = primVal(r, g)
+          if (w !== undefined) {
+            if (n.$v[prop] !== w) this.putSlot(n, prop, w)
             continue
           }
           break
-        case 'num':
-          if (typeof g === 'number' && Number.isFinite(g)) {
-            if (!Object.is(n.$v[prop], g)) this.putSlot(n, prop, g)
+        }
+        case 'num': {
+          const w = primVal(r, g)
+          if (w !== undefined) {
+            if (!Object.is(n.$v[prop], w)) this.putSlot(n, prop, w)
             continue
           }
           break
-        case 'bool':
-          if (typeof g === 'boolean') {
-            if (n.$v[prop] !== g) this.putSlot(n, prop, g)
+        }
+        case 'bool': {
+          const w = primVal(r, g)
+          if (w !== undefined) {
+            if (n.$v[prop] !== w) this.putSlot(n, prop, w)
             continue
           }
           break
+        }
       }
       this.rcSlot(ctx, n, prop, r, g)
     }
@@ -536,8 +573,8 @@ export const ReconcileOps = {
         return
       case 'date': {
         if (g === undefined || g === null) this.fail('SCHEMA_ERROR', `missing date "${prop}" in the entry`)
-        const d = dateOf(g) ?? dateOfMarker(g)
-        if (d === null) this.fail('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "Date", state }`)
+        const d = dateOf(g) ?? dateFromForm(g)
+        if (d === null) this.fail('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "${DATE_FORM}", state }`)
         this.writeSlot(n, prop, d)
         return
       }
@@ -597,15 +634,7 @@ export const ReconcileOps = {
   rcModelList(this: Core, ctx: RCtx, c: Coll, arr: any[], byId: boolean): void {
     const T = c.$item
     const n = arr.length
-    if (!byId) {
-      for (let i = 0; i < n; i++) {
-        const e = arr[i]
-        if (isModel(e) || (e !== null && typeof e === 'object' && e.$id !== undefined)) {
-          byId = true
-          break
-        }
-      }
-    }
+    byId = byIdentity(arr, true, byId)
     if (!byId) {
       // by position: the occupant of position i stays and takes the content, the others are new or leave
       const named = ctx.named
@@ -666,19 +695,19 @@ export const ReconcileOps = {
   rcPrimList(this: Core, c: Coll, arr: any[], ids: string[] | null): void {
     const T = c.$item
     const n = arr.length
-    if (ids === null) {
+    if (!byIdentity(arr, false, ids !== null) || ids === null) {
       // by position: cell i keeps its id and takes value i
       let t = c.$head
       let i = 0
       for (; i < n && t; i++, t = t.next) {
-        const v = arr[i]
-        if (!primOk(T, v)) this.fail('INVALID_VALUE', 'invalid list item')
+        const v = primVal(T, arr[i])
+        if (v === undefined) this.fail('INVALID_VALUE', 'invalid list item')
         if (!Object.is(t.v, v)) this.rcCellSet(c, t, v)
       }
       while (c.$len > n && c.$tail) this.removeCell(c, c.$tail)
       for (; i < n; i++) {
-        const v = arr[i]
-        if (!primOk(T, v)) this.fail('INVALID_VALUE', 'invalid list item')
+        const v = primVal(T, arr[i])
+        if (v === undefined) this.fail('INVALID_VALUE', 'invalid list item')
         const key = this.newId()
         if (c.$idx.has(key)) this.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
         this.insertCell(c, key, v, c.$tail)
@@ -687,15 +716,17 @@ export const ReconcileOps = {
     }
     // by cell id
     const seen = new Set<string>()
+    const vals: any[] = new Array(n)
     for (let i = 0; i < n; i++) {
       if (seen.has(ids[i])) this.fail('INVALID_VALUE', 'the same cell id twice in one entry')
       seen.add(ids[i])
-      const v = arr[i]
-      if (!primOk(T, v)) this.fail('INVALID_VALUE', 'invalid list item')
+      const v = primVal(T, arr[i])
+      if (v === undefined) this.fail('INVALID_VALUE', 'invalid list item')
+      vals[i] = v
       const cell = c.$idx.get(ids[i])
       if (cell && !Object.is(cell.v, v)) this.rcCellSet(c, cell, v)
     }
-    this.rcSettle(c, ids, arr)
+    this.rcSettle(c, ids, vals)
   },
 
   rcMap(this: Core, ctx: RCtx, c: MapNode, g: any): void {
@@ -764,14 +795,15 @@ export const ReconcileOps = {
   rcMapPut(this: Core, ctx: RCtx, c: MapNode, k: string, x: any): void {
     const cur = c.$idx.get(k)
     if (c.$item.kind !== 'model') {
-      if (!primOk(c.$item, x)) this.fail('INVALID_VALUE', 'invalid map value')
+      const w = primVal(c.$item, x)
+      if (w === undefined) this.fail('INVALID_VALUE', 'invalid map value')
       if (cur) {
-        if (!Object.is(cur.v, x)) {
+        if (!Object.is(cur.v, w)) {
           this.touchCell(c, cur)
-          cur.v = x
+          cur.v = w
           this.bumpColl(c, { key: k, vals: true })
         }
-      } else this.insertCell(c, k, x, c.$tail)
+      } else this.insertCell(c, k, w, c.$tail)
       return
     }
     const occ: ModelNode | null = cur ? cur.v : null
@@ -803,8 +835,8 @@ export const ReconcileOps = {
     const vals: any[] = []
     const seen = new Set<string>()
     for (let i = 0; i < arr.length; i++) {
-      const v = arr[i]
-      if (!primOk(c.$item, v)) this.fail('INVALID_VALUE', 'invalid set value')
+      const v = primVal(c.$item, arr[i])
+      if (v === undefined) this.fail('INVALID_VALUE', 'invalid set value')
       const k = String(v)
       if (seen.has(k)) continue
       seen.add(k)

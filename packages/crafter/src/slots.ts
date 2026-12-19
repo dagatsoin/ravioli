@@ -3,9 +3,10 @@
  * attachment of nodes. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Coll, isModel, isPrimRT, ModelNode, Node, primOk, RefSlot } from './nodes'
-import { CRec, deepFreeze, isRec, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import { Coll, isModel, isPrimRT, ModelNode, Node, RefSlot } from './nodes'
+import { CRec, deepFreeze, isRec, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateOf } from './date'
+import { replacesOccupant } from './reconcile'
 import type { Core } from './core'
 
 /** The custom objects attached to a field (of any container): an object is attached to one field at a time. */
@@ -284,7 +285,7 @@ export const SlotOps = {
       if (!this.sameModelType(resolve(kind === 'model' ? r : r.inner), value)) {
         this.fail('INVALID_VALUE', `"${prop}" expects a model instance`)
       }
-      if (n.$v[prop] === value) return
+      if (!replacesOccupant(n.$v[prop], value)) return
       this.attach(value, n, prop, n)
       const cur = n.$v[prop]
       if (cur !== null) this.setLink(cur, null, null)
@@ -343,12 +344,13 @@ export const SlotOps = {
       this.putSlot(n, prop, deepFreeze(value))
       return
     }
-    if (value === null || !isPrimRT(leafRT) || !primOk(leafRT, value)) {
+    const w = value === null || !isPrimRT(leafRT) ? undefined : primVal(leafRT, value)
+    if (w === undefined) {
       if (leafRT.kind === 'date') return this.writeDate(n, prop, r, value)
       this.fail('INVALID_VALUE', `invalid value for "${prop}"`)
     }
-    if (Object.is(n.$v[prop], value)) return
-    this.putSlot(n, prop, value)
+    if (Object.is(n.$v[prop], w)) return
+    this.putSlot(n, prop, w)
   },
 
   /** Writes a date field: a CrafterDate is held as it is, a native Date is copied; the same time as the held one is no change. */

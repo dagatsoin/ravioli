@@ -6,7 +6,8 @@
 import type { Core } from './core'
 import type { Obs } from './observe'
 import { CrafterError, RT } from './schema'
-import { isRec, numKeyText } from './leaf'
+import { isRec, numKeyText, primVal } from './leaf'
+import { replacesOccupant } from './reconcile'
 import type { Pending, RCtx } from './reconcile'
 
 export class Chan {
@@ -174,10 +175,6 @@ export type Node = ModelNode | Coll
 
 export const isModel = (x: any): x is ModelNode => x instanceof ModelNode
 export const isPrimRT = (r: RT): boolean => r.kind === 'str' || r.kind === 'num' || r.kind === 'bool'
-export const primOk = (r: RT, v: any): boolean =>
-  (r.kind === 'str' && typeof v === 'string') ||
-  (r.kind === 'num' && typeof v === 'number' && Number.isFinite(v)) ||
-  (r.kind === 'bool' && typeof v === 'boolean')
 
 interface Entry { key: string; v: any; ent?: Pending }
 
@@ -235,10 +232,11 @@ export class ListNode extends Coll {
       if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
       return { key: x.$id, v: x, ent }
     }
-    if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid list item')
+    const w = primVal(this.$item, x)
+    if (w === undefined) c.fail('INVALID_VALUE', 'invalid list item')
     const key = c.newId()
     if (this.$idx.has(key)) c.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
-    return { key, v: x }
+    return { key, v: w }
   }
   /** The names of the items of one call: read only when an item is an entry (instances alone name nothing that matters). */
   private namesOf(c: Core, items: any[]): RCtx | undefined {
@@ -335,7 +333,7 @@ export class ListNode extends Coll {
       c.bumpColl(this, { key: cur.key })
       return
     }
-    if (cur.v === e.v) {
+    if (!replacesOccupant(cur.v, e.v)) {
       if (ent) c.fillEntry(ent)
       return
     }
@@ -481,7 +479,7 @@ export class MapNode extends Coll {
         x = ent.node
       }
       if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this map')
-      if (cur && cur.v === x) {
+      if (cur && !replacesOccupant(cur.v, x)) {
         if (ent) c.fillEntry(ent)
         return this
       }
@@ -496,13 +494,14 @@ export class MapNode extends Coll {
       if (ent) c.fillEntry(ent)
       return this
     }
-    if (!primOk(this.$item, x)) c.fail('INVALID_VALUE', 'invalid map value')
+    const w = primVal(this.$item, x)
+    if (w === undefined) c.fail('INVALID_VALUE', 'invalid map value')
     if (cur) {
-      if (Object.is(cur.v, x)) return this
+      if (Object.is(cur.v, w)) return this
       c.touchCell(this, cur)
-      cur.v = x
+      cur.v = w
       c.bumpColl(this, { key: k, vals: true })
-    } else c.insertCell(this, k, x, this.$tail)
+    } else c.insertCell(this, k, w, this.$tail)
     return this
   }
   delete(key: any): boolean {
@@ -552,8 +551,9 @@ export class SetNode extends Coll {
     const c = this.$c
     c.assertStep()
     this.$check()
-    if (!primOk(this.$item, v)) c.fail('INVALID_VALUE', 'invalid set value')
-    if (!this.$idx.has(String(v))) c.insertCell(this, String(v), v, this.$tail)
+    const w = primVal(this.$item, v)
+    if (w === undefined) c.fail('INVALID_VALUE', 'invalid set value')
+    if (!this.$idx.has(String(w))) c.insertCell(this, String(w), w, this.$tail)
     return this
   }
   delete(v: any): boolean {

@@ -2,9 +2,9 @@
  * Replica: applying a received batch. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, primOk } from './nodes'
-import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
-import { dateOfMarker } from './date'
+import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node } from './nodes'
+import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
+import { dateFromForm } from './date'
 import type { Batch, Core, Patch } from './core'
 
 export const ApplyOps = {
@@ -115,7 +115,7 @@ export const ApplyOps = {
         return this.fromWire(rr, wire, this.stepNo)
       }
       if (parent.$item.kind === 'model') return this.fromWire(parent.$item, wire, this.stepNo)
-      if (!primOk(parent.$item, wire)) bad('invalid value')
+      if (primVal(parent.$item, wire) === undefined) bad('invalid value')
       return wire
     }
 
@@ -143,7 +143,7 @@ export const ApplyOps = {
         if (parent.$kind === 'list' && item.$id !== seg) bad(`id mismatch: path says "${seg}", node says "${item.$id}"`)
         this.attach(item, parent, seg, parent.$owner)
       } else {
-        if (!primOk(parent.$item, item)) bad('invalid value')
+        if (primVal(parent.$item, item) === undefined) bad('invalid value')
         if (parent.$kind === 'set' && String(item) !== seg) bad('set value does not match its segment')
       }
       this.insertCell(parent, seg, item, afterCell)
@@ -289,7 +289,7 @@ export const ApplyOps = {
                 if (r.kind !== 'nullable') bad('null is not valid here')
                 if (cur !== null) this.putSlot(parent, t.seg, null)
               } else {
-                const d = dateOfMarker(p.value)
+                const d = dateFromForm(p.value)
                 if (d === null) bad('invalid date state')
                 if (!sameLeaf(r, cur, d)) this.putSlot(parent, t.seg, d)
               }
@@ -298,14 +298,14 @@ export const ApplyOps = {
               if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, deepFreeze(p.value))
             } else {
               if (!isPrimRT(inner)) bad(`replace does not apply to "${t.seg}"`)
-              if (!(p.value === null && r.kind === 'nullable') && !primOk(inner, p.value)) bad('invalid value')
+              if (!(p.value === null && r.kind === 'nullable') && primVal(inner, p.value) === undefined) bad('invalid value')
               if (!Object.is(parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, p.value)
             }
           } else {
             const cell = parent.$idx.get(t.seg)
             if (!cell) bad(`no element "${t.seg}"`)
             if (parent.$kind === 'set' || parent.$item.kind === 'model') bad('replace never applies to a node or a set value')
-            if (!primOk(parent.$item, p.value)) bad('invalid value')
+            if (primVal(parent.$item, p.value) === undefined) bad('invalid value')
             if (!Object.is(cell!.v, p.value)) {
               this.noteAt(parent, cell!)
               this.touchCell(parent, cell!)
