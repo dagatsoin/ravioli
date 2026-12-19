@@ -34,13 +34,17 @@ bool: Type<boolean, boolean, boolean>
 
 model<N extends string, P extends Props>(name: N, props: P): ModelType<N, P>
 list<T extends Type>(item: T): Type<List<Value<T>>, Snapshot<T>[], Input<T>[]>   // Input optional in a model
-map<T extends Type>(item: T): Type<Map<string, Value<T>>, Record<string, Snapshot<T>>, Record<string, Input<T>>>
+map<T extends Type>(item: T, options?: { key?: 'string' }):
+        Type<Map<string, Value<T>>, Record<string, Snapshot<T>>, Record<string, Input<T>>>
+map<T extends Type>(item: T, options: { key: 'number' }):                         // number keys (choice 56)
+        Type<Map<number, Value<T>>, Record<number, Snapshot<T>>, Record<number, Input<T>>>
 set<P extends PrimitiveType>(item: P): Type<Set<Value<P>>, Value<P>[], Value<P>[]>
 nullable<T extends Type>(t: T): Type<Value<T> | null, Snapshot<T> | null, Input<T> | null>  // Input optional in a model
 frozen<T extends Json>(initial: T, options?: { compare?: 'reference' | 'content' }): Type<DeepReadonly<T>, T, T>
 opaque<N extends string, T>(name: N, create?: () => T): Type<T, { $opaque: N }, never>   // factory optional (choice 39); Snapshot also `| null` when null extends T
 custom<N extends string, C extends CustomObject<any>>(name: N, cls: new (...args: any[]) => C,
         options?: { create?: () => C }): Type<C, { $custom: N; state: StateOf<C> }, { $custom: N; state: StateOf<C> }>
+date: Type<CrafterDate, { $custom: 'Date'; state: number }, Date | CrafterDate | { $custom: 'Date'; state: number }>
 reference<T extends IdentifiedType<any, any, any>>(target: T): Type<Value<T>, { $ref: string }, { $ref: string }>
 reference<T extends IdentifiedType<any, any, any>>(target: T, options: { onDelete: 'nullify' }):
         Type<Value<T> | null, { $ref: string } | null, { $ref: string } | null>
@@ -66,6 +70,12 @@ Rules:
 - **`custom`**: `cls` is called with no argument (`new cls()`) unless `options.create` is given. If `cls.length > 0`
   and there is no `create`, and the field is not `nullable`, building the container throws `SCHEMA_ERROR` (a rule of
   the engine, raised by the seal: "Shape API" below; `custom()` itself checks nothing).
+- **`date`** (choice 56): a constant, like `str`, `num` and `bool` (it takes no parameter). The first `custom` type
+  built into Crafter: the value is an immutable `CrafterDate` (section 5, "Date"). A leaf of a model field,
+  `nullable(date)` included; not an item of a list, a map or a set (`SCHEMA_ERROR`, by the rule of items above).
+- **`map(item, { key })`** (choice 56): `key` is the kind of the keys of that map, `'string'` (the default) or
+  `'number'` (section 5, "Map"). Any other value is `SCHEMA_ERROR` at the seal, like every error about the content
+  of a field.
 - **`opaque`**: the factory `create` is **optional** (decision of Daniel, 2026-12-17; choice 39). With a factory,
   `create()` builds the initial value and the value made when a marker is received (patch or hydration). Without
   one (`opaque<'Socket', Socket>('Socket')`, `T` given explicitly, nothing to infer it from), a marker received
@@ -84,12 +94,14 @@ are a layer over it (`src/dsl.ts`): `model()` returns the shape itself, cast to 
 section (which error, which code, at which moment) were settled by the design arbiter: choice 54.
 
 ```ts
-const STR = 1, NUM = 2, BOOL = 3, JSON = 4, LOCAL = 5, EXTERN = 6, REF = 7, NODE = 8, LIST = 9, MAP = 10, SET = 11  // numbers
+const STR = 1, NUM = 2, BOOL = 3, JSON = 4, LOCAL = 5, EXTERN = 6, REF = 7, NODE = 8, LIST = 9, MAP = 10, SET = 11,
+      DATE = 12   // numbers
 interface FieldSpec {
-  slot: number              // one of the eleven kinds
+  slot: number              // one of the twelve kinds
   nullable?: boolean        // any kind
   shape?: Shape             // NODE: the child; REF: the target; LIST, MAP: the item when it is a node
   item?: number             // LIST, MAP, SET of primitives: STR, NUM or BOOL
+  key?: number              // MAP: the kind of the keys, STR (the default) or NUM
   nullify?: boolean         // REF: deleting the target sets the field to null; only with nullable: true
   eqContent?: boolean       // JSON: net equality by content
   init?: unknown            // JSON: value when the key is absent from the input
@@ -106,7 +118,9 @@ The correspondence with the typed constructors: `str`, `num`, `bool` are `STR`, 
 (`init`, `eqContent` for `compare: 'content'`); `opaque` is `LOCAL` (`name`, `create`); `custom` is `EXTERN` (`name`,
 `cls`, `create`); `reference(T)` is `REF` with `shape: T`, and `{ onDelete: 'nullify' }` is `nullify: true` together
 with `nullable: true`; a model as a field is `NODE`; `list`, `map`, `set` are `LIST`, `MAP`, `SET`; `nullable` is the
-flag; `late` is a thunk (a field, never a root).
+flag; `late` is a thunk (a field, never a root). `date` is `DATE`, which needs nothing else (the class, the name
+`Date` of its marker and the way to build it belong to the engine); `map(V, { key: 'number' })` is `MAP` with
+`key: NUM` (choice 56).
 
 A declaration that is refused is refused with a `CrafterError` of code `SCHEMA_ERROR`, at one of two moments and at
 no other.
@@ -126,10 +140,11 @@ no other.
 
   | kind | refused at the seal |
   |---|---|
-  | any | a slot number that is not one of the eleven (a field that is no `FieldSpec` at all, `undefined` or `null` for instance, is such a field) |
+  | any | a slot number that is not one of the twelve (a field that is no `FieldSpec` at all, `undefined` or `null` for instance, is such a field) |
   | `NODE` | `shape` is not a shape |
   | `REF` | `shape` is not a shape; `nullify: true` without `nullable: true` |
   | `LIST`, `MAP` | an item that is neither a shape nor `STR`, `NUM`, `BOOL` |
+  | `MAP` | a `key` that is neither absent (`undefined`), `STR` nor `NUM` |
   | `SET` | an item that is not `STR`, `NUM` or `BOOL` |
   | `LOCAL` | `name` is not a string; `create` is neither absent (`undefined`) nor a function |
   | `EXTERN` | `name` is not a string; `cls` is not a function; `create` is neither absent (`undefined`) nor a function; the field is not nullable, has no `create`, and `cls.length > 0` |
@@ -160,8 +175,8 @@ no other.
 ### Optional / required in `Input`
 
 In `InputOf<model>`, these keys are optional: `nullable(...)`, `list`, `map`, `set`, `frozen`, `opaque` (never present
-in Input; see section 8) and `reference(..., nullify)`. Primitive, nested model, plain `reference` and
-`custom` keys are required. Omitted list/map/set = empty, omitted frozen = its `initial`, omitted nullable = `null`.
+in Input; see section 8) and `reference(..., nullify)`. Primitive, nested model, plain `reference`, `custom` and
+`date` keys are required. Omitted list/map/set = empty, omitted frozen = its `initial`, omitted nullable = `null`.
 
 ## 3. Container
 
@@ -209,7 +224,7 @@ restore afterwards (the old `reserveIds` step after hydration disappears with th
 is `batchId + 1`, so a hydrated container of the same origin continues exactly as the source would have.
 
 `createContainer` without `input` and `hydration` builds the defaults; it throws `SCHEMA_ERROR` when a required
-key has no default (primitive, nested model, plain reference, custom).
+key has no default (primitive, nested model, plain reference, custom, date).
 
 `Hydration` is `{ batch: number; state: Wire }`. A container created from a hydration starts with
 `batchId === hydration.batch`.
@@ -240,7 +255,8 @@ or one that sits in `/$limbo` at that moment. A reference still without a publis
 makes the whole batch `BAD_PATCH`, nothing changes (a `nullify`d reference arrives as `replace <path> null`).
 A received `$opaque` marker becomes `create()` if the field declares a factory; else `null` if the field is nullable;
 else the field keeps its local value (section 2, `opaque`); a received `$custom` state is given to the existing object by
-`hydrate(state)` (never a signal back); a created `custom` object is `new cls()` or `create()` then `hydrate`. In both
+`hydrate(state)` (never a signal back; a `date` field gets a new object instead, the one it held is never modified:
+section 5, "Date"); a created `custom` object is `new cls()` or `create()` then `hydrate`. In both
 cases `hydrate` receives a copy made for that call, never the `state` object of the batch, and Crafter keeps no
 object of the batch (section 5, "Ownership of the state", choice 53): the received batch stays as it was received.
 A replica accepts an `add` that carries the id of an instance that died earlier (the id is no longer in its index):
@@ -330,6 +346,15 @@ instance takes its place (a move when it sat elsewhere, section 4). Assigning an
 field keeps the node in place and writes only what differs: "Assigning an entry" at the end of this section (choice
 55).
 
+**Values the model refuses (decision of Daniel, 2026-12-19, D8; choice 56).** `undefined` and `NaN` are never values
+of the model: neither exists in JSON, and `NaN` breaks comparison. Writing `undefined` (a field, a list item, a map
+value, a set member, a map key) is `INVALID_VALUE`; in an Input or an entry, a key given as `undefined` is an absent
+key. A number is finite wherever a number goes (a `num` field, an item of a list, a map or a set, a number inside a
+`frozen` value, a key of a number map): `NaN`, `Infinity` and `-Infinity` are `INVALID_VALUE`. **The empty value is
+`null`**, and only where the type says so (`nullable`, a `nullify` reference, an `opaque`). This is the rule the core
+already had: the decision confirms it and changes nothing. `-0` in a `num` field is outside the decision and stays as
+it is: accepted, and distinct from `0` (`Object.is`), although JSON writes it `0` (a question for Daniel, choice 56).
+
 **List<T>**:
 
 ```ts
@@ -382,6 +407,27 @@ attaches the new one. Out of range indexes throw `INVALID_VALUE`.
 **Map**: `Map<string, V>` semantics (`get`, `set`, `delete`, `has`, `clear`, `size`, `keys`, `values`, `entries`,
 `forEach`, iteration in insertion order). `set` of an existing key replaces the occupant (primitive: in place;
 model: detach old, attach new). Re-inserting a key after deleting it in the same step puts it at the end.
+
+**Number keys (decision of Daniel, 2026-12-19, D8; choice 56).** The kind of the keys of a map is declared with the
+map: texts by default, numbers with `map(V, { key: 'number' })`, which gives `Map<number, V>` semantics. A map holds
+keys of its kind only:
+- a number key is a finite number; `-0` is the key `0`; `NaN`, `Infinity` and `-Infinity` are refused;
+- `set` with a key of the other kind (a text in a number map, a number in a text map), or with any other key (a
+  boolean, an object, a symbol, a bigint, `null`, `undefined`), is `INVALID_VALUE`: the step is doomed, the state
+  unchanged. A map that mixes texts and numbers does not exist;
+- `get`, `has` and `delete` with such a key find nothing (`undefined`, `false`, `false`) and throw nothing: in a
+  number map `get('1')` is `undefined` even when the key `1` exists;
+- `keys()`, `entries()`, `forEach` and the iteration give numbers;
+- the rest is the rule of every map: insertion order, patches, `reorder`, observers by key.
+
+In a path, in `after` and in the `order` of a `reorder`, a number key is written `String(key)`; the receiver reads it
+back with `Number`, because the schema says that the map has number keys (section 6, "Paths" and "Wire form"). An
+Input, a user snapshot and an entry (choice 55) give a number map as a record whose keys are those texts; a key of
+such a record that is not the canonical text of a finite number (`'a'`, `'01'`, `'1.0'`) is `INVALID_VALUE`. The
+values of a set are unchanged (`String(value)`, read with the type of the set). For `observable()`, which has no
+schema, the kind of the keys will be fixed by the first insertion, as its pending types are; that part is specified
+with the lot of `observable()`, not here.
+
 **Set**: `Set<P>` semantics, insertion order, values are their own keys; adding an object throws `INVALID_VALUE`.
 
 **User snapshot** (`getSnapshot`): model = plain object of prop snapshots; list = array; map = record; set = array;
@@ -499,6 +545,59 @@ error, no change). Reason: an ambiguous signal path. A third-party class that ca
 - **A signal emitted while observers are waking** (an autorun that calls `obj.set(...)`) opens an implicit root step
   that is queued like any step called at wake time (section 4): it runs after the current wake phase and has its
   own batch. Its failure goes to `onError`.
+
+**Date** (`date`; decision of Daniel, 2026-12-19, D8; choice 56): the first `custom` type built into Crafter. A date
+is an **immutable** object: it is replaced, never modified; two dates are the same value when their times are equal;
+a date that arrives as a state is rebuilt from it (`new CrafterDate()`, then `hydrate`). The object is a
+`CrafterDate`, not a native `Date`: `Object.freeze` does not protect the time of a `Date` (`setTime` still works on a
+frozen one).
+
+```ts
+class CrafterDate implements CustomObject<number> {
+  constructor(time?: number | Date | CrafterDate)    // a copy of the time; no argument: no time yet (it waits for hydrate)
+  getTime(): number         // milliseconds since the epoch
+  valueOf(): number         // the same number: dates compare with < and >, and subtract
+  toISOString(): string
+  toJSON(): string          // the ISO text, as Date.prototype.toJSON
+  toDate(): Date            // a new native Date at each call: changing it changes nothing
+  hydrate(state: number): void                              // gives its time to a date that has none; once
+  subscribe(listener: (state: number) => void): () => void  // never calls the listener
+}
+```
+
+- **The time** comes from a number, a `Date` or a `CrafterDate`, and from nothing else. A number is kept as a `Date`
+  keeps it (`new Date(n).getTime()`): whole milliseconds, `-0` is `0`, at most 8.64e15 in absolute value. What has no
+  time (`NaN`, a number out of range, an invalid `Date`) and what is none of the three (a string, a boolean, `null`,
+  another object) is `INVALID_VALUE`, thrown by the constructor: nothing is parsed, nothing is converted. There is no
+  setter, and the time cannot be reached from outside.
+- **`new CrafterDate()` without argument has no time yet.** This is how Crafter builds one, as it builds every
+  `custom` object, before `hydrate(ms)`. Until then it reads as an invalid date does (`getTime()` and `valueOf()` are
+  `NaN`, `toJSON()` is `null`, `toISOString()` throws a `RangeError`) and it is not a value of a field. `hydrate` on
+  a date that has a time, or with what has no time, throws `INVALID_VALUE` and changes nothing: **once it has a
+  time, a `CrafterDate` never changes**. (The present moment is `new CrafterDate(Date.now())`.)
+- **State and forms.** The state is the time, a number. Snapshot and wire form are those of a `custom`:
+  `{ $custom: 'Date', state: <ms> }`; a change is `replace <path> {"$custom": "Date", "state": <ms>}`, whose inverse
+  carries the previous time. Two states are equal when the times are (which is the equality of the texts of choice
+  53). The name `Date` reserves nothing: the wire form is read with the schema, so a `custom('Date', X)` declared by a
+  user stays what it is.
+- **Reading** a date field returns the `CrafterDate` it holds: the same object until the field changes.
+- **Writing** takes a `CrafterDate` that has a time (held as it is, without a copy) or a native `Date` (copied into a
+  new `CrafterDate`: changing the native date afterwards changes nothing; an invalid `Date` is `INVALID_VALUE`).
+  Anything else (a number, a string, the marker, `undefined`, `null` unless the field is nullable) is
+  `INVALID_VALUE`. **Writing a date of the same time as the one held is not a change**: no batch, no batch number,
+  no wake-up, and the field keeps the object it held.
+- **Replaced, not modified.** Where another `custom` object would receive `hydrate` (a state received by
+  `applyBatch`, an entry of choice 55 that carries another time), a date field gets a **new** `CrafterDate`, and the
+  object it held keeps its time for whoever kept it. A rollback gives the previous object back, with no `hydrate`.
+  Crafter never calls `hydrate` on a date that a field holds and never subscribes to one: it reads the time with
+  `getTime()`.
+- **One date, several fields.** The same `CrafterDate` may be held by several fields, of one container or of several:
+  `b.due = a.due` is allowed. `CUSTOM_ALREADY_ATTACHED` does not concern dates: there is no signal to route.
+- **Input**: a `Date`, a `CrafterDate` or the marker. The key is required unless the field is nullable (there is no
+  default date). A date is a leaf of a model field, like every `custom`; `frozen` still refuses a `Date`.
+- **Observers**: a reader of the field wakes when the time changes, and only then.
+- **Typing**: the Value is `CrafterDate`, so TypeScript wants `x.due = new CrafterDate(d)` for a native `d`; the
+  runtime accepts `d` itself (a mapped type cannot widen the write type, as for the entries of choice 55).
 
 **Autorun**: `container.autorun(fn)` runs `fn` once now (outside a step; inside a step, after the commit, see below) and
 tracks every slot it reads through the instances. It re-runs after a commit, **at most once per commit**, **only if
@@ -656,6 +755,7 @@ value is either one that assignment accepts, or the form the snapshot gives to t
 | | any other value | assigned by reference (`Object.is`): the same object is no change |
 | `custom` | `{ $custom: name, state }` | the texts are compared (choice 53). Equal: nothing, the object stays, `hydrate` is not called. Different: **the object held stays and receives `hydrate(state)`** (a copy, no signal back, as at a reception), the known state becomes the new text: a write of the step (`replace`, undone by a rollback with `hydrate(previous state)`). A field that was `null` builds its object as at creation |
 | | an object of the class | the assignment of that object (section 5, "Custom") |
+| `date` | a `Date`, a `CrafterDate`, or `{ $custom: 'Date', state }` | the same time: nothing, the object stays; another time: a new `CrafterDate` takes the place (section 5, "Date"; choice 56) |
 | `reference` | `{ $ref: id }`, or the target instance | the same target: nothing; another: the assignment of that target |
 
 On a node that is new the reading is the same, and what is absent takes the default of `create` (an `opaque` key
@@ -731,14 +831,23 @@ another on write. A typed way to pass an entry belongs to the typed layer (lot B
 
 - leaf (`str`, `num`, `bool`, `null`, `frozen` value): as is;
 - `opaque`: `{ "$opaque": "<name>" }` (or `null`); `custom`: `{ "$custom": "<name>", "state": {...} }` (key renamed from `etat`, Daniel 2026-12-17);
+  `date`: `{ "$custom": "Date", "state": <milliseconds> }` (or `null`; choice 56);
   reference: `{ "$ref": "<id>" }` (or `null`);
 - model: `{ "$id": "<id>", "<prop>": <wire>, ... }`;
 - list: `{ "$list": [ { "$id": "<id>", "value": <wire> }, ... ] }` (for a model item `value.$id === $id`);
 - map: `{ "$map": [ { "$key": "<key>", "value": <wire> }, ... ] }` in insertion order;
+- map with number keys (choice 56): the same, with `"$keys": "number"` beside `$map` (the key is absent for text
+  keys, the default; an empty number map carries it too), and each `$key` is **the text of its number**
+  (`String(key)`): `{ "$map": [ { "$key": "1", "value": <wire> }, { "$key": "2.5", "value": <wire> } ], "$keys": "number" }`.
+  So a key is written the same way wherever it appears (wire form, path segment, `after`, `order`), and `$keys` says
+  that these texts are numbers. A wire form whose `$keys` disagrees with the schema, or a `$key` of a number map that
+  is not the text of a finite number in its canonical form (`String(Number(k)) === k`), is `BAD_PATCH`;
 - set: `{ "$set": [ <primitive>, ... ] }` in insertion order.
 
 `getHydration().state` is the wire form of the root. The user snapshot is the wire form with `$id` removed and
-the collection wrappers unwrapped. The core reads the wire form **with the schema** (so a `frozen` value that holds
+the collection wrappers unwrapped (the user snapshot of a number map is a record whose keys are the texts of the
+numbers, without `$keys`; a JavaScript record lists integer-like keys first, so the snapshot of a map does not carry
+the order of such keys: the wire form does). The core reads the wire form **with the schema** (so a `frozen` value that holds
 `$id`, `$ref` or `$opaque` keys is plain data). The test tool `toUserSnapshot` in `test/replay/tools/applier.ts` is
 normative only for the schemas the replay generates (no `$` key inside `frozen` values); it reads keys without a schema.
 Ids are non-empty strings, unique among the instances alive in the container, and **deterministic** (decision (A) of
@@ -782,7 +891,10 @@ recreates the same ids.
 ### Paths
 
 JSON Pointer (RFC 6901 escaping `~0`, `~1`). A segment is the **key of the element**: the prop name in a model, the
-element id in a list, the key in a map, `String(value)` in a set. Positions never appear in a path. The temporary
+element id in a list, the key in a map, `String(value)` in a set. In a map with number keys (choice 56) the segment
+is `String(key)` and the receiver reads it back with `Number`, which is exact for every finite number; a segment that
+is not the canonical text of a finite number (`01`, `1.0`, `-0`, `NaN`, `abc`, the empty segment) is `BAD_PATCH`, and
+so is such a key in `after` or in an `order`. Positions never appear in a path. The temporary
 holding zone is `/$limbo/<n>` (`n` any distinct non-negative integer within one batch); it exists only inside a batch
 and is empty again at its end.
 
@@ -970,7 +1082,7 @@ woken by the `reorder`.
 |---|---|
 | `WRITE_OUTSIDE_STEP` | a write or `create` outside a step |
 | `DEAD_INSTANCE` | any access to a dead instance |
-| `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry") |
+| `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
 | `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
 | `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice` of an instance the same list already holds (`set` of it is a move) |
 | `CYCLE` | moving a node into its own subtree |
@@ -979,7 +1091,7 @@ woken by the `reorder`.
 | `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
 | `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned |
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
-| `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included), or a batch that ends with a dangling reference |
+| `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included; a key of a number map that is not the canonical text of a finite number; a `$keys` that disagrees with the schema), or a batch that ends with a dangling reference |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
 | `SCHEMA_ERROR` | invalid declaration (reserved prop name, fields that are not a plain object, bad item type, unusable custom class, a field without what its kind needs, a root or a `create` type that is not a shape: section 2, "Shape API"), missing default |
 
@@ -1001,10 +1113,12 @@ interface List<T> { ... }    // exported (section 5)
 | `model(n, props)` | `{ [K in keyof props]: Value<props[K]> }` | mapped Snapshot | mapped Input (optional keys, section 2) |
 | `list(item)` | `List<Value<item>>` | `Snapshot<item>[]` | `Input<item>[]` |
 | `map(item)` | `Map<string, Value<item>>` | `Record<string, Snapshot<item>>` | `Record<string, Input<item>>` |
+| `map(item, { key: 'number' })` | `Map<number, Value<item>>` | `Record<number, Snapshot<item>>` | `Record<number, Input<item>>` |
 | `set(p)` | `Set<P>` | `P[]` | `P[]` |
 | `frozen(initial)` | `DeepReadonly<T>` | `T` | `T` |
 | `opaque(name, create?)` | `T` | `{ $opaque: Name }` (`| null` if `null extends T`) | not present |
 | `custom(name, Class)` | `InstanceType<Class>` | `{ $custom: Name; state: S }` | same as Snapshot |
+| `date` | `CrafterDate` | `{ $custom: 'Date'; state: number }` | `Date \| CrafterDate \| { $custom: 'Date'; state: number }` |
 | `reference(t)` | `Value<t>` | `{ $ref: string }` | `{ $ref: string }` |
 | `reference(t, nullify)` | `Value<t> \| null` | `{ $ref: string } \| null` | same |
 | `nullable(t)` | `Value<t> \| null` | `Snapshot<t> \| null` | `Input<t> \| null` |
@@ -1818,3 +1932,205 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       atomic, and the valid case would be walked twice;
     - a typed write of entries in the typed constructors: a mapped type cannot give a property two types; left to
       the typed layer (lot B2).
+
+### Added with decision D8 of Daniel, 2026-12-19: refused values, dates, number keys (tests: `test/named/refused-values.test.ts`, `test/named/dates.test.ts`, `test/named/map-number-keys.test.ts`, `test/types/dates.ts`, `test/types/map-number-keys.ts`)
+
+56. **Decided by Daniel, contract by the design arbiter (Fable), 2026-12-19.** **`undefined` and `NaN` stay refused
+    and the empty value stays `null`; a date is the first `custom` type built into Crafter, an immutable
+    `CrafterDate` declared with `date`; a map may declare number keys, `map(V, { key: 'number' })`** (section 2:
+    constructors, rules, "Shape API"; section 3 `applyBatch`; section 5: "Values the model refuses", "Map", "Date",
+    the table of leaves of "Assigning an entry"; section 6: "Wire form", "Paths"; sections 7 and 8).
+    1. **Refused values.** Daniel's decision confirms the core: `undefined` and `NaN` are never in the model (neither
+       exists in JSON, `NaN` breaks comparison), the infinities go with `NaN` (a number is finite), and the empty
+       value is `null` where the type allows it. Nothing changes in the code; the tests below pin it. `-0` in a
+       `num` field is not part of the decision and is left as it is (accepted, distinct from `0`): **question for
+       Daniel**, recommended answer: store `0` (JSON writes `-0` as `0`, so a producer that holds `-0` and its replica
+       that received the batch through JSON do not hold the same value, and `toEqual` tells them apart).
+    2. **Date.** Daniel's decision: dates go through `custom`, the first custom type built in; immutable, replaced
+       and not modified, compared on the value, rebuilt by `hydrate`. Settled here:
+       - **the class**: `CrafterDate`, a wrapper that keeps the milliseconds out of reach, with `getTime`, `valueOf`,
+         `toISOString`, `toJSON`, `toDate` (a new native `Date` each call), no setter. It implements
+         `CustomObject<number>`: `subscribe` never signals; `hydrate` gives its time, once, to a date built without
+         one, and throws on a date that has a time. So "rebuilt by `hydrate`" is literal (`new CrafterDate()` then
+         `hydrate(ms)`, the way of every `custom`), and immutability holds for every date a reader can meet;
+       - **the declaration**: the constant `date` (no parameter, like `str`), `DATE = 12` in the Shape API;
+       - **the wire name**: `{ $custom: 'Date', state: <ms> }`, in snapshots, hydrations, inputs and patches. The
+         state is the time in milliseconds (exact and short; the ISO text is `toISOString()`);
+       - **what immutability changes against the other `custom` types**, and nothing else does: a state that
+         arrives builds a new object instead of hydrating the one held; a rollback gives the previous object back
+         without `hydrate`; Crafter does not subscribe; one `CrafterDate` may sit in several fields; a date of the
+         same time is not a change and the field keeps the object it held (choice 40 lets the new object in; for an
+         immutable value the one in place can stay, and no computed has to be invalidated);
+       - **the write**: a `CrafterDate` as it is, a native `Date` copied; an invalid date is `INVALID_VALUE`.
+    3. **Number keys.** Daniel's decision (corrected the same day): number keys are accepted now, the kind of the
+       keys is declared for each map, a map that mixes both is refused, other keys stay refused; for `observable()`
+       the kind is fixed by the first insertion. Settled here, for the schema: `map(V, { key: 'number' })` (default
+       `'string'`), `key: NUM` on a `MAP` field of the Shape API; a finite number, `-0` being `0`; the path segment
+       is `String(key)`, read back with `Number` and refused when it is not canonical; in the wire form `$key` is
+       that same text and the map carries `$keys: 'number'`; a key of the other kind is `INVALID_VALUE` on `set`
+       and simply absent on `get`, `has`, `delete`. **The part of `observable()` is not written here** (a pending
+       kind fixed by the first `set`, carried by the first `add` as `keys: 'number'`): it comes with its lot.
+
+    **Existing tests.** None becomes false. To reword: the headers of `test/named/shape.test.ts`,
+    `test/named/shape-equivalence.test.ts` and `test/types/shape.ts` say "the eleven slot constants": twelve, with
+    `DATE`. `test/named/values.test.ts`, "refuses what is not pure JSON with INVALID_VALUE" (a `Date` in a `frozen`
+    field) stays true.
+
+    **Tests to write** (test author, before the code; status against the core of `c88b841` by reading, not run).
+    - New file `test/named/refused-values.test.ts` (all pins, expected green), with `M = model('M', { n: num, t:
+      nullable(str), xs: list(num), m: map(num), s: set(num), cfg: frozen({ a: 1 }) })`:
+      1. "undefined is never a value: a field, a list item, a map value, a set member". `root.n = undefined`,
+         `xs.push(undefined)`, `xs.set(0, undefined)`, `m.set('k', undefined)`, `s.add(undefined)`: each
+         `INVALID_VALUE`, the state unchanged, no batch.
+      2. "NaN and the infinities are refused wherever a number goes". `NaN`, `Infinity`, `-Infinity` in `root.n`,
+         `xs.push`, `m.set('k', v)`, `s.add`, and `root.cfg = { a: NaN }`: each `INVALID_VALUE`.
+      3. "in an input, a key given as undefined is an absent key; NaN is refused". `{ n: 1, t: undefined }` builds
+         with `t` `null`; `{ n: undefined }` and `{ n: NaN }` throw a `CrafterError` (the code is not pinned);
+         `{ n: 1, xs: [NaN] }` is `INVALID_VALUE`.
+      4. "null is the empty value, where the type allows it". With `t` holding `'x'`, `root.t = null` is accepted
+         (`replace /t null`); `root.n = null` is `INVALID_VALUE`.
+    - New file `test/named/dates.test.ts` (red: no `date`, no `CrafterDate`), with `Ev = model('Ev', { name: str,
+      due: date, end: nullable(date) })`, `T0 = 1766102400000`, `T1 = T0 + 1000`:
+      5. "CrafterDate: built from milliseconds, from a Date, from a CrafterDate; getTime, valueOf, toISOString,
+         toJSON". `new CrafterDate(T0)`: `getTime()` and `valueOf()` are `T0`, `toISOString()` and `toJSON()` are
+         `new Date(T0).toISOString()`, `a < b` and `b - a === 1000` for `T0` and `T1`.
+      6. "toDate gives a new Date at each call, and changing it changes nothing". Two calls are two objects;
+         `toDate().setTime(0)` leaves `getTime()` at `T0`.
+      7. "the Date given to the constructor is copied". `setTime` on it afterwards changes nothing.
+      8. "the time is the one Date keeps: -0 is 0, 1.9 is 1, beyond 8.64e15 there is none". `Object.is(new
+         CrafterDate(-0).getTime(), 0)`; `new CrafterDate(8.64e15 + 1)` is `INVALID_VALUE`.
+      9. "what has no time, or is neither a number nor a date, is INVALID_VALUE". `NaN`, `Infinity`, `new
+         Date(NaN)`, `'2026-01-01'`, `true`, `{}`, `null`: the constructor throws; nothing is parsed.
+      10. "a date built without argument has no time until hydrate, which works once". `new CrafterDate()`:
+          `getTime()` is `NaN`, `toJSON()` is `null`; after `hydrate(T0)` it is `T0`; a second `hydrate(T1)` is
+          `INVALID_VALUE` and the time is still `T0`; `hydrate(NaN)` on a new one is `INVALID_VALUE`.
+      11. "subscribe never calls its listener and returns a function".
+      12. "a date field reads a CrafterDate; snapshot and hydration carry { $custom: 'Date', state }". Input `{
+          name: 'e', due: new Date(T0) }`: `root.due` is a `CrafterDate` of time `T0`, twice the same object; the
+          snapshot is `{ name: 'e', due: { $custom: 'Date', state: T0 }, end: null }`.
+      13. "the input takes a Date, a CrafterDate or the marker; a missing date is SCHEMA_ERROR; a nullable date
+          defaults to null".
+      14. "assigning a native Date stores a copy: one replace with the marker, the inverse with the previous time".
+          `d = new Date(T1)`; `root.due = d`: patches `[replace /due { $custom: 'Date', state: T1 }]`, inverse with
+          `T0`; `d.setTime(0)` afterwards leaves `root.due.getTime()` at `T1` and makes no batch.
+      15. "assigning a CrafterDate holds that very object". `root.due = x` then `root.due` is `x`.
+      16. "the same time is not a change: no batch, nobody woken, the field keeps the object it held". With a `Date`
+          and with another `CrafterDate` of time `T0`, alone and in a step that also writes `name` (one `replace
+          /name`, nothing for `/due`).
+      17. "an invalid Date, a number, a string, the marker, undefined: INVALID_VALUE; null only in a nullable
+          field". `root.due = null` is `INVALID_VALUE`, `root.end = null` is accepted.
+      18. "one CrafterDate in two fields, and in two containers, is allowed". `root.end = root.due`: accepted, both
+          fields read the same object, one `replace /end`.
+      19. "a refused step gives the previous object back". The object read after the refusal is the one read before.
+      20. "a reader of the field wakes when the time changes, and not for the same time".
+      21. "replica: a received time builds a new CrafterDate and the one held before keeps its time". `before =
+          replica.root.due`; after the batch `replica.root.due` is another object of time `T1` and
+          `before.getTime()` is `T0`; a hydrated container gives the same snapshot as its source.
+      22. "the batch replays on the wire before (reference applier), and its inverse gives it back".
+      23. "a date is not an item of a list or of a map: SCHEMA_ERROR at the first container". `list(date as any)`,
+          `map(date as any)`.
+      24. "in an entry (choice 55): the same time changes nothing, another time puts a new object". To write with
+          the reconcile lot, not before.
+    - New file `test/named/map-number-keys.test.ts` (red: `map` has no option), with `N = model('N', { m: map(str,
+      { key: 'number' }), byId: map(Todo, { key: 'number' }), t: map(str) })` and one subscriber:
+      25. "set, get, has, delete, size; keys, entries and forEach give numbers, in insertion order". Keys `2`, `1`,
+          `10`: `Array.from(root.m.keys())` is `[2, 1, 10]`.
+      26. "-0 is the key 0". `m.set(-0, 'z')` then `m.get(0)` is `'z'`, `Object.is(Array.from(m.keys())[0], 0)`.
+      27. "NaN and the infinities are refused as keys: INVALID_VALUE, the step refused".
+      28. "a text key in a number map and a number key in a text map: INVALID_VALUE on set; absent on get, has,
+          delete". After `m.set(1, 'a')`: `m.get('1')` is `undefined`, `m.has('1')` and `m.delete('1')` are `false`,
+          `m.set('1', 'b')` is `INVALID_VALUE`; `t.set(1, 'b')` is `INVALID_VALUE` (pin for the text map).
+      29. "other keys are refused in both: a boolean, an object, a symbol, a bigint, null, undefined".
+      30. "paths: the segment is String(key)". Keys `1`, `2.5`, `-3`, `1e21`: `add /m/1` (`after: null`), `add
+          /m/2.5` (`after: '1'`), `add /m/-3`, `add /m/1e+21`; then `replace /m/2.5`, `remove /m/-3`.
+      31. "wire form: $keys: 'number' and each $key the text of its number; the user snapshot is a record". The
+          hydration state of `m` is `{ $map: [{ $key: '1', value: 'a' }], $keys: 'number' }`; an empty number map is
+          `{ $map: [], $keys: 'number' }`; the snapshot is `{ '1': 'a' }`; the text map `t` has no `$keys` (pin).
+      32. "hydration round trip: the keys come back as numbers, in order". Keys set as `10`, `2`, `1`.
+      33. "replica: the batches apply; get(1) finds, get('1') does not".
+      34. "a received key that is not the canonical text of a finite number is BAD_PATCH, nothing changes". Paths
+          `/m/01`, `/m/1.0`, `/m/abc`, `/m/NaN`, `/m/-0`, `/m/`; an `after` of `'01'`; a hydration whose `$key` is
+          `'01'`; a hydration of `m` without `$keys`, and one of `t` with `$keys: 'number'`.
+      35. "input: a record whose keys are the texts of numbers; another key is INVALID_VALUE". `{ m: { 1: 'a',
+          2.5: 'b' } }` builds; `{ m: { a: 'x' } }` and `{ m: { '01': 'x' } }` are refused.
+      36. "a map of models with number keys: the path of a leaf goes through the key". `byId.set(7, c.create(Todo,
+          todo('x')))` then `byId.get(7).title = 'y'`: `replace /byId/7/title 'y'`.
+      37. "a change of order above the threshold is one reorder whose order holds the texts of the keys". Four keys
+          cleared and set again in the reverse order.
+      38. "observers by key: a reader of get(1) wakes on set(1), not on set(2)".
+      39. "the key option: 'string' is the default; anything else is SCHEMA_ERROR at the first container".
+          `map(str, { key: 'string' })` behaves as `map(str)`; `map(str, { key: 'boolean' } as any)` declares, and
+          the first `createContainer` throws.
+      40. "in an entry (choice 55): a record of number texts reconciles by key". To write with the reconcile lot.
+    - `test/named/shape.test.ts`, **to add**: "DATE declares a date field, nullable or not" (`{ slot: DATE }`, `{
+      slot: DATE, nullable: true }`: create, write, snapshot, twin replay, as the other kinds of the file); "a MAP
+      key that is neither STR nor NUM is refused at the seal" (`{ slot: MAP, item: STR, key: BOOL }`, `key: 'number'`
+      as a text); "a MAP with key: NUM has number keys". `test/named/shape-equivalence.test.ts`, **to add**: `date`
+      and `map(V, { key: 'number' })` declared both ways give the same snapshots, hydrations and batches.
+      `test/types/shape.ts`: `DATE` is a number, `key` is an optional number of `FieldSpec`.
+    - New file `test/types/dates.ts`: `Instance` of a date field is `CrafterDate`; `SnapshotOf` is `{ $custom:
+      'Date'; state: number }`; `InputOf` accepts a `Date`, a `CrafterDate` and the marker, the key is required, and
+      optional under `nullable`; `CrafterDate` is assignable to `CustomObject<number>`; negative: `set(date)`,
+      `reference(date)`, a `string` assigned to a date field, `new CrafterDate('x')`.
+    - New file `test/types/map-number-keys.ts`: Value `Map<number, V>`, Snapshot `Record<number, S>`, Input
+      `Record<number, I>`; `map(V)` and `map(V, { key: 'string' })` stay `Map<string, V>`; negative: `m.set('a',
+      v)` on a number map, `map(V, { key: 'boolean' })`.
+    - `test/replay/tools/applier.ts` and `applier.test.ts`: the reference applier keeps `$keys` beside `$map`
+      through `add`, `remove`, `move` and `reorder`, and `toUserSnapshot` ignores it; one test, "a map wire form with
+      $keys keeps it".
+
+    That is 40 named tests (4 pins, 20 for dates, 16 for number keys, two of them waiting for the reconcile lot),
+    the additions to the shape suites and to the applier, and two files of type tests.
+
+    **Code** (core author, after the tests):
+    - a new `src/date.ts`: `CrafterDate`;
+    - `src/dsl.ts`: the constant `date`, the option of `map`; `src/types.ts`: their types;
+    - `src/shape.ts`: `DATE`, the `key` of a `MAP` field, their checks at the seal; `src/index.ts`: the exports
+      (`date`, `CrafterDate`, `DATE`);
+    - `src/slots.ts`, `writeSlot`: the branch of a date field (a `CrafterDate`, a `Date`, the same time);
+      `src/leaf.ts`: equality and wire form of a date;
+    - `src/build.ts`: a date from an input and from a wire form; the keys of a number map from a record and from
+      `$map`, with `$keys` checked; `src/snapshot.ts` and `src/emit.ts`: `$keys` in the wire form of a number map
+      (hydration, and the value of an `add` that carries one);
+    - `src/nodes.ts`, `MapNode`: the kind of the keys on `set`, `get`, `has`, `delete`, numbers given back by
+      `keys`, `entries`, `forEach`;
+    - `src/apply.ts`: a segment, an `after` and an `order` read with the kind of the keys; a received date state
+      builds a new object; `src/core.ts`: the rollback of a date slot calls no `hydrate`;
+    - `test/replay/tools/applier.ts`, as said above.
+    - Measure: the write of a primitive field, the `map value` and `types` cases and `custom signal` must not lose
+      (a text map must pay nothing for the option beyond one test of the kind on `set`).
+
+    Variants set aside:
+    - a frozen native `Date`: `Object.freeze` does not protect its time, `setTime` still works;
+    - a class that extends `Date`: it inherits every setter;
+    - the time kept in a `num` field, or the ISO text in a `str` field: the model no longer says it is a date, and
+      Ravioli 1.9 held dates (parity);
+    - a new primitive kind whose wire form is a bare number or an ISO text: Daniel's decision puts dates in the
+      `custom` family, and a bare value does not say what it is;
+    - the generic rules of `custom` kept for dates (a received state hydrates the object held): the reader who kept
+      the object would see it change, against "replaced, not modified";
+    - a general `immutable` option of `custom` (for a `Decimal`, a `Money`) now: it needs a way to read the state of
+      an object that is assigned, which the `custom` protocol does not have; the rules of the date are written so
+      that they can become that option later;
+    - `CrafterDate` without `hydrate` nor `subscribe` (the engine building it with `new CrafterDate(ms)`): simpler,
+      but it would no longer be a `custom` object, against the decision;
+    - `new CrafterDate()` meaning now, as `new Date()` does: the form without argument is the one `hydrate`
+      completes; now is `new CrafterDate(Date.now())`;
+    - the ISO text as the state: longer, and compared as a text where the time is one number;
+    - a copy of every `CrafterDate` assigned: nothing to protect, it cannot change;
+    - a date of the same time taking the place of the one held (the rule of choice 40): nothing to gain for an
+      immutable value, and a computed to invalidate;
+    - `date()` as a call: there is no parameter;
+    - `$key` as a JSON number in the wire form: a key would have two writings (a number here, a text in the path,
+      in `after`, in `order`), and the reference applier would have to convert;
+    - no `$keys`, the kind read from the schema only: a reader without a schema (`observable()`, a tool) could not
+      read an empty map, and Daniel's decision names the marker;
+    - the kind of the keys taken from the first key in a schema map: it is declared (Daniel), and an empty map
+      would have none;
+    - a map that mixes texts and numbers, as a native `Map` allows: `/m/1` would name two keys;
+    - number keys turned into texts (`Map<string, V>` with `String(key)`): `get(1)` would not be the key the caller
+      wrote, and the decision is number keys;
+    - texts that are not canonical accepted (`'01'`, `'1.0'`): two texts for one key;
+    - a wrong-kind key throwing on `get`, `has`, `delete`: a native `Map` answers "absent", and a read never throws
+      but on a dead instance;
+    - other kinds of keys (booleans, dates, objects): refused by the decision.
