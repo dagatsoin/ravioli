@@ -602,6 +602,200 @@ describe('a state that has no JSON text', () => {
   })
 })
 
+/**
+ * Choice 53, the text is taken during the listener call (not at commit, not when a queue runs), and a signal that
+ * fails leaves no listener of Crafter behind. Written before the core follows: the groups marked RED are red on the
+ * core of e010ba8; the others pass already and pin the behaviour.
+ */
+describe('the text is taken during the listener call', () => {
+  const cyc = (): any => { const s: any = { n: 1 }; s.self = s; return s }
+
+  it('RED: a signal in a batch subscriber (wake-up phase) takes the text at the call, not when the queue runs', () => {
+    const { c, root, batches } = rig({ n: 0 })
+    let fired = false
+    c.subscribe(() => {
+      if (fired) return
+      fired = true
+      const obj = root.c
+      obj.state.n = 1
+      obj.signal() // the state object is the same one the class keeps
+      obj.state.n = 2 // written after the call, never signalled
+    })
+    c.step(() => { root.title = 'x' })
+    expect(batches).toHaveLength(2)
+    expect(batches[1].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
+  })
+
+  it('RED: a signal in an autorun takes the text at the call, not when the queue runs', () => {
+    const { c, root, batches } = rig({ n: 0 })
+    let go = false
+    c.autorun(() => {
+      void root.title
+      if (!go) return
+      go = false
+      const obj = root.c
+      obj.state.n = 1
+      obj.signal()
+      obj.state.n = 2
+    })
+    go = true
+    c.step(() => { root.title = 'x' })
+    expect(batches).toHaveLength(2)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
+    expect(batches[1].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
+  })
+
+  it.each([
+    ['undefined', () => undefined],
+    ['a cycle', cyc],
+    ['a BigInt', () => ({ n: BigInt(1) })],
+  ])('RED: %s signalled in the wake-up phase fails during the listener call (INVALID_VALUE), not later in onError', (_n, make) => {
+    const errors: any[] = []
+    const input: any = { title: 't', c: stateOf({ n: 0 }) }
+    const c: any = createContainer(Doc, { input, onError: (e: unknown) => errors.push(e) } as any)
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    let thrown: any = null
+    let fired = false
+    c.subscribe(() => {
+      if (fired) return
+      fired = true
+      try { c.root.c.put(make()) } catch (e) { thrown = e }
+    })
+    c.step(() => { c.root.title = 'x' })
+    expect(thrown).not.toBeNull()
+    expect(thrown.code).toBe('INVALID_VALUE')
+    expect(errors).toHaveLength(0)
+    expect(batches).toHaveLength(1)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 0 }))
+  })
+})
+
+describe('no JSON text: a signal outside any step, an add, a hydration', () => {
+  const Item = model('Item', { c: custom('Store', Alias) })
+  const Bag = model('Bag', { items: list(Item) })
+  const cyc = (): any => { const s: any = { n: 1 }; s.self = s; return s }
+  const noText: Array<[string, () => any]> = [
+    ['undefined', () => undefined],
+    ['a cycle', cyc],
+    ['a BigInt', () => ({ n: BigInt(1) })],
+  ]
+
+  it.each(noText)('(green) %s signalled outside a step (implicit root step): INVALID_VALUE, nothing published', (_n, make) => {
+    const { c, root, batches } = rig({ n: 1 })
+    expectCode(() => root.c.put(make()), 'INVALID_VALUE')
+    expect(batches).toHaveLength(0)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
+    expect(c.batchId).toBe(0)
+    // the container is still usable
+    root.c.put({ n: 2 })
+    expect(batches).toHaveLength(1)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 2 }))
+  })
+
+  it.each(noText)('(green) %s in the state of a received add: BAD_PATCH, nothing applied', (_n, make) => {
+    const src: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
+    const batches: any[] = []
+    src.subscribe((b: any) => batches.push(b))
+    src.step(() => { src.root.items.push(src.create(Item, { c: stateOf({ n: 1 }) })) })
+    const replica: any = createContainer(Bag, { input: { items: [] } as any, origin: 'r' } as any)
+    const wire = copyOf(batches[0])
+    wire.patches.find((p: any) => p.op === 'add').value.c.state = make()
+    expectCode(() => replica.applyBatch(wire), 'BAD_PATCH')
+    expect(replica.getSnapshot().items).toEqual([])
+  })
+
+  it.each(noText)('(green) %s in the state of options.hydration: BAD_PATCH', (_n, make) => {
+    const { c } = rig({ n: 1 })
+    const h = copyOf(c.getHydration())
+    h.state.c.state = make()
+    expectCode(() => createContainer(Doc, { hydration: h, origin: 'r' } as any), 'BAD_PATCH')
+  })
+})
+
+describe('a signal without JSON text during subscribe leaves no listener behind', () => {
+  /** signals a state with no JSON text from inside `subscribe`, while `bad` is set */
+  class Eager extends Store {
+    static bad = true
+    static all: Eager[] = []
+    constructor() {
+      super()
+      Eager.all.push(this)
+    }
+    subscribe(l: (s: any) => void): () => void {
+      const un = super.subscribe(l)
+      if (Eager.bad) {
+        const s: any = { n: 1 }
+        s.self = s
+        l(s)
+      }
+      return un
+    }
+  }
+  const EDoc = model('EDoc', { title: str, c: custom('Store', Eager) })
+  const Item = model('EItem', { c: custom('Store', Eager) })
+  const Bag = model('EBag', { items: list(Item) })
+
+  beforeEach(() => {
+    Eager.bad = false
+    Eager.all = []
+  })
+
+  it('RED: assigning the object fails (INVALID_VALUE), the step is refused, the object has no listener of Crafter', () => {
+    const c: any = createContainer(EDoc, { input: { title: 't', c: stateOf({ n: 0 }) } as any, alwaysEmit: true } as any)
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    const fresh = new Eager()
+    Eager.bad = true
+    expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+    expect(batches).toHaveLength(0)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 0 }))
+    expect(fresh.listeners.size).toBe(0)
+  })
+
+  it('RED: a later signal of that object, valid or not, has no effect on the container (no STEP_DOOMED on an unrelated step)', () => {
+    const c: any = createContainer(EDoc, { input: { title: 't', c: stateOf({ n: 0 }) } as any, alwaysEmit: true } as any)
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    const fresh = new Eager()
+    Eager.bad = true
+    expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+    Eager.bad = false
+    // an unrelated step in which the orphan signals a state with no text
+    c.step(() => {
+      c.root.title = 'u'
+      fresh.state = undefined
+      fresh.signal()
+    })
+    expect(batches).toHaveLength(1)
+    expect(c.getSnapshot().title).toBe('u')
+    // a valid signal outside a step: nothing moves
+    fresh.put({ n: 9 })
+    expect(batches).toHaveLength(1)
+    expect(c.getSnapshot().c).toEqual(stateOf({ n: 0 }))
+    // and the object can be attached again later, once it behaves
+    c.step(() => { c.root.c = fresh })
+    expect(fresh.listeners.size).toBe(1)
+  })
+
+  it('RED: on a replica an add whose object signals a state without text during subscribe is BAD_PATCH (what is received is BAD_PATCH), no listener left', () => {
+    // reading of the spec: "BAD_PATCH in a received batch": the failure of a received add is a reception failure,
+    // whoever signals the bad state; INVALID_VALUE is for what the caller writes
+    const src: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
+    const batches: any[] = []
+    src.subscribe((b: any) => batches.push(b))
+    src.step(() => { src.root.items.push(src.create(Item, { c: stateOf({ n: 1 }) })) })
+    const replica: any = createContainer(Bag, { input: { items: [] } as any, origin: 'r' } as any)
+    const made = Eager.all.length
+    Eager.bad = true
+    expectCode(() => replica.applyBatch(copyOf(batches[0])), 'BAD_PATCH')
+    Eager.bad = false
+    expect(replica.getSnapshot().items).toEqual([])
+    for (const o of Eager.all.slice(made)) expect(o.listeners.size).toBe(0)
+  })
+})
+
 function deepFrozen(v: any): boolean {
   if (v === null || typeof v !== 'object') return true
   if (!Object.isFrozen(v)) return false
