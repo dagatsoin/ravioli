@@ -209,6 +209,8 @@ interface Container<M> {
   applyBatch(batch: Batch): void
   autorun(fn: () => void): () => void         // returns the disposer
   computed<R>(fn: () => R): Computed<R>       // section 5, "Computed"
+  untracked<R>(fn: () => R): R                // section 5, "Observable objects without schema" (lot E7; choice 57)
+  tracker(onInvalidate: () => void): Tracker  // an observer driven from outside, same heading (Q7; choice 57)
 }
 
 interface Computed<R> { get(): R }
@@ -433,8 +435,8 @@ back with `Number`, because the schema says that the map has number keys (sectio
 Input, a user snapshot and an entry (choice 55) give a number map as a record whose keys are those texts; a key of
 such a record that is not the canonical text of a finite number (`'a'`, `'01'`, `'1.0'`) is `INVALID_VALUE`. The
 values of a set are unchanged (`String(value)`, read with the type of the set). For `observable()`, which has no
-schema, the kind of the keys will be fixed by the first insertion, as its pending types are; that part is specified
-with the lot of `observable()`, not here.
+schema, the kind of the keys is fixed by the first key, as its pending types are: "Observable objects without
+schema", "Map keys", at the end of this section (choice 57).
 
 **Set**: `Set<P>` semantics, insertion order, values are their own keys; adding an object throws `INVALID_VALUE`.
 
@@ -899,8 +901,426 @@ contract; nothing here specifies it.
 **Typing.** The types of section 8 do not change: the write type of a node field is its Value. An entry that has the
 shape of the Value (a model of primitives) type-checks as it is; an entry that holds an array where the Value has a
 `List`, or a marker, needs a cast in TypeScript, because a mapped type cannot give a property one type on read and
-another on write. A typed way to pass an entry belongs to the typed layer (lot B2); `observable()` is not concerned
-(its Value is the plain type).
+another on write. A typed way to pass an entry belongs to the typed layer (lot B2). `observable()` has the same
+limit where its type holds a `List` ("Observable objects without schema", "Typing", below).
+
+### Observable objects without schema (normative; choice 57)
+
+`observable(value)` makes a plain JavaScript object observable without a schema (decisions of Daniel, Q1 to Q7,
+2026-12-17 and 2026-12-19). The layout is deduced from the value, the TypeScript type is inferred, the ids come from
+the deterministic generator, and every object lives in **one container shared by the whole process**, so that one
+action writes several objects in one step, one batch and one wake-up. The names are those of MobX where their meaning
+is right (`action`, `autorun`, `reaction`, `computed`, `untracked`); they are built on `step`, which stays the name in
+the core. What this heading does not say is the rule of the rest of the document: an observable object is a model
+instance (this section), its container is a container (section 3), an action is a step (section 4).
+
+```ts
+// bound to the shared container
+observable<T extends object>(value: T): Observed<T>
+action<F extends (...args: any[]) => any>(fn: F): F
+autorun(fn: () => void): () => void
+reaction<T>(expression: () => T, effect: (value: T, previous: T) => void): () => void
+computed<R>(fn: () => R): Computed<R>
+untracked<R>(fn: () => R): R
+tracker(onInvalidate: () => void): Tracker
+interface Tracker { track<R>(fn: () => R): R; dispose(): void }
+
+// on an observable object, whatever its container (with getSnapshot, idOf and isAlive of section 3)
+keys(obj: object): string[]
+remove<T extends object>(obj: T, key: OptionalKeyOf<T>): boolean   // OptionalKeyOf<T>: the keys T declares optional
+destroy(obj: object): void
+
+// containers
+sharedContainer(): ObservableContainer
+resetShared(options?: ObservableContainerOptions): ObservableContainer
+createObservableContainer(options?: ObservableContainerOptions): ObservableContainer
+
+interface ObservableContainerOptions {     // the options of section 3, without `input`
+  origin?: string; hydration?: Hydration; inverse?: boolean; alwaysEmit?: boolean; onError?: (e: unknown) => void
+}
+interface ObservableContainer {
+  readonly root: RootList                  // the top-level objects, in creation order
+  readonly batchId: number
+  readonly lastBatch: Batch | undefined
+  observable: typeof observable            // the seven functions above, bound to this container
+  action: typeof action
+  autorun: typeof autorun
+  reaction: typeof reaction
+  computed: typeof computed
+  untracked: typeof untracked
+  tracker: typeof tracker
+  step<R>(fn: () => R, options?: StepOptions): R
+  getSnapshot(): unknown[]                 // the user snapshots of the top-level objects, in order
+  getHydration(): Hydration
+  subscribe(listener: (batch: Batch) => void): () => void
+  applyBatch(batch: Batch): void
+}
+interface RootList extends Iterable<object> {   // read-only, observed as a list is (length, position, order)
+  readonly length: number
+  at(index: number): object | undefined
+  indexOf(obj: object): number
+  toArray(): object[]
+}
+```
+
+`untracked` and `tracker` are also members of every `Container` of section 3 (same contract, bound to that container:
+lot E7 and decision Q7); `action` and `reaction` exist on observable containers only.
+
+**The shared container.** It is created at the first use of one of the functions above, with the default options
+(origin `o`). `sharedContainer()` returns it: the same object until it is reset.
+- `resetShared(options)` throws the shared container away and puts a fresh one in its place, built with `options`
+  and returned (batch 0, or the batch of `options.hydration`). It is meant for the start of a program (to give an
+  origin, a hydration, `inverse`) and for tests (`beforeEach`). The container thrown away is not destroyed: its
+  objects stay readable and its observers stay attached to it, but the module-level functions no longer reach it, so
+  a write to one of its objects is `WRITE_OUTSIDE_STEP` even inside an `action` (the step that `action` opens is a
+  step of the new container). Calling `resetShared` inside an action or while observers are waking is not specified.
+- `createObservableContainer(options)` builds an independent container of the same kind: a replica, a private store
+  (the representation of Ravioli, D9), a test double. Its objects are made by `c.observable`, written in `c.action`
+  or `c.step`, observed by `c.autorun`, `c.reaction`, `c.computed` and `c.tracker`.
+- **A function is bound to one container.** A module-level function concerns the shared container: `action` opens a
+  step there and nowhere else, and an observer made by `autorun`, `reaction`, `computed` or `tracker` records the
+  reads of objects of its own container only (a read of an object of another container registers nothing). The
+  module-level functions find the shared container when they are called, so they follow a reset. `keys`, `remove`,
+  `destroy`, `getSnapshot`, `idOf` and `isAlive` take the object and work in whatever container holds it.
+- A container made by `createContainer` is another container: an observable object assigned into one of its models
+  (or the reverse) is `CROSS_CONTAINER_MOVE`, and `action` opens no step in it.
+- **The root** is a list: the top-level objects (those `observable()` returned), in creation order. It is read
+  through `root`, observed as any list is, and written by nothing but `observable()`, `destroy()` and the moves
+  below. An object leaves the root when it is destroyed or when it is assigned into another object (a move: it then
+  lives under that object, with the same id).
+- **An object is held until it is destroyed.** The container holds every top-level object: none is freed because the
+  program dropped its last reference (a state that replicas follow cannot depend on the garbage collector). A
+  program that creates objects without bound destroys them. `destroy(obj)` is a write (inside an action;
+  `WRITE_OUTSIDE_STEP` otherwise) that takes a top-level object out of the root, as `splice` takes an element out of
+  a list: detached, alive until the commit, dead after it with its subtree (`DEAD_INSTANCE` on any access; its
+  observers are released and never wake). On an object that is not at the top level it is `INVALID_VALUE` (a nested
+  object leaves by the ordinary means: `null` in a nullable field, `splice`, `delete` of a Map key, `remove` of an
+  added key).
+
+**What `observable()` accepts: the layout.** `value` is a plain object (prototype `Object.prototype` or `null`); its
+fields are its own enumerable string keys, in the order of `Object.keys`. Each field is typed by its value:
+
+| value of the key | the field | reading it gives |
+|---|---|---|
+| a string, a finite number, a boolean | that primitive kind, not nullable | the value |
+| a valid `Date`, a `CrafterDate` | a date (section 5, "Date"), not nullable | a `CrafterDate` |
+| a plain object | an object of the layout of that value, not nullable | an observable object, with its own id |
+| an array | a list. Its items are primitives of one kind, or plain objects: the layout is the one of the first, and each other item is read as an entry of that layout | a `List` |
+| a `Map` | a map. Its keys are all strings or all finite numbers ("Map keys" below); its values follow the rule of list items | a `Map` |
+| a `Set` | a set of primitives of one kind | a `Set` |
+| `null` | pending and nullable ("Pending types" below) | `null` |
+| `undefined` | no field: the key is absent, as in an Input | `undefined` (an absent key) |
+| an observable object of the same container | that very node, moved here (section 4); the field has its layout | the same object |
+
+- Anything else is `INVALID_VALUE`, and nothing is created: a function, a symbol, a bigint, a class instance, `NaN`
+  or an infinity, an array inside an array, an item that is `null` or `undefined`, items of two kinds, an item that
+  lacks a key of the first one, a date as an item of a collection (choice 56), a Map whose keys are of two kinds or
+  of another type, a key that starts with `$` or is `__proto__`, an object of another container
+  (`CROSS_CONTAINER_MOVE`, as everywhere), a `value` that is not a plain object (an array, a `Map`, a number,
+  `null`). There is no schema, so
+  **`observable()` and the writes to its objects never raise `SCHEMA_ERROR`**: where section 5 answers `SCHEMA_ERROR`
+  to an entry (a key of the layout that is missing), an observable object answers `INVALID_VALUE`.
+- The value is read once and copied: Crafter keeps nothing of it and freezes nothing in it, and changing it afterwards
+  changes nothing. A getter is read once, like any key: its result is a plain field (there are no computed
+  properties; use `computed`).
+- `observable(obj)`, with `obj` an observable object of that container, returns `obj` and creates nothing.
+- **A tree, not a graph**: an object has one place. Assigning an object that sits elsewhere moves it (section 4),
+  where MobX would share it. A field created with an object is required: moving its object away without filling it
+  again refuses the step (`REQUIRED_SLOT_VACATED`); a field created as `null` is left `null` by such a move.
+- **Classes.** The layout of an object is its signature: the names of its fields in order and the kind of each
+  (the layout of a nested object, the kind of the items of a collection; a pending field and the items of an empty
+  collection are kinds of their own). One signature is one node class for the whole process: two values of the same
+  signature share their class, another name, another order or another kind gives another class, and nothing that
+  happens to an object afterwards (a pending type that is fixed, a key that is added) changes its class or the class
+  of another object. There is no cap on the number of classes: an object whose keys are not known in advance is a
+  `Map`.
+
+**Creation is a write of the container.**
+- Inside an action, `observable(value)` belongs to the step of that action: its ids are minted by that step (section
+  6, "Ids"), the object is appended to the root, and it is part of the batch of the action. If the action is refused
+  nothing was created (the object is dead, no id was used).
+- Outside an action it is **a step of its own**, which Q4 does not refuse (as MobX strict mode lets observables be
+  created anywhere): one root step with the default key, hence one batch that carries one `add`, and one batch
+  number. A program that wants one batch for several creations makes them inside one action.
+- While observers are waking (inside an autorun, a reaction, a batch listener, an `onInvalidate`) no step can run at
+  once (section 4: it would be queued), and `observable()` has to return its object: outside a step it is refused
+  there with `CREATE_WHILE_WAKING`. The object is created before, or in the action that the observer calls. Inside
+  the `fn` of `tracker.track` the creation is allowed (a tracked function is not a wake phase). Inside the `fn` of a
+  `computed` it is not specified, like every write made from there.
+
+**`action(fn)`** returns a function of the same signature that runs `fn`, with the `this` and the arguments of the
+call, inside `step` of the shared container, and returns what `fn` returns. It is `step` and nothing more:
+- one root action is one step: one batch (none when the net change is empty), one wake-up; an action called inside
+  an action runs inline in the same step;
+- an error thrown by `fn` rolls everything back, on every object, and is rethrown as it is; a write that is refused
+  (`INVALID_VALUE`, ...) dooms the root action, earlier writes included; an inner action that fails dooms the root
+  action even when the outer function catches the error (`STEP_DOOMED`);
+- an action called while observers are waking is queued until the wake phase ends, runs as a root step of its own
+  and returns `undefined` to its caller (section 4). MobX runs it at once: code that reads the result of an action
+  called from an autorun or from the effect of a reaction does not port as it is;
+- the step ends when `fn` returns: a write made after an `await` is outside the action (`WRITE_OUTSIDE_STEP`);
+- a step key is given through `container.step(fn, { key })`; `action` takes none. There is no `runInAction`
+  (`action(fn)()`) and no MobX `transaction`.
+
+**A write outside an action** (Q4) is refused: `WRITE_OUTSIDE_STEP`, the state unchanged, no batch, nobody woken.
+This holds for a field, a list, a `Map`, a `Set`, an added key, `remove` and `destroy`. The one operation that opens
+its own step is `observable()`, above. (The implicit step of a `custom` signal, section 5, cannot happen here: the
+only `custom` an observable object holds is a date, which never signals.)
+
+> **Where `transaction` will come** (section 4, note; the relation of `step`, `transaction` and `action` waits for
+> Daniel). This contract is written with today's `step`. Three places will move with that decision, and no other:
+> (1) the unit `action` opens: `container.step` today, the root `transaction` then (`container.step` itself is to be
+> renamed); (2) the nested action: inline today, and its failure dooms the root (`STEP_DOOMED`); as a nested
+> transaction it would be a savepoint, undone alone; (3) the form of a refusal: an exception today; a transaction
+> reports it by its return value, and `action` would keep rethrowing what `fn` throws. The tests that pin (2) are
+> named in choice 57.
+
+**`autorun` and `computed`** are `container.autorun` and `container.computed` of section 5 ("Autorun", "Computed"),
+on the shared container, with every rule of that section (at most once per commit, only on a net change, never
+during a step, errors, rollback of the caches). `fn` receives no argument.
+
+**`reaction(expression, effect)`** is an autorun in two parts and returns its disposer.
+- `expression` runs at once, tracked, and its result is kept; **`effect` is not run at creation**.
+- After a commit that changes what `expression` read, `expression` runs again; if its result differs from the kept
+  one (`Object.is`), the result is kept and `effect(value, previous)` is called. A source that changed without
+  changing the result calls nothing.
+- `effect` runs untracked: what it reads never wakes the reaction. It runs in the wake phase, so an action it calls
+  is queued (above).
+- Created inside an action, it first evaluates `expression` after the commit, and never if the action is refused
+  (the rule of an autorun). An error of `expression` or of `effect` follows "Autorun errors"; the sources read
+  before the error are kept.
+- There is no option (`fireImmediately`, `equals`, `delay`) in this lot.
+
+**`untracked(fn)`** runs `fn` with the recording of reads switched off and returns its result. What `fn` reads is
+not registered for the observer that is running (an autorun, the `expression` of a reaction, a computed, a tracker).
+It nests (the outer `untracked` stays untracked when an inner one ends), and an error thrown by `fn` restores the
+recording before it propagates. A computed read inside is evaluated as usual and keeps its own sources: only the
+registration of the running observer is switched off. `untracked` opens no step (a write inside it, outside an
+action, is still `WRITE_OUTSIDE_STEP`), and inside an action it changes nothing (reads made in a step are not
+recorded anyway).
+
+**`tracker(onInvalidate)`** is an observer driven from outside: the piece a UI connector is built on (Q7: `observer`
+of the React connector, a later lot, tracks each render with it). It is an autorun cut in two: the caller decides
+when the tracked function runs, and Crafter only tells that its result is out of date.
+- `track(fn)` runs `fn` at once with the recording of reads on, and returns its result. The sources of the tracker
+  become the ones this run read (those of the previous `track` are released). If `fn` throws, the sources read
+  before the error are kept and the error is rethrown once the recording has ended.
+- After a commit (or an `applyBatch`) in which something the last `track` read has another net value, by the rule
+  of an autorun (a leaf, a position, a length, an order, the presence of a key, the value of a computed),
+  `onInvalidate()` is called: in the wake phase, after the batch listeners, in the order of creation of the
+  observers (autoruns and trackers together). **`fn` is not run again**: `onInvalidate` only tells.
+- **At most once per commit, and once per `track`**: once it has told, the tracker is silent until the next
+  `track`, whatever changes (what it read is already known to be out of date, and it holds no source meanwhile).
+  A refused step, a net-empty change and a write to something it did not read tell nothing.
+- `onInvalidate` may call `track` at once (the tracker then behaves as an autorun) or only schedule it. An action
+  it calls is queued, as from any observer. An error it throws follows "Autorun errors".
+- `dispose()` releases the sources: `onInvalidate` is never called again. It is safe before the first `track` and
+  safe twice. `track` on a disposed tracker runs `fn` without recording and returns its result. A connector that
+  disposed too early makes a new tracker.
+- `track` called while another observer runs (inside an autorun, or inside the `fn` of another `track`) records for
+  its own tracker only, and the outer observer resumes afterwards. `untracked` inside `fn` works as everywhere.
+- Creating a tracker registers nothing anywhere: it costs one small object, and a tracker that was never tracked,
+  or that has told, holds nothing and is held by nothing.
+- Not specified in this lot: `track` called inside a step (a render does not happen inside an action), and a write
+  made by `fn` to something `fn` reads. A tracker belongs to one container; a component that reads objects of several
+  containers needs one tracker for each, or a tracker that spans containers: to settle with the connector.
+
+**Pending types (Q5).** What the value given does not type is pending, and is typed by the first value it gets,
+without any hint:
+- **a field created as `null`** takes any value of the table above (a primitive, a date, an object, an array, a
+  `Map`, a `Set`). From then on it holds that kind, or `null`, and nothing else: **a field created as `null` stays
+  nullable**. An object fixes its layout too (the fields of that first object);
+- **the items of a list, the values of a `Map` and the members of a `Set` created empty** are typed by the first
+  element; the keys of a `Map` created empty by the first key ("Map keys");
+- **a field created with a value is not pending and not nullable**: `null` is `INVALID_VALUE` there, even when the
+  type parameter says `T | null` (the runtime follows the value: a field that must take `null` is created as
+  `null`). Question for Daniel in choice 57;
+- once a type is fixed, a value of another kind (or an object that lacks a field of the fixed layout) is
+  `INVALID_VALUE`: the write throws, the step is doomed, the state is unchanged;
+- the type belongs to the instance: two objects of one class may fix two types, and the class does not change;
+- **a type is fixed by what a commit keeps.** Inside the step that brings the first value, that value types the
+  field for the rest of the step. At the commit the type is fixed for good if the field holds a value, or the
+  collection an element; if the field is `null` again or the collection is empty again, or if the step is refused,
+  it is pending as before the step. Afterwards nothing unfixes it: not `null`, not `clear()`, not an inverse batch.
+  So a source and the replicas that receive its batches fix the same types at the same batches;
+- the write that fixes a type is an ordinary write: a `replace` for a leaf; for an object or a collection the `add`
+  of the node into the field, which was `null` (and its way back to `null` is a `remove`); it wakes the readers of
+  the field. Nothing in the patch says that a type was fixed: the value says it.
+
+**Added keys (Q6).** A key that the layout does not have may be added after creation; Daniel leaves that freedom to
+the users of `observable()`, and its cost falls on the objects that use it.
+- **Adding.** Inside an action, a write to an absent key adds it. The value is anything the table above accepts
+  except `null` and `undefined`: **an added key always has a value**, so it always has a kind, the one of that
+  value, for as long as the key exists; a value of another kind is then `INVALID_VALUE`, and so is `null` (the empty
+  state of an added key is its absence: `remove` it).
+- **Names.** A string that does not start with `$`, is not `__proto__`, and is not a name that `Object.prototype`
+  defines (`toString`, `constructor`, `hasOwnProperty`, ...: those read what they read on any object). Such a name,
+  and a symbol, are `INVALID_VALUE` on a write.
+- **Reading an absent key** gives `undefined`, and registers the reader on the presence of that key in that
+  object: adding it or removing it wakes the reader, and so do the writes of its value while it exists. Adding the
+  key to another object wakes nobody.
+- **`keys(obj)`** returns a new array: the fields of the layout in their order, then the added keys in insertion
+  order. It registers the reader on the set and on the order of the added keys of that object (not on any value).
+- **`remove(obj, key)`** removes an added key: a write, inside an action. It returns `true` when the key was there
+  and `false` when it was absent (no change, no batch). The kind of the key goes with it at once: added again, in
+  the same step or later, the key goes to the end and takes the kind of its new value. A field of the layout cannot
+  be removed: `INVALID_VALUE` (a field created as `null` is emptied with `null`).
+- **Per object.** Added keys and their kinds belong to one object; another object of the same class has none of
+  them. The class and the fields of the layout are untouched, and so is their speed (to prove, "Cost").
+- **Snapshot.** `getSnapshot(obj)` holds the fields then the added keys; read in an observer, it is woken by an
+  added and by a removed key.
+- **Entries.** An entry given to an open object (section 5, "Assigning an entry") is its whole content: the keys of
+  the entry that the layout does not have become added keys (or rewrite the ones in place), and the added keys the
+  entry lacks are removed.
+- A refused step has neither added nor removed a key, nor changed a kind (the rollback is complete).
+
+**What the language does not let Crafter see.** The layout Daniel chose keeps the fast path intact: the fields of
+the layout are accessors of the shared class, and a Proxy sits **behind** the class in the prototype chain, so that
+only a lookup that found nothing reaches it. ECMAScript sends a read (`obj.k`) and a write (`obj.k = v`) along that
+chain with the object as receiver: both are seen. It sends nothing else there:
+- **`delete obj.k` does nothing, silently.** `delete` is an operation on the object's own properties (`[[Delete]]`,
+  `OrdinaryDelete`): it never consults the prototype chain, finds no own property, and answers `true`. This holds
+  for an added key and for a field of the layout. The removal is `remove(obj, key)`; the plan's "`delete` reaches
+  the trap" is corrected here.
+- **`key in obj` is `false` for an added key**: the `has` trap receives no receiver, so it cannot know which object
+  is asked. Test `obj.k !== undefined` (`undefined` is never a value).
+- **`Object.keys(obj)`, spread, `JSON.stringify(obj)` and `hasOwnProperty` never list an added key**, and what they
+  do list is not specified: they read the own properties of the engine's object, not the fields (true of every
+  model instance of this document, whose fields are accessors of the class). The list of the keys is `keys(obj)`;
+  a plain copy is `getSnapshot(obj)`.
+- A full Proxy around the object would see all of these; it is rejected by Daniel's decision (it would slow every
+  key of every object).
+
+**Map keys (D8).** A `Map` holds keys of one kind, strings or finite numbers (section 5, "Number keys": `-0` is `0`,
+a key of the other kind is `INVALID_VALUE` on `set` and simply absent on `get`, `has`, `delete`). Without a schema
+the kind is taken from the keys: a `Map` given with entries takes the kind of its keys (two kinds, or another type
+of key: `INVALID_VALUE`); a `Map` given empty has a pending kind, fixed for that `Map` instance by the first key it
+keeps, under the rule of pending types (fixed by what a commit keeps, never unfixed afterwards, not by emptying the
+map). When that kind is number, the `add` that brings the first key of the map carries `keys: 'number'` (that `add`
+only), and from that batch on the wire form of the map carries `$keys: 'number'`, empty or not. Strings carry
+nothing: a map without `$keys` has string keys, or no kind yet.
+
+**Wire form and hydration.** The wire form is the one of section 6, read **without a schema**, with three additions.
+- The root: `getHydration().state` is `{ "$list": [ { "$id": "<id>", "value": <object> }, ... ] }`, the top-level
+  objects in order (the cell id is the id of the object).
+- An object: `{ "$id": "<id>", "<field>": <wire>, ..., "$nullable": ["<field>", ...], "$added": [ { "$key": "<key>",
+  "value": <wire> }, ... ] }`. `$nullable` names the fields created as `null`, in the order of the layout; it never
+  changes during the life of the object and is absent when there is none. `$added` holds the added keys in
+  insertion order and is absent when there is none. The user snapshot drops `$id` and `$nullable` and gives the
+  added keys as plain members after the fields.
+- A map whose keys are numbers carries `$keys: 'number'` (choice 56).
+- **Reading it.** A string, a number, a boolean: that leaf. `null`: only in a field that `$nullable` names. `{
+  $custom: 'Date', state: <ms> }`: a date. An object with `$id`: an observable object whose fields are its members
+  without `$`, in their order. `$list`, `$map`, `$set`: the collection, its items typed by the first one. Anything
+  else (`$ref`, `$opaque`, another `$custom`, a bare array or object, a `null` elsewhere, a name in `$nullable` that
+  is not a field, a key of `$added` that is a field or comes twice, a root that is not a `$list` of objects) is
+  `BAD_PATCH`, in a hydration as in a batch.
+- **A hydration carries the values, not the memory of the types.** A container built from a hydration types every
+  field and every collection by the value it finds; a field that is `null` and a collection that is empty are
+  pending again, even if their source had fixed them (`$keys: 'number'` is the one memory that travels). Such a
+  container therefore knows less than its source, never more: it accepts every batch the source can emit, and
+  hydrations taken from both at the same batch are equal as JSON. Only its own local writes are checked against less
+  (question for Daniel in choice 57).
+
+**Batches.** The emission rule of section 6 applies as it is; the paths start at the top-level object
+(`/<id>/<key>/...`, the id escaped as any segment).
+
+| change | patches |
+|---|---|
+| `observable(v)` | `add /<id>`, `value`: the wire form of the object, `after`: the id of the top-level object at its left, or `null` |
+| `destroy(obj)` | `remove /<id>` |
+| a top-level object assigned into another | the moves of section 6: `move /<id>` to `/$limbo/<n>`, then to its new path |
+| a leaf written (a field, an item, an added key) | `replace <path> <value>` |
+| a pending field typed by a leaf | `replace <path> <value>` |
+| a pending field typed by an object or a collection; back to `null` | `add <path> <wire>` (the field held `null`); `remove <path>` |
+| a key added | `add <path of the object>/<key>`, `value`: the leaf or the wire form, `after`: the added key at its left, or `null` (fields of the layout never appear in `after`) |
+| a key removed | `remove <path of the object>/<key>` |
+| the first key of a map whose keys become numbers | that `add` carries `keys: 'number'` |
+
+- The added keys of an object are emitted **as the keys of a map are**, at the path of the object: `add` with
+  `after`, `remove`, `replace` of a leaf, `move` through the limbo, and `reorder <path of the object>` whose `order`
+  holds the added keys (choice 52, same thresholds). This is the one exception to "`add` of a leaf into a model
+  field is never emitted".
+- A key removed and added again in one step is judged on the net result, like a map key (nothing when value and
+  place are the same; else a `replace`, a move), **unless its kind changed**: then it is `remove` then `add`, never
+  a `replace`, so that a replica forgets the kind as the source did.
+- A key added then removed in one action, an object created then destroyed in one action, a value that comes and
+  goes: no net change, no batch, no number.
+- The inverse is the same rule swapped (an `add` of a key against a `remove`, with `after` so that the order of
+  the added keys comes back). It gives back values, ids and positions; **it does not unfix a type**: after an
+  inverse batch, a field typed by the step is `null` and still typed, and a map whose keys became numbers keeps
+  `$keys`. Only the rollback of a refused step undoes a typing.
+
+**Replica.** A replica is `createObservableContainer({ hydration, origin })` followed by `applyBatch`, or the shared
+container of another process started with `resetShared({ hydration })`. It applies a batch as any container does
+(section 3), reading values by the rule of "Wire form" and typing what was pending by the rule of "Pending types",
+so it fixes the types its source fixed. `BAD_PATCH`, nothing changed: an `add` of a key the object already has (a
+field or an added key), a `remove` or a `replace` of a key it does not have, a `remove` of a field that holds a
+leaf, a value of another kind than the one the replica knows for that place, `null` where it is not allowed, an
+`add` of an added key without `after`, `keys: 'number'` anywhere but on the `add` of a key into a map whose kind is
+still pending. A replica may write locally, as any container (section 3).
+
+**Ids.** The form and the rules are those of section 6 ("Ids"): `<origin>:<key>:<rank>`, the key of the root step
+(`batchId + 1` by default) and the rank in creation order: the object first, then what is nested in it, in the
+order of the layout, as for an entry. Outside an action each `observable()` is its own step, so two creations in
+a row have two keys; inside an action they share the key of the action and its ranks. A refused action leaves no
+trace, and the same creations replayed in a fresh container of the same origin give the same ids. A hydration
+mints nothing.
+
+**Errors.**
+
+| code | raised when |
+|---|---|
+| `WRITE_OUTSIDE_STEP` | a write outside an action: a field, a collection, an added key, `remove`, `destroy` |
+| `INVALID_VALUE` | a value `observable()` cannot hold; a value of another kind than the one fixed; `null` in a field created with a value or in an added key; `undefined`; a reserved name or a symbol as an added key; `remove` of a field of the layout; `destroy` of a nested object; `keys`, `remove` or `destroy` of what is not an observable object; an entry that lacks a field of the layout |
+| `CREATE_WHILE_WAKING` | `observable()` outside a step while observers are waking |
+| `REQUIRED_SLOT_VACATED` | commit: the object of a field created with an object was moved away and the field not filled again |
+| `CROSS_CONTAINER_MOVE` | an object of another container (the container thrown away by a reset included) assigned or given to `observable()` |
+| `STEP_DOOMED` | a root action whose inner action or mutator failed, although the outer function returned |
+| `DEAD_INSTANCE` | any access to an object destroyed, or created by a refused action |
+| `BAD_PATCH`, `BATCH_GAP` | `applyBatch` ("Replica"); a hydration that is not the wire form above |
+
+**Typing.** The type is inferred from the value, by construction (no phantom type):
+
+```ts
+type Observed<T> =
+  T extends string | number | boolean | null | undefined ? T
+  : T extends Date ? CrafterDate
+  : T extends ReadonlyArray<infer U> ? List<Observed<U>>
+  : T extends Map<infer K, infer V> ? Map<K, Observed<V>>
+  : T extends Set<infer V> ? Set<V>
+  : T extends object ? { [K in keyof T]: Observed<T[K]> }
+  : never
+```
+
+- A key that the type does not have does not compile, read or written. An added key is declared optional in the
+  type parameter, as with MobX: `observable<{ a: number; k?: string }>({ a: 1 })`; `remove` takes the optional keys
+  only. A pending field is declared with what it will hold: `observable<{ v: number | null; xs: number[] }>({ v:
+  null, xs: [] })`; without a declaration, a field created as `null` is typed `null`.
+- The types do not know how the object was created: `T | null` on a field created with a value compiles and is
+  refused at run time ("Pending types").
+- The write type is the read type (a mapped type cannot give two): a plain object type-checks where an object is
+  expected, a plain array where a `List` is expected needs a cast, a native `Date` where a `CrafterDate` is
+  expected too (the runtime accepts all three).
+- `action` keeps the signature of its function; `reaction` gives `effect` the type of `expression`; `computed`,
+  `untracked` and `track` return the type of their function; `autorun`, `reaction` return `() => void`.
+
+**Cost.** The decision is that stable shapes pay nothing. To prove on the judge, before the code is accepted:
+- **the spike of the layout** (GLaDOS, before any other code of the open shape): read and write of a field of the
+  layout, with the Proxy behind the class against without it, x1 and x8 classes: no loss beyond the noise of the
+  A/A pass; read and write of an added key: the estimate is 30 to 100 ns. If the fields lose, the layout goes back
+  to the arbitration before anything is built on it;
+- objects of K layouts in the shared container against the TYPES figures of the same K (x1 0.9 µs, x8 1.4 µs; read
+  27 and 75 ns): no loss; an `action` around one write costs a root-field step within noise; a write among 10 000
+  live objects costs what a write among 10 costs;
+- a pending field costs a few ns on the writes of that field only; the other fields of its class pay nothing;
+- a tracker created, tracked once and disposed: to measure against an autorun created and disposed; it must not
+  cost more.
+
+**Not in this lot.** The React connector (`observer`, `<Observer>`, `useLocalObservable`: Q7, a package of its own);
+functions and getters turned into actions and computed properties; a top-level array, `Map`, `Set` or primitive
+(wrap it in an object); a value held by reference (`observable.ref`, a `frozen` leaf); references between objects;
+options of `reaction`; `when`; a way to move a nested object to the top level; the memory of types in a hydration.
 
 ## 6. Wire form, patches, batches
 
@@ -919,7 +1339,11 @@ another on write. A typed way to pass an entry belongs to the typed layer (lot B
   So a key is written the same way wherever it appears (wire form, path segment, `after`, `order`), and `$keys` says
   that these texts are numbers. A wire form whose `$keys` disagrees with the schema, or a `$key` of a number map that
   is not the text of a finite number in its canonical form (`String(Number(k)) === k`), is `BAD_PATCH`;
-- set: `{ "$set": [ <primitive>, ... ] }` in insertion order.
+- set: `{ "$set": [ <primitive>, ... ] }` in insertion order;
+- in an observable container only (section 5, "Observable objects without schema", "Wire form and hydration";
+  choice 57): the root is a `$list` of the top-level objects; an object may carry `"$nullable": [ "<field>", ... ]`
+  (its fields created as `null`) and `"$added": [ { "$key": "<key>", "value": <wire> }, ... ]` (its added keys, in
+  insertion order), each absent when empty; the wire form is then read without a schema.
 
 `getHydration().state` is the wire form of the root. The user snapshot is the wire form with `$id` removed and
 the collection wrappers unwrapped (the user snapshot of a number map is a record whose keys are the texts of the
@@ -980,7 +1404,7 @@ and is empty again at its end.
 
 ```ts
 type Patch =
-  | { op: 'add';     path: string; value: Wire; after?: string | null }
+  | { op: 'add';     path: string; value: Wire; after?: string | null; keys?: 'number' }
   | { op: 'remove';  path: string }
   | { op: 'replace'; path: string; value: Wire }
   | { op: 'move';    from: string; path: string; after?: string | null }
@@ -988,13 +1412,17 @@ type Patch =
 ```
 
 `reorder` is an operation of Crafter, outside RFC 6902 (plan, Q1: new operations are allowed); it is part of the
-published `Patch` type (choice 52).
+published `Patch` type (choice 52). `keys: 'number'` is carried by one `add` only, in an observable container: the
+one that brings the first key of a map whose keys thereby become numbers (section 5, "Observable objects without
+schema", "Map keys"; choice 57). A container with a schema never emits it and refuses it (`BAD_PATCH`).
 
 - `after` is mandatory for `add` and `move` into a list, a map or a set (`null` = at the head, else the key/id of
   the left neighbour, which exists at that point of the batch); it is absent otherwise.
 - `add` puts a **node** (model, list, map, set wire) or a collection element at `path`. The target model field must be
   empty (`null`) or the collection must not hold that key. `add` of a leaf into a model field is never emitted:
-  leaves use `replace`.
+  leaves use `replace`. One exception, for the objects of `observable()` only (choice 57): a key added after creation
+  is an `add` at `<path of the object>/<key>`, with `after`, whatever its value, and its removal is a `remove` that
+  takes the key away (the added keys of an object are emitted as the keys of a map are).
 - `remove` of a collection element deletes it; `remove` of a **model field** that holds a node leaves the field
   `null` (a transient state inside the batch; a later `add`/`move` refills it).
 - `replace` sets a leaf (model field of a leaf type, or the `value` of a primitive list/map element). It is never used on
@@ -1171,7 +1599,8 @@ woken by the `reorder`.
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
 | `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included; a key of a number map that is not the canonical text of a finite number; a `$keys` that disagrees with the schema), or a batch that ends with a dangling reference |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
-| `SCHEMA_ERROR` | invalid declaration (reserved prop name, fields that are not a plain object, bad item type, unusable custom class, a field without what its kind needs, a root or a `create` type that is not a shape: section 2, "Shape API"), missing default |
+| `SCHEMA_ERROR` | invalid declaration (reserved prop name, fields that are not a plain object, bad item type, unusable custom class, a field without what its kind needs, a root or a `create` type that is not a shape: section 2, "Shape API"), missing default. Never raised by `observable()` nor by a write to one of its objects, which have no schema: `INVALID_VALUE` there (choice 57) |
+| `CREATE_WHILE_WAKING` | `observable()` called outside a step while observers are waking: no step can run at once there, and the call has to return its object (section 5, "Observable objects without schema"; choice 57) |
 
 A refused step leaves the container usable and unchanged.
 
@@ -2385,3 +2814,365 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - a wrong-kind key throwing on `get`, `has`, `delete`: a native `Map` answers "absent", and a read never throws
       but on a dead instance;
     - other kinds of keys (booleans, dates, objects): refused by the decision.
+
+### Added with decisions Q1 to Q7 of Daniel, 2026-12-17 and 2026-12-19: `observable()` and the MobX-like interface (tests: `test/named/observable-infer.test.ts`, `test/named/observable-actions.test.ts`, `test/named/observable-open-shape.test.ts`, `test/named/tracker.test.ts`, `test/types/observable-open.ts`)
+
+57. **Decided by Daniel, contract by the design arbiter (Fable), 2026-12-19.** **`observable(value)` makes a plain
+    object observable without a schema, in one container shared by the process; `action`, `autorun`, `reaction`,
+    `computed` and `untracked` are built on `step`; a write outside an action is refused; the shape is open (pending
+    types, added keys); `tracker` is the observer a UI connector drives** (section 5, "Observable objects without
+    schema"; section 3, `Container`; section 6, "Wire form" and "Patches"; section 7).
+
+    **What Daniel decided** (plan, "Reprise samedi"): Q1 `observable()` lives in Crafter, a plain object, layout
+    deduced on the fly, type inferred, ids of the deterministic generator; Q2 one container for every `observable()`;
+    Q3 the MobX names, on `step`; Q4 a write outside an action throws, the state unchanged; Q5 a pending type is
+    fixed by the first value, another type is then refused, a field created as `null` stays nullable; Q6 a key added
+    after creation is accepted, through a Proxy behind the class, `keys(obj)` observed, `add` and `remove` of the
+    key in the batch, stable shapes paying nothing; Q7 the React connector later, the core giving now
+    `tracker(onInvalidate)` with `track` and `dispose`; D8 the kind of the keys of a `Map` fixed by the first
+    insertion, the first `add` carrying `keys: 'number'`.
+
+    **What this contract settles** (design, not functional):
+    1. **Creation is a write of the container, so it has a batch.** `observable()` inside an action belongs to that
+       step; outside an action it is a step of its own, with one `add` under the root and one batch number. A state
+       that changed without a batch could not be followed by a replica, and ids need a step key: two creations
+       outside an action would otherwise mint the same ids.
+    2. **The root is a list of the top-level objects**, wire form `$list`, paths `/<id>/...`; it is read through
+       `container.root` and written only by `observable()`, `destroy()` and moves.
+    3. **An object is held until `destroy(obj)`**: no weak link, since the state of a replicable container cannot
+       depend on the garbage collector. (Question for Daniel below, because a program must know it.)
+    4. **Three functions for containers**, as the test author assumed: `sharedContainer()`, `resetShared(options)`,
+       `createObservableContainer(options)`; the options are those of section 3 without `input`, and
+       `ObservableContainer` carries the bound functions, so a replica and a private store are usable.
+    5. **`delete` cannot be seen**, nor `in`, nor `Object.keys`: the language sends only reads and writes along the
+       prototype chain. The removal of an added key is `remove(obj, key)` (MobX's name in its API without proxies,
+       like `keys`). `delete obj.k` does nothing and says nothing; this corrects one line of the plan's method.
+    6. **The added keys of an object are emitted as the keys of a map**: `add` with `after`, `remove`, `replace`,
+       moves, `reorder` at the path of the object; wire form `$added`, an ordered array, absent when empty. A direct
+       member would lose the insertion order (a JavaScript record lists integer-like keys first) and would not let a
+       reader without schema tell a field from an added key.
+    7. **An added key always has a value**: `null` is refused there, its empty state is its absence. So an added
+       key needs no nullable mark and no pending state.
+    8. **`$nullable`**, in the wire form of an object, names the fields created as `null`: without it a container
+       built from a hydration could not know that a field holding `5` accepts `null`.
+    9. **A type is fixed by what a commit keeps, and never unfixed afterwards** (not by `null`, not by emptying,
+       not by an inverse batch); a value that comes and goes inside one step fixes nothing. So a source and its
+       replicas hold the same types at every batch, with nothing added to the patches.
+    10. **A hydration carries no memory of types** where no value shows it (a `null` field, an empty collection):
+        the container built from it knows less than its source, never more, and accepts all its batches.
+    11. **Codes**: everything `observable()` and its objects refuse about a value is `INVALID_VALUE`, never
+        `SCHEMA_ERROR`; one new code, `CREATE_WHILE_WAKING`.
+    12. **`reaction`**: `effect(value, previous)`, not run at creation, untracked, compared with `Object.is`; no
+        option in this lot. **`action`** takes no key and passes `this`. **`untracked`** and **`tracker`** are on
+        every container.
+    13. **`tracker`**: `onInvalidate` at most once per commit and once per `track` (MobX's rule for a reaction that
+        is tracked from outside); `track` on a disposed tracker runs `fn` unrecorded; a tracker belongs to one
+        container.
+    14. **Classes**: one per signature (names in order, kinds, recursively); no cap.
+
+    **The assumptions of the tests written first (`798be84`)**, one by one:
+
+    | assumption | verdict |
+    |---|---|
+    | `sharedContainer()` returns the one container, a `Container`-like object | confirmed (`ObservableContainer`) |
+    | `resetShared({ origin, inverse })` makes a fresh one, batch 0 | confirmed; it also takes `hydration`, `alwaysEmit`, `onError`, and returns the container |
+    | `createObservableContainer({ origin, hydration, inverse })` | confirmed |
+    | a value of another type is `INVALID_VALUE`; a write outside an action is `WRITE_OUTSIDE_STEP` | confirmed |
+    | `undefined` written to a key is `INVALID_VALUE` | confirmed |
+    | `reaction(expr, effect)` does not run the effect at creation | confirmed |
+    | a field created with a value refuses `null` | confirmed, and a question for Daniel (below) |
+    | `null` does not unfix a type; an emptied list keeps its type | confirmed (point 9) |
+    | a key added then removed in one action is nothing | confirmed, with `remove` |
+    | the same layout shares its class, the order of the names counts, an added key changes no class | confirmed |
+    | ids are deterministic and carry the origin; a refused action leaves no trace | confirmed |
+    | an inner action that fails dooms the root action (`STEP_DOOMED`) | confirmed for today's `step`; it is the place `transaction` will change (section 5, "Where `transaction` will come") |
+    | an action called from an autorun is queued | confirmed (the core's rule, which differs from MobX) |
+    | the replica refusals (`BAD_PATCH`) and the equality of the hydrations | confirmed |
+    | creating an observable makes no batch (the counts of `rig.batches`, the batch numbers) | **corrected**: one batch per creation outside an action (point 1) |
+    | `delete obj.k` removes the key | **corrected**: it does nothing; `remove(obj, 'k')` (point 5) |
+    | deleting a declared key is an error, code left open | **corrected**: `delete` is not seen; `remove(obj, field)` is `INVALID_VALUE` |
+    | `Object.keys(obj)` and spread give the declared keys | **corrected**: they never give an added key, and what they give is not specified (the fields are accessors of the class) |
+    | `b.child = a.child` moves the nested object without error | **corrected**: `a.child` was created with an object, the field is required: `REQUIRED_SLOT_VACATED`; a top-level object is what moves freely |
+    | the `add` of a key has `op`, `path`, `value` | completed: it has `after` too |
+    | the reference applier replays the batches | confirmed once the applier knows `$added` (below) |
+
+    **Tests to change** (test author, before the code). Rule for the counts: every `observable()` called outside an
+    action is one batch and one batch number, so with `c` such creations before an assertion, a length of
+    `rig.batches` grows by `c`, `rig.batches[i]` becomes `rig.batches[i + c]`, and a `batchId` grows by `c`. Applied
+    to each test (file, title, new expectation):
+    - `test/named/observable-rig.ts`: no code to change; the header says that `rig.batches` also receives the batch
+      of each creation, that `resetShared` returns the container and takes the options of section 5.
+    - `test/named/observable-infer.test.ts`: nothing changes.
+    - `test/named/observable-actions.test.ts`, 14 tests:
+      1. "two writes in one action make one batch, numbered 1": title "... one batch, numbered after the creation";
+         `rig.batches` has length 2, the batch of the action is `rig.batches[1]` and its `id` is 2, `batchId` is 2.
+      2. "actions nested in an action run inline in the same step: one batch": length 2.
+      3. "an action that changes nothing makes no batch": length 1 (the creation), `batchId` 1.
+      4. "two observables touched in one action make ONE batch (the shared container) and one wake-up of a reader
+         of both": length 3.
+      5. "an error rolls every object back, is rethrown as is, and makes no batch": length 2, `batchId` 2.
+      6. "an invalid write in the middle refuses the whole action, earlier writes included": length 2.
+      7. "an inner action that fails dooms the root action even if the outer function catches the error": length 1.
+      8. "an observable assigned into another is moved, not refused": rewritten with a top-level object. `c =
+         observable({ x: 1 })`, `b = observable({ child: { x: 2 } })`, `action(() => { b.child = c })()`: `b.child`
+         is `c` (the same object, the same id), `b.child.x` is 1, `sharedContainer().root.toArray()` is `[b]`.
+      9. "a leaf write throws WRITE_OUTSIDE_STEP and the old value is read afterwards": length 1, `batchId` 1.
+      10. "nested object, list, Map and Set writes throw too": length 1.
+      11. "creating an observable is not a write of the shared state that needs an action": title "creating an
+          observable outside an action is a step of its own"; it does not throw, `rig.batches` has length 1,
+          `batchId` is 1.
+      12. "an action that was refused leaves the next action working": length 2.
+      13. "inside an action, it neither breaks the step nor the batch" (`untracked`): length 2.
+      14. "sharedContainer() is the same object until it is reset, and a reset starts at batch 0": `batchId` is 2
+          before the reset (creation, action), 0 after.
+    - `test/named/observable-open-shape.test.ts`, 28 tests; in all of them `delete o.x` becomes `remove(o, 'x')`
+      (imported from `'../../src'`), and the header of the file says so:
+      15. "null is accepted while the type is still pending (null to null is no change, no batch)": length 1.
+      16. "fixing a type is a write: it makes one replace, and wakes a reader of the field": length 2; the one
+          `replace` is `rig.batches[1].patches`.
+      17. "a pending type that is refused is not fixed: a rollback leaves it pending": final length 2.
+      18. "an added key is accepted, read back, rewritten and deleted": `remove(o, 'k')`, which returns `true`.
+      19. "adding, writing or deleting an added key outside an action throws WRITE_OUTSIDE_STEP, state unchanged":
+          `remove(o, 'k')` outside an action is `WRITE_OUTSIDE_STEP`; final length 2.
+      20. "a declared key cannot be deleted (an error, code left open), and writing undefined to a key is refused
+          (use delete)": title "a field of the layout cannot be removed (INVALID_VALUE), and writing undefined to a
+          key is refused (use remove)"; `write(() => { remove(o, 'a') })` is `INVALID_VALUE`; the rest unchanged.
+      21. "deleting a key that is absent is not a change and makes no batch": `remove(o, 'nope')` returns `false`;
+          length 1.
+      22. "an add then a delete of the same key in one action is no change: no batch": `remove`; length 1.
+      23. "Object.keys and spread give the declared keys only, keys(obj) gives all, in insertion order": title
+          "keys(obj) gives the fields then the added keys; Object.keys, spread and `in` do not see an added key";
+          `keys(o)` is `['a', 'b', 'k', 'j']` (unchanged); `Object.keys(o)` holds neither `'k'` nor `'j'`; `({
+          ...o }).k` is `undefined`; `'k' in o` is `false`. Nothing else is asserted on `Object.keys` and spread.
+      24. "keys(obj) follows deletions and a re-add goes to the end": `remove`.
+      25. "a reader of keys(obj) is woken by an add and by a delete, once per action, not by a value write":
+          `remove`.
+      26. "an absent key reads undefined, and the reader is woken at the add and at the delete": `remove`.
+      27. "a computed that reads an absent key is invalidated by its add": `remove`.
+      28. "adding a key emits add /path/k with its value; the inverse is a remove of the same path": length 2; the
+          batch is `rig.batches[1]`; the `add` also has `after: null`.
+      29. "deleting a key emits remove /path/k; the inverse is an add of the value it had": `remove`; the removal
+          is `rig.batches[2]`, the addition `rig.batches[1]`; the inverse `add` has `after: null`.
+      30. "rewriting an added key emits a replace, not an add": `rig.batches[2]` against `rig.batches[1]`.
+      31. "an added key that holds a list or a Map emits an add of its wire form": `rig.batches[1]`.
+      32. "the batch replays on the hydration taken before (reference applier), and its inverse gives it back":
+          `b = rig.batches[1]`; `remove`; the second batch is `rig.batches[2]`.
+      33. "a replica that applies the batches adds and removes the same key, and ends in the same state":
+          `rig.batches[1]` then `rig.batches[2]`; `remove`.
+      34. "on a replica the type of the added key is the one of its first value: a replace of another type is
+          BAD_PATCH": `rig.batches[1]`.
+      35. "on a replica an add of a key already present is BAD_PATCH, a remove of an absent key is BAD_PATCH,
+          nothing changes": `rig.batches[1]`; the forged `add` carries `after: null`, so that the key already
+          present is its only fault.
+      36. "the snapshot of the object holds the added keys, and no deleted one": `remove`.
+      37. "a key added to a nested object has its path under it": `rig.batches[1]`.
+      38. "a refused action adds no key: reading undefined, keys unchanged, no batch": length 1, `batchId` 1.
+      39. "a refused action does not delete a key": `remove`.
+      40. "a refused action does not change the fixed type of a key": `remove`.
+      41. "a doomed root action (an inner action failed, the outer caught it) adds no key": length 1.
+      42. "the shared container stays usable after refusals: batch numbers go on from the last accepted one": the
+          ids are `[1, 2, 3]` (the creation is 1), `batchId` is 3.
+    - `test/types/observable-open.ts`, 2 lines: the control `action(() => { delete d.k })` becomes `action(() => {
+      remove(d, 'k') })`; the negative `delete d.a` becomes `// @ts-expect-error: a required key is not removable`
+      over `action(() => { remove(d, 'a') })`.
+    - Tests that pin today's nested action and will change with `transaction`, not now: "an inner action that
+      fails dooms the root action even if the outer function catches the error" (actions) and "a doomed root action
+      (an inner action failed, the outer caught it) adds no key" (open shape).
+
+    **Tests to add** (test author, before the code; all red until the code exists).
+    - `test/named/observable-infer.test.ts`:
+      1. "a Date becomes a CrafterDate field; a native Date assigned is copied". `observable({ d: new Date(T0)
+         })`: `o.d` is a `CrafterDate` of time `T0`; the snapshot is `{ d: { $custom: 'Date', state: T0 } }`;
+         `o.d = new Date(T1)` in an action is one `replace`.
+      2. "what observable() cannot hold is INVALID_VALUE, never SCHEMA_ERROR, and nothing is created". A function,
+         a class instance, a symbol, a bigint, `NaN`, `[[1]]`, `[1, 'a']`, `[null]`, `[{ a: 1 }, { b: 2 }]`,
+         `[new Date()]`, a `Map` with keys `'a'` and `1`, a `Map` with a boolean key, a key `$x`, an own key
+         `__proto__`: each is `INVALID_VALUE`, the root keeps its length, `batchId` does not move.
+      3. "the value given is a plain object; an observable of the container is returned as it is". `observable([1])`,
+         `observable(new Map())`, `observable(5 as any)`, `observable(null as any)`: `INVALID_VALUE`;
+         `observable(o)` is `o`, and no batch.
+      4. "a key given as undefined is absent; a getter is read once". `observable({ a: 1, b: undefined })`:
+         `keys(o)` is `['a']`, and `o.b = 2` in an action adds a key; `observable({ get t() { return n++ } })`:
+         `o.t` reads the same number twice.
+      5. "the kinds are part of the layout". `{ x: 1 }` and `{ x: 'a' }` have two classes; `{ v: null }` twice has
+         one; `{ xs: [] }` and `{ xs: [1] }` have two.
+      6. "a list of objects takes the layout of its first element; a key the first lacks is an added key of its
+         element". `observable({ todos: [{ t: 'a' }, { t: 'b', extra: 1 }] })`: both items share their class,
+         `keys(o.todos.at(1))` is `['t', 'extra']`, `Object.keys(o.todos.at(1))` does not hold `'extra'`.
+      7. "an observable given inside the value is moved under the new object". `c = observable({ x: 1 })`, `p =
+         observable({ child: c })`: `p.child` is `c`, the root is `[p]`.
+      8. "the value is copied: changing it afterwards changes nothing". The object and a nested array given are
+         changed after the call; the observable and its snapshot are not, and no batch is made.
+    - `test/named/observable-actions.test.ts`:
+      9. "creation outside an action is one batch: an add under the root, after the previous top-level object".
+         Two creations: `rig.batches[0].patches` is `[{ op: 'add', path: '/' + idOf(a), value: { $id: idOf(a), v:
+         1 }, after: null }]`, its inverse `[{ op: 'remove', path: '/' + idOf(a) }]`; the second `add` has `after:
+         idOf(a)`; `batchId` is 2.
+      10. "created inside an action, an observable is part of that batch; in a refused action nothing is created".
+          Two creations and a write in one action: one batch, two `add`; an action that creates then throws: the
+          root keeps its length, no batch, `isAlive` of the object is `false`.
+      11. "the root lists the top-level objects in creation order, and its readers wake on a creation and on a
+          destroy". `root.toArray()` is `[a, b]` (the same objects); an autorun reading `root.length` sees 2, 3, 2.
+      12. "destroy: a remove at the root, the object dead after the commit". One patch `remove /<id>` (inverse: the
+          `add` with its `after`); `isAlive(o)` is `false`, `o.n` is `DEAD_INSTANCE`; outside an action
+          `WRITE_OUTSIDE_STEP`; `destroy(o.child)` and `destroy({})` are `INVALID_VALUE`.
+      13. "created and destroyed in one action: no batch, no batch number".
+      14. "a nested object moved out of a field created with a value refuses the action: REQUIRED_SLOT_VACATED".
+          The code of the old test 8 (`b.child = a.child`): the code is `REQUIRED_SLOT_VACATED`, `a.child.x` is
+          still 1, `b.child.x` still 2, no batch. With `a = observable({ child: null })` filled in an action
+          first, the same move is accepted and leaves `a.child` `null`.
+      15. "observable() while observers are waking is CREATE_WHILE_WAKING". `autorun(() => { observable({ n: 1 })
+          })` throws that code and the root keeps its length; inside the `fn` of `tracker.track` the creation is
+          accepted.
+      16. "isolation from other containers". Inside `action`, a write to a model of a `createContainer` is
+          `WRITE_OUTSIDE_STEP`; an observable assigned into such a model, inside a step of that container, is
+          `CROSS_CONTAINER_MOVE`; an object of `createObservableContainer()` is written by `c.action`, woken in
+          `c.autorun`, listed in `c.root`, and not written by the module-level `action` (`WRITE_OUTSIDE_STEP`).
+      17. "after resetShared the objects of the old container are readable and no longer written by action()".
+          `o.n` still reads; `action(() => { o.n = 2 })()` is `WRITE_OUTSIDE_STEP`; `observable({ child: o })` is
+          `CROSS_CONTAINER_MOVE`.
+      18. "reaction: the effect receives the previous value; an action it calls is queued and has its own batch".
+          Values `[[2, 1], [3, 2]]`; the echo written by the effect is seen after the outer action returns.
+      19. "a reaction created inside an action first evaluates after the commit; in a refused action it never
+          runs, and its disposer is harmless".
+      20. "action passes this and the arguments; a write after an await is WRITE_OUTSIDE_STEP".
+      21. "untracked: a computed read inside keeps its own sources". An autorun reading `untracked(() => c.get())`
+          is not woken by the source of `c`; `c.get()` then gives the new value.
+    - New file `test/named/tracker.test.ts` (module-level `tracker` on observables, unless said):
+      22. "track runs fn at once and returns its result; nothing is told before a source changes".
+      23. "onInvalidate is called once after the commit that changes a source, after the batch is heard, and fn is
+          not run again".
+      24. "at most once per track: further changes tell nothing until the next track, which arms it again".
+      25. "the sources are those of the last track". A branch no longer read no longer tells.
+      26. "a refused action, a net-empty change and a write to what was not read tell nothing".
+      27. "track rethrows the error of fn and keeps the sources read before it".
+      28. "dispose: nothing is told afterwards; it is safe before the first track and twice; track on a disposed
+          tracker runs fn and records nothing".
+      29. "a track inside an autorun, and inside another track, records for its own tracker only".
+      30. "untracked inside track records nothing; a computed read in track tells only when its value changes".
+      31. "an absent key and keys(obj) read in track: an added key tells".
+      32. "onInvalidate may track again at once; an action it calls is queued".
+      33. "an error of onInvalidate follows the rule of observers (onError, or rethrown after the others ran)".
+      34. "container.tracker on a container of createContainer; on a replica it is told after applyBatch".
+          `container.untracked` on the same container: a read through it does not register an autorun.
+      35. "a thousand trackers created, tracked and disposed: a later change calls none of them".
+    - `test/named/observable-open-shape.test.ts`:
+      36. "a key cannot be added with null, and an added key never takes null". Both `INVALID_VALUE`; `keys(o)`
+          unchanged.
+      37. "delete does nothing (the language gives no hook): the key stays, no batch". For an added key and for a
+          field; pinned so that the trap is documented.
+      38. "remove: true when the key was there, false when absent; a field, a symbol and what is not an observable
+          are INVALID_VALUE".
+      39. "names: $x, __proto__, toString and a symbol cannot be added; o.toString still reads the function".
+      40. "a key removed and added again in one action with another kind: remove then add, and the replica
+          follows". Patches `[remove <path>, add <path> 'x' after ...]`; the replica then refuses a number there.
+      41. "the order of the added keys travels". Keys `k` then `j`: the `add` of `j` has `after: 'k'`; after
+          `remove(o, 'k')` the inverse is `add` with `after: null`, and the reference applier gives back the
+          hydration before, `$added` in the same order.
+      42. "four added keys removed and added again in the reverse order: one reorder at the path of the object".
+      43. "wire form: $added in order and absent when there is none; $nullable names the fields created as null".
+          `observable({ a: 1, v: null })` with `k` added: the hydration cell value is `{ $id, a: 1, v: null,
+          $nullable: ['v'], $added: [{ $key: 'k', value: 'x' }] }`; after the removal of `k` there is no `$added`;
+          an object without such fields has neither member.
+      44. "an entry is the whole content of an open object". `o.child = { x: 2, extra: 1 }` adds `extra` to the
+          node in place (same instance); `o.child = { x: 2 }` removes it; `o.child = { extra: 1 }` is
+          `INVALID_VALUE` (the field `x` is missing).
+      45. "a type is fixed by what a commit keeps". `o.v = 5; o.v = null` in one action: no batch, and `'x'` is
+          accepted afterwards; `xs.push(1); xs.clear()` in one action, then `push('a')` accepted; inside one
+          action `o.v = 5; o.v = 'x'` is `INVALID_VALUE`.
+      46. "a field created as null typed by an object: add of the node, remove back to null, another layout
+          refused". Patches `add <path>/v { $id, x: 1 }` then `remove <path>/v`; `o.v = { y: 1 }` is
+          `INVALID_VALUE`.
+      47. "a replica fixes the same types as its source". After the batches, a local step of the replica that
+          writes another kind is `INVALID_VALUE`, for a field, a list and an added key.
+      48. "a hydration carries no type where no value shows it". Source: `v` typed by `'a'` then `null`, a list
+          typed then emptied; a container hydrated then accepts a number in both, where the source refuses;
+          source: `v` created as `null` and holding 5: the hydrated replica applies `replace <path>/v null`.
+      49. "Map keys: fixed by the first key, or by the keys given at creation". `new Map()` then `set(1, 'a')`:
+          `set('b', 'x')` is `INVALID_VALUE`, `get('1')` is `undefined`; `new Map([[1, 'a']])` has number keys
+          from the start.
+      50. "the add that fixes number keys carries keys: 'number', and only that one". The first `add` is `{ op:
+          'add', path: <path>/m/1, value: 'a', after: null, keys: 'number' }`; the next has no `keys`; the
+          hydration of the map carries `$keys: 'number'`; on the replica `get(1)` finds and `get('1')` does not;
+          a map with string keys carries neither `keys` nor `$keys`.
+      51. "a Map emptied keeps the kind of its keys, also after the inverse batch; a key set and deleted in one
+          action fixes nothing".
+      52. "a hydration that is not the wire form of an observable container is BAD_PATCH". A state that is a
+          model, a `$ref`, a `null` in a field that `$nullable` does not name, an `$added` cell whose key is a
+          field.
+    - `test/types/observable-open.ts`, to add: `Observed` of a `Date` field is `CrafterDate`; `tracker` returns `{
+      track, dispose }`, `track` returns the type of its function and `onInvalidate` takes no argument; the
+      `effect` of `reaction` gets `(value, previous)` of the type of `expression`; `remove` takes the optional keys
+      only and returns `boolean`; `destroy` takes an object and returns `void`; `sharedContainer()`, `resetShared()`
+      and `createObservableContainer()` return an `ObservableContainer`, whose `root.at(0)` is `object |
+      undefined`; negative: `resetShared({ input: {} })`, `tracker()`, `observable(5)`.
+    - `test/replay/tools/applier.ts` and `applier.test.ts`: on a model wire, a segment that is not a member is
+      looked up in `$added`; `add` of an absent key (leaf or node, `after` required, `$added` created when
+      absent), `replace` and `remove` of an added key (`$added` deleted when it empties), `move` through the limbo,
+      `reorder` at the path of the object; `add` with `keys: 'number'` puts `$keys: 'number'` on a map that has
+      neither element nor `$keys`, and fails otherwise; `toUserSnapshot` drops `$nullable` and gives the added keys
+      as members after the fields. One test for each.
+
+    That is 42 tests to change (14 in the actions file, 28 in the open-shape file), 2 lines of type tests, 52 named
+    tests to add (8, 13, 14 and 17 by file), the additions to the type tests and to the reference applier.
+
+    **Code** (core authors, after the tests; the spike first):
+    - the spike of section 5, "Cost", on GLaDOS, before anything else of the open shape;
+    - `src/observe.ts`: `untracked`, `Tracker`; `src/core.ts`: the tracker in the wake phase, in creation order
+      with the autoruns;
+    - a new `src/observable.ts`: the inference of a layout and the cache of the signatures, the container (root
+      list, creation as a step, `destroy`, reset, hydration without a schema), `action`, `reaction`, `keys`,
+      `remove`, `Observed`;
+    - the engine, for the open shape only: a field kind "pending" with its type per instance (journaled, fixed at
+      the commit), collections whose item kind and key kind are per instance, the table of added keys per instance
+      and its channels (presence by key, set and order), the class of an inferred layout with the Proxy behind it
+      (`instanceof` and the engine's own methods must not go through the traps);
+    - `src/emit.ts` and `src/snapshot.ts`: the added keys as map keys, `$added`, `$nullable`, `keys: 'number'`;
+      `src/apply.ts`: the same on reception, values read without a schema; `src/reconcile.ts`: an entry on an open
+      object; `src/schema.ts`: `CREATE_WHILE_WAKING`; `src/index.ts`: the exports;
+    - a declared model must pay nothing for any of it: the judge compares the existing cases before and after.
+
+    **Questions for Daniel** (functional; the contract above is written with the recommended answer):
+    - **Null in a field created with a value.** Such a field refuses `null` for good, even when the type parameter
+      says `T | null`; only a field created as `null` is nullable. Recommended: yes (the runtime follows the value,
+      and a field typed without `null` never reads `null`); the other answer is "every field of an observable
+      accepts `null`".
+    - **Lifetime.** An object lives in the shared container until `destroy(obj)`; dropping the last reference frees
+      nothing. Recommended: yes (a state that replicas follow cannot depend on the garbage collector).
+    - **`delete`.** `delete obj.k` does nothing and cannot be made to throw; the removal is `remove(obj, 'k')`, and
+      `Object.keys`, spread and `in` do not show an added key. Recommended: accept it (the only way to see `delete`
+      is the full Proxy that Daniel rejected for its cost).
+    - **Data only.** A function or a class instance in the value is refused, a getter is read once, and the value
+      given to `observable()` is a plain object (no top-level array, `Map` or primitive). Recommended: yes for this
+      lot; MobX's actions and computed properties on the object can come later without breaking anything.
+    - **Types and hydration.** A container built from a hydration has forgotten the type of a `null` field and of
+      an empty collection. Recommended: accept it for now (carrying it needs a description of types in the wire
+      form, for a freedom Daniel calls bad practice).
+    - Already with Daniel: the relation of `step`, `transaction` and `action` (section 4, note).
+
+    Variants set aside:
+    - creation without a batch (the tests' assumption): a replica could not follow a creation, the hydration would
+      change without a batch number, and two creations outside an action would mint the same ids;
+    - the creation published by the next batch: a hydration taken in between would already hold the object;
+    - a creation that runs inside a wake phase: it needs a root step nested in the wake of another, which the core
+      does not have; refused with its own code until the connector shows the need;
+    - a root that holds its objects weakly: the snapshot, the hydration and the replicas would depend on the
+      garbage collector;
+    - the root as a map keyed by id: a list of identified nodes says the same with one key less;
+    - one container per `observable()`: refused by Q2;
+    - added keys as direct members of the wire form: no order for integer-like keys, and a field cannot be told
+      from an added key without a schema;
+    - a `has(obj, key)` function: `obj.k !== undefined` says it;
+    - an added key that may hold `null`: a nullable mark and a pending state per key, for what absence already says;
+    - `null` unfixing a type (the type being the one of the value present): it needs no memory at all and survives a
+      hydration, but it is not "fixed", and Daniel's "a field created as `null` stays nullable" says the type stays;
+    - a type fixed inside a step even when the value does not survive it: the source would know a type that no
+      batch told its replicas, and `$keys` would differ between two hydrations of the same batch;
+    - the fixed types written in the wire form and in the patches: a language of types in the format;
+    - `SCHEMA_ERROR` for what inference cannot type (lot O2 as first written): there is no schema to be wrong;
+    - `onInvalidate` at every commit until the next `track`: a second call tells nothing new, and a tracker that
+      has told would keep its sources for nothing;
+    - `runInAction`, MobX's `transaction`, `autorun` receiving `{ isFirstRun, dispose }` (the old Crafter): not
+      asked; `action(fn)()` and the disposer returned cover them;
+    - a cap on the number of classes: the megamorphic figures are the reference of the bench, and the rule "keys
+      not known in advance are a `Map`" is the remedy.
