@@ -100,7 +100,7 @@ build "$ASHA" "$BDIR_AFTER" || { log "BUILD FAILED $ASHA"; exit 1; }
 MAIN="root field,element field,push / pop,map value,set member,set member (rotating),step without change,insert at head,move one element"
 APPLY="applyBatch root field,applyBatch element field,applyBatch push / pop,applyBatch map value,applyBatch set member,applyBatch set member (rotating),applyBatch insert at head,applyBatch move one element"
 COMP="computed write,computed write + read in step,computed switches sources in step,computed chain x2,computed chain x3"
-BRANCH="branch replace identical,branch replace identical (20 readers),branch replace one field changed,branch replace one field changed (20 readers),branch replace all changed,branch replace all changed (20 readers)"
+BRANCH="branch replace identical,branch replace identical (20 readers),branch replace one field changed,branch replace one field changed (20 readers),branch replace all changed,branch replace all changed (20 readers),branch plain identical,branch plain identical (20 readers),branch plain one field changed,branch plain one field changed (20 readers),branch plain all changed,branch plain all changed (20 readers)"
 HOT="--warm 20000 --windows 5 --steps 1000"
 cd "$PKG" || exit 1
 

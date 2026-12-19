@@ -191,16 +191,23 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
     return {
       // Replacement of the branch from a plain input: today a new instance each time. With readers: autoruns reading
       // leaves of the branch through the root (re-resolved at each run).
-      branch(mode, readers) {
+      // plain = false: the branch is a `c.create` instance (an instance assigned is a move by contract: the rebuild cost,
+      // works today). plain = true: the plain input is assigned (reconciled by id by the contract of choice 55); the core
+      // refuses it with INVALID_VALUE until the reconcile lot lands: the probe below then makes the case n/a (skipped).
+      branch(mode, readers, plain) {
         const items = Math.max(2, Math.floor(NODES / 4));
         const { c, box } = open(BranchRoot, { branch: branchInput("same", 0), filler: Array.from({ length: items }, (_, id) => itemInput(id)) });
         const root = c.root;
+        if (plain) {
+          try { c.step((r) => { r.branch = branchInput("same", 0); }); } catch (e) { return undefined; }
+        }
         for (let i = 0; i < readers; i++) {
           const j = i % 10;
           if (i % 3 === 0) c.autorun(() => { box.sink += root.branch.title.length; });
           else if (i % 3 === 1) c.autorun(() => { box.sink += root.branch.nested.a + root.branch.count; });
           else c.autorun(() => { box.sink += root.branch.items.at(j).qty; });
         }
+        if (plain) return { replace: (s) => c.step((r) => { r.branch = branchInput(mode, s); }) };
         return { replace: (s) => c.step((r) => { r.branch = c.create(Branch, branchInput(mode, s)); }) };
       },
       types(K) {
@@ -520,7 +527,11 @@ for (const [label, kind] of [["write", "write"], ["write + read in step", "inrea
 // branch by a new observable. n sets the size of the world around the branch (a filler list of n / 4 models).
 for (const [label, mode] of [["identical", "same"], ["one field changed", "one"], ["all changed", "all"]]) {
   for (const readers of [0, BRANCH_READERS]) {
-    EXT_ALL.push(w(`branch replace ${label}${readers ? ` (${readers} readers)` : ""}`, STEPS, (h, s) => h.replace(s), (a) => a.world.branch(mode, readers)));
+    const suffix = readers ? ` (${readers} readers)` : "";
+    // rebuild: an instance made by c.create is assigned (today's cost; MobX: a new observable replaces the branch)
+    EXT_ALL.push(w(`branch replace ${label}${suffix}`, STEPS, (h, s) => h.replace(s), (a) => a.world.branch(mode, readers, false)));
+    // plain: the plain input is assigned and reconciled by id (choice 55); n/a on a core that refuses it
+    EXT_ALL.push(w(`branch plain ${label}${suffix}`, STEPS, (h, s) => h.replace(s), (a) => a.world.branch(mode, readers, true)));
   }
 }
 // applyBatch: one case per case above that writes (reverse and sort keep their own step count).
