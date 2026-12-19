@@ -1,7 +1,8 @@
 /**
  * `shape(name, fields)`: the only entry of the engine (lot E1 of SPLIT-LOTS.md; study CRAFTER-RAVIOLI-SPLIT.md 4.1).
- * Public API only. Written before the code: every test is red until `src/index.ts` exports `shape` and the eleven slot
- * constants (`STR`, `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `LIST`, `MAP`, `SET`).
+ * Public API only. Written before the code: every test is red until `src/index.ts` exports `shape` and the twelve slot
+ * constants (`STR`, `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `LIST`, `MAP`, `SET`, and `DATE` of choice 56).
+ * `DATE` is read through the namespace import below, so that the tests that do not need it stay green until it exists.
  *
  * Contract: spec/API.md, section 2 "Shape API", settled by choice 54:
  * - `shape()` checks that `fields` is a plain object and the field names at once (`$` prefix, `__proto__`), copies
@@ -15,7 +16,11 @@
 import {
   BOOL, createContainer, EXTERN, idOf, JSON as JSON_SLOT, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR,
 } from '../../src'
+import * as Crafter from '../../src'
 import { copyOf, expectCode, feed, rigOf } from './fixtures'
+
+/** Choice 56: red until `src` exports `DATE` (a namespace read, so that the rest of the file compiles and stays green). */
+const DATE: number = (Crafter as any).DATE
 
 const str = (extra: object = {}): any => ({ slot: STR, ...extra })
 const num = (extra: object = {}): any => ({ slot: NUM, ...extra })
@@ -857,5 +862,63 @@ describe('shape(): the services of the container over a shape', () => {
     const a: any = createContainer(A, { input: { name: 'n' }, origin: 'o' })
     const b: any = createContainer(B, { input: { name: 'n' }, origin: 'o' })
     expect(copyOf(a.getHydration())).toEqual(copyOf(b.getHydration()))
+  })
+})
+
+// ---- choice 56: DATE and number keys -----------------------------------------------------------------------------
+
+describe('shape(): DATE (choice 56)', () => {
+  const T0 = 1766102400000
+  const T1 = T0 + 1000
+  const marker = (ms: number): any => ({ $custom: 'Date', state: ms })
+  const D = shape('DateShape', { name: str(), due: { slot: DATE }, end: { slot: DATE, nullable: true } })
+
+  it('DATE is a number, a twelfth slot kind distinct from the eleven others', () => {
+    expect(typeof DATE).toBe('number')
+    for (const other of [STR, NUM, BOOL, JSON_SLOT, LOCAL, EXTERN, REF, NODE, LIST, MAP, SET]) expect(DATE).not.toBe(other)
+  })
+
+  it('DATE declares a date field, nullable or not: create, write, snapshot, twin replay', () => {
+    const { c, root, batches } = rigOf(D, { name: 'e', due: new Date(T0) }, { inverse: true })
+    const from = c.getHydration()
+    expect(root.due).toBeInstanceOf((Crafter as any).CrafterDate)
+    expect(root.due.getTime()).toBe(T0)
+    expect(root.end).toBeNull()
+    expect(c.getSnapshot()).toEqual({ name: 'e', due: marker(T0), end: null })
+    c.step(() => { root.due = new Date(T1); root.end = new (Crafter as any).CrafterDate(T0) })
+    c.step(() => { root.end = null })
+    expect(c.getSnapshot()).toEqual({ name: 'e', due: marker(T1), end: null })
+    expect(batches).toHaveLength(2)
+    expect(batches[0].patches).toEqual([
+      { op: 'replace', path: '/due', value: marker(T1) },
+      { op: 'replace', path: '/end', value: marker(T0) },
+    ])
+    expectTwinFollows(D, c, batches, from)
+  })
+
+  it('a DATE field that is not nullable must be given by the input: SCHEMA_ERROR when absent', () => {
+    expectCode(() => createContainer(D, { input: { name: 'e' } as any }), 'SCHEMA_ERROR')
+  })
+
+  it('a MAP key that is neither STR nor NUM is refused at the seal', () => {
+    expectCode(() => createContainer(shape('KeyBool', { m: { slot: MAP, item: STR, key: BOOL } as any })), 'SCHEMA_ERROR')
+    expectCode(() => createContainer(shape('KeyText', { m: { slot: MAP, item: STR, key: 'number' } as any })), 'SCHEMA_ERROR')
+    expectCode(() => createContainer(shape('KeyDate', { m: { slot: MAP, item: STR, key: DATE } as any })), 'SCHEMA_ERROR')
+    createContainer(shape('KeyStr', { m: { slot: MAP, item: STR, key: STR } as any })) // control
+  })
+
+  it('a MAP with key: NUM has number keys', () => {
+    const S = shape('NumKeys', { m: { slot: MAP, item: STR, key: NUM } as any, t: { slot: MAP, item: STR } })
+    const { c, root, batches } = rigOf(S, { m: { 2: 'b' } }, { inverse: true })
+    const from = c.getHydration()
+    expect(Array.from(root.m.keys())).toEqual([2])
+    c.step(() => { root.m.set(1, 'a'); root.m.set(2.5, 'c'); root.t.set('k', 'v') })
+    expect(Array.from(root.m.keys())).toEqual([2, 1, 2.5])
+    expect(root.m.get('1')).toBeUndefined()
+    expectCode(() => c.step(() => { root.m.set('1', 'x') }), 'INVALID_VALUE')
+    expect(c.getSnapshot()).toEqual({ m: { 1: 'a', 2: 'b', 2.5: 'c' }, t: { k: 'v' } })
+    expect(copyOf(c.getHydration().state).m.$keys).toBe('number')
+    expect(batches).toHaveLength(1)
+    expectTwinFollows(S, c, batches, from)
   })
 })

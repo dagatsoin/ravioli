@@ -56,6 +56,18 @@ function fail(message: string): never {
   throw new PatchError(message)
 }
 
+/**
+ * Choice 56: a map that carries `$keys: 'number'` holds the texts of finite numbers in their canonical form
+ * (`String(Number(k)) === k`: not `01`, `1.0`, `-0`, `NaN`, `abc`, nor the empty text). The segment, `after` and the keys of
+ * an `order` of such a map are checked; `$keys` itself stays beside `$map` through every operation (the operations
+ * splice `$map` in place) and the user snapshot ignores it.
+ */
+function checkNumberKey(map: Wire, key: string, where: string): void {
+  if (map.$keys !== 'number') return
+  const n = Number(key)
+  if (key === '' || !Number.isFinite(n) || String(n) !== key) fail(`"${key}" is not the canonical text of a finite number (map with number keys at ${where})`)
+}
+
 // ---------------------------------------------------------------------------------------------------
 // navigation
 
@@ -70,6 +82,7 @@ function child(parent: Wire, seg: string, where: string): Wire {
     return cell.value
   }
   if (isMapWire(parent)) {
+    checkNumberKey(parent, seg, where)
     const cell = parent.$map.find((c: any) => c.$key === seg)
     if (!cell) fail(`no map key "${seg}" at ${where}`)
     return cell.value
@@ -110,6 +123,8 @@ function place(parent: Wire, seg: string, value: Wire, after: string | null | un
     return
   }
   if (isMapWire(parent)) {
+    checkNumberKey(parent, seg, where)
+    if (typeof after === 'string') checkNumberKey(parent, after, where)
     if (parent.$map.some((c: any) => c.$key === seg)) fail(`map key "${seg}" already exists at ${where}`)
     parent.$map.splice(indexAfter(parent.$map, c => c.$key, after, where), 0, { $key: seg, value })
     return
@@ -137,6 +152,7 @@ function take(parent: Wire, seg: string, where: string): Wire {
     return parent.$list.splice(i, 1)[0].value
   }
   if (isMapWire(parent)) {
+    checkNumberKey(parent, seg, where)
     const i = parent.$map.findIndex((c: any) => c.$key === seg)
     if (i < 0) fail(`no map key "${seg}" at ${where}`)
     return parent.$map.splice(i, 1)[0].value
@@ -275,6 +291,7 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
         else if (isMapWire(wireOfTarget)) { entries = wireOfTarget.$map; keyOf = (e: any) => e.$key }
         else if (isSetWire(wireOfTarget)) { entries = wireOfTarget.$set; keyOf = (e: any) => String(e) }
         else return fail(`reorder: ${p.path} is not a list, a map or a set`)
+        if (isMapWire(wireOfTarget)) for (const k of keys) checkNumberKey(wireOfTarget, k, p.path)
         if (keys.length !== entries.length) fail(`reorder: order holds ${keys.length} key(s), the collection ${entries.length} (${p.path})`)
         const byKey = new Map<string, any>(entries.map((e: any) => [keyOf(e), e]))
         const seen = new Set<string>()

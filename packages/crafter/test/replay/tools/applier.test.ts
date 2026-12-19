@@ -519,3 +519,47 @@ describe('fingerprint', () => {
     expect(fullPrint(base)).not.toBe(fullPrint({ $id: 'r', sock: { $opaque: 'B' }, n: 1 }))
   })
 })
+
+describe('applier: maps with number keys (spec/API.md choice 56)', () => {
+  const numbered = (cells: Array<[string, string]>): any => ({
+    $id: 'r',
+    m: { $map: cells.map(([k, v]) => ({ $key: k, value: v })), $keys: 'number' },
+    t: { $map: [] },
+  })
+
+  it('a map wire form with $keys keeps it, through add, remove, replace, move and reorder; the user snapshot ignores it', () => {
+    const s0 = numbered([['1', 'a'], ['2.5', 'b']])
+    const s1 = applyPatches(s0, [
+      { op: 'add', path: '/m/-3', value: 'c', after: '2.5' },
+      { op: 'replace', path: '/m/1', value: 'A' },
+    ])
+    expect(s1.m.$keys).toBe('number')
+    expect(s1.m.$map.map((c: any) => c.$key)).toEqual(['1', '2.5', '-3'])
+    const s2 = applyPatches(s1, [{ op: 'remove', path: '/m/2.5' }, { op: 'reorder', path: '/m', order: ['-3', '1'] }])
+    expect(s2.m).toEqual({ $map: [{ $key: '-3', value: 'c' }, { $key: '1', value: 'A' }], $keys: 'number' })
+    expect(toUserSnapshot(s2)).toEqual({ m: { 1: 'A', '-3': 'c' }, t: {} })
+    expect('$keys' in toUserSnapshot(s2).m).toBe(false)
+    expect(s0.m.$map).toHaveLength(2) // the input is not mutated
+    const empty = applyPatches(numbered([]), [{ op: 'add', path: '/m/10', value: 'j', after: null }])
+    expect(empty.m).toEqual({ $map: [{ $key: '10', value: 'j' }], $keys: 'number' })
+    // the text map has no $keys and takes any text
+    expect('$keys' in applyPatches(s0, [{ op: 'add', path: '/t/01', value: 'x', after: null }]).t).toBe(false)
+  })
+
+  it('a key of a number map that is not the canonical text of a finite number is refused: PatchError', () => {
+    const s0 = numbered([['1', 'a'], ['2', 'b']])
+    for (const bad of ['01', '1.0', '-0', 'NaN', 'abc', '', 'Infinity', '1e3', '+1', ' 1']) {
+      expect(() => applyPatches(s0, [{ op: 'add', path: `/m/${bad}`, value: 'x', after: null }])).toThrow(PatchError)
+    }
+    expect(() => applyPatches(s0, [{ op: 'add', path: '/m/3', value: 'x', after: '01' }])).toThrow(PatchError)
+    expect(() => applyPatches(s0, [{ op: 'replace', path: '/m/01', value: 'x' }])).toThrow(PatchError)
+    expect(() => applyPatches(s0, [{ op: 'remove', path: '/m/01' }])).toThrow(PatchError)
+    expect(() => applyPatches(s0, [{ op: 'reorder', path: '/m', order: ['2', '01'] }])).toThrow(PatchError)
+    // control: canonical texts, including an exponent that String(Number) writes
+    const ok = applyPatches(s0, [
+      { op: 'add', path: '/m/1e+21', value: 'x', after: '2' },
+      { op: 'add', path: '/m/-1.5', value: 'y', after: null },
+    ])
+    expect(ok.m.$map.map((c: any) => c.$key)).toEqual(['-1.5', '1', '2', '1e+21'])
+  })
+})

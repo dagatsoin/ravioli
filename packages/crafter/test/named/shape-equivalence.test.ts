@@ -3,13 +3,16 @@
  * (`model`, `list`, `reference`, ...) and `shape(name, fields)` with the slot constants. A container made one way and a
  * container made the other way, driven by the same scripted sequence of steps, give the same snapshots, the same
  * hydrations, the same batches (patches and inverse) and the same wake-ups of `autorun` and `computed`.
- * Public API only. Red until `src/index.ts` exports `shape` and the eleven slot constants (import names assumed:
- * `shape`, `STR`, `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `LIST`, `MAP`, `SET`).
+ * Public API only. Red until `src/index.ts` exports `shape` and the twelve slot constants (import names assumed:
+ * `shape`, `STR`, `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `LIST`, `MAP`, `SET`, and `DATE` of choice 56).
+ * `date`, `DATE` and the number keys of a map (choice 56) are read through the namespace import `Crafter`, so that the
+ * rest of the file compiles and stays green until they exist.
  */
 import {
   BOOL, createContainer, custom, EXTERN, frozen, idOf, JSON as JSON_SLOT, late, LIST, list, LOCAL, MAP, map, model,
   NODE, nullable, NUM, num, opaque, REF, reference, SET, set, shape, STR, str,
 } from '../../src'
+import * as Crafter from '../../src'
 import { Board as TypedBoard, expectCode, Todo as TypedTodo } from './fixtures'
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
@@ -337,5 +340,77 @@ describe('shape() against the typed constructors: the entries take a model', () 
 
   it('model() refuses props written with a literal __proto__ key: SCHEMA_ERROR', () => {
     expectCode(() => model('P', { a: str, __proto__: num } as any), 'SCHEMA_ERROR')
+  })
+})
+
+// ---- choice 56: date and number keys --------------------------------------------------------------------------------
+
+describe('shape() against the typed constructors: date and number keys (choice 56)', () => {
+  const C: any = Crafter
+  const T0 = 1766102400000
+  const T1 = T0 + 1000
+
+  const TypedAgenda = (): any => model('Agenda', {
+    name: str,
+    due: C.date,
+    end: nullable(C.date),
+    byId: C.map(str, { key: 'number' }),
+    byName: map(str),
+  })
+  const ShapeAgenda = (): any => shape('Agenda', {
+    name: { slot: STR },
+    due: { slot: C.DATE },
+    end: { slot: C.DATE, nullable: true },
+    byId: { slot: MAP, item: STR, key: NUM } as any,
+    byName: { slot: MAP, item: STR },
+  })
+
+  function side(kind: 'typed' | 'shape'): Side {
+    const c: any = createContainer(kind === 'typed' ? TypedAgenda() : ShapeAgenda(), {
+      input: { name: 'a', due: new Date(T0), byId: { 2: 'b' } } as any,
+      origin: 'eq',
+      inverse: true,
+    })
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    const wakes: any[] = []
+    c.autorun(() => { wakes.push([c.root.name, c.root.due.getTime(), c.root.end === null, c.root.byId.get(1)]) })
+    return { c, Todo: undefined, batches, wakes, runs: { n: 0 } }
+  }
+
+  const script: Array<(s: Side) => void> = [
+    s => s.c.step(() => { s.c.root.due = new Date(T1) }),
+    s => s.c.step(() => { s.c.root.due = new C.CrafterDate(T1) }), // the same time: no change
+    s => s.c.step(() => { s.c.root.end = new C.CrafterDate(T0); s.c.root.name = 'b' }),
+    s => s.c.step(() => { s.c.root.end = s.c.root.due }),
+    s => s.c.step(() => { s.c.root.end = null }),
+    s => s.c.step(() => { s.c.root.byId.set(1, 'a'); s.c.root.byId.set(10, 'j'); s.c.root.byName.set('1', 'x') }),
+    s => s.c.step(() => { s.c.root.byId.set(1, 'A'); s.c.root.byId.delete(2) }),
+    s => s.c.step(() => { s.c.root.byId.set(-0, 'z'); s.c.root.byId.set(2.5, 'h') }),
+    s => { try { s.c.step(() => { s.c.root.byId.set('1', 'no') }) } catch { /* INVALID_VALUE */ } },
+    s => { try { s.c.step(() => { s.c.root.due = new Date(NaN) }) } catch { /* INVALID_VALUE */ } },
+    s => s.c.step(() => { s.c.root.byId.clear(); s.c.root.byId.set(10, 'j'); s.c.root.byId.set(0, 'z') }),
+  ]
+
+  it('same snapshots, hydrations, batches and wake-ups on a scripted sequence', () => {
+    const typed = side('typed')
+    const shaped = side('shape')
+    script.forEach((run, i) => {
+      run(typed)
+      run(shaped)
+      expect({ i, snap: copy(shaped.c.getSnapshot()) }).toEqual({ i, snap: copy(typed.c.getSnapshot()) })
+      expect({ i, hyd: copy(shaped.c.getHydration()) }).toEqual({ i, hyd: copy(typed.c.getHydration()) })
+    })
+    expect(copy(shaped.batches)).toEqual(copy(typed.batches))
+    expect(shaped.wakes).toEqual(typed.wakes)
+    expect(typed.batches.length).toBeGreaterThan(6)
+    expect(copy(typed.c.getHydration().state.byId.$keys)).toBe('number')
+  })
+
+  it('the inverse patches of every batch are the same on both sides', () => {
+    const typed = side('typed')
+    const shaped = side('shape')
+    script.forEach(run => { run(typed); run(shaped) })
+    expect(shaped.batches.map(b => copy(b.inverse))).toEqual(typed.batches.map(b => copy(b.inverse)))
   })
 })
