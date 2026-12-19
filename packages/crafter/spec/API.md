@@ -20,6 +20,10 @@ Everything is exported from `packages/crafter/src/index.ts`. All text, names and
 - **Dead**: an instance removed for good at commit. Any read or write on it throws `DEAD_INSTANCE`.
 - **Wire form**: the JSON form with ids that patches and hydration use (section 6). **User snapshot**: the
   same data without ids (section 5).
+- **Entry**: plain data given where a node is expected (an Input, a user snapshot, a wire form, or a mix of them).
+  An entry is content, not an identity: it is reconciled with the node in place, which stays the same instance
+  (section 5, "Assigning an entry"; choice 55). An **instance** given at the same place is that very node: a move
+  (section 4).
 
 ## 2. Schema constructors
 
@@ -311,14 +315,20 @@ as on any container, and wake after `applyBatch`.
   `list[0] = list[2]`): `x` takes the place of the occupant of `i`, the occupant is detached (dead at commit unless
   re-attached), and the old slot of `x` disappears, so the length drops by one. The final index of `x` is `i` if
   `x` was after `i`, and `i - 1` if it was before. `set(i, x)` with `x` already at `i` is not a change.
+  An **entry** (plain data) given at the same places is not a move: it is reconciled with the node in place (section
+  5, "Assigning an entry"; choice 55).
 - Writing a reference: `inst.ref = target` writes the id (no move). The target must be alive.
 
 ## 5. Instances
 
-**Model instance**: one accessor per prop. Read returns the Value; write (inside a step) takes the Value.
+**Model instance**: one accessor per prop. Read returns the Value; write (inside a step) takes the Value or, for a
+node field (model, list, map, set), an entry.
 Writing a wrong runtime type throws `INVALID_VALUE`. Writing `undefined` throws `INVALID_VALUE`. Writing `null` to a
 non-nullable field throws `INVALID_VALUE`. Writing the value a leaf already holds (`Object.is`) is not a change.
-Assigning a node (model, list, map) to a node field: the old node is detached (dies at commit unless re-attached).
+Assigning an **instance** to a model field: the old node is detached (dies at commit unless re-attached) and the
+instance takes its place (a move when it sat elsewhere, section 4). Assigning an **entry** (plain data) to a node
+field keeps the node in place and writes only what differs: "Assigning an entry" at the end of this section (choice
+55).
 
 **List<T>**:
 
@@ -543,6 +553,178 @@ lightweight read: a snapshot read in an observer is woken by any change under th
 
 **Dead instance**: reading or writing any member throws `DEAD_INSTANCE`; `isAlive` returns `false`.
 
+### Assigning an entry: reconciliation (normative; choice 55)
+
+Replacing a branch of the model by an identical content changes nothing (decision of Daniel, 2026-12-19, D7). A node
+place that is given **plain data** keeps the node it holds and goes down into it: every node the entry matches stays
+the same instance (same id, same observers, same referrers), and a write is made only where a value differs. Identical
+content is an empty step: no batch, no batch number, no wake-up, nothing created, nothing dead.
+
+**Instance or entry.** What is given at a node place is one or the other, and the two never mix their rules:
+- an **instance** (a model instance of this container) is an identity. It is that very node, and its content is not
+  looked at: the rules of section 4 stand unchanged (a move when it sat elsewhere, the occupant detached, `CYCLE`,
+  `CROSS_CONTAINER_MOVE`, `ALREADY_IN_LIST`). So `root.a = c.create(Todo, x)` still replaces the occupant by the
+  created instance, whatever `x` holds: the caller holds that instance, and it is the one the field holds afterwards;
+- an **entry** is content: a plain object (prototype `Object.prototype` or `null`) or an array, read with the type of
+  the place. Crafter keeps nothing of it and freezes nothing in it (the two exceptions are the values that are held by
+  reference anyway: a `frozen` value, frozen in place as at any assignment, and an `opaque` value): changing the entry
+  afterwards changes nothing.
+
+**Places.** An entry is accepted wherever an instance is, and at a collection field:
+
+| write | entry | what it is reconciled with |
+|---|---|---|
+| `node.f = e`, field of a model type (nullable or not) | a model entry | the node the field holds, if any |
+| `node.f = e`, field of a list, map or set type | a collection entry | the collection of the field, which is never replaced: the same collection instance before and after |
+| `list.set(i, e)`, list of models | a model entry | the occupant of position `i` |
+| `map.set(k, e)`, map of models | a model entry | the occupant of key `k`, if any |
+| `push`, `unshift`, `insert`, `splice` (the inserted items), list of models | a model entry | nothing: the place is new |
+
+A collection instance is not an entry: assigning to a collection field the collection it already holds is not a
+change, and any other collection instance is `INVALID_VALUE` (give `other.toArray()`, whose elements are instances).
+There is no assignment of the root (`restore`, below).
+
+**Forms of an entry.** An entry is read with the schema, node by node, and each node may come in either form:
+- **model**: a plain object. Its keys are the props, read as an `Input` is (same required and optional keys, same
+  defaults: an absent list, map or set is empty, an absent nullable is `null`, an absent `frozen` is its `initial`; a
+  key given as `undefined` is absent). An entry is the **whole content** of the node, never a partial update. It may
+  carry `$id`, a non-empty string. Keys that are not props are not read;
+- **list**: an array of element entries, or the wire form `{ $list: [{ $id, value }, ...] }`;
+- **map**: a record, or the wire form `{ $map: [{ $key, value }, ...] }`. An object whose `$map` key holds an array is
+  the wire form (no value of a map is an array, so the two never collide);
+- **set**: an array of values, or the wire form `{ $set: [...] }`;
+- **where a model is expected inside an entry** (a prop, a list element, a map value), an **instance** may stand: it
+  is that node as it is (moved here if it sat elsewhere), and its content is not touched.
+
+So an Input, a user snapshot and a wire form (a hydration state or a part of one) are all entries, and
+`list.toArray().filter(...)` is one too.
+
+**Which node a model entry is for.** At a model place:
+
+| the entry | the node at the place afterwards |
+|---|---|
+| an instance | that instance (section 4) |
+| no `$id`, and the place holds a node | the node in place, which takes the content of the entry |
+| no `$id`, and the place is empty (a `null` field, a map key that does not exist, an insertion) | a new node built from the entry, its id minted at that moment (the next rank of the step, section 6 "Ids") |
+| the `$id` of the node in place | the node in place, which takes the content of the entry |
+| the `$id` of another instance the container holds (attached anywhere, or detached earlier in the step and not yet dead), of the type of the place | that instance, moved here by the rules of section 4, which then takes the content of the entry |
+| a `$id` that no instance of the container holds (never seen, or dead) | a new node born with that id, built from the entry; nothing is minted and no rank is used |
+| the `$id` of an instance of another type; a `$id` that is not a non-empty string | `INVALID_VALUE` |
+
+Whenever another node than the occupant ends at the place, the occupant is detached: dead at commit, unless the step
+attaches it again, which the same entry does when it names it elsewhere. One entry names a node at most once: the
+same node given twice in one assignment (two `$id`, twice the instance, or one of each) is `INVALID_VALUE`.
+
+**A list of models.** The elements of the entry decide between two readings:
+- **by identity**, when at least one element is an instance or carries `$id` (always the case of the `$list` form,
+  where `value.$id` must equal `$id`): each named element is its node (a resident, a node moved in from elsewhere, or
+  a node born with that id), each element without `$id` is a **new** node, and the occupants that no element names
+  leave. The list reads in the order of the entry;
+- **by position**, when no element names a node (a user snapshot, an Input): element `i` goes to the occupant of
+  position `i`, which stays and takes its content; the elements beyond the old length are new nodes, appended; the
+  occupants beyond the new length leave. An entry without ids says nothing about identity, so the nodes in place are
+  kept, position by position: after `[a, b, c]` is given the content of `[b, c]`, the instance `a` holds the content
+  of `b`, and a reader of `todos.at(0).title` wakes if that title differs.
+
+An empty array empties the list either way.
+
+**A list of primitives.** An array is read by position: cell `i` keeps its id and takes value `i` (the same value:
+nothing; another: a `replace` in place, as `set(i, v)`), the values beyond the old length are new cells appended (ids
+minted in order), the cells beyond the new length leave. The `$list` form is read by cell id: a cell of the list with
+that id is kept and takes the value, an unknown id is a new cell with that id, the cells not named leave, and the list
+reads in the order of the entry (the same id twice: `INVALID_VALUE`).
+
+**A map.** By key: each key of the entry is written as `map.set(key, value)` writes it (a primitive in place, a model
+entry by the table above against the occupant of the key), and the keys the entry does not hold are deleted. **A
+record carries no order**: the keys the map keeps stay where they are and the new keys are appended in the order of
+`Object.keys` (a JavaScript record puts integer-like keys first, so it cannot say the order of a map; a map given its
+own snapshot must not be reordered). The `$map` form carries the order: the map reads in the order of its array.
+
+**A set.** By value: the values of the entry the set lacks are added, the values the entry lacks are removed, a value
+given twice counts once, and the set reads in the order of the entry.
+
+**The leaves of a node.** Each leaf key of a model entry is written as the assignment of that field writes it. The
+value is either one that assignment accepts, or the form the snapshot gives to the leaf:
+
+| field | value in the entry | on a node that is kept |
+|---|---|---|
+| `str`, `num`, `bool` | the value | the same value (`Object.is`): nothing; another: a `replace` |
+| `nullable(...)` | absent or `null` | `null` (a node that was there is detached) |
+| `frozen` | a JSON value; absent: `initial` | compared as the field says: by reference by default (the same object is no change, an equal copy is a change), by content with `compare: 'content'` |
+| `opaque` | absent, or the marker `{ $opaque: name }` | the field keeps its value (the same reference: no change; the factory is not called) |
+| | `null` | the field becomes `null` |
+| | any other value | assigned by reference (`Object.is`): the same object is no change |
+| `custom` | `{ $custom: name, state }` | the texts are compared (choice 53). Equal: nothing, the object stays, `hydrate` is not called. Different: **the object held stays and receives `hydrate(state)`** (a copy, no signal back, as at a reception), the known state becomes the new text: a write of the step (`replace`, undone by a rollback with `hydrate(previous state)`). A field that was `null` builds its object as at creation |
+| | an object of the class | the assignment of that object (section 5, "Custom") |
+| `reference` | `{ $ref: id }`, or the target instance | the same target: nothing; another: the assignment of that target |
+
+On a node that is new the reading is the same, and what is absent takes the default of `create` (an `opaque` key
+absent or given as its marker: the factory value, or `null`). A plain object whose only key is `$opaque` with the
+name of the field is always the marker (to store such an object, assign the field).
+A `$ref` is looked up **at the end of the assignment**, once the whole entry is read, so that it may name a node the
+same entry creates with its `$id`, or moves; a `$ref` with no instance of the target type at that point is
+`INVALID_VALUE`. Whether the target is published is judged at commit, as always.
+
+**Kept, moved, removed.** A node that is kept is the same object, alive, with its id, its observers and its
+referrers; a node that is moved (named from another place) too. A node that leaves is detached like any removed node:
+alive until the commit, dead after it with its subtree unless the step attached it again. The commit checks are the
+usual ones, on the net result: a required field emptied by a move out and not refilled is `REQUIRED_SLOT_VACATED`; a
+node that leaves while a published plain reference points at it is `DANGLING_REFERENCE` (the step is refused, the
+state unchanged), and a `nullify` reference to it becomes `null` (`replace <path> null`). A node that is kept keeps
+its referrers, with no patch: this is what the replacement of a branch by a new instance cannot do.
+
+**Batch, inverse, wake-ups.** A reconciliation is a sequence of ordinary writes of the step. Nothing is added to the
+emission rule (section 6): the batch is the net change of the step, so the patches sit at the closest to what changed
+(a `replace` at the path of the leaf, a `remove` or an `add` of the element, a `move`, and for a change of order the
+moves or the `reorder` of choice 52, thresholds 3 and 16), the inverse is the same rule swapped, and a replica applies
+them like any batch. Observers wake by the net rule: the readers of a leaf whose value changed, of a length that
+changed, of an order that changed, and nobody else. With the fixture `Board` (`a`, `b`, `c` are the ids):
+
+```
+todos before:  a "t0", b "t1", c "t2"
+root.todos = [{ title: 't0', done: false }, { title: 'T1', done: false }]      // no $id: by position
+
+patches:  remove  /todos/c
+          replace /todos/b/title  "T1"
+inverse:  add     /todos/c  after: "b"   value: { $id: c, title: "t2", done: false }
+          replace /todos/b/title  "t1"
+```
+
+`a` and `b` are the same instances; a reader of `a.title` is not woken, a reader of `b.title` and a reader of `length`
+are; `c` is dead after the commit.
+
+**Errors.** Outside a step the write is `WRITE_OUTSIDE_STEP`, whatever is given. Inside a step each of these is thrown
+by the assignment and dooms the root step like any mutator error (section 4), so nothing of a refused entry remains:
+- what is neither an instance nor plain data where a node is expected (a number, a string, a function, a class
+  instance, a native `Map` or `Set`, a collection instance other than the one in place): `INVALID_VALUE`;
+- a required key that is missing: `SCHEMA_ERROR`; a value the field does not accept: `INVALID_VALUE`, whether the node
+  is kept or new (`create` itself is not changed here: it answers `SCHEMA_ERROR` to a primitive of the wrong type in
+  its input, which no test pins);
+- a node named twice in one entry, a `$id` of another type or not a non-empty string, a `$ref` without instance:
+  `INVALID_VALUE`; a `$id` or an instance that is an ancestor of the place: `CYCLE`; an instance of another container:
+  `CROSS_CONTAINER_MOVE`; `push`, `unshift`, `insert`, `splice` of an entry whose `$id` names an element of the same
+  list: `ALREADY_IN_LIST`.
+
+**Cost.** The write of a leaf field and the assignment of an instance are untouched: an entry is looked at only on the
+path where the core refused the value before this choice. A reconciliation is one walk of the entry, in time
+proportional to its size; for a node that does not change it allocates no node, no cell and no id, and journals
+nothing. By identity, a list costs one lookup in its key index per element, and one walk to see that its order did not
+change. The judge is the `branch replace` cases of the bench (identical, one field changed, all changed; n = 2 000 and
+50 000; with and without readers; against MobX, which replaces the branch), measured with the plain input assigned
+(`r.branch = input`): the identical case must emit nothing and wake nobody, the one-field case must wake the readers
+of that field only, and no other case of the bench may lose more than the usual 5 %.
+
+**`restore` (D4, to come).** `restore` reuses this reconciliation on the root, with a wire form as the entry: the
+instances still present are kept, and one ordinary batch carries the differences. What `restore` adds (the root and
+its id, the batch number, the reading of `opaque` markers on a state that comes back, `reset`) belongs to its own
+contract; nothing here specifies it.
+
+**Typing.** The types of section 8 do not change: the write type of a node field is its Value. An entry that has the
+shape of the Value (a model of primitives) type-checks as it is; an entry that holds an array where the Value has a
+`List`, or a marker, needs a cast in TypeScript, because a mapped type cannot give a property one type on read and
+another on write. A typed way to pass an entry belongs to the typed layer (lot B2); `observable()` is not concerned
+(its Value is the plain type).
+
 ## 6. Wire form, patches, batches
 
 ### Wire form (the JSON with ids)
@@ -574,6 +756,11 @@ recreates the same ids.
   instance first, then the models nested in its input, so the ranks of one `create` are contiguous) and each cell
   of a primitive list item the step adds. The rank is not a count of live instances: a created instance that is
   never attached or that later dies still used its rank.
+  An **entry** (section 5, "Assigning an entry"; choice 55) mints an id for each node and each primitive cell it
+  makes Crafter create, in the order the entry is read: a node before the nodes nested in it, the props in the order
+  of the type, the elements in the order of the entry. A node that an entry keeps or moves uses no rank, and a node
+  born with the `$id` its entry carries uses none either (nothing is minted for it). Which nodes are kept depends on
+  the state, so the ranks do too: the same step on the same state mints the same ids.
 - **Key**: `step(fn, { key })`, else `batchId + 1` at the start of the root step. An empty step consumes no batch
   number, so two consecutive steps may share a default key; that is harmless as long as the first left no live
   instance (a step that created something kept has a batch, so the key moved on).
@@ -783,8 +970,8 @@ woken by the `reorder`.
 |---|---|
 | `WRITE_OUTSIDE_STEP` | a write or `create` outside a step |
 | `DEAD_INSTANCE` | any access to a dead instance |
-| `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number |
-| `DUPLICATE_ID` | `create` mints an id that an instance still held by the container already has (a resent step); the step is refused |
+| `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry") |
+| `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
 | `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice` of an instance the same list already holds (`set` of it is a move) |
 | `CYCLE` | moving a node into its own subtree |
 | `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
@@ -1412,3 +1599,222 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       shape (or `index.ts` refuses it before the call). The arity test stays where it is.
     - `src/dsl.ts`: `model()` refuses `props` that are not a plain object. No arity check, nothing for `late`.
     - Measure: reduced, TYPES create only (the one path touched, `create` of a sealed shape); no case may lose.
+
+### Added with decision D7 of Daniel, 2026-12-19: an assignment reconciles (tests: `test/named/reconcile.test.ts`, `test/replay/reconcile-replay.test.ts`)
+
+55. **Decided by Daniel, contract by the design arbiter (Fable), 2026-12-19.** **An entry (plain data) given where a
+    node is expected is reconciled with the node in place: matched by id when it carries one, by place when it does
+    not; only what differs is written; identical content is an empty step. An instance given at the same place stays
+    a move** (section 1 "Entry"; section 4 "Moves"; section 5 "Model instance" and "Assigning an entry"; section 6
+    "Ids"; section 7). Daniel's decision (D7): replacing a branch by an identical content changes nothing, the
+    assignment goes down into the branch and reconciles it by id, only the fields whose value changes wake and emit;
+    `custom` compares the state, `opaque` the reference, `frozen` the reference unless it says content. This contract
+    settles the rest.
+    - **Instance against entry.** An instance is an identity, an entry is content. `x.f = instance` is the move of
+      section 4, unchanged, a created instance included (the caller holds it, so it must be the node the field
+      holds). `x.f = plain data` is new: before this choice it was `INVALID_VALUE` on a model field and on a
+      collection field, so nothing that worked changes meaning.
+    - **Matching.** With `$id`: the node of that id (the occupant: kept; held elsewhere in the container: moved in;
+      held by no instance: born with that id; of another type: `INVALID_VALUE`). Without `$id`: the node in place
+      (a field, a map key, a list position), or a new node with a minted id when the place is empty.
+    - **Lists of models**: by identity as soon as one element is an instance or carries `$id` (an element without
+      `$id` is then a new node), by position otherwise (the rule of Ravioli 1.9's `reconcile`). **Lists of
+      primitives**: by position (array) or by cell id (`$list`). **Maps**: by key; a record carries no order, `$map`
+      does. **Sets**: by value, in the order of the entry.
+    - **Leaves**: written as the assignment of the field writes them, from a value or from the snapshot form;
+      `custom` with another state keeps its object and hydrates it; `opaque` absent or as a marker keeps its value.
+    - **Nothing new in the batch**: the net rule and the five operations; patches at the closest to the change;
+      inverse by the same rule; a change of order by choice 52. No new error code.
+    - **Ids**: a new node without `$id` takes the next rank of the step; kept, moved and `$id`-born nodes use none.
+    - **`restore` (D4)** reuses it on the root; its own contract is still to write.
+    - **Cost**: leaf writes and instance assignments untouched; one walk of the entry; judged by the `branch replace`
+      cases of the bench (`788008c`), whose Crafter side must assign the plain input for the measure after.
+
+    **Existing tests.** None becomes false: every existing test that replaces a node gives an instance (`c.create`),
+    and no test pins the refusal of plain data at a node place (read on 2026-12-19, not run). Two change their
+    wording, and one bench case changes its code:
+    - `test/named/lifecycle.test.ts`, "an element replaced by an equal copy: the old one dies, the copy has a new id,
+      patches are remove then add": expectations unchanged (an instance is given); the title becomes "an element
+      replaced by a created instance of equal content: the old one dies, the instance has a new id, patches are
+      remove then add", since an equal copy given as plain data is now the opposite case.
+    - `test/named/shape-equivalence.test.ts`, "the error codes of the same mistakes are the same": the last mistake,
+      `s.c.root.todos = []`, is no longer one (it empties the list on both sides; the test stays green because both
+      sides answer `none`). It becomes `s.c.root.todos = 5` (`INVALID_VALUE`), and `todos = []` joins the scripted
+      sequence of the same file as an ordinary write compared on both sides.
+    - `bench/bench.js`, Crafter side of `branch replace`: `r.branch = c.create(Branch, branchInput(mode, s))` becomes
+      `r.branch = branchInput(mode, s)`; the `c.create` form is kept under another case name as the comparison point.
+    - `test/named/values.test.ts`, "compare by reference (default): the same reference is no change, an equal copy is
+      a change" stays true as it is: that is the rule of `frozen` inside an entry too.
+
+    **Tests to write** (test author, before the code; status against the core of `c88b841` by reading, not run:
+    every test is red with `INVALID_VALUE` unless marked pin). New file `test/named/reconcile.test.ts`, helpers of
+    `test/named/fixtures.ts` (`Todo`, `Board`, `Pair`, `Tree`, `todo`, `boardRig`, `rigOf`, `expectCode`, `idsOf`,
+    `wireOf`, `copyOf`, `replicaOf`, `feed`, `byPath`, `normalizeLimbo`, `expectBatchReplays`). Local models: `Outer`
+    (`n: num`, `inner: Pair`); `Leafy` (`cfg: frozen({ a: 1 })`, `cfgC: frozen({ a: 1 }, { compare: 'content' })`,
+    `sock: opaque('Socket', () => new Socket())`, `gauge: custom('Gauge', Gauge)` with a `Gauge` that records its
+    `hydrate` calls, `lead: reference(Todo, { onDelete: 'nullify' })`); `Holder` (`leafy: Leafy`, `todos: list(Todo)`,
+    `who: reference(Todo)`, `outer: Outer`, `team: Team`); `Team` (`lead: reference(Todo, { onDelete: 'nullify' })`
+    declared first, then `members: list(Todo)`). Default origin `o`; the first step has key 1, so its first minted
+    id is `o:1:0`.
+    - Group "a model field given an entry" (rig `Pair` with `{ a: todo('A'), b: todo('B') }`, unless said):
+      1. "identical content is an empty step: no batch, no number, the same instance, nobody woken". An autorun
+         reads `root.a.title`; `root.a = { title: 'A', done: false }`: no batch, `batchId` 0, `root.a` is the same
+         object with the same id, the autorun ran once.
+      2. "one leaf differs: one replace at the path of the leaf, only its readers wake". `root.a = { title: 'A2',
+         done: false }` with `inverse: true`: patches `[replace /a/title 'A2']`, inverse `[replace /a/title 'A']`,
+         same instance; an autorun on `root.a.title` ran twice, one on `root.a.done` and one on `root.b.title` once.
+      3. "its own snapshot and its own wire form change nothing". `root.a = getSnapshot(root.a)`, then `root.a =
+         copyOf(c.getHydration().state.a)` (it carries `$id`): no batch either time.
+      4. "an empty nullable field: the entry builds a node with the next id of the step, one add". `Board`:
+         `root.pinned = todo('P')`: one `add /pinned` whose value is `{ $id: 'o:1:0', title: 'P', done: false }`.
+      5. "an entry with the $id of a node that sits elsewhere moves it in, then gives it the content". `Board`, `t1 =
+         root.todos.at(1)`: `root.pinned = { $id: idOf(t1), title: 'moved', done: true }`: `root.pinned` is `t1`,
+         `todos` has 2 elements, `t1.title` is `'moved'`; no `add` and no `remove` in the patches; the batch replays
+         on the wire before.
+      6. "an entry with an unknown $id: the occupant dies, a node is born with that id, no rank is used".
+         `root.a = { $id: 'ext:9:9', title: 'N', done: false }` then, in the same step, `c.create(Todo, todo('z'))`:
+         the old `a` is dead, `idOf(root.a)` is `'ext:9:9'`, the operations are `['remove', 'add']`, and the created
+         instance has the id `o:1:0`.
+      7. "a created instance still replaces the occupant, whatever its content (control)". `root.a = c.create(Todo,
+         getSnapshot(root.a))`: the old one is dead, the id is new, operations `['remove', 'add']`. Pin (green).
+      8. "nested models are reconciled too: a deep leaf is one replace at its deep path". `Holder`: `root.outer = {
+         n: 1, inner: { a: todo('A'), b: todo('B2') } }`: patches `[replace /outer/inner/b/title 'B2']`, `outer`,
+         `inner`, `a`, `b` the same instances.
+      9. "a refused step gives everything back". `Board`: a step gives `todos` an entry that changes a title, drops
+         an element and adds one, then throws: the snapshot and the hydration are those of before, the three todos
+         are alive and are the same objects, no batch; the same step without the throw then mints `o:1:0`.
+    - Group "a list of models given an array without ids: by position" (`boardRig`, todos `t0 t1 t2`):
+      10. "the same content: an empty step". `root.todos = [todo('t0'), todo('t1'), todo('t2')]`: no batch, same
+          three instances.
+      11. "the instance at a position stays and takes the content given for that position". `root.todos =
+          [todo('t1'), todo('t2')]`: the first two instances stay (titles `t1`, `t2`), the third is dead; patches
+          by path: `remove /todos/<c>`, `replace /todos/<a>/title 't1'`, `replace /todos/<b>/title 't2'`; the batch
+          replays on the wire before and its inverse gives it back.
+      12. "a longer array appends new nodes with the next ranks, in order". Five elements: two `add`, ids `o:1:0`
+          then `o:1:1`, `after` the previous last id then `o:1:0`.
+      13. "an empty array empties the list". Three `remove`, the three instances dead, the list object the same.
+      14. "wake-ups: length, at(i).title and the order channel each wake for their own change only". Three autoruns;
+          a same-length entry that changes one title wakes only the reader of that title; a shorter entry wakes
+          `length` and the iteration.
+    - Group "a list of models given instances or $id: by identity":
+      15. "the instances filtered: the others leave, the kept ones are the same instances". `root.todos =
+          root.todos.toArray().filter(t => t.title !== 't1')`: one `remove`, nothing else.
+      16. "the instances in another order: moves below the threshold, one reorder above it". Three todos reversed:
+          only `move` operations; a rig of four todos reversed: exactly one `reorder` whose `order` is the reversed
+          ids.
+      17. "entries with $id keep their node and take the content; an element without $id is a new node".
+          `root.todos = [{ $id: c, title: 't2x', done: false }, todo('new'), { $id: a, title: 't0', done: false }]`:
+          `b` is dead, the instance `c` has the title `t2x`, the new node has the id `o:1:0`, the order is `c, new,
+          a`; the batch replays on the wire before.
+      18. "the wire form of the list is an entry: given back it changes nothing; with a cell taken out it removes
+          that element". `copyOf(c.getHydration().state.todos)`, then the same with its second cell spliced out.
+      19. "an instance from another list is moved in". `root.todos = [...root.todos.toArray(), root.archive.at(0)]`:
+          `archive` is empty, the instance is the same, the patches are moves only.
+      20. "the same node named twice is INVALID_VALUE". Twice the instance; twice the `$id`; the instance and its
+          `$id`. The step is refused, the state unchanged.
+      21. "a node the entry drops while a plain reference points at it: DANGLING_REFERENCE; with nullify the
+          reference becomes null". `Holder` with `who` and `leafy.lead` on two todos.
+      22. "a kept node keeps its referrers: no patch for the reference". `Holder`: the todo `who` points at is kept
+          by a by-position entry that changes its title: one `replace` of the title, `root.who` is the same instance.
+    - Group "lists of primitives, maps, sets" (`boardRig`):
+      23. "a list of primitives given an array: by position, the cells keep their ids". `root.tags = ['x', 'z',
+          'w']`: `replace /tags/<id of y> 'z'`, `add /tags/o:1:0` with `value: 'w'` and `after` the id of `y`.
+      24. "the same array is an empty step; a shorter one removes cells from the end".
+      25. "a map given a record: by key; absent keys deleted, new keys appended, kept keys stay in place". `scores`
+          `a 1, b 2, c 3` given `{ c: 3, a: 10, d: 4 }`: keys `a, c, d`; patches by path `replace /scores/a 10`,
+          `remove /scores/b`, `add /scores/d` with `after: 'c'`.
+      26. "a map of models given a record: the model under a key is kept and takes the content". `byKey`.
+      27. "a map given its wire form takes its order too". The `$map` of the hydration with its entries reversed
+          (four keys): one `reorder`.
+      28. "a set given an array: added, removed, in the order of the array; the same array is an empty step".
+      29. "a collection is never replaced: the same collection instance before and after".
+      30. "a collection instance of another field is not an entry: INVALID_VALUE; the collection it holds is no
+          change". `root.todos = root.archive`; `root.todos = root.todos`. Pin for the first (green).
+    - Group "the leaves of a kept node" (`Holder`, the entry is the snapshot of `leafy` with one key changed):
+      31. "frozen by reference: the same object is no change, an equal copy is a replace; by content an equal copy
+          is no change".
+      32. "opaque: an absent key or the marker keeps the value and does not call the factory; null empties the
+          field; another object is a replace with the marker".
+      33. "custom: a state of the same text changes nothing and hydrate is not called".
+      34. "custom: another state goes to the object held through hydrate, one replace, no signal back; a refused
+          step hydrates the previous state back". The object is the same before and after; the argument of `hydrate`
+          is a copy (not the `state` object of the entry).
+      35. "reference: the same $ref is no change; another one is one replace; the instance is accepted in place of
+          the marker".
+      36. "a $ref to a node that the same entry creates with its $id is resolved at the end; a $ref with no
+          instance is INVALID_VALUE". `root.team = { lead: { $ref: 'n:1' }, members: [{ $id: 'n:1', title: 'n',
+          done: false }] }` (the reference is declared, and read, before the list): `root.team.lead` is
+          `root.team.members.at(0)`, whose id is `'n:1'`; with `lead: { $ref: 'nope' }` the step is refused.
+    - Group "set, map.set and the insertions":
+      37. "list.set(i, entry) reconciles the occupant of the position".
+      38. "map.set(key, entry): the occupant of the key is kept; a new key builds a node".
+      39. "push, unshift, insert and splice build a node from an entry, ids in order; an entry with the $id of an
+          element of the same list is ALREADY_IN_LIST".
+    - Group "errors":
+      40. "what is neither an instance nor plain data is INVALID_VALUE". A number, a string, a function, a class
+          instance, `new Map()`, `new Set()`, given to a model field and to a list field. Pin (green).
+      41. "a missing required key is SCHEMA_ERROR, a value of the wrong type INVALID_VALUE; the step is refused and
+          nothing changed".
+      42. "a $id of another model, or that is not a non-empty string, is INVALID_VALUE; of an ancestor, CYCLE".
+          `Tree`: `kid.kids.push({ $id: idOf(root), name: 'x' })` is `CYCLE`.
+      43. "an error caught inside the step dooms it: STEP_DOOMED; outside a step: WRITE_OUTSIDE_STEP".
+    - Group "replica, inverse, ids":
+      44. "every batch of a reconciliation replays on the wire before, applies on a replica that keeps its
+          identities, and its inverse gives the wire before back". A table of ten entries over `Board` (the cases
+          above), `inverse: true`, `expectBatchReplays` both ways, `expectSameIdentities` on the replica.
+      45. "the same step on the same state mints the same ids; a refused step leaves no trace". Two containers of
+          one origin, one entry that creates three nodes.
+      46. "identical content with alwaysEmit: lastBatch stays undefined".
+    - `test/replay/tools/ops.ts`, `exec.ts`, `generator.test.ts` and a new `test/replay/reconcile-replay.test.ts`: a
+      generator option `reconcile`, off by default (as `reorder` was): an operation "assign an entry" on a random
+      node place, the entry drawn from the snapshot or the wire form of the place with random edits (a leaf changed,
+      an element dropped, added, reordered, a `$id` kept or stripped). Postconditions, checked inside the step: the
+      user snapshot of the place equals the user snapshot the entry stands for; every node the rule keeps is the
+      same instance; an unedited entry produces no batch.
+    - `test/types/`: nothing to add (the types do not change).
+
+    **Code** (core author, after the tests):
+    - a new `src/reconcile.ts` (methods of the kernel, assigned to its prototype in `src/core.ts`): the walk of an
+      entry for a model, a list, a map and a set; the table of leaves; the set of the nodes named by one assignment;
+      the `$ref` of the entry resolved at its end;
+    - `src/slots.ts`, `writeSlot`: the two refusals ("expects a model instance", "is a collection: it cannot be
+      assigned") become the call of the reconciliation when the value is plain data; nothing before them moves;
+    - `src/nodes.ts`: `ListNode.prep`, `place`, `set`, `splice` and `MapNode.set` accept a model entry;
+    - `src/build.ts`: a node built from an entry (a given `$id`, an `opaque` value, nested entries and instances);
+    - `src/emit.ts`, `src/apply.ts`, `src/snapshot.ts`, `src/types.ts`, `src/dsl.ts`, `src/shape.ts`: not expected
+      to change (the net rule does the rest);
+    - `bench/bench.js`: the `branch replace` cases, as said above.
+
+    Variants set aside:
+    - an entry always builds new instances (the core before this choice, and the first recommendation): refused by
+      Daniel, D7;
+    - a created instance reconciled too when its content equals the occupant's: the caller holds the instance, and
+      `root.a === created` would be false with the created one dead at commit;
+    - matching by position only, `$id` ignored: no keyed reconciliation, and `restore` could not keep the identities
+      of a list whose order changed;
+    - matching by id only, an entry without ids being all new: a snapshot given back would replace everything, the
+      very case D7 wants empty;
+    - matching the elements of a list without ids by their content (longest common subsequence, deep equality): a
+      cost in the product of the lengths or a hash of whole subtrees, ambiguous with equal elements, and an identity
+      that would depend on values;
+    - in a list that mixes both, the elements without `$id` matched by position among the named ones: two readings
+      of `[{ $id: a }, { title: 'new' }]` (the second element edits `b`, or replaces it);
+    - a list that mixes both refused: it forbids the common entry "the known elements with their ids, the new ones
+      without";
+    - an unknown `$id` refused, or given a minted id instead: `restore` must bring a removed node back with its id,
+      and one rule serves both;
+    - a `$id` held elsewhere in the container refused instead of moved: an instance at the same place is a move, and
+      `restore` needs moves;
+    - an absent key meaning "leave as it is" (a merge): an entry is the whole content; a partial update is a write
+      of the fields, and a merge could not say that a key is emptied;
+    - the order of a record taken as the order of the map: JavaScript puts integer-like keys first, so a map given
+      its own snapshot would be reordered;
+    - a `custom` state that differs builds a new object: the object held is alive and has listeners; a reception
+      already hydrates it in place;
+    - a function (`reconcile(node, entry)`, `applySnapshot`) instead of the assignment: the decision is about the
+      assignment, and the MobX-like use writes `o.branch = {...}`;
+    - a new patch operation for a replaced branch: the net rule already gives the patches closest to the change;
+    - the whole entry validated before the first write: the rollback of the step already makes the assignment
+      atomic, and the valid case would be walked twice;
+    - a typed write of entries in the typed constructors: a mapped type cannot give a property two types; left to
+      the typed layer (lot B2).
