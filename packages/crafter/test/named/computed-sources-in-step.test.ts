@@ -260,7 +260,7 @@ describe('computed sources in a step: a source that changes and comes back (net 
     expect(seen).toEqual([60])
   })
 
-  it('a change that comes back, then a real change in a later step: woken exactly once, in the later step', () => {
+  it('(defect) a change that comes back, then a real change in a later step: woken exactly once, in the later step (the computed kept the sources of its detour after the commit)', () => {
     const { c, root, worth, seen } = worthRig()
     c.step(() => { root.gold = 40; worth.get(); root.price = 70; root.price = 60; root.gold = 90 })
     expect(seen).toEqual([60])
