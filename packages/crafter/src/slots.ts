@@ -4,7 +4,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Coll, isModel, isPrimRT, ModelNode, Node, primOk, RefSlot } from './nodes'
-import { CRec, deepFreeze, jsonOk, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import { CRec, deepFreeze, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
 import type { Core } from './core'
 
 /** The custom objects attached to a field (of any container): an object is attached to one field at a time. */
@@ -115,17 +115,25 @@ export const SlotOps = {
   // ---- custom objects ------------------------------------------------------------------------------
 
   /** Builds the object of a `custom` field from a known state (`hydrate` is called without signal back). */
-  makeCustom(this: Core, owner: ModelNode, prop: string, l: RT, state: any): CRec {
+  makeCustom(this: Core, owner: ModelNode, prop: string, l: RT, state: any, code: 'INVALID_VALUE' | 'BAD_PATCH' = 'INVALID_VALUE'): CRec {
+    const js = this.customText(state, code, prop)
     const obj = l.options?.create ? l.options.create() : new l.cls()
-    this.hydrate(obj, state)
-    return this.wireCustom(owner, prop, obj, state)
+    this.hydrate(obj, JSON.parse(js))
+    return this.wireCustom(owner, prop, obj, js)
+  },
+
+  /** The JSON text of a custom state (the known state Crafter owns); a state with none is refused with `code`. */
+  customText(this: Core, state: any, code: 'INVALID_VALUE' | 'BAD_PATCH', prop: string): string {
+    const js = jsonText(state)
+    if (js === null) this.fail(code, `"${prop}": the state of a custom object must have a JSON text`)
+    return js
   },
 
   /** Attaches `obj` to the field: one object, one field; Crafter subscribes to it (the record keeps the unsubscribe). */
-  wireCustom(this: Core, owner: ModelNode, prop: string, obj: any, state: any): CRec {
+  wireCustom(this: Core, owner: ModelNode, prop: string, obj: any, js: string): CRec {
     // a state signalled during `subscribe` is the known state of the new record
     const sub = this.subscribeObj(obj, owner, prop, false)
-    const rec = new CRec(obj, sub.has ? sub.state : state)
+    const rec = new CRec(obj, sub.has ? sub.js : js)
     rec.unsub = sub.un
     return rec
   },
@@ -137,9 +145,9 @@ export const SlotOps = {
 
   /**
    * Subscribes to `obj`. A state it signals synchronously during `subscribe` is not a change of the step: it is
-   * returned (`has`, `state`) to be the known state of the record, or dropped when `absorb`.
+   * returned (`has`, `js`) to be the known state of the record, or dropped when `absorb`.
    */
-  subscribeObj(this: Core, obj: any, owner: ModelNode, prop: string, absorb: boolean): { un: () => void; has: boolean; state: any } {
+  subscribeObj(this: Core, obj: any, owner: ModelNode, prop: string, absorb: boolean): { un: () => void; has: boolean; js: string } {
     if (typeof obj.subscribe !== 'function' || typeof obj.hydrate !== 'function') {
       this.fail('SCHEMA_ERROR', `"${prop}": a custom object needs hydrate(state) and subscribe(listener)`)
     }
@@ -149,18 +157,18 @@ export const SlotOps = {
         `"${prop}": this custom object is already attached to a field; to share it, put it in a model that holds the custom field and share that model through a reference`,
       )
     }
-    const pre = { on: true, has: false, state: null as any }
+    const pre = { on: true, has: false, js: 'null' }
     const un = obj.subscribe((s: any) => {
       if (!pre.on) return this.signal(owner, prop, obj, s)
       if (!absorb && this.hydrating === 0) {
+        pre.js = this.customText(s, 'INVALID_VALUE', prop)
         pre.has = true
-        pre.state = JSON.parse(JSON.stringify(s))
       }
     })
     pre.on = false
     if (typeof un !== 'function') this.fail('SCHEMA_ERROR', `"${prop}": subscribe must return the unsubscribe function`)
     attachedObjects.add(obj)
-    return { un, has: pre.has, state: pre.state }
+    return { un, has: pre.has, js: pre.js }
   },
 
   /** The object leaves its field: Crafter unsubscribes (once). */
@@ -200,8 +208,11 @@ export const SlotOps = {
     const write = (): void => {
       const cur = n.$v[prop]
       if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
-      if (JSON.stringify(cur.state) === JSON.stringify(state)) return
-      const rec = new CRec(obj, JSON.parse(JSON.stringify(state)))
+      // one stringify per signal: the text is the known state, and the equality is that of the texts
+      const js = jsonText(state)
+      if (js === null) this.fail('INVALID_VALUE', `"${prop}": the state of a custom object must have a JSON text`)
+      if (cur.js === js) return
+      const rec = new CRec(obj, js)
       this.handOver(cur, rec)
       this.putSlot(n, prop, rec)
     }
@@ -285,7 +296,7 @@ export const SlotOps = {
       }
       const cur = n.$v[prop]
       if (cur instanceof CRec && cur.obj === value) return
-      const rec = this.wireCustom(n, prop, value, cur instanceof CRec ? cur.state : null)
+      const rec = this.wireCustom(n, prop, value, cur instanceof CRec ? cur.js : 'null')
       this.handOver(cur, rec)
       this.putSlot(n, prop, rec)
       return

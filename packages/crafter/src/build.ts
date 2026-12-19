@@ -265,7 +265,7 @@ export const BuildOps = {
       }
       case 'custom':
         if (x === null || typeof x !== 'object' || x.$custom !== r.name) throw new CrafterError('BAD_PATCH', `"${prop}" needs a $custom state`)
-        return this.makeCustom(owner, prop, r, x.state)
+        return this.makeCustom(owner, prop, r, x.state, 'BAD_PATCH')
       default:
         if (strict && !(isPrimRT(r) && primOk(r, x))) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
         return x

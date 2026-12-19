@@ -434,7 +434,7 @@ export class Core {
             }
           }
           try {
-            this.hydrate(old.obj, old.state)
+            this.hydrate(old.obj, old.copy())
           } catch (e) {
             this.onError(e)
           }

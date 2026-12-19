@@ -3,7 +3,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isPrimRT, ModelNode, Node, primOk } from './nodes'
-import { CRec, deepFreeze, jsonOk, leafType, refNullable, RRec, sameLeaf } from './leaf'
+import { CRec, deepFreeze, jsonOk, jsonText, leafType, refNullable, RRec, sameLeaf } from './leaf'
 import type { Batch, Core, Patch } from './core'
 
 export const ApplyOps = {
@@ -270,13 +270,15 @@ export const ApplyOps = {
               } else {
                 if (typeof p.value !== 'object' || p.value.$custom !== inner.name) bad('invalid custom state')
                 if (cur instanceof CRec) {
-                  this.hydrate(cur.obj, p.value.state)
-                  if (JSON.stringify(cur.state) !== JSON.stringify(p.value.state)) {
-                    const rec = new CRec(cur.obj, p.value.state)
+                  const js = jsonText(p.value.state)
+                  if (js === null) throw bad('the state of a custom object must have a JSON text')
+                  this.hydrate(cur.obj, JSON.parse(js))
+                  if (cur.js !== js) {
+                    const rec = new CRec(cur.obj, js)
                     this.handOver(cur, rec)
                     this.putSlot(parent, t.seg, rec)
                   }
-                } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.state))
+                } else this.putSlot(parent, t.seg, this.makeCustom(parent, t.seg, inner, p.value.state, 'BAD_PATCH'))
               }
             } else if (inner.kind === 'frozen') {
               if (!jsonOk(p.value)) bad('invalid value')

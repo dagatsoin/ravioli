@@ -28,11 +28,38 @@ export function deepFreeze<T>(v: T): T {
   return v
 }
 
-/** Slot content of a `custom` field: the live object and the last known state (immutable record). */
+/** The JSON text of a state, or null when it has none (undefined, a cycle, a BigInt, a throwing toJSON). */
+export function jsonText(v: any): string | null {
+  try {
+    const t = JSON.stringify(v)
+    return typeof t === 'string' ? t : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Slot content of a `custom` field: the live object and the last known state (immutable record). Crafter owns the known
+ * state as its JSON text (`js`); the deep-frozen value that is published is built from it once, on first read.
+ */
 export class CRec {
   /** The function `subscribe` returned while Crafter is subscribed to `obj` through this record, else null. */
   unsub: (() => void) | null = null
-  constructor(readonly obj: any, readonly state: any) {}
+  private fz: any = null
+  private built = false
+  constructor(readonly obj: any, readonly js: string) {}
+  /** The known state, deep-frozen, shared by every reader (snapshot, hydration, patches, inverse). */
+  get state(): any {
+    if (!this.built) {
+      this.fz = deepFreeze(JSON.parse(this.js))
+      this.built = true
+    }
+    return this.fz
+  }
+  /** A new, unfrozen copy of the known state, made for one call of `hydrate`. */
+  copy(): any {
+    return JSON.parse(this.js)
+  }
 }
 
 /** Slot content of a `reference` field: the id, and the target instance (null only while a received batch is applied). */
@@ -57,7 +84,7 @@ export function sameLeaf(r: RT, a: any, b: any): boolean {
   if (Object.is(a, b)) return true
   const l = leafType(r)
   if (l.kind === 'reference') return a instanceof RRec && b instanceof RRec && a.id === b.id
-  if (l.kind === 'custom') return a instanceof CRec && b instanceof CRec && JSON.stringify(a.state) === JSON.stringify(b.state)
+  if (l.kind === 'custom') return a instanceof CRec && b instanceof CRec && a.js === b.js
   return l.kind === 'frozen' && l.options?.compare === 'content' && JSON.stringify(a) === JSON.stringify(b)
 }
 
