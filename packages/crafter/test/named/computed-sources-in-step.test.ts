@@ -727,10 +727,14 @@ describe('computed sources in a step: wake-up on the sources at the start of the
     try { return String(fn()) } catch (e: any) { return String(e.code ?? e.message) }
   }
 
+  /** Tag of the variants with a read that are red on a core where the read changes the outcome. */
+  const RED_WITH_READ = ['T1', 'T3', 'T3b', 'T4', 'T4b', 'T9', 'T10']
+  const d = (id: string, read: boolean): string => (read && RED_WITH_READ.includes(id) ? '(defect) ' : '')
+
   for (const read of [false, true]) {
     const how = read ? 'with a read in the step' : 'without a read'
 
-    it(`T1 ${how}: a node born and removed in the step, a live source of before changes: woken, sees the net value`, () => {
+    it(`${d('T1', read)}T1 ${how}: a node born and removed in the step, a live source of before changes: woken, sees the net value`, () => {
       const r = rig()
       const k = r.c.computed(() => (r.root.b ? r.root.b.x : r.root.y))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
@@ -758,7 +762,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       expect(r.seen).toEqual(['1'])
     })
 
-    it(`T3 ${how}: a live source of before changes, the read in the step had dropped it, the node dies: woken, meets DEAD_INSTANCE`, () => {
+    it(`${d('T3', read)}T3 ${how}: a live source of before changes, the read in the step had dropped it, the node dies: woken, meets DEAD_INSTANCE`, () => {
       const r = rig()
       const k = r.c.computed(() => (r.root.pick === 0 ? r.root.other + r.a.x : r.a.x))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
@@ -773,7 +777,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       expect(r.seen).toEqual(['1', 'DEAD_INSTANCE'])
     })
 
-    it(`T3b ${how}: the same with an autorun that does not catch and an onError: one DEAD_INSTANCE reported`, () => {
+    it(`${d('T3b', read)}T3b ${how}: the same with an autorun that does not catch and an onError: one DEAD_INSTANCE reported`, () => {
       const r = rig(true)
       const k = r.c.computed(() => (r.root.pick === 0 ? r.root.other + r.a.x : r.a.x))
       let runs = 0
@@ -789,7 +793,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       expect(r.errors.map((e: any) => e.code)).toEqual(['DEAD_INSTANCE'])
     })
 
-    it(`T4 ${how}: a source read only inside the step changes, the sources of before do not, the node dies: nobody is woken`, () => {
+    it(`${d('T4', read)}T4 ${how}: a source read only inside the step changes, the sources of before do not, the node dies: nobody is woken`, () => {
       const r = rig(true)
       const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.root.other))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
@@ -805,7 +809,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       expect(show(() => k.get())).toBe('DEAD_INSTANCE')
     })
 
-    it(`T4b ${how}: the same, the removed node was written in the step`, () => {
+    it(`${d('T4b', read)}T4b ${how}: the same, the removed node was written in the step`, () => {
       const r = rig(true)
       const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.root.other))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
@@ -943,7 +947,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       expect(k.get()).toBe(1)
     })
 
-    it(`T10 ${how}: a computed that builds a new object, its source changed and restored: nobody is woken`, () => {
+    it(`${d('T10', read)}T10 ${how}: a computed that builds a new object, its source changed and restored: nobody is woken`, () => {
       const r = rig()
       const k = r.c.computed(() => ({ v: r.root.y * 2 }))
       let runs = 0
@@ -989,7 +993,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
 
   for (const read of [false, true]) {
     const how = read ? 'with a read in the step' : 'without a read'
-    it(`T9 ${how}: a custom object replaced by one of the same state: nobody is woken, the computed returns the new object`, () => {
+    it(`${d('T9', read)}T9 ${how}: a custom object replaced by one of the same state: nobody is woken, the computed returns the new object`, () => {
       const c: any = createContainer(Panel, { input: { title: 't', gauge: { $custom: 'Gauge', state: { n: 3 } } } as any })
       const root = c.root
       const k = c.computed(() => root.gauge)
