@@ -132,6 +132,27 @@ describe.each(options)('shape() against the typed constructors: the Board of the
   })
 })
 
+describe('shape() against the typed constructors: a node moved to another list', () => {
+  it('is a move on both sides: same instance and id, same batches, same snapshots', () => {
+    const typed = boardSide('typed', { inverse: true })
+    const shaped = boardSide('shape', { inverse: true })
+    const ids: string[] = []
+    for (const s of [typed, shaped]) {
+      const node = s.c.root.archive.at(0)
+      ids.push(idOf(node))
+      s.c.step(() => { s.c.root.todos.push(s.c.root.archive.at(0)) })
+      expect(s.c.root.todos.at(3)).toBe(node)
+      expect(s.c.root.archive.length).toBe(0)
+      expect(idOf(s.c.root.todos.at(3))).toBe(idOf(node))
+    }
+    expect(ids[0]).toBe(ids[1])
+    expect(copy(shaped.c.getSnapshot())).toEqual(copy(typed.c.getSnapshot()))
+    expect(copy(shaped.batches)).toEqual(copy(typed.batches))
+    expect(shaped.batches).toHaveLength(1)
+    expect(shaped.batches[0].patches.some((p: any) => p.op === 'move')).toBe(true)
+  })
+})
+
 describe('shape() against the typed constructors: errors', () => {
   it('a refused step leaves both sides identical to what they were', () => {
     const typed = boardSide('typed', {})
@@ -140,7 +161,8 @@ describe('shape() against the typed constructors: errors', () => {
     for (const s of [typed, shaped]) {
       expect(() => s.c.step(() => { s.c.root.name = 5 })).toThrow()
       expect(() => s.c.step(() => { s.c.root.tags.push(1) })).toThrow()
-      expect(() => s.c.step(() => { s.c.root.todos.push(s.c.root.archive.at(0)) })).toThrow()
+      // an instance already in this very list is refused (a node of another list would be moved, not refused)
+      expect(() => s.c.step(() => { s.c.root.todos.push(s.c.root.todos.at(0)) })).toThrow()
     }
     expect(copy(shaped.c.getSnapshot())).toEqual(before)
     expect(copy(typed.c.getSnapshot())).toEqual(before)
@@ -160,7 +182,8 @@ describe('shape() against the typed constructors: errors', () => {
       s => () => { s.c.root.tags.push(1) },
       s => () => { s.c.root.scores.set('k', 'v') },
       s => () => { s.c.root.labels.add(1) },
-      s => () => { s.c.root.todos.push(s.c.root.archive.at(0)) },
+      s => () => { s.c.root.todos.push(s.c.root.todos.at(0)) }, // ALREADY_IN_LIST
+      s => () => { s.c.root.todos.push(s.c.root.tags) }, // a list is not a Todo
       s => () => { s.c.root.todos.at(99) ; s.c.root.todos.move(0, 99) },
       s => () => { s.c.root.todos = [] },
     ]

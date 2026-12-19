@@ -151,7 +151,8 @@ describe('shape(): one class per declaration', () => {
 
   it('an instance made by create() has the prototype of the instances the container builds itself', () => {
     const a: any = createContainer(Shelf, { input })
-    const made = a.create(Item, { title: 'z' })
+    let made: any
+    a.step(() => { made = a.create(Item, { title: 'z' }) }) // create() is only allowed inside a step
     expect(Object.getPrototypeOf(made)).toBe(Object.getPrototypeOf(a.root.items.at(0)))
   })
 
@@ -228,7 +229,7 @@ describe('shape(): the fields are copied and read once', () => {
     expect(calls).toBe(1)
     const b: any = createContainer(S, { input: { n: 2 } })
     a.step(() => { a.root.kids.push(3) })
-    b.create(S, { n: 3 })
+    b.step(() => { b.create(S, { n: 3 }) }) // create() is only allowed inside a step
     expect(calls).toBe(1)
     expect(a.getSnapshot()).toEqual({ n: 1, kids: [1, 2, 3] })
   })
