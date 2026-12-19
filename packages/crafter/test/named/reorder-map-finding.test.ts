@@ -161,9 +161,7 @@ describe('a Map of models: one touched resident next to replaced cells', () => {
     expect(fingerprint(wireOf(replica))).toBe(fingerprint(after))
     // an untouched, not replaced cell is still the same instance on the replica
     for (const [k, inst] of before) {
-      if (expected.includes(k) && rig.root.byKey.get(k) !== undefined && idOf(rig.root.byKey.get(k)) === idOf(inst)) {
-        expect(replica.root.byKey.get(k)).toBe(inst)
-      }
+      if (isAlive(inst)) expect(replica.root.byKey.get(k)).toBe(inst)
     }
     // the inverse, on a JSON twin and on the replica
     const inverse = applyPatches(after, copyOf(batch.inverse))
