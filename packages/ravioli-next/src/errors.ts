@@ -15,8 +15,8 @@ export const RavioliCode = Object.freeze({
   exclusionViolated: 'EXCLUSION_VIOLATED',
   /** a phantom property read at run time */
   typingOnly: 'TYPING_ONLY',
-  /** an action called while observers wake: the intent queue is lot R3 */
-  actionWhileWaking: 'ACTION_WHILE_WAKING',
+  /** the reactions kept proposing steps: the chain was cut (row 49); same string as the reason code */
+  reactionsDidNotSettle: 'REACTIONS_DID_NOT_SETTLE',
 })
 
 /** `cause`, when given, is the value that made this error (a predicate's thrown value: the same object, not a copy). */

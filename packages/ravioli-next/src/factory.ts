@@ -11,7 +11,8 @@ import {
   violation,
 } from './control-state'
 import { RavioliCode, ravioliError } from './errors'
-import { flatten, Group, isGroup, isMutation, Acceptor, Mutation, Proposal, ProposalOutcome, Reason } from './proposal'
+import { compose, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Proposal, ProposalOutcome, Reason } from './proposal'
+import { CASCADE_LIMIT, discardRecord, Entry, normalizeReaction, Phase, Reaction, ReactionDecl, runReaction } from './queue'
 import { ReasonCode } from './reason-code'
 import { RunState, Saved } from './run-state'
 
@@ -23,14 +24,18 @@ export type MutationsOf<Acc> = [keyof Acc & string] extends [never]
   : { [K in keyof Acc & string]: MutationOf<K, Acc[K]> }[keyof Acc & string]
 
 type ActionFn<Mut> = (...args: any[]) => Proposal<Mut> | Group<Mut>
+type AsyncActionFn<Mut> = (...args: any[]) => Promise<Proposal<Mut> | Group<Mut>>
 
 /**
- * An action: its function; or `{ isAllowed, action }`, gated by the control states of the last step (1.9 form); or the name of
- * an acceptor (1.9 shortcut, "may be taken back in 2.0": row 32), which proposes that mutation with the argument as payload.
+ * An action: its function; or `{ isAllowed, action }`, gated by the control states of the last step (1.9 form); or
+ * `{ isAsync: true, isCancelable?, action }`, whose function answers a promise of the proposal (rows 34, 35: `isCancelable`
+ * drops the proposal if a step was taken since the call); or the name of an acceptor (1.9 shortcut, "may be taken back in 2.0":
+ * row 32), which proposes that mutation with the argument as payload.
  */
 export type ActionDecl<Mut, CS extends string, Name extends string> =
   | ActionFn<Mut>
-  | { isAllowed: (args: { controlStates: ReadonlyArray<CS> }) => boolean; action: ActionFn<Mut> }
+  | { isAllowed?: (args: { controlStates: ReadonlyArray<CS> }) => boolean; isCancelable?: boolean; action: ActionFn<Mut> }
+  | { isAllowed?: (args: { controlStates: ReadonlyArray<CS> }) => boolean; isAsync: true; isCancelable?: boolean; action: AsyncActionFn<Mut> }
   | Name
 
 type BoundOf<D, Acc> = D extends (...args: infer A) => any
@@ -62,7 +67,20 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string>
   idOf(node: unknown): string
 }
 
-type StepReaction = ((args: any) => unknown) | { when?: (a: any) => boolean; do: (a: any) => unknown }
+/**
+ * What a reaction is given (S11): one frozen object per step, the same for `when` and `do` of every reaction. `data` is the model
+ * itself, not a copy (a record of it is `getSnapshot(data)`); `outcome` is `undefined` at creation, where the previous control
+ * states are empty. What a reaction calls through `actions` is the NAP, composed in the next step (row 47).
+ */
+export interface ReactionArgs<M extends AnyType, Mut, CS extends string, Bound> {
+  readonly data: Instance<M>
+  readonly controlStates: ReadonlyArray<CS>
+  readonly previousControlStates: ReadonlyArray<CS>
+  readonly outcome: ProposalOutcome<Mut> | undefined
+  readonly actions: Bound
+}
+
+type StepReaction = ReactionDecl
 
 interface Def {
   schema: AnyType
@@ -131,8 +149,8 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
     return this.next({ staticTransformation: transformation })
   }
 
-  addStepReaction(reaction: StepReaction): Factory<M, Acc, Act, CS> {
-    return this.next({ reactions: [...this.def.reactions, reaction] })
+  addStepReaction(reaction: ReactionDecl<ReactionArgs<M, MutationsOf<Acc>, CS, BoundActions<Act, Acc>>>): Factory<M, Acc, Act, CS> {
+    return this.next({ reactions: [...this.def.reactions, reaction as StepReaction] })
   }
 
   create(input: InputOf<M>, options: CreateOptions = {}): RavioliInstance<M, Acc, Act, CS> {
@@ -166,6 +184,26 @@ type Verdict =
   | { kind: 'rejected'; reason: Reason }
   | { kind: 'failed'; error: unknown }
 
+/** What one step tells its chain. */
+interface StepReport {
+  /** errors that undid the proposal (a failed commit check): the promise of the chain rejects with the first one */
+  fatal: unknown[]
+  /** errors of observers that were woken by a proposal that was undone: they come second, never lost */
+  secondary: unknown[]
+  /** errors of observers, of the journal, of reactions: the step stands */
+  soft: unknown[]
+  /** what the reactions of the step called: the next step (NAP) */
+  nap: Entry[]
+  /** Set when Crafter was waking the observers of a write that was not a step: nothing was examined; these entries wait (S8). */
+  parked?: Entry[]
+}
+
+/**
+ * What the function Ravioli gave to Crafter throws when Crafter, waking observers, queued it (T26) and runs it once the wake phase
+ * is over: Crafter undoes that empty transaction and hands the token to the container's `onError`, which resumes the queue.
+ */
+const PARK: object = Object.freeze({ parked: true })
+
 class Engine {
   readonly container: Container<any>
   private seq = 0
@@ -173,16 +211,28 @@ class Engine {
   private collected: unknown[] | null = null
   private readonly state: RunState<ProposalOutcome<any>>
   readonly actions: Record<string, (...args: any[]) => Promise<void>> = {}
+  // ---- lot R3: the lock, the intent queue, the NAP buffer (src/queue.ts)
+  private phase: Phase = 'idle'
+  /** The actions that wait for their turn, in the order they were called (rows 46, 50). */
+  private readonly queue: Entry[] = []
+  /** The calls a reaction makes while the reactions of a step run: composed in one next step (row 47). Null outside them. */
+  private nap: Entry[] | null = null
+  /** True while Crafter wakes observers of a write that was not a step and the first step is parked: calls only append to the queue. */
+  private parked = false
+  /** Records of calls discarded under the lock: journaled once the step is committed, before its own outcome (S18). */
+  private deferred: ProposalOutcome<any>[] = []
+  private readonly reactions: Reaction[]
 
   constructor(private readonly def: Def, input: unknown, private readonly options: CreateOptions) {
     validateControlStates(def.controlStates)
     validateExclusions(def.controlStates, def.exclusions)
     // Ravioli's own `onError`: during a proposal an observer that throws does not turn a committed step into a failure; the
     // error is kept and handed on once the step is published (`present`). Outside a proposal it goes where the user's goes.
+    // It also receives the token of a parked step (S8), which resumes the queue.
     const onError = (e: unknown): void => {
-      if (this.collected !== null) this.collected.push(e)
-      else if (options.onError !== undefined) options.onError(e)
-      else (globalThis as any).console.error(e)
+      if (e === PARK) this.resume()
+      else if (this.collected !== null) this.collected.push(e)
+      else this.report(e)
     }
     this.state = new RunState<ProposalOutcome<any>>(onError)
     const { journal, onError: _own, ...crafter } = options
@@ -194,6 +244,8 @@ class Engine {
     this.state.setInitialStates(initial)
     for (const [name, decl] of Object.entries(def.actions)) this.actions[name] = this.bind(name, decl)
     Object.freeze(this.actions)
+    this.reactions = def.reactions.map(normalizeReaction)
+    this.runInitialReactions()
   }
 
   get model(): any { return this.container.root }
@@ -204,15 +256,8 @@ class Engine {
 
   /** One action of the instance: the function, the gate, the shortcut by name (rows 31 to 33). */
   private bind(name: string, decl: ActionDecl<any, string, string>): (...args: any[]) => Promise<void> {
-    if (typeof decl === 'string') return (payload?: unknown) => this.present([{ type: decl, payload }], name)
-    const fn = typeof decl === 'function' ? decl : decl.action
-    const isAllowed = typeof decl === 'function' ? undefined : decl.isAllowed
     // the gate and the action function run untracked too: an action is called, not read (parity row 37)
-    return (...args: any[]) => this.quiet(() => {
-      // not allowed: nothing is asked of the action and nothing is presented; how it is reported is an open point (row 33)
-      if (isAllowed !== undefined && !isAllowed({ controlStates: this.state.peekStates().slice() })) return Promise.resolve()
-      return this.step(fn(...args), name) // already inside `quiet`: not through `present`, which would nest it again
-    })
+    return (...args: any[]) => this.quiet(() => this.call(name, decl, args))
   }
 
   /** Runs `fn` reading nothing that an observer could depend on: neither the model's container nor the step state's carrier. */
@@ -220,8 +265,300 @@ class Engine {
     return this.container.untracked(() => this.state.untracked(fn))
   }
 
-  private evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): string[] {
-    return evaluateControlStates(this.def.controlStates, { data: this.container.root, previous, accepted })
+  // ---- the lock and the queue (lot R3) ------------------------------------------------------------------------------------
+
+  /** The step number, read without being tracked. */
+  private get currentStep(): number { return this.quiet(() => this.state.step) }
+
+  private isAllowedNow(isAllowed: Entry['isAllowed']): boolean {
+    return isAllowed === undefined || isAllowed({ controlStates: this.state.peekStates().slice() })
+  }
+
+  private unauthorized(): Reason {
+    return { code: ReasonCode.unauthorized, message: 'the action is not allowed in the current control states', meta: { controlStates: this.state.peekStates().slice() } }
+  }
+
+  /**
+   * An error that no promise can carry (a journal that throws on a record, an observer outside a step): to the user's `onError` when
+   * given, else to `console.error`. What `onError` itself throws is logged, never lost and never a stall of the queue (S9).
+   */
+  private report(e: unknown): void {
+    const console = (globalThis as any).console
+    if (this.options.onError === undefined) { console.error(e); return }
+    try { this.options.onError(e) } catch (thrown) { console.error(thrown) }
+  }
+
+  /** Hands one record to the journal; no journal: a record made under the lock is written to `console.warn` (S19). */
+  private journalRecord(record: ProposalOutcome<any>, errors: unknown[]): void {
+    if (this.options.journal !== undefined) {
+      try { this.options.journal(record) } catch (e) { errors.push(e) }
+    } else if (record.status === 'discarded' && record.reason.code === ReasonCode.stepLocked) {
+      (globalThis as any).console.warn(`[RAVIOLI] the call to ${record.action} was discarded: ${record.reason.code}, an action is not called while a step is built`)
+    }
+  }
+
+  /** A call made while the root transaction of a step is open: numbered now, journaled after the commit, never `lastProposal` (S18). */
+  private discardLocked(action: string): void {
+    this.deferred.push(discardRecord(++this.seq, this.currentStep, action, { code: ReasonCode.stepLocked, message: 'an action was called while a step is built' }))
+  }
+
+  /** The records made under the lock, to the journal, in the order they were made. Errors are returned, not thrown. */
+  private flushDeferred(): unknown[] {
+    const errors: unknown[] = []
+    if (this.deferred.length === 0) return errors
+    for (const record of this.deferred.splice(0)) this.journalRecord(record, errors)
+    return errors
+  }
+
+  /** A call that is not presented, at its turn: numbered, published as `lastProposal`, journaled. Returns the errors it met. */
+  private discardCall(action: string, reason: Reason): unknown[] {
+    const errors: unknown[] = []
+    const record = discardRecord(++this.seq, this.currentStep, action, reason)
+    const previous = this.collected
+    this.collected = errors
+    try {
+      const saved = this.state.set(record, record.step, undefined)
+      try { this.state.wake(saved) } catch (e) { errors.push(e) }
+      this.journalRecord(record, errors)
+    } finally { this.collected = previous }
+    return errors
+  }
+
+  private promiseOf(entry: Entry): Promise<void> {
+    return new Promise<void>((resolve, reject) => { entry.settle = { resolve, reject } })
+  }
+
+  /**
+   * One call of a bound action (rows 31 to 35, 45, 46; S1): under the lock, discarded; the gate at the call, a no makes a discard
+   * entry and the function is not run; the action function at the call, in whatever phase, what it throws thrown by the call;
+   * then the proposal takes its turn (`submit`). No lock covers the gate or the function (S4, S5b).
+   */
+  private call(name: string, decl: ActionDecl<any, string, string>, args: unknown[]): Promise<void> {
+    if (this.phase === 'locked') {
+      this.discardLocked(name)
+      return Promise.resolve()
+    }
+    if (typeof decl === 'string') return this.enqueue({ name, args, proposal: [{ type: decl, payload: args[0] }], waited: false })
+    const fn = typeof decl === 'function' ? decl : decl.action
+    const isAllowed = typeof decl === 'function' ? undefined : decl.isAllowed
+    if (!this.isAllowedNow(isAllowed)) return this.enqueue({ name, args, discard: this.unauthorized(), waited: false })
+    const cancelable = typeof decl === 'object' && decl.isCancelable === true
+    if (typeof decl === 'object' && (decl as any).isAsync === true) return this.callAsync(name, args, fn, isAllowed, cancelable)
+    const proposal = fn(...args)
+    return this.enqueue({ name, args, proposal, isAllowed, stamp: cancelable ? this.currentStep : undefined, waited: false })
+  }
+
+  /** An asynchronous action: its function runs now; the proposal it resolves with takes its turn then (rows 34, 35). */
+  private callAsync(
+    name: string, args: unknown[], fn: (...args: any[]) => unknown, isAllowed: Entry['isAllowed'], cancelable: boolean,
+  ): Promise<void> {
+    let pending: Promise<unknown>
+    try { pending = Promise.resolve(fn(...args)) } catch (error) { return Promise.reject(error) }
+    const stamp = cancelable ? this.currentStep : undefined
+    return new Promise<void>((resolve, reject) => {
+      pending.then(proposal => {
+        const entry: Entry = { name, args, proposal, isAllowed, stamp, waited: true, settle: { resolve, reject } }
+        try { this.quiet(() => this.submit(entry)) } catch (error) { reject(error) }
+      }, reject)
+    })
+  }
+
+  /** An entry that arrives: it takes its turn at once when nothing runs, otherwise it waits (or is part of the NAP). */
+  private enqueue(entry: Entry): Promise<void> {
+    const promise = this.promiseOf(entry)
+    this.submit(entry)
+    return promise
+  }
+
+  private submit(entry: Entry): void {
+    if (this.phase !== 'idle' || this.parked) { // while the observers wake: a reaction's calls are the NAP, the others wait (rows 46, 47, 50)
+      if (this.nap !== null) this.nap.push(entry)
+      else { entry.waited = true; this.queue.push(entry) }
+      return
+    }
+    this.drain(entry, [entry])
+  }
+
+  /**
+   * Crafter queued the function of a parked step (T26) and has run it, once its wake phase was over: nothing is open and nobody
+   * wakes. The queue goes on from its head (S8).
+   */
+  private resume(): void {
+    this.parked = false
+    if (this.phase !== 'idle') return // a drain is running: it takes what waits
+    const first = this.queue.shift()
+    if (first === undefined) return
+    this.quiet(() => this.drain(first, [first]))
+  }
+
+  /**
+   * Runs what is given, then every action which waited behind it, one chain after the other: a loop, not a recursion. Runs untracked
+   * (S10). Whatever leaves a chain settles its owner and the loop goes on (S9); the error of a step that can not be taken because the
+   * call comes from the function of a computed is thrown by the call (N20b).
+   */
+  private drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = []): void {
+    this.phase = 'busy'
+    let thrown: { error: unknown } | undefined
+    try {
+      let next: { owner: Entry | undefined; batch: Entry[] } | undefined = { owner, batch }
+      let soft = preset
+      let first = true
+      while (next !== undefined && !this.parked) {
+        try {
+          if (this.quiet(() => this.chain(next!.owner, next!.batch, soft))) break
+        } catch (error) {
+          if (first && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') { thrown = { error }; break }
+          if (next.owner?.settle !== undefined) next.owner.settle.reject(error)
+          else this.report(error)
+        }
+        first = false
+        soft = []
+        const waiting = this.queue.shift()
+        next = waiting === undefined ? undefined : { owner: waiting, batch: [waiting] }
+      }
+    } finally {
+      this.phase = 'idle'
+    }
+    if (thrown !== undefined) throw thrown.error
+  }
+
+  /**
+   * One chain: the steps of `batch`, then the steps the reactions of each one propose (NAP), up to the cascade limit (row 49).
+   * What went wrong is delivered to the owner of the chain, whose promise is settled when the chain is done (row 40). A step
+   * proposed by reactions that fails is an error of the chain, not of the owner's proposal: the owner's step stands (S15).
+   * Answers true when the first step was parked: the chain is not done, its entries wait at the head of the queue.
+   */
+  private chain(owner: Entry | undefined, first: Entry[], preset: unknown[]): boolean {
+    const fatal: unknown[] = []
+    const secondary: unknown[] = []
+    const soft: unknown[] = [...preset]
+    let batch = first
+    let napSteps = 0
+    while (batch.length > 0) {
+      const report = this.stepOnce(batch)
+      if (report.parked !== undefined) {
+        for (const e of report.soft) this.report(e)
+        for (const entry of batch) if (!report.parked.includes(entry) && entry !== owner) entry.settle?.resolve()
+        for (const entry of report.parked) entry.waited = true
+        this.queue.unshift(...report.parked)
+        this.parked = true
+        return true
+      }
+      if (napSteps > 0) soft.push(...report.fatal, ...report.secondary)
+      else { fatal.push(...report.fatal); secondary.push(...report.secondary) }
+      soft.push(...report.soft)
+      for (const entry of batch) if (entry !== owner) entry.settle?.resolve() // a reaction's call is answered; its errors are the owner's
+      if (report.nap.length === 0) break
+      if (napSteps >= CASCADE_LIMIT) {
+        for (const entry of report.nap) {
+          soft.push(...this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` }))
+          entry.settle?.resolve()
+        }
+        soft.push(ravioliError(RavioliCode.reactionsDidNotSettle, `the reactions did not settle after ${CASCADE_LIMIT} steps`))
+        break
+      }
+      napSteps++
+      batch = report.nap
+    }
+    this.finish(owner, fatal, secondary, soft)
+    return false
+  }
+
+  /** What `onError` throws is the failure of the chain (S9): given to `deliver`, it is gathered in `thrown`. */
+  private tell(errors: ReadonlyArray<unknown>, thrown: unknown[]): void {
+    const onError = this.options.onError!
+    for (const e of errors) {
+      try { onError(e) } catch (x) { thrown.push(x) }
+    }
+  }
+
+  /**
+   * Delivers the errors of a chain: a failed commit always rejects; the other errors go to `onError` when given (R2 section 5).
+   * What `onError` throws never stalls the queue: it is the failure of the chain, and rejects the owner (S9, P5). With no owner
+   * (creation), nothing is thrown: the error goes to `onError`, else to `console.error` (S16).
+   */
+  private finish(owner: Entry | undefined, fatal: unknown[], secondary: unknown[], soft: unknown[]): void {
+    const aggregate = (errors: unknown[]): unknown => {
+      const Agg = (globalThis as any).AggregateError
+      return Agg ? new Agg(errors, 'several observers failed') : Object.assign(new Error('several observers failed'), { errors })
+    }
+    const thrown: unknown[] = []
+    let failure: { error: unknown } | undefined
+    if (fatal.length > 0) {
+      failure = { error: fatal[0] }
+      this.handOn(fatal[0], [...fatal.slice(1), ...secondary, ...soft], thrown)
+    } else if (soft.length > 0) {
+      if (this.options.onError !== undefined) this.tell(soft, thrown)
+      else failure = { error: soft.length === 1 ? soft[0] : aggregate(soft) }
+    }
+    const fromOnError = failure === undefined && thrown.length > 0
+    if (fromOnError) failure = { error: thrown.length === 1 ? thrown[0] : aggregate(thrown) }
+    else for (const x of thrown) (globalThis as any).console.error(x) // the chain already has its failure: never lost
+    if (owner !== undefined) {
+      if (failure === undefined) owner.settle?.resolve()
+      else owner.settle?.reject(failure.error)
+    } else if (failure !== undefined) { // creation: no promise to carry it
+      if (fromOnError || this.options.onError === undefined) (globalThis as any).console.error(failure.error)
+      else this.report(failure.error)
+    }
+  }
+
+  /** The reactions that run at creation (row 53): what they propose is a chain of its own, run before `create` returns. */
+  private runInitialReactions(): void {
+    if (!this.reactions.some(r => r.runOnInit)) return
+    this.quiet(() => {
+      this.phase = 'busy'
+      const soft: unknown[] = []
+      const nap: Entry[] = []
+      this.nap = nap
+      const args = Object.freeze({
+        data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: Object.freeze([]), outcome: undefined, actions: this.actions,
+      })
+      for (const r of this.reactions) {
+        if (!r.runOnInit) continue
+        try { runReaction(r, args) } catch (e) { soft.push(e) }
+      }
+      this.nap = null
+      this.phase = 'idle'
+      this.drain(undefined, nap, soft)
+    })
+  }
+
+  /**
+   * The turn of an entry: why it is not presented, or undefined. A call that waited is asked again: `isAllowed`, then the step number
+   * of a cancelable one (S2). A refusal moves nothing, so only a step makes a proposal stale.
+   */
+  private whyNot(entry: Entry): Reason | undefined {
+    if (entry.discard !== undefined) return entry.discard
+    if (!entry.waited) return undefined
+    if (!this.isAllowedNow(entry.isAllowed)) return this.unauthorized()
+    if (entry.stamp !== undefined && entry.stamp !== this.currentStep) {
+      return { code: ReasonCode.staleProposal, message: 'a step was taken since the call', meta: { proposalStepId: entry.stamp } }
+    }
+    return undefined
+  }
+
+  /** Gives each entry of `batch` its turn: the records of the discarded ones, in the order of the calls, then one step for the rest. */
+  private stepOnce(batch: Entry[]): StepReport {
+    const proposals: unknown[] = []
+    const real: Entry[] = []
+    const soft: unknown[] = []
+    for (const entry of batch) {
+      const reason = this.whyNot(entry)
+      if (reason !== undefined) soft.push(...this.discardCall(entry.name, reason))
+      else { real.push(entry); proposals.push(entry.proposal) }
+    }
+    if (proposals.length === 0) return { fatal: [], secondary: [], soft, nap: [] }
+    // what several calls propose together is a plain list: partial acceptance, each item keeps its own path (N5b, row 47)
+    const proposal = proposals.length === 1 ? proposals[0] : compose(...(proposals as any[]))
+    const report = this.step(proposal, real.length === 1 ? real[0].name : undefined)
+    if (report.parked !== undefined) report.parked = real
+    report.soft.unshift(...soft)
+    return report
+  }
+
+  private evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): ReadonlyArray<string> {
+    return Object.freeze(evaluateControlStates(this.def.controlStates, { data: this.container.root, previous, accepted }))
   }
 
   /** One mutation: unknown acceptor, condition, mutator; the acceptor runs in its own nested transaction (N8, N21). */
@@ -246,20 +583,15 @@ class Engine {
     return isRefusal(result) ? { kind: 'rejected', reason: result.reason as Reason } : { kind: 'accepted' }
   }
 
-  /** An action is called, not read (parity row 37): nothing of the proposal is tracked by an observer that calls it. */
-  private present(proposal: unknown, action?: string): Promise<void> {
-    return this.quiet(() => this.step(proposal, action))
-  }
-
   /**
    * Errors raised while a proposal is undone (a `hydrate` that throws in the rollback) come second to the error that undid it,
    * which is what the caller learns (N21b); they are never lost: to the user's `onError` when given, otherwise attached to the
    * rejection as `errors`, or logged when it can not carry them.
    */
-  private handOn(error: unknown, secondary: ReadonlyArray<unknown>): void {
+  private handOn(error: unknown, secondary: ReadonlyArray<unknown>, thrown: unknown[]): void {
     if (secondary.length === 0) return
     if (this.options.onError !== undefined) {
-      for (const e of secondary) this.options.onError(e)
+      this.tell(secondary, thrown)
       return
     }
     if (typeof error === 'object' && error !== null && !('errors' in error)) {
@@ -271,7 +603,8 @@ class Engine {
     for (const e of secondary) (globalThis as any).console.error(e)
   }
 
-  private step(proposal: unknown, action?: string): Promise<void> {
+  /** One proposal as one step; what went wrong is reported to the chain (`fatal`: the proposal was undone), not thrown. */
+  private step(proposal: unknown, action?: string): StepReport {
     const items: unknown[] = Array.isArray(proposal) ? proposal : [proposal]
     const accepted: Array<{ path: number[]; mutation: unknown }> = []
     const rejected: Array<{ path: number[]; mutation: unknown; reason: Reason }> = []
@@ -288,13 +621,15 @@ class Engine {
     let saved: Saved<ProposalOutcome<any>> | undefined
     let seqBefore = this.seq
     const before = this.container.batchId
-    const outer = this.collected
     const collected: unknown[] = []
     this.collected = collected
     try {
       this.container.transaction(() => {
-        if (cancelled) return
+        // Crafter queued this function (it was waking observers of a write that was not a step) and runs it once the wake phase is
+        // over: the token tells `onError` to resume the queue (S8)
+        if (cancelled) throw PARK
         entered = true
+        this.phase = 'locked' // the root transaction is open: an action called now is discarded (row 45, S4)
         items.forEach((item, i) => {
           if (!isGroup(item)) return record([i], item, this.examine(item))
           const members = flatten(item.all)
@@ -320,7 +655,7 @@ class Engine {
         // throws here undoes the whole proposal, as a failed commit check (N21b, the test author's reading)
         // The net change is Crafter's own answer, read once after the items: what the commit will do (choice 66).
         const net = this.container.hasNetChange()
-        let nextStates: string[] | undefined
+        let nextStates: ReadonlyArray<string> | undefined
         if (watching && net) {
           const mutations = accepted.map(a => a.mutation)
           nextStates = this.evaluate(mutations, this.state.peekStates())
@@ -342,51 +677,52 @@ class Engine {
         seqBefore = this.seq
         this.seq = outcome.seq
         saved = this.state.set(outcome, outcome.step, net ? nextStates : undefined)
+        this.phase = 'busy' // the commit follows, then the observers wake: what they call waits (row 46)
       })
     } catch (error) {
-      this.collected = outer
+      this.collected = null
+      this.phase = 'busy'
       if (saved !== undefined) { // the commit refused what the root function had written: the proposal is undone whole, no number taken
         this.state.restore(saved)
         this.seq = seqBefore
       }
       // thrown at the call itself: no promise is made (N20b)
       if (!entered && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') throw error
-      this.handOn(error, collected)
-      return Promise.reject(error) // a failed commit check undid the whole proposal
+      const extra = this.flushDeferred()
+      return { fatal: [error], secondary: [...collected, ...extra], soft: [], nap: [] } // a failed commit check undid the whole proposal
     }
     if (!entered) {
-      this.collected = outer
-      cancelled = true // queued behind a wake phase: the intent queue is lot R3
-      throw ravioliError(RavioliCode.actionWhileWaking, 'an action called while observers wake needs the intent queue (lot R3)')
+      // Crafter is waking the observers of a write that was not a step of Ravioli: it queued the function (T26). Nothing was
+      // examined and no number was taken: the entries wait in Ravioli's queue and take their turn when the wake phase is over (S8).
+      this.collected = null
+      cancelled = true
+      return { fatal: [], secondary: [], soft: [], nap: [], parked: [] }
     }
     const published = outcome as unknown as ProposalOutcome<any>
-    // after the commit and the wake of the model: the carrier wakes what read the step state; the journal; the reactions.
-    // An error of an observer, of the journal or of a reaction does not undo the step: it is kept and handed on at the end.
+    // after the commit and the wake of the model: the records made under the lock, then the step's own outcome (S18); the carrier
+    // wakes what read the step state; the reactions. An error of an observer, of the journal or of a reaction does not undo the
+    // step: it is kept and handed on at the end.
     const attempt = (fn: () => void): void => {
       try { fn() } catch (e) { collected.push(e) }
     }
+    collected.push(...this.flushDeferred())
     attempt(() => this.state.wake(saved!))
     attempt(() => {
       if (this.options.journal !== undefined) this.options.journal(published)
       else for (const f of failed) (globalThis as any).console.error(`[RAVIOLI] acceptor error at path [${f.path.join(', ')}]:`, f.error)
     })
-    if (published.status === 'stepped') {
-      for (const r of this.def.reactions) {
-        attempt(() => {
-          const args = { data: this.container.root, controlStates: this.state.peekStates().slice(), outcome: published }
-          if (typeof r === 'function') r(args)
-          else if (r.when === undefined || r.when(args)) r.do(args)
-        })
-      }
+    // the reactions run (not awaited, row 51); what they call through `actions` is the NAP, composed in the next step (row 47).
+    // The argument is built once, and only for a reaction that can still run (S11); `data` is the model, not a copy.
+    const nap: Entry[] = []
+    if (published.status === 'stepped' && this.reactions.some(r => !r.spent)) {
+      const args = Object.freeze({
+        data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
+      })
+      this.nap = nap
+      for (const r of this.reactions) attempt(() => runReaction(r, args))
+      this.nap = null
     }
-    this.collected = outer
-    if (collected.length === 0) return Promise.resolve()
-    if (this.options.onError !== undefined) {
-      for (const e of collected) this.options.onError(e)
-      return Promise.resolve()
-    }
-    const Agg = (globalThis as any).AggregateError
-    if (collected.length === 1) return Promise.reject(collected[0])
-    return Promise.reject(Agg ? new Agg(collected, 'several observers failed') : Object.assign(new Error('several observers failed'), { errors: collected }))
+    this.collected = null
+    return { fatal: [], secondary: [], soft: collected, nap }
   }
 }

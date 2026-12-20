@@ -15,7 +15,8 @@ export type Acceptor<Model, P = unknown> = {
   mutator: (model: Model, payload: P) => void | Refusal<string | Reason>
 }
 
-export interface ProposalOutcome<M> {
+/** What became of a proposal that was examined (S17: the three lists are filled). */
+export interface ExaminedOutcome<M> {
   seq: number
   step: number
   status: 'stepped' | 'unchanged' | 'rejected'
@@ -23,6 +24,23 @@ export interface ProposalOutcome<M> {
   rejected: ReadonlyArray<{ path: number[]; mutation: M; reason: Reason }>
   failed: ReadonlyArray<{ path: number[]; mutation: M; error: unknown; message: string }>
 }
+
+/**
+ * A call that was not presented (not allowed, locked, stale, cut): the action and the reason, the three lists empty (S17, [Q 1]).
+ * `step` is the step number at the moment of the record; it never carries a mutation.
+ */
+export interface DiscardedOutcome {
+  seq: number
+  step: number
+  status: 'discarded'
+  action: string
+  reason: Reason
+  accepted: ReadonlyArray<never>
+  rejected: ReadonlyArray<never>
+  failed: ReadonlyArray<never>
+}
+
+export type ProposalOutcome<M> = ExaminedOutcome<M> | DiscardedOutcome
 
 /** A mutation: an object whose `type` is a string (N2). */
 export const isMutation = (x: unknown): x is Mutation =>
