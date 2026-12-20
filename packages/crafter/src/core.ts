@@ -131,6 +131,10 @@ export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, 
 
 export class Core {
   root!: ModelNode
+  /** An observable container: the root is a hidden model whose one list holds the top-level objects, paths start at them. */
+  flat = false
+  /** The observable container that owns this core (`observable()`), or null. */
+  obs: any = null
   origin: string
   inverse: boolean
   /** Option `alwaysEmit`: the batch is built even with no subscriber (read once per commit). */

@@ -5,6 +5,7 @@ import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node } from './nodes'
 import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateFromForm } from './date'
+import { ROOT_PROP, rtOfWire } from './infer'
 import type { Batch, Core, Patch } from './core'
 
 export const ApplyOps = {
@@ -56,7 +57,9 @@ export const ApplyOps = {
       if (typeof path !== 'string') return bad('a path must be a string')
       if (path === '') return []
       if (path[0] !== '/') return bad(`path must start with "/": ${path}`)
-      return path.slice(1).split('/').map(s => s.replace(/~1/g, '/').replace(/~0/g, '~'))
+      const segs = path.slice(1).split('/').map(s => s.replace(/~1/g, '/').replace(/~0/g, '~'))
+      if (this.flat && segs[0] !== '$limbo') segs.unshift(ROOT_PROP)
+      return segs
     }
     const split = (path: unknown): { segs: string[]; parentSegs: string[]; seg: string; limbo: boolean } => {
       const segs = parse(path)
@@ -114,7 +117,7 @@ export const ApplyOps = {
         if (!rr) return bad(`only a node can be added to field "${seg}"`)
         return this.fromWire(rr, wire, this.stepNo)
       }
-      if (parent.$item.kind === 'model') return this.fromWire(parent.$item, wire, this.stepNo)
+      if (parent.$item.kind === 'model') return this.fromWire(parent.$item.dyn === true ? rtOfWire(wire) : parent.$item, wire, this.stepNo)
       if (primVal(parent.$item, wire) === undefined) bad('invalid value')
       return wire
     }
@@ -139,7 +142,7 @@ export const ApplyOps = {
         if (!afterCell) bad(`"after" element "${after}" is not in the collection`)
       }
       if (parent.$item.kind === 'model') {
-        if (!(item instanceof ModelNode) || item.$t !== parent.$item) bad('wrong node type for this collection')
+        if (!(item instanceof ModelNode) || (item.$t !== parent.$item && parent.$item.dyn !== true)) bad('wrong node type for this collection')
         if (parent.$kind === 'list' && item.$id !== seg) bad(`id mismatch: path says "${seg}", node says "${item.$id}"`)
         this.attach(item, parent, seg, parent.$owner)
       } else {

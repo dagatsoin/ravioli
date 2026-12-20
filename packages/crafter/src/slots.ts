@@ -282,6 +282,7 @@ export const SlotOps = {
         this.fail('INVALID_VALUE', `"${prop}" expects a model instance or an entry`)
       }
       if (!this.sameModelType(resolve(kind === 'model' ? r : r.inner), value)) {
+        if (value.$c !== this && value.$c.obs !== null) this.fail('CROSS_CONTAINER_MOVE', 'the instance belongs to another container')
         this.fail('INVALID_VALUE', `"${prop}" expects a model instance`)
       }
       if (!replacesOccupant(n.$v[prop], value)) return

@@ -72,6 +72,11 @@ export const BuildOps = {
         throw new CrafterError('SCHEMA_ERROR', `missing or invalid "${prop}" in the input`)
       case 'model': {
         if (!has) throw new CrafterError('SCHEMA_ERROR', `missing model "${prop}" in the input`)
+        if (this.flat && given instanceof ModelNode) {
+          // an observable given inside the value of `observable()`: moved here, with its id
+          this.attach(given, owner, prop, owner)
+          return given
+        }
         const child = this.fromInput(r, given, bornStep)
         child.$parent = owner
         child.$pkey = prop
