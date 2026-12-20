@@ -3,7 +3,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, sigOfNode } from './nodes'
-import { canonNum, CRec, freezeJson, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
+import { canonNum, CRec, freezeScanned, jsonScan, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateFromForm } from './date'
 import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire, Waiting } from './infer'
 import type { Batch, Core, Patch } from './core'
@@ -376,8 +376,9 @@ export const ApplyOps = {
                 if (!sameLeaf(r, cur, d)) this.putSlot(parent, t.seg, d)
               }
             } else if (inner.kind === 'frozen') {
-              if (!jsonOk(p.value)) bad('invalid value')
-              if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, freezeJson(p.value))
+              const scan = jsonScan(p.value)
+              if (scan === 0) throw bad('invalid value')
+              if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, freezeScanned(p.value, scan))
             } else {
               if (!isPrimRT(inner)) bad(`replace does not apply to "${t.seg}"`)
               const pv = p.value === null && r.kind === 'nullable' ? null : primVal(inner, p.value)

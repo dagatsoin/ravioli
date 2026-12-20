@@ -10,7 +10,7 @@
  */
 import { resolve, RT } from './schema'
 import { Cell, Coll, isModel, MapNode, ModelNode, sigOfNode } from './nodes'
-import { canonNum, CRec, freezeJson, isRec, jsonOk, leafType, primVal, refNullable, replacesOccupant, RRec } from './leaf'
+import { canonNum, CRec, freezeScanned, isRec, jsonScan, leafType, primVal, refNullable, replacesOccupant, RRec } from './leaf'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import type { Core } from './core'
 
@@ -430,8 +430,9 @@ export const ReconcileOps = {
       }
       case 'frozen': {
         const v = g === undefined ? r.initial : g
-        if (!jsonOk(v)) this.fail('INVALID_VALUE', `"${prop}" only holds pure JSON`)
-        return freezeJson(v)
+        const scan = jsonScan(v)
+        if (scan === 0) this.fail('INVALID_VALUE', `"${prop}" only holds pure JSON`)
+        return freezeScanned(v, scan)
       }
       case 'opaque':
         if (g === undefined || isMarker(g, '$opaque', r.name)) return r.create ? r.create() : null

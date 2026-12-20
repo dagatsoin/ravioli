@@ -26,15 +26,6 @@ export const primVal = (r: RT, v: any): any =>
     ? v === 0 ? 0 : v
     : undefined
 
-/** Does a pure JSON value hold a `-0` somewhere? */
-const hasNegZero = (v: any): boolean => {
-  if (typeof v === 'number') return v === 0 && 1 / v < 0
-  if (v === null || typeof v !== 'object') return false
-  if (Array.isArray(v)) return v.some(hasNegZero)
-  for (const k of Object.keys(v)) if (hasNegZero(v[k])) return true
-  return false
-}
-
 /** A copy of a pure JSON value with `-0` read as `0` (the user's value is not touched). */
 const zeroed = (v: any): any => {
   if (typeof v === 'number') return v === 0 ? 0 : v
@@ -46,10 +37,11 @@ const zeroed = (v: any): any => {
 }
 
 /**
- * The frozen value held for a pure JSON value given by the user: `deepFreeze(v)` as it was, except when `v` holds a
- * `-0` (stored as `0`): then a normalized copy is frozen and the user's object is left alone.
+ * The frozen value held for a pure JSON value `v` that `jsonScan` found valid (`scan` is its answer): `deepFreeze(v)`
+ * as it was, except when the scan met a `-0` (stored as `0`): then a normalized copy is frozen and the user's object is
+ * left alone. No walk of its own: the one read walk is the scan that validates.
  */
-export const freezeJson = <T>(v: T): T => deepFreeze(hasNegZero(v) ? zeroed(v) : v)
+export const freezeScanned = <T>(v: T, scan: 1 | 2): T => deepFreeze(scan === 2 ? zeroed(v) : v)
 
 /**
  * Does an instance given where `occ` stands (null: nothing stands there) replace the occupant? Provisional reading,
@@ -73,18 +65,35 @@ export const GAP = 1024
 
 export const esc = (s: string): string => (s.indexOf('/') < 0 && s.indexOf('~') < 0 ? s : s.replace(/~/g, '~0').replace(/\//g, '~1'))
 
-/** Pure JSON only: plain objects, arrays, string, finite number, boolean, null. */
-export function jsonOk(v: any): boolean {
-  if (v === null || typeof v === 'string' || typeof v === 'boolean') return true
-  if (typeof v === 'number') return Number.isFinite(v)
-  if (Array.isArray(v)) return v.every(jsonOk)
-  if (typeof v === 'object') {
-    const p = Object.getPrototypeOf(v)
-    if (p !== Object.prototype && p !== null) return false
-    return Object.keys(v).every(k => jsonOk(v[k]))
+/**
+ * Pure JSON only: plain objects, arrays, string, finite number, boolean, null. The one read walk of a `frozen` write:
+ * 0 when `v` is not pure JSON, 2 when it is and holds a `-0` somewhere, 1 when it is and holds none.
+ */
+export function jsonScan(v: any): 0 | 1 | 2 {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return 1
+  if (typeof v === 'number') return !Number.isFinite(v) ? 0 : v === 0 && 1 / v < 0 ? 2 : 1
+  if (typeof v !== 'object') return 0
+  let out: 1 | 2 = 1
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) {
+      if (!(i in v)) continue // a hole, as `every` skipped it
+      const s = jsonScan(v[i])
+      if (s === 0) return 0
+      if (s === 2) out = 2
+    }
+    return out
   }
-  return false
+  const p = Object.getPrototypeOf(v)
+  if (p !== Object.prototype && p !== null) return 0
+  for (const k of Object.keys(v)) {
+    const s = jsonScan(v[k])
+    if (s === 0) return 0
+    if (s === 2) out = 2
+  }
+  return out
 }
+
+export const jsonOk = (v: any): boolean => jsonScan(v) !== 0
 
 export function deepFreeze<T>(v: T): T {
   if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {

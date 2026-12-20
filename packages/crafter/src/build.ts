@@ -4,7 +4,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, ObsNode, SetNode } from './nodes'
-import { canonNum, freezeJson, esc, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
+import { canonNum, freezeScanned, esc, GAP, jsonScan, primVal, refNullable, RRec } from './leaf'
 import type { Waiting } from './infer'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import { OpenList, OpenMap, OpenSet } from './open'
@@ -116,8 +116,9 @@ export const BuildOps = {
       }
       case 'frozen': {
         const v = has ? given : r.initial
-        if (!jsonOk(v)) throw new CrafterError('INVALID_VALUE', `"${prop}" only holds pure JSON`)
-        return freezeJson(v)
+        const scan = jsonScan(v)
+        if (scan === 0) throw new CrafterError('INVALID_VALUE', `"${prop}" only holds pure JSON`)
+        return freezeScanned(v, scan)
       }
       case 'opaque':
         return r.create ? r.create() : null
@@ -304,9 +305,11 @@ export const BuildOps = {
         }
         return c
       }
-      case 'frozen':
-        if (!jsonOk(x)) throw new CrafterError('BAD_PATCH', `"${prop}" only holds pure JSON`)
-        return freezeJson(x)
+      case 'frozen': {
+        const scan = jsonScan(x)
+        if (scan === 0) throw new CrafterError('BAD_PATCH', `"${prop}" only holds pure JSON`)
+        return freezeScanned(x, scan)
+      }
       case 'opaque':
         return x === null || x === undefined || !r.create ? null : r.create()
       case 'reference': {
