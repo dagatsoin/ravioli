@@ -304,14 +304,32 @@ export class ListNode extends Coll {
     return { key, v: w }
   }
   private placePlain(c: Core, items: any[]): Entry[] {
-    // item by item, in order: the first fault met gives its code (an ancestor is CYCLE even if a bad item follows)
-    const es: Entry[] = []
+    // the shape `push` always had (prepare all, attach all); a fault of item i waits until the items before it are attached,
+    // so that the first fault met gives its code (an ancestor is CYCLE even if a bad item follows)
+    let fault: unknown
+    let es: Entry[]
+    try {
+      es = items.map(x => this.prepPlain(c, x, false))
+    } catch (err) {
+      fault = err
+      es = []
+    }
+    if (fault !== undefined) return this.placeUntilFault(c, items, fault)
+    for (const e of es) {
+      if (isModel(e.v)) {
+        if (e.v.$parent === this) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
+        c.attach(e.v, this, e.key, this.$owner)
+      }
+    }
+    return es
+  }
+  /** Cold path of `placePlain`: some item is faulty; the items before it are prepared and attached in order first. */
+  private placeUntilFault(c: Core, items: any[], fault: unknown): never {
     for (let i = 0; i < items.length; i++) {
       const e = this.prepPlain(c, items[i], false)
       if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
-      es.push(e)
     }
-    return es
+    throw fault
   }
   private putPlain(c: Core, after: Cell | null, es: Entry[]): void {
     for (const e of es) after = c.insertCell(this, e.key, e.v, after)
