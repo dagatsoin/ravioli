@@ -214,7 +214,9 @@ interface ProposalOutcome<M> {
 - **N20b. Errors and the promise (arbiter's choice, to confirm with Daniel).** An error thrown at the call itself
   (`TRANSACTION_IN_COMPUTED`) is thrown synchronously, no promise is made. An error that undoes the whole proposal
   (N21b) rejects the promise with that error; it is never swallowed (a caller that does not await sees an unhandled
-  rejection). A refusal or an acceptor error (N21) resolves the promise normally.
+  rejection). A refusal or an acceptor error (N21) resolves the promise normally. The action function that throws,
+  the errors of the rest of the chain (observers, journal, reactions, the steps the reactions propose) and the
+  errors at creation are ruled by S1 and S14 to S16 ("The step lock, the queue and the reactions").
 
 ### Faults
 
@@ -268,6 +270,9 @@ interface ProposalOutcome<M> {
   transaction, as `lastProposal` of the representation, and appended to the journal. The exact place of both belongs
   to the contract of the representation; until then the tests read them through their rig only, under the provisional
   names `instance.lastProposal` and the option `journal: (outcome) => void` of `create`. **(arbiter's choice)**
+- **N27b. A call that never became a proposal the model examined** (not allowed, made under the step lock, stale)
+  has a record too, with the status `discarded`, in the same numbering `seq`: S17 to S19. **(arbiter's choice, to
+  confirm with Daniel: lot R3, question 1)**
 
 ### Worked example: buying with a tax
 
@@ -485,7 +490,8 @@ Questions for Daniel (functional):
 ## Next-action predicate (NAP)
 
 The 1.9 API is taken back: step reactions and their options. It is more formal than a free function, so less prone
-to errors.
+to errors. What a reaction is given, when it runs and how what it proposes becomes the next step are rules S10 to S13
+of "The step lock, the queue and the reactions" below.
 
 **An awaited reaction that fails (D1; validated by Daniel, 2026-12-20, functional question 10).** The batch of a step
 is held until its awaited reactions end (D1). If one fails (e.g. the save of the step), the step is undone entirely:
@@ -493,6 +499,145 @@ at step 90, when the awaited save of the next step fails, the model is as at ste
 the next accepted step is 91. No number is skipped and none is published for the undone step: its batch never left,
 and no subscriber, replica or journal line names it as a step. (Its outcome, as for every proposal, is published with
 its proposal number `seq`; the form of that outcome belongs to the contract of awaited reactions, to write.)
+
+## The step lock, the queue and the reactions (lot R3)
+
+Status: **arbiter's choices**, 2026-12-20 (arbitration of the review of lot R3; reasons, fix list and tests in
+`_perf-ravioli/R3-ARBITRATION.md`), on D2 (Daniel, 2026-12-19: Ravioli keeps its own queue for every proposal,
+processes them one at a time and in order, and is the only writer) and on parity rows 33 to 35 and 45 to 59. The
+points a developer sees are asked to Daniel at the end of this section; until he answers, the recommendation applies.
+Not in this lot: awaited reactions and the undo of a step (R4), jumps, `restore` and `reset` (R5), and what a write
+made outside a step (a batch applied to a replica, a transaction opened directly on `instance.container`) does to the
+step number, the control states and `lastProposal`.
+
+### What a call does
+
+- **S1. A function of `instance.actions`, when it is called, does this, in this order**, whatever is running:
+  1. from the function of a computed, it throws `TRANSACTION_IN_COMPUTED` ("Transactions"): while a step is built
+     and while observers wake too, before anything else;
+  2. while a step is being built (S4), the call is discarded with `STEP_LOCKED` (S5);
+  3. `isAllowed`, when declared, is asked with the control states of the last step. When it says no, the call is
+     discarded with `UNAUTHORIZED` and the action function is not run;
+  4. **the action function runs, at the call.** What it throws is thrown by the call (for an `isAsync` action: its
+     promise rejects, N20b), and nothing is queued;
+  5. the proposal takes its turn (S6 to S8). For an `isAsync` action, when its promise resolves.
+- **S2. Asked again at its turn.** A proposal that had to wait (behind the step in progress, in the queue, or for
+  the promise of an `isAsync` action) is checked when its turn comes: `isAllowed` is asked again, and a no discards
+  it with `UNAUTHORIZED`. An `isCancelable` action, asynchronous or not, keeps the step number of its call: if a step
+  was taken since, it is discarded with `STALE_PROPOSAL` and `meta: { proposalStepId }`. A proposal refused or
+  without net change is no step, so it makes nothing stale; neither does the wait itself.
+- **S3.** An action declared by the name of an acceptor has no gate; the rest applies.
+
+### The lock
+
+- **S4. The step is locked while its root transaction is open, and only then**: while the conditions, the mutators
+  and the control state predicates of the proposal run, with what they call. Nothing else is under the lock: not the
+  action function, not `isAllowed`, not the journal, not the observers and the batch subscribers (they run after the
+  commit: S7), not the reactions (S10).
+- **S5. A call made under the lock is discarded**: it is not presented, not queued, it opens no transaction; its
+  promise resolves with `undefined` and nothing is thrown. The step in progress is whole.
+- **S5b. An action called from an action function, or from `isAllowed`, is an ordinary call**: S1 applies to it at
+  that moment. When nothing runs it is presented at once, its chain included, before the proposal of the action that
+  called it exists. So an asynchronous action may call `actions.setLoading(true)` before its first `await` as after
+  it. (Ravioli does not check that an action is pure.)
+
+### The queue (D2)
+
+- **S6. One proposal at a time.** When nothing runs, a proposal is presented at once: its step, the reactions of
+  that step and the steps they propose (S10) are done when the call returns.
+- **S7. While something runs, a call never throws and is never presented inside it.** While the observers of a step
+  wake, while the journal or a reaction runs: a call made by a reaction is part of the next step (S10); every other
+  call waits. The waiting proposals are presented in the order they arrived, each as a step of its own with its own
+  outcome, once the chain in progress is over: what the reactions of a step propose goes first (row 50).
+- **S8. Whatever woke the observers.** The same holds when the observers were not woken by a step of Ravioli: the
+  first run of an autorun, a batch applied with `applyBatch`, a transaction opened directly on `instance.container`.
+  The call waits in Ravioli's queue and is presented when that wake phase ends, before the call that started it
+  returns. Crafter's own deferral (`API.md` T26) tells Ravioli when the wake phase is over, and nothing more: no step
+  of Ravioli runs as a transaction queued by Crafter (it would leave the order of S7 and its errors would miss the
+  promise). There is no `ACTION_WHILE_WAKING` error.
+- **S9. The queue never stalls.** The promise of a waiting call resolves once its own chain is done. Nothing that a
+  function of the developer throws (a journal, an `onError`, a reaction) stops the queue or leaves a promise
+  unsettled.
+
+### Reactions and the next step
+
+- **S10. After a `stepped` outcome is published and journaled, the reactions run**, in the order of their
+  declaration, not awaited. What they call while they run, through the `actions` they are given or through
+  `instance.actions`, is joined by `compose` (N5b) into **one next step**, presented as soon as they are done, ahead
+  of the queue; the promise of each of these calls resolves once that step is done. A call a reaction makes later
+  (from a timer) is an ordinary call, with a chain of its own.
+- **S11. What a reaction is given**: one frozen object per step, the same for `when` and `do` of every reaction:
+  `{ data, controlStates, previousControlStates, outcome, actions }`. `data` is the model itself
+  (`instance.model`), not a copy: a reaction that keeps it reads later steps through it. `controlStates` and
+  `previousControlStates` are frozen lists, `outcome` is the record of the step (what 1.9 called `delta`), `actions`
+  is `instance.actions`. Nothing a reaction reads is tracked. The object is built once per step, and not at all when
+  no reaction is declared. At creation (`runOnInit`), `outcome` is `undefined` and `previousControlStates` is empty.
+- **S12. Options, as 1.9**: `when`, `do`, `runOnInit` (true by default), `once`, `debugName`. A `once` reaction is
+  spent when its `when` says yes, before `do` runs: nothing it starts runs it again.
+- **S13. Cascade limit.** After the step of a call, the reactions may propose 50 steps in a row. The 51st is not
+  presented: each call it was made of is discarded with `REACTIONS_DID_NOT_SETTLE`, and the chain has an error of the
+  same code (S15). The steps taken stand. The proposals that wait in the queue are not counted.
+
+### The errors of a chain
+
+- **S14.** An error that undoes the proposal of a call rejects the promise of that call (N20b), in the queue as
+  elsewhere.
+- **S15. Every other error of the chain is told once, and the steps taken stand**: an observer, a journal or a
+  reaction that throws, a step proposed by reactions that is undone whole (N21b), the cut of S13. It goes to
+  `onError` when the option is given, and the promise resolves; otherwise it rejects the promise of the call that
+  started the chain (an `AggregateError` for several). The promises of the calls made by the reactions resolve. If
+  `onError` itself throws, what it threw rejects that promise.
+- **S16. At creation there is no promise**: the errors of the reactions that run at creation, and of the steps they
+  propose, go to `onError` when given, otherwise to `console.error`, and `create` returns the instance. `create`
+  throws only when the instance can not be made (an input the schema refuses, an invalid declaration, an exclusion
+  broken in the initial state).
+
+### Discarded calls
+
+- **S17. A call that is discarded makes a record**, frozen:
+  `{ seq, step, status: 'discarded', action, reason, accepted: [], rejected: [], failed: [] }`, where `action` is the
+  declared name of the action and `reason` is `{ code, message, meta? }` with the 1.9 codes: `UNAUTHORIZED`
+  (`meta: { controlStates }`), `STEP_LOCKED`, `STALE_PROPOSAL` (`meta: { proposalStepId }`),
+  `REACTIONS_DID_NOT_SETTLE`. The action is never written as a mutation. `REACTION_THREW` is not a code of 2.0: a
+  reaction that throws is an error (S15), and the journal has no line for it.
+- **S18. One numbering.** `seq` numbers every record, outcomes of proposals and discarded calls together, in the
+  order they are made, without gap (N24 said "for every proposal examined"). The journal receives every record, in
+  that order, and `step` never decreases along it.
+- **S19. Published.** A discarded call is recorded at its turn (at once when nothing runs) and its record becomes
+  `lastProposal`, as an outcome does. One exception: a call discarded under the lock (S5) is journaled only, just
+  before the outcome of the step that was being built, which is `lastProposal`; with no journal sink given, it is
+  written to `console.warn`.
+
+### Questions for Daniel (lot R3)
+
+1. **A discarded call (not allowed, locked, stale) is told by a fourth status, `discarded`, of the same record**,
+   journaled and published as `lastProposal` (S17 to S19). Recommended: yes, because N20 sends the developer to
+   `lastProposal` to learn what became of a call: otherwise, after a call that was not allowed, he reads there the
+   outcome of the proposal before.
+2. **The lock covers the conditions, the mutators and the control state predicates only**; an action called from
+   an action function is an ordinary call (S4, S5b). Recommended: yes, as 1.9: otherwise `actions.setLoading(true)`
+   is dropped before the first `await` of an asynchronous action and presented after it.
+3. **An action called by an observer always waits its turn, whatever woke the observer** (a step, the first run of
+   an autorun, `applyBatch`, a direct transaction); `ACTION_WHILE_WAKING` disappears (S8). Recommended: yes: it is D2,
+   one rule for every proposal.
+4. **A reaction receives the model itself, not a copy, and `{ data, controlStates, previousControlStates, outcome,
+   actions }`** (S11; `outcome` replaces `delta`, `previousControlStates` comes back from 1.9). Recommended: yes: a
+   copy costs the size of the model at every step and for every reaction, and without the previous control states a
+   reaction can not tell that a state was just entered.
+5. **The gate is asked when the action is called and again at its turn; the action function runs at the call, and
+   what it throws is thrown by the call** (S1, S2). Recommended: yes: it is the 1.9 order, the same for a synchronous
+   and an asynchronous action, and the same whether the call has to wait or not.
+6. **An error at creation does not lose the instance** (S16): the error of a reaction that runs at creation goes to
+   `onError`, otherwise to `console.error`, and `create` returns. Recommended: yes: the steps taken at creation
+   stand, so the instance must be reachable.
+7. **A step proposed by reactions that is undone whole is told once, to the chain** (S15), as a reaction that
+   throws; the promises of the reactions' own calls resolve. Recommended: yes: nobody awaits those promises, so
+   rejecting them would only add an unhandled rejection to the same error.
+8. **The cut of a runaway cascade is an error** (`REACTIONS_DID_NOT_SETTLE`, S13, S15), not only a line of the
+   journal. Recommended: yes: it is a fault of the program, and an error is never swallowed.
+9. **`addStepReaction(fn)`**, the short form the R2 code accepts beside the 1.9 object, runs at the steps and not
+   at creation, while the object form runs at creation by default. Recommended: remove the short form (one form, one
+   default); kept as it is until the answer.
 
 ## Set aside
 
