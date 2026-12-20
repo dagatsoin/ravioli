@@ -296,6 +296,73 @@ describe('choice 65: pathOf on observable(), a collection dropped in the transac
     })()
   })
 
+  // spec/API.md section 2 (lifecycle): "a created instance never attached is simply dead after the commit"; "Death: an
+  // instance removed for good is dead after the commit, with its whole subtree".
+  const deadAfter = (nl: any, item: any): void => {
+    expect(isAlive(nl)).toBe(false)
+    expectCode(() => nl.length, 'DEAD_INSTANCE')
+    expectCode(() => pathOf(nl), 'DEAD_INSTANCE')
+    expect(isAlive(item)).toBe(false)
+    expectCode(() => pathOf(item), 'DEAD_INSTANCE')
+  }
+
+  const withModels = (): any => {
+    const o: any = observable({ items: null })
+    update(() => { o.items = [{ k: 0 }] })()
+    return o
+  }
+
+  it('65.25 a collection created in a refused nested transaction is dead after the commit, with its model items', () => {
+    const o = withModels()
+    const old = o.items
+    let nl: any
+    let item: any
+    update(() => {
+      sharedContainer().transaction(() => {
+        o.items = null
+        o.items = [{ k: 1 }]
+        nl = o.items
+        item = nl.at(0)
+        return api.refuse('no')
+      })
+      expect(o.items).toBe(old)
+    })()
+    expect(o.items).toBe(old)
+    expect(pathOf(old)).toBe(`/${idOf(o)}/items`)
+    deadAfter(nl, item)
+  })
+
+  it('65.26 a collection created in a refused root transaction is dead after it, with its model items', () => {
+    const o = withModels()
+    let nl: any
+    let item: any
+    expect(() => sharedContainer().transaction(() => {
+      o.items = null
+      o.items = [{ k: 1 }]
+      nl = o.items
+      item = nl.at(0)
+      throw new Error('boom')
+    })).toThrow('boom')
+    expect(pathOf(o.items)).toBe(`/${idOf(o)}/items`)
+    deadAfter(nl, item)
+  })
+
+  it('65.27 the same for a collection of an added key, created in a refused nested transaction', () => {
+    const o: any = observable({ a: 1 })
+    let nl: any
+    let item: any
+    update(() => {
+      sharedContainer().transaction(() => {
+        o.k = [{ k: 1 }]
+        nl = o.k
+        item = nl.at(0)
+        return api.refuse('no')
+      })
+    })()
+    expect(o.k).toBeUndefined()
+    deadAfter(nl, item)
+  })
+
   it('65.24 after the commit, the dropped collection is dead: DEAD_INSTANCE', () => {
     const o = withItems()
     const l = o.items
