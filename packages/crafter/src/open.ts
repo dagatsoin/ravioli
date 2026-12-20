@@ -674,7 +674,13 @@ export const OpenOps = {
       return badPatch(`only a node can be added to field "${seg}"`)
     }
     if (!validKey(seg)) badPatch(`"${seg}" is not a name an added key can take`)
-    return this.slotFromWire(parent, seg, fieldOfWire(wire, false, wt, path), wire, this.stepNo, wt, path.slice(0, path.lastIndexOf('/')))
+    const x = this.slotFromWire(parent, seg, fieldOfWire(wire, false, wt, path), wire, this.stepNo, wt, path.slice(0, path.lastIndexOf('/')))
+    // slotFromWire links a node to its owner; this one is not placed yet: `put` attaches it, and an attach would vacate (remove) the key it has just added
+    if (x instanceof ModelNode) {
+      x.$parent = null
+      x.$pkey = null
+    }
+    return x
   },
 
   /** A node, collection or leaf takes a key of an open object: a slot that was empty, or a new added key after `after`. */
