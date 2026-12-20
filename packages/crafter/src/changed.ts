@@ -15,7 +15,8 @@ export const ChangedOps = {
       for (const prop of n.$touched) {
         const old = n.$old[prop]
         let cur = n.$v[prop]
-        if (old !== cur && cur instanceof CrafterDate && old instanceof CrafterDate && old.getTime() === cur.getTime()) {
+        // (`typeof` first: a string, a number or a boolean, the common case, is no date and pays no `instanceof`)
+        if (old !== cur && typeof cur === 'object' && cur instanceof CrafterDate && old instanceof CrafterDate && old.getTime() === cur.getTime()) {
           // a date back to the time it held (through other objects or not): the field keeps the object it held
           n.$v[prop] = cur = old
         }
