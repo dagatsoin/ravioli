@@ -192,6 +192,72 @@ describe('T20, T21: a custom object of an instance born in an abandoned level', 
   })
 })
 
+describe('T20, T21, choice 53: a live field gives O to a node born in the abandoned level', () => {
+  const Shelf = model('Shelf', { panels: list(Panel) })
+
+  function liveRig(errors: unknown[]): { c: any; root: any; l: any; o: Gauge; x: Gauge; batches: any[] } {
+    const c: any = createContainer(Shelf, { input: { panels: [] } as any, inverse: true, onError: (e: unknown) => { errors.push(e) } })
+    const root = c.root
+    c.transaction(() => { root.panels.push(c.create(Panel, { title: 'live', a: stateOf(1) })) })
+    const l = root.panels.at(0)
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    return { c, root, l, o: l.a, x: new Gauge(), batches }
+  }
+
+  /** after the root commits: L.a holds O again, O is subscribed to L, X is released, nothing reached onError */
+  function expectBack(c: any, root: any, l: any, o: Gauge, x: Gauge, batches: any[], errors: unknown[]): void {
+    expect(errors).toEqual([]) // no CUSTOM_ALREADY_ATTACHED
+    expect(l.a).toBe(o)
+    expect(o.listeners.size).toBe(1)
+    expect(x.listeners.size).toBe(0)
+    expect(root.panels).toHaveLength(1)
+    batches.length = 0
+    c.transaction(() => { o.set(9) }) // a later signal of O is a write of L.a
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toHaveLength(1)
+    expect(batches[0].patches[0]).toMatchObject({ op: 'replace', value: stateOf(9) })
+    expect(batches[0].patches[0].path).toMatch(/^\/panels\/.+\/a$/)
+    expect(l.a.n).toBe(9)
+    expect(errors).toEqual([])
+  }
+
+  it('T21 / 53. nested: L.a = X, then a node born with a: O, the level returns refuse(): after the root commits, L.a holds O, subscribed', () => {
+    const errors: unknown[] = []
+    const { c, root, l, o, x, batches } = liveRig(errors)
+    c.transaction(() => {
+      c.transaction(() => {
+        l.a = x
+        const d = c.create(Panel, { title: 'd', a: stateOf(2) })
+        root.panels.push(d)
+        d.a = o // the node born in the level takes O, which L.a held
+        o.set(3) // O signals while D holds it
+        return refuse('no')
+      })
+      expect(l.a).toBe(o)
+      root.title = 'kept'
+    })
+    expectBack(c, root, l, o, x, batches, errors)
+  })
+
+  it('T21 / 53. root: L.a = X, then a node born with a: O, the root transaction returns refuse() (rollback): L.a holds O, subscribed', () => {
+    const errors: unknown[] = []
+    const { c, root, l, o, x, batches } = liveRig(errors)
+    try {
+      c.transaction(() => {
+        l.a = x
+        const d = c.create(Panel, { title: 'd', a: stateOf(2) })
+        root.panels.push(d)
+        d.a = o // the node born in the level takes O, which L.a held
+        return refuse('no')
+      })
+    } catch (e) {
+      // a refused root may report by throwing; the state after it is what counts
+    }
+    expectBack(c, root, l, o, x, batches, errors)
+  })
+})
+
 describe('dates and abandoned transactions', () => {
   const T0 = 1766102400000
   const T1 = T0 + 1000

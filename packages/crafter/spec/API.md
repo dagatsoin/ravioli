@@ -352,6 +352,13 @@ as on any container, and wake after `applyBatch`.
   - a required slot (non-nullable model field) left empty by a move: `REQUIRED_SLOT_VACATED`;
   - a published reference whose target is not published after the step (removed, or never attached):
     `DANGLING_REFERENCE`, unless the field is `nullify` (then it becomes `null`, an ordinary write of the step);
+  - **the order of the `nullify` writes** (normative; choice 61): the commit sets the `nullify` referrers of one
+    removed target to `null` in the order of the ids of the referrers, then of the names of their fields. Both are
+    compared as strings by UTF-16 code units (the `<` of JavaScript: no locale, no number, so `p:k:10` comes before
+    `p:k:9`). It is never the order in which the references were written: the referrers of a target are a set, and
+    their order is not part of the state. So the order of these writes, and of their patches when nothing else wrote
+    these fields in the step, depends on the state alone: not on what was undone before (an abandoned transaction, a
+    refused root transaction), nor on whether the container was built by its history or from a hydration;
   - a created instance never attached is simply dead after the commit (no error).
 - **Observers and steps**: `container.step` called while observers are waking is **queued** and runs after the
   current wake phase as a new root step (it returns `undefined`). A queued step that fails is rolled back and its
@@ -414,6 +421,11 @@ a net change is one step, with one number and one batch; the number never goes b
   (`undefined` when none); Crafter never reads the reason. `isRefusal(v)` is `true` for an object made by `refuse`
   and `false` for anything else (`{ reason: 'x' }`, `null`, `true`). It is the only thing `refuse` does: it opens
   nothing, undoes nothing, throws nothing, and may be called outside any transaction. **(arbiter's choice)**
+  The mark of a refusal is the well-known symbol `Symbol.for('crafter.refusal')`, carried by the prototype of the
+  object (its one own property is `reason`): two copies of the package loaded in one program (an ESM and a CommonJS
+  build, a bundle that holds its own) agree on what a refusal is, so a refusal made by one refuses a transaction of
+  the other instead of being kept as a value. `isRefusal` never throws and tracks nothing: a value that cannot be
+  read (a revoked proxy, a proxy whose trap throws) is not a refusal. **(arbiter's choice; choice 61)**
 - **T4. A transaction is refused when its function returns a refusal**, and only then. A refusal that is made and
   not returned, or returned inside an array, an object or a promise, refuses nothing: the transaction is kept.
 - **T5. A refused transaction returns that refusal and throws nothing**, root or nested.
@@ -513,7 +525,9 @@ a net change is one step, with one number and one batch; the number never goes b
 - **T25. A root transaction is undone for exactly one cause**: its function threw (that error is rethrown), its
   function returned a refusal (the refusal is returned, nothing is thrown), it is doomed (`TRANSACTION_DOOMED`), or
   a commit check failed (its code). A refused root transaction leaves no trace, as a refused step: state, identities,
-  ids, batch number, observers, computed caches.
+  ids, batch number, observers, computed caches. The order in which a later step sets `nullify` references to `null`
+  is no trace either, after a refused root transaction as after an abandoned one (T10): it is fixed by the ids
+  (commit checks, above; choice 61).
 
 **Other callers.**
 
@@ -523,7 +537,12 @@ a net change is one step, with one number and one batch; the number never goes b
 - **T27. From the function of a computed** (decided by Daniel, 2026-12-20, at least in the first version).
   `transaction` or `update` called while the function of a computed is running throws `TRANSACTION_IN_COMPUTED`,
   whether or not a transaction is already open (the computed read inside one, or read outside any): nothing is
-  opened, nothing is written, and an enclosing transaction is not doomed.
+  opened, nothing is written, and an enclosing transaction is not doomed. It follows, with T28, that
+  `observable(value)` creating an object from the function of a computed read outside any transaction throws the
+  same code and creates nothing (it would be a root transaction of its own); `observable(obj)` of an object that is
+  already observable opens nothing and returns it, there as everywhere. A creation made from a computed while a
+  transaction is open is a write made from a computed: not specified (section 5). **(the arbiter's reading of T27
+  and T28; choice 61)**
 - **T28. `update(fn)` of `observable()` is `transaction` and nothing more** (Daniel, 2026-12-20: named `update`, not
   `action`, so that no term is shared with Ravioli's pure action; section 5, "Observable objects without schema"):
   the function it returns runs `fn` in `transaction` of its container and returns what `transaction` returns. A root
@@ -545,7 +564,10 @@ a net change is one step, with one number and one batch; the number never goes b
 nested transaction: no case of the main bench loses more than 5 % with non-overlapping passes, and the write-dense
 cases stay within 2 % or within the gap of two identical builds. Inside a nested transaction: a first write of a slot
 at most +60 ns with 8 model types and +35 ns with one; an update of 5 writes at most +300 ns; a refusal by return
-value about 0.1 µs. The nested cases are added to the bench before the code.
+value about 0.1 µs. The nested cases are added to the bench before the code. Bytes allocated per step with no nested
+transaction: those of before the lot, plus one field (8 bytes on 64-bit Node) for each cell, each collection and each
+computed value the step creates (the level number each carries: arbitration, 5.2), and nothing else; a step that
+creates none allocates the same bytes as before. The list of the nested cases and their criteria: choice 61.
 
 ## 5. Instances
 
@@ -1334,7 +1356,9 @@ fields are its own enumerable string keys, in the order of `Object.keys`. Each f
   once (section 4: it would be queued), and `observable()` has to return its object: outside a step it is refused
   there with `CREATE_WHILE_WAKING`. The object is created before, or in the update that the observer calls. Inside
   the `fn` of `tracker.track` the creation is allowed (a tracked function is not a wake phase). Inside the `fn` of a
-  `computed` it is not specified, like every write made from there.
+  `computed`: outside any transaction the creation would be a root transaction opened from a computed, and it throws
+  `TRANSACTION_IN_COMPUTED` (section 4, T27; when observers are waking too, that code or `CREATE_WHILE_WAKING`);
+  while a transaction is open it is not specified, like every write made from there.
 
 **`update(fn)`** returns a function of the same signature that runs `fn`, with the `this` and the arguments of the
 call, inside `step` of the shared container, and returns what `fn` returns. It is `step` and nothing more (today; it
@@ -1896,7 +1920,7 @@ woken by the `reorder`.
 | `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
 | `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned. **Replaced by `TRANSACTION_DOOMED` with the `transaction` lot** (section 4, "Transactions and nesting", T14 to T16; choice 58) |
 | `TRANSACTION_DOOMED` | (`transaction` lot) a transaction, root or nested, in which a write or `create` failed, and whose function caught the error and returned a value that is not a refusal: the transaction is undone and the call throws this code. Also a root transaction doomed by a `hydrate` that threw while a nested transaction was being undone |
-| `TRANSACTION_IN_COMPUTED` | (`transaction` lot) `transaction` or `update` called from the function of a computed, inside a transaction or not: nothing is opened, nothing is written, nothing is doomed (T27, decided by Daniel) |
+| `TRANSACTION_IN_COMPUTED` | (`transaction` lot) `transaction` or `update` called from the function of a computed, inside a transaction or not: nothing is opened, nothing is written, nothing is doomed (T27, decided by Daniel). Also `observable(value)` creating an object from the function of a computed read outside any transaction: it would open a root transaction (T27 with T28; choice 61) |
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
 | `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included; a key of a number map that is not the canonical text of a finite number; a `$keys` that disagrees with the schema), or a batch that ends with a dangling reference |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
@@ -3982,3 +4006,88 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        in a transaction is the same, whichever comparison). Tests: `test/named/computed-content.test.ts` (default and
        option swap roles), `test/types/computed-content.ts`; the tests elsewhere that need a wake on an equal copy
        pass `{ compare: 'reference' }`.
+
+### Added with the arbitration of the review of `1ce82c9`, 2026-12-20: the `transaction` lot (tests to add: `test/named/transaction.test.ts`, `test/named/transaction-custom.test.ts`, `test/named/observable-updates.test.ts`, `test/replay/transaction-replay.test.ts`)
+
+61. **Decided by the design arbiter (Fable), 2026-12-20, after the two reviews of `1ce82c9` and `6d3ed3e`** (Opus,
+    then Fable: `TRANSACTION-REVIEW-OPUS.md` and `TRANSACTION-REVIEW-FABLE.md`, beside the plan; the second holds the
+    ordered list of fixes with their lines). Three points of contract and the criterion of cost; none is a
+    functional question: each follows from a rule Daniel decided (T10, T25, T27, T28) or cannot be seen by a program
+    that uses one copy of the package.
+
+    1. **The order of the `nullify` writes is fixed by the ids** (section 4, commit checks; T10, T25): referrers by
+       id, then by field name, as strings compared by code units. Before, the order was the one of the index of the
+       referrers, a set kept in the order of the writes: an undo puts a referrer back at the end, so the batch of a
+       later step depended on what had been undone. The core of `1ce82c9` kept a copy of the index per nested
+       transaction and per target to give the order back (O(referrers) at the first reference written to a target in
+       each nested transaction, and nothing for a refused root transaction, whose trace stayed). With the rule the
+       index is a set and nothing more: a reference write costs what it cost before the lot, at any depth, and the
+       sort is paid at the commit that removes a target with two `nullify` referrers or more (cold path; the wire
+       does not change for a replica, which applies these `replace` patches in any order).
+       Set aside: the copy of the index per level (its cost, and the root); a copy taken only when a reference is
+       removed (retargeting a reference still copies the referrers of the old target, and the root stays); the order
+       of the tree (a path per referrer at each commit); the order of the writes specified as it was (it makes every
+       undo a part of the state).
+    2. **The mark of a refusal is `Symbol.for('crafter.refusal')`, and `isRefusal` never throws** (T3). With an
+       `instanceof`, a refusal made by another copy of the package was a plain value: the transaction was kept and
+       its writes committed, while the caller read a refusal. Set aside: `instanceof` kept (silent, and the two
+       copies are a common packaging accident); an own property (a refusal would show two keys); a refusal test that
+       may throw (a proxy returned by the function would leave a nested transaction open).
+    3. **`observable(value)` creating an object from a computed read outside any transaction throws
+       `TRANSACTION_IN_COMPUTED`** (T27 with T28; section 5, "Creation is a write of the container"; section 7). It
+       is what the core does since `1ce82c9`, and what "a root transaction of its own" means under T27; it was "not
+       specified" before. A creation from a computed while a transaction is open stays not specified, like every
+       write made from a computed.
+    4. **Cost** (section 4, "Cost"). "Equal bytes per step" of the arbitration (6.3, point 2) is restated: equal,
+       plus 8 bytes for each cell, collection and computed value the step creates. The nested cases to add to the
+       bench before the measure (driver `bench/nested.js`, from `atomic/arbiter/real.js`, public API only, with
+       `c.transaction ?? c.step` so that the build of before runs the kept cases inline), at 1 and 8 model types:
+       - fields (targets of section 4): 100 first writes of own slots and of slots the root wrote, kept, refused by
+         return, failed by exception; 200 writes of one slot; two fields in turn; an update of 5 writes kept,
+         refused, failed; an empty nested transaction, kept and refused;
+       - lists, maps and sets: 5 pushes, a move, an insertion at the head, 64 insertions at one place (the labels
+         are redone), a reverse of 500 items, 5 keys of a map, a member of a set, each kept and refused;
+       - links: a node moved to another list and back, once and 100 times, kept and refused;
+       - references: a reference written to a target that has 10 and 10 000 referrers, kept and refused (the same
+         cost at both sizes); with no nesting, a target removed with 1, 1 000 and 10 000 `nullify` referrers;
+       - computed values: 100 warm computed values recomputed in a nested transaction, kept and refused;
+       - a proposal of Ravioli: a root, a kept group, 10 acceptors of 5 writes of which 3 refuse, with and without a
+         subscriber;
+       - the guard of the log: 500 000 times two fields in turn in one nested transaction, and 10 000 kept nested
+         transactions of two writes inside one; the bytes allocated per nested transaction.
+       Criteria: the targets of section 4 for the fields; elsewhere at most twice the figure of a field per cell,
+       header or link first touched in the level, a cost per element that does not grow with the number of
+       elements, a cost that does not depend on the number of referrers; the removal of a target with 1 000 or
+       10 000 `nullify` referrers at most 20 % slower than before the lot.
+
+    **Tests to add** (test author, before the code; numbered after the 59 of choice 58):
+    - `test/named/transaction.test.ts`:
+      60. "nullify sets the referrers of a removed target to null in the order of their ids, then of their fields,
+          whatever the order in which the references were written". Origin `p`; referrers created under the keys
+          `b` then `a` (`p:b:0`, `p:a:0`), and eleven under the key `k`; the references are written in the reverse
+          order of the ids; the target is removed: the `replace <path> null` patches come as `p:a:0`, `p:b:0`,
+          then `p:k:10` before `p:k:9`; two `nullify` fields of one referrer come by field name.
+      61. "a refused root transaction that removes and writes back a reference leaves no trace in the order of a
+          later nullify". Two rigs; in one, a root transaction retargets the first referrer away and back and
+          returns a refusal (and the same with a throw); then the target is removed in both: equal batches.
+      62. "the oracle with references: an abandoned transaction that removes and writes back references gives the
+          same batch as the root without it". As test 5 of choice 58, with the target removed by the root after the
+          nested call.
+      63. "a container built from the hydration of another gives the same batch for the removal of a target".
+      64. "a refusal made by another copy of the package refuses the transaction". The module of `refuse` loaded
+          twice (`jest.isolateModules`): the refusal of one copy, returned from a root and from a nested
+          transaction of a container of the other, undoes it and is returned; `isRefusal` of each copy is `true`
+          for the refusal of the other; `Object.keys` of a refusal is `['reason']`.
+      65. "isRefusal never throws: a transaction that returns a revoked proxy, or a proxy whose get trap throws, is
+          kept and returns that value". Root and nested; a nested transaction opened afterwards in the same root
+          and refused is undone alone (the level was closed).
+    - `test/named/observable-updates.test.ts`:
+      66. "observable(value) from a computed read outside any transaction: TRANSACTION_IN_COMPUTED, nothing
+          created". `root.length` and `batchId` unchanged; `observable(obj)` of an observable object, from the same
+          computed, returns it.
+    - `test/replay/transaction-replay.test.ts`: the generator gives `nullify` references two referrers or more for
+      one target, and the nested operations retarget them, so that the oracle T10 covers the order of test 62.
+
+    The guard tests of the review that change no contract (an object of an instance born in an abandoned
+    transaction that signalled there, the bound of the log, the cases the 59 tests left out) are listed in
+    `TRANSACTION-REVIEW-FABLE.md`.
