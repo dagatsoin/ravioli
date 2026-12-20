@@ -93,6 +93,10 @@ factory; `addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `addTra
 - A proposal does not use the word: its atomic group is built by `all(...)` (Daniel, 2026-12-20). Ravioli runs each
   group as one nested transaction of Crafter. The transactions of Crafter (`container.transaction(fn)`, `API.md` section 4) are opened by Ravioli, never by an
   action, a condition or a mutator. **(arbiter's choice)**
+- **Starting an action from a computed value is an error** (decided by Daniel, 2026-12-20, at least in the first
+  version): calling a function of `instance.actions` while the function of a computed is running (a computed of the
+  model, of the representation or of a transformation) throws `TRANSACTION_IN_COMPUTED` (`API.md` T27); nothing is
+  proposed, queued or written. Test in `acceptance.test.ts` (test 16b).
 
 ## The nesting rule (normative)
 
@@ -349,6 +353,8 @@ and the batches of the model. A test never reaches them otherwise.
   15. "the reason: a string becomes { code }, an object with a code is published as it is, anything else takes the
       default code of its place and goes to meta" (N19): from a condition and from a mutator.
   16. "the action returns undefined, whatever became of its proposal" (N20): accepted, refused, refused group.
+  16b. "an action called from the function of a computed throws TRANSACTION_IN_COMPUTED; nothing is proposed, queued
+      or written" (Transactions).
   17. "one proposal is one step at most" (N6, N24): an observer of `gold` runs once for the first line of the table;
       the step number grows by one; a proposal refused whole moves neither; `pay 0` is `unchanged`.
   18. "an error thrown by a mutator undoes that acceptor's writes only; the other items go on; the mutation is in
@@ -411,7 +417,7 @@ and the batches of the model. A test never reaches them otherwise.
   `m.inventory` a `List<string>`); each call adds its name to the type of the factory; negative: an action of `x`
   read on an instance of `base` (F6), a mutation type that no acceptor declares in a typed action.
 
-That is 44 named tests (8, 15, 11, 4 and 6 by file) and two files of type tests.
+That is 45 named tests (8, 16, 11, 4 and 6 by file) and two files of type tests.
 
 ## Arbiter's choices, and questions for Daniel
 
