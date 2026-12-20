@@ -10,7 +10,8 @@
  * matched by place.
  */
 import {
-  createContainer, custom, frozen, getSnapshot, idOf, isAlive, list, map, model, nullable, num, opaque, reference,
+  createContainer, custom, frozen, getSnapshot, idOf, isAlive, late, list, map, model, nullable, num, opaque, reference,
+  str,
 } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 import {
@@ -1342,4 +1343,100 @@ describe('review findings of the first reconcile code', () => {
     expectCode(() => c.step(() => { root.todos.splice(1, 0, a, a) }), 'ALREADY_IN_LIST')
     expect(copyOf(c.getHydration())).toEqual(before)
   })
+})
+
+// ---- review of the D7 fixes (f6d5e29, 773df25) ------------------------------------------------------------------------
+
+const Crate: any = model('Crate', { name: str, sub: nullable(late(() => Drawer)) })
+const Drawer: any = model('Drawer', { byKey: map(late(() => Crate)) })
+const Yard = model('Yard', { cab: nullable(Drawer), crates: list(Crate) })
+
+const crate = (name: string): any => ({ name, sub: null })
+
+describe('review of the D7 fixes: the rank of a map key when its node is named by an instance item', () => {
+  // spec section 5, "A node that the entry names..." and "the items that are instances included"
+  const yardRig = (): any =>
+    rigOf(Yard, { cab: { byKey: { k1: crate('x'), k2: crate('y') } }, crates: [] } as any, { inverse: true })
+  /** The entry that carries the drawer `q` with its keys written in the order k2, k1. */
+  const carrier = (q: any): any => ({
+    name: 'carrier',
+    sub: { $id: idOf(q), byKey: { k2: crate('y2'), k1: crate('x2') } },
+  })
+
+  const calls: Array<[string, (l: any, items: any[]) => void]> = [
+    ['push', (l, items) => { l.push(...items) }],
+    ['unshift', (l, items) => { l.unshift(...items) }],
+    ['insert', (l, items) => { l.insert(0, ...items) }],
+    ['splice', (l, items) => { l.splice(0, 0, ...items) }],
+  ]
+  for (const [name, call] of calls) {
+    for (const instanceFirst of [true, false]) {
+      it(`${name}(${instanceFirst ? 'x, entry' : 'entry, x'}): the key k1 whose node x is named by the call keeps its rank, keys k1, k2`, () => {
+        const rig = yardRig()
+        const q = rig.root.cab
+        const x = q.byKey.get('k1')
+        const y = q.byKey.get('k2')
+        play(rig, r => {
+          const items = instanceFirst ? [x, carrier(q)] : [carrier(q), x]
+          call(r.crates, items)
+        })
+        expect(rig.root.crates.toArray().includes(x)).toBe(true)
+        expect(rig.root.cab).toBe(null)
+        expect(Array.from(q.byKey.keys())).toEqual(['k1', 'k2'])
+        expect(q.byKey.get('k2')).toBe(y)
+        expect(q.byKey.get('k1')).not.toBe(x)
+        expect(q.byKey.get('k1').name).toBe('x2')
+        expect(q.byKey.get('k2').name).toBe('y2')
+      })
+    }
+  }
+})
+
+describe('review of the D7 fixes: the order of the errors in one call (provisional reading (session, 2026-12-20))', () => {
+  // provisional reading (session, 2026-12-20): the items are validated in order, the first fault met gives its code
+  const treeRig = (): any => rigOf(Tree, { name: 'r', kids: [{ name: 'k', kids: [] }] } as any)
+  const listCalls: Array<[string, (l: any, items: any[]) => void]> = [
+    ['push', (l, items) => { l.push(...items) }],
+    ['unshift', (l, items) => { l.unshift(...items) }],
+    ['insert', (l, items) => { l.insert(0, ...items) }],
+    ['splice', (l, items) => { l.splice(0, 0, ...items) }],
+  ]
+  for (const [name, call] of listCalls) {
+    it(`${name}: an ancestor is CYCLE whether or not an entry or a bad item comes after it (provisional reading (session, 2026-12-20))`, () => {
+      const { c, root } = treeRig()
+      const kid = root.kids.at(0)
+      const before = copyOf(c.getHydration())
+      const fine = { name: 'ok', kids: [] }
+      expectCode(() => c.step(() => { call(kid.kids, [root, 'x']) }), 'CYCLE')
+      expectCode(() => c.step(() => { call(kid.kids, [root, fine, 'x']) }), 'CYCLE')
+      expectCode(() => c.step(() => { call(kid.kids, [fine, root, 'x']) }), 'CYCLE')
+      expect(copyOf(c.getHydration())).toEqual(before)
+    })
+
+    it(`${name}: a bad item before an ancestor gives its own code, the first fault met (provisional reading (session, 2026-12-20))`, () => {
+      const { c, root } = treeRig()
+      const kid = root.kids.at(0)
+      expectCode(() => c.step(() => { call(kid.kids, ['x', root]) }), 'INVALID_VALUE')
+    })
+
+    it(`${name}: a bad entry before an instance already in the list is INVALID_VALUE, after it ALREADY_IN_LIST (provisional reading (session, 2026-12-20))`, () => {
+      const { c, root } = boardRig({ inverse: true })
+      const a = root.todos.at(0)
+      const before = copyOf(c.getHydration())
+      const bad = { $id: '', title: 'x', done: false }
+      expectCode(() => c.step(() => { call(root.todos, [bad, a]) }), 'INVALID_VALUE')
+      expectCode(() => c.step(() => { call(root.todos, [a, bad]) }), 'ALREADY_IN_LIST')
+      expect(copyOf(c.getHydration())).toEqual(before)
+    })
+
+    it(`${name}: the same instance twice, with or without a third item, is ALREADY_IN_LIST (provisional reading (session, 2026-12-20))`, () => {
+      const { c, root } = boardRig({ inverse: true })
+      const a = root.todos.at(0)
+      const before = copyOf(c.getHydration())
+      expectCode(() => c.step(() => { call(root.todos, [a, a]) }), 'ALREADY_IN_LIST')
+      expectCode(() => c.step(() => { call(root.todos, [a, a, todo('z')]) }), 'ALREADY_IN_LIST')
+      expectCode(() => c.step(() => { call(root.todos, [todo('z'), a, a]) }), 'ALREADY_IN_LIST')
+      expect(copyOf(c.getHydration())).toEqual(before)
+    })
+  }
 })
