@@ -15,6 +15,44 @@ import { CrafterError } from './schema'
 /** Marks, in a reader's sources, a computed value that was failing when read. */
 const FAILED = Symbol('failed')
 
+const isPlainRec = (x: object): boolean => {
+  const p = Object.getPrototypeOf(x)
+  return p === Object.prototype || p === null
+}
+
+/**
+ * Same content: arrays (same length, each element equal), plain objects (same own enumerable string keys in the same
+ * order, each value equal); any other value is a leaf compared with `Object.is`. Runs no user code.
+ */
+export function sameContent(a: any, b: any): boolean {
+  if (Object.is(a, b)) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!sameContent(a[i], b[i])) return false
+    return true
+  }
+  if (Array.isArray(b) || !isPlainRec(a) || !isPlainRec(b)) return false
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return false
+  for (let i = 0; i < ka.length; i++) if (!sameContent(a[ka[i]], b[ka[i]])) return false
+  return true
+}
+
+/** Reads the options of `computed(fn, options?)`: true for `{ compare: 'content' }`. */
+export function contentOption(options: unknown): boolean {
+  if (options === undefined) return false
+  if (options === null || typeof options !== 'object' || Array.isArray(options) || !isPlainRec(options)) {
+    throw new CrafterError('INVALID_VALUE', 'the options of computed() must be an object')
+  }
+  const cmp = (options as any).compare
+  if (cmp === undefined || cmp === 'reference') return false
+  if (cmp === 'content') return true
+  throw new CrafterError('INVALID_VALUE', `computed(): compare must be 'reference' or 'content'`)
+}
+
 export interface Obs {
   sources: Map<Chan | Computed, any>
   dependents?: Set<Obs>
@@ -36,7 +74,7 @@ export class Computed implements Obs {
   clock = 0
   cstep = -1
   private computing = false
-  constructor(private c: Core, private fn: () => any) {}
+  constructor(private c: Core, private fn: () => any, private content = false) {}
 
   private stale(): boolean {
     if (!this.has) return true
@@ -113,7 +151,11 @@ export class Computed implements Obs {
     let ok = false
     this.computing = true
     try {
-      this.value = this.fn()
+      const nv = this.fn()
+      // by content: equal content keeps the previous object (only when a previous value exists: `has`)
+      if (this.content && this.has && !Object.is(nv, this.value) && sameContent(this.value, nv)) {
+        // the previous object stays
+      } else this.value = nv
       this.has = true
       ok = true
     } finally {

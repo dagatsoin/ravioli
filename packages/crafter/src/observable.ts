@@ -171,7 +171,7 @@ class ObsContainer {
     } as unknown as F
   }
   autorun(fn: () => void): () => void { return this.core.autorun(fn) }
-  computed<R>(fn: () => R): Computed<R> { return this.core.computed(fn) as ComputedImpl }
+  computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R> { return this.core.computed(fn, options) as ComputedImpl }
   untracked<R>(fn: () => R): R { return this.core.untracked(fn) }
   tracker(onInvalidate: () => void): Tracker { return this.core.tracker(onInvalidate) }
   reaction<T>(expression: () => T, effect: (value: T, previous: T) => void): () => void {
@@ -213,7 +213,7 @@ export function update<F extends (...args: any[]) => any>(fn: F): F {
 }
 export function autorun(fn: () => void): () => void { return sh().autorun(fn) }
 export function reaction<T>(expression: () => T, effect: (value: T, previous: T) => void): () => void { return sh().reaction(expression, effect) }
-export function computed<R>(fn: () => R): Computed<R> { return sh().computed(fn) }
+export function computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R> { return sh().computed(fn, options) }
 export function untracked<R>(fn: () => R): R { return sh().untracked(fn) }
 
 const modelOrFail = (obj: unknown, what: string): ModelNode => {

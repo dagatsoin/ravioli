@@ -10,7 +10,7 @@
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
 import { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, Node, SetNode } from './nodes'
-import { Autorun, Computed, Obs, TrackerObs } from './observe'
+import { Autorun, Computed, contentOption, Obs, TrackerObs } from './observe'
 import { CRec, RRec } from './leaf'
 import { EmitOps } from './emit'
 import { ChangedOps } from './changed'
@@ -699,8 +699,8 @@ export class Core {
 
   // ---- computed --------------------------------------------------------------------------------------
 
-  computed(fn: () => any): Computed {
-    return new Computed(this, fn)
+  computed(fn: () => any, options?: unknown): Computed {
+    return new Computed(this, fn, options === undefined ? false : contentOption(options))
   }
 
   /** Runs `fn` with the recording of reads switched off. */
