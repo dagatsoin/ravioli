@@ -46,5 +46,10 @@ describe('[row 44] ReasonCode', () => {
   })
 
   it.todo('[row 44] STALE_PROPOSAL, STEP_LOCKED - lot R3 (queue, lock)')
-  it.todo('[row 44] REACTION_THREW, STEP_NOT_UNDONE, REACTIONS_DID_NOT_SETTLE, PRECEDING_STEP_UNDONE - lots R3 and R4 (reactions)')
+  it('[row 44][R4] the codes of the undo of a step keep their 1.9 value (the tests of their use are in undo-step.test.ts)', () => {
+    expect(ReasonCode.precedingStepUndone).toBe('PRECEDING_STEP_UNDONE')
+    expect(ReasonCode.stepNotUndone).toBe('STEP_NOT_UNDONE')
+    expect(ReasonCode.reactionsDidNotSettle).toBe('REACTIONS_DID_NOT_SETTLE')
+    expect(ReasonCode.reactionThrew).toBeUndefined() // S17: a reaction that throws is an error, not a code
+  })
 })

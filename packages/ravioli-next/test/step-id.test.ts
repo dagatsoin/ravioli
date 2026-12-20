@@ -81,7 +81,7 @@ describe('[row 36] the step number', () => {
     expect(c.stepId).toBe(2)
   })
 
-  it.todo('[row 36] a proposal tagged with an outdated step id is discarded (stale proposal) - asynchronous, lot R3/R4')
+  // [row 36] a stale proposal: attempt.test.ts and r3-arbitration.test.ts (R3); after the undo of a step: undo-step.test.ts (R4).
 })
 
 describe('[row 39, 64] the clock and the outcome are observable', () => {
