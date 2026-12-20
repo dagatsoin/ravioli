@@ -221,12 +221,12 @@ interface Container<M> {
   tracker(onInvalidate: () => void): Tracker  // an observer driven from outside, same heading (Q7; choice 57)
   hasNetChange(): boolean                     // has the open root transaction a net change so far ("Net change of the open
                                               // transaction, and atoms", below; choice 66; not coded yet)
-  atom(): Atom                                // a source with no value, outside the tree and the batches (same heading; choice 66;
+  createAtom(name: string): Atom              // a source with no value, outside the tree and the batches (same heading; choice 66;
                                               // not coded yet)
 }
 
 interface Computed<R> { get(): R }
-interface Atom { observed(): void; changed(): void }
+interface Atom { readonly name: string; reportObserved(): void; reportChanged(): void }
 
 getSnapshot(node): any     // user snapshot of any instance (model, list, map, set), alive
 idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a dead one
@@ -303,7 +303,7 @@ back its local steps before applying the server's batch, and the numbering reali
 2026-12-17). Writes outside a step still throw `WRITE_OUTSIDE_STEP`. Autoruns and computed values work on a replica
 as on any container, and wake after `applyBatch`.
 
-### Net change of the open transaction, and atoms: `hasNetChange`, `atom` (normative for lot C66; choice 66)
+### Net change of the open transaction, and atoms: `hasNetChange`, `createAtom` (normative for lot C66; choice 66)
 
 Two additions for a layer that keeps a state of its own beside a container and must publish it with the step
 (Ravioli: the step number, the control states, the last outcome). **Not coded yet**: until the lot lands, the rest of
@@ -352,16 +352,20 @@ writers), to `rootStep` or to `wake`: the cost rules are in choice 66.
   (read from a `hydrate` or a factory that it calls: a replica takes the number of the batch it receives, whatever
   the net change).
 
-**`container.atom(): Atom`**, a source with no value: `observed()` is its read, `changed()` its write. It makes a
-state kept outside the container observable by the observers of the container, in the wake phase of the step.
+**`container.createAtom(name: string): Atom`**, a source with no value: `reportObserved()` is its read, `reportChanged()` its write. It makes a
+state kept outside the container observable by the observers of the container, in the wake phase of the step. The
+names are MobX's (`createAtom`, `reportObserved`, `reportChanged`; Daniel, 2026-12-20: an explicit API, even a longer
+one). `name` is required as in MobX, a non-empty string kept as `atom.name` and used in error messages and, later, by
+the profiler; it is not an id (two atoms may share a name) and costs one field per atom; a name that is not a
+non-empty string throws `INVALID_VALUE`.
 
 - **AT1. An atom has no value, no id and no place**: it is in no tree, snapshot, hydration, patch or batch, and is
-  not a node (`idOf`, `pathOf`: `INVALID_VALUE`; `isAlive`: `false`). `atom()` may be called anywhere (outside a
+  not a node (`idOf`, `pathOf`: `INVALID_VALUE`; `isAlive`: `false`). `createAtom()` may be called anywhere (outside a
   transaction, inside one, while observers wake, from a computed): it writes nothing and mints no id, so the ids of
   a transaction are those of the same transaction without the atoms it created. Each call returns a new atom.
-- **AT2. `observed()` is a tracked read**: the observer of this container that is running (autorun, reaction,
+- **AT2. `reportObserved()` is a tracked read**: the observer of this container that is running (autorun, reaction,
   computed, tracker) depends on the atom. Outside an observer, or inside `untracked`, it does nothing.
-- **AT3. `changed()` is a write**: outside a transaction of its container it throws `WRITE_OUTSIDE_STEP` and wakes
+- **AT3. `reportChanged()` is a write**: outside a transaction of its container it throws `WRITE_OUTSIDE_STEP` and wakes
   nobody. Called several times in one root transaction it is one change.
 - **AT4. One wake phase.** At the commit of the root transaction the observers that depend on a changed atom wake in
   the wake phase of that transaction, with the readers of the model: same phase, same order (creation), same rule
@@ -369,21 +373,22 @@ state kept outside the container observable by the observers of the container, i
   subscriber is called before them, as today, and after the commit: what the layer wrote beside the atom inside the
   transaction is what the subscribers and every observer of the phase read.
 - **AT5. Undone with the transaction.** In a root transaction that is refused, fails, is doomed or misses a commit
-  check, `changed()` leaves no trace (T25): nobody wakes, no computed is recomputed. In a nested transaction that is
+  check, `reportChanged()` leaves no trace (T25): nobody wakes, no computed is recomputed. In a nested transaction that is
   abandoned it is undone with it (T8, T10: the root transaction wakes whom it would have woken without that nested
   transaction); kept, it belongs to the enclosing one (T7, T11). Nothing wakes before the root commit (T18).
-- **AT6. An atom is not the model.** `changed()` is no net change: no patch, no batch, no number, `lastBatch` and
+- **AT6. An atom is not the model.** `reportChanged()` is no net change: no patch, no batch, no number, `lastBatch` and
   `hasNetChange()` unmoved, snapshot and hydration equal, no subscriber called for it. A root transaction that only
   changes atoms commits, wakes their observers, and has no batch and no number (T24); with a change of the model
   too, its batch is the one of the same transaction without the atoms.
-- **AT7. A computed that called `observed()`** is out of date once the atom changed: it recomputes at its next read
-  (inside the transaction after `changed()` too, as after a write of a field) and its own readers wake only when
+- **AT7. A computed that called `reportObserved()`** is out of date once the atom changed: it recomputes at its next read
+  (inside the transaction after `reportChanged()` too, as after a write of a field) and its own readers wake only when
   its value differs. After a transaction that was undone it is still valid and is not recomputed.
 - **AT8. An atom belongs to its container.** An observer of another container never depends on it; `applyBatch`
   changes no atom; nothing of an atom travels to a replica.
 - **AT9. No leak.** The container keeps nothing of an atom that nobody observes: an atom that is dropped with its
   observers disposed is garbage.
-- Not in this lot: an atom of an `observable()` container, a module-level `createAtom`, an atom that carries a
+- Not in this lot: an atom of an `observable()` container, a module-level `createAtom` (outside any container, as
+  MobX's), MobX's `onBecomeObserved` / `onBecomeUnobserved` arguments, an atom that carries a
   value.
 
 ## 4. Steps
@@ -2659,7 +2664,7 @@ woken by the `reorder`.
 
 | code | raised when |
 |---|---|
-| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.changed()` outside a transaction of its container (choice 66) |
+| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66) |
 | `DEAD_INSTANCE` | any access to a dead instance. When a replacement killed it, the message names the field (or field and position or key) whose occupant was replaced, the old and the new instance (type and `$id`, the new one when known) and advises passing the id and using `getById` (H12b; Daniel, 2026-12-20) |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
 | `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
@@ -5724,11 +5729,14 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 ### Added with the arbitration of the review of lot R2 of Ravioli 2.0, 2026-12-20: the net change read inside a transaction, and atoms (tests to write: `test/named/has-net-change.test.ts`, `test/named/atom.test.ts`, `test/types/has-net-change.ts`, `test/types/atom.ts`, `test/replay/tools/exec.ts`)
 
 66. **Decided by the design arbiter (Fable), 2026-12-20, on the escalation of the Opus review of lot R2 (the SAM
-    step of `packages/ravioli-next`).** Two public additions, `container.hasNetChange()` and `container.atom()`; the
-    contract is section 3, "Net change of the open transaction, and atoms" (rules NC1 to NC6, AT1 to AT9). The
-    arbitration, with what Ravioli does of them, is `R2-STEP-STATE-ARBITRATION.md`. **To confirm by Daniel**: the
-    names (`hasNetChange`, `atom`, `observed`, `changed`), and the reading of D9 below. Lot C66, in two parts that
-    are committed and measured apart: C66a (`hasNetChange`), C66b (`atom`).
+    step of `packages/ravioli-next`).** Two public additions, `container.hasNetChange()` and
+    `container.createAtom(name)`; the contract is section 3, "Net change of the open transaction, and atoms" (rules
+    NC1 to NC6, AT1 to AT9). The arbitration, with what Ravioli does of them, is `R2-STEP-STATE-ARBITRATION.md`.
+    **Names decided by Daniel, 2026-12-20**: an explicit API, even a longer one: `createAtom(name)`,
+    `reportObserved()`, `reportChanged()`, MobX's names (proposed first: `atom()`, `observed()`, `changed()`); `name`
+    required as in MobX (the session's call: one field per atom, no cost on any path). Still to confirm: the reading
+    of D9 below. Lot C66, in two parts that
+    are committed and measured apart: C66a (`hasNetChange`), C66b (`createAtom`).
 
     **Why.** The review found two defects that no public entry of Crafter lets Ravioli repair.
     1. Ravioli must know, inside the root transaction of a proposal, whether the model changed (control states are
@@ -5765,10 +5773,10 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       Crafter learns nothing of SAM. Its letter is amended on one point: the values become observable through atoms
       **of the model container**, not through a second container, because the second container is what tears the
       read. To confirm by Daniel.
-    - **`changed()` follows the transaction** (AT5), the nested ones included: the oracle T10 holds for the wake-ups
+    - **`reportChanged()` follows the transaction** (AT5), the nested ones included: the oracle T10 holds for the wake-ups
       as for the state. A rule "at the root level only" would be simpler to code and would make an atom unusable
       from an `update` that may be nested.
-    - **An atom carries no value.** The layer keeps the value where it likes and calls `observed()` in its getter. A
+    - **An atom carries no value.** The layer keeps the value where it likes and calls `reportObserved()` in its getter. A
       box with a value would bring the comparison of values, the snapshot question and a second way to hold state.
     - Set aside: reserved fields of the model for the step state (they would enter the patches, so a refused
       proposal would be a step: against D5 and D9); a tracked `batchId` (it serves the step number only);
@@ -5938,18 +5946,21 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       12. "a transaction queued while observers wake: it answers for that transaction when it runs".
       13. "an atom changed is not a net change" (NC6).
     - `test/named/atom.test.ts`:
-      1. "atom() returns a new atom at each call; creating one writes nothing: outside a transaction, inside one,
+      0. "createAtom(name) keeps its name as atom.name; a name that is not a non-empty string (missing, '', a
+         number) throws INVALID_VALUE; two atoms may share a name; the name appears in the message of
+         WRITE_OUTSIDE_STEP thrown by reportChanged()".
+      1. "createAtom() returns a new atom at each call; creating one writes nothing: outside a transaction, inside one,
          while observers wake, from a computed; no batch; the ids of a transaction that creates atoms between two
          `create` are those of the same transaction without them" (AT1).
       2. "an atom is not a node: idOf and pathOf throw INVALID_VALUE, isAlive is false" (AT1).
-      3. "observed() outside an observer and inside untracked does nothing; changed() outside a transaction, and
+      3. "reportObserved() outside an observer and inside untracked does nothing; reportChanged() outside a transaction, and
          inside a transaction of another container only, throws WRITE_OUTSIDE_STEP and wakes nobody" (AT2, AT3,
          AT8).
-      4. "an autorun that called observed() runs once after the commit of a transaction that called changed():
-         not before the commit, not for another atom, once for several changed() in the transaction" (AT3, AT4).
+      4. "an autorun that called reportObserved() runs once after the commit of a transaction that called reportChanged():
+         not before the commit, not for another atom, once for several reportChanged() in the transaction" (AT3, AT4).
       5. "one wake phase" (AT4): an autorun that reads a field and observes an atom runs once when both change in
          one transaction; readers of fields and of atoms run in the order of their creation; a variable set in
-         the transaction beside `changed()` is read with its new value by the batch subscriber and by every
+         the transaction beside `reportChanged()` is read with its new value by the batch subscriber and by every
          observer of the phase, and with the new value of the field (never one without the other).
       6. "an atom is not the model" (AT6): a transaction that only changes atoms has no batch, the same `batchId`
          and `lastBatch`, calls no subscriber, leaves `getSnapshot()` and `getHydration()` deeply equal, and wakes
@@ -5957,22 +5968,24 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          transaction without the atoms.
       7. "undone with the root transaction" (AT5): refused, thrown, doomed, a missed commit check: nobody wakes;
          the next committed change wakes (nothing is left pending, and nothing is lost).
-      8. "nested" (AT5): `changed()` in an abandoned nested transaction (refused, thrown, doomed; three levels
+      8. "nested" (AT5): `reportChanged()` in an abandoned nested transaction (refused, thrown, doomed; three levels
          deep; a kept one inside an abandoned one) wakes nobody at the root commit; in a kept one it wakes at the
          root commit and never at the close of the nested transaction.
-      9. "a computed that called observed()" (AT7): recomputed at its next read after a committed change, and
-         inside the transaction after `changed()`; not recomputed after an undone transaction (runs counted); its
+      9. "a computed that called reportObserved()" (AT7): recomputed at its next read after a committed change, and
+         inside the transaction after `reportChanged()`; not recomputed after an undone transaction (runs counted); its
          reader wakes only when its value differs.
-      10. "a tracker whose tracked function called observed() is invalidated once by a committed change" (AT2).
-      11. "an observer that stopped calling observed(), and a disposed one, are not woken".
+      10. "a tracker whose tracked function called reportObserved() is invalidated once by a committed change" (AT2).
+      11. "an observer that stopped calling reportObserved(), and a disposed one, are not woken".
       12. "two containers: an observer of one never depends on an atom of the other; applyBatch on a replica
           changes no atom and wakes no observer of one" (AT8).
       13. "an observer woken by an atom that throws follows the rule of the autorun errors: rethrown to the
           caller of the transaction after the phase, or given to onError".
-      14. "a transaction queued while observers wake: its changed() wakes in its own phase".
-    - `test/types/has-net-change.ts`, `test/types/atom.ts`: `hasNetChange(): boolean` and `atom(): Atom` on
-      `Container<M>`, without argument (an argument is an error); `Atom` is exported and has exactly
-      `observed(): void` and `changed(): void`; neither member exists on `ObservableContainer` in this lot.
+      14. "a transaction queued while observers wake: its reportChanged() wakes in its own phase".
+    - `test/types/has-net-change.ts`, `test/types/atom.ts`: `hasNetChange(): boolean` on `Container<M>`, without
+      argument (an argument is an error), and `createAtom(name: string): Atom` (a call without a name, or with a
+      non-string, is a type error); `Atom` is exported and has exactly `readonly name: string`,
+      `reportObserved(): void` and `reportChanged(): void`; neither member exists on `ObservableContainer` in this lot;
+      `atom` (the name first proposed) does not exist on `Container<M>`.
     - `test/replay/tools/exec.ts`: (C66a) every generated root transaction reads `hasNetChange()` at a random
       point and as its last act; postcondition: when the commit succeeds, the last read is `true` exactly when
       `batchId` moved; every existing oracle is unchanged by the reads. **Not written at `e9063b0`; with the
