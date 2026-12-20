@@ -223,40 +223,66 @@ export class Idx<V = Cell> {
 /**
  * Id -> node index of the core, through a slot number. The Map holds numbers and the nodes sit in an array whose slot is
  * emptied at the removal (its number goes on a free list): a table that V8 leaves behind when it rehashes the Map after
- * deletions then retains no dead node. A removal leaves no marker, so a key deleted and set again leaves no chain of holes
- * in the array either.
+ * deletions then retains no dead node. `delete` leaves a marker in the Map (see below), `drop` leaves none.
  */
 export class SlotIdx<V> {
   private m = new Map<string, number>()
   private a: (V | undefined)[] = []
   private free: number[] = []
+  private dead = 0
+  private live = 0
   get(k: string): V | undefined {
     const i = this.m.get(k)
-    return i === undefined ? undefined : this.a[i]
+    return i === undefined || i < 0 ? undefined : this.a[i]
   }
   has(k: string): boolean {
-    return this.m.has(k)
+    const i = this.m.get(k)
+    return i !== undefined && i >= 0
   }
   set(k: string, v: V): this {
     let i = this.m.get(k)
-    if (i === undefined) {
+    if (i === undefined || i < 0) {
+      if (i !== undefined) this.dead--
       i = this.free.length > 0 ? (this.free.pop() as number) : this.a.length
       this.m.set(k, i)
+      this.live++
     }
     this.a[i] = v
     return this
   }
+  /**
+   * A removed key stays in the Map under a marker (-1), as in `Idx`: an id given back by an abandoned or rolled-back birth
+   * is taken again by the next one, and a key deleted and set again leaves a growing chain of holes in V8's Map (a refused
+   * step that created nodes cost 70 us more). The Map is rebuilt when the markers outnumber the live keys by 16.
+   */
   delete(k: string): boolean {
     const i = this.m.get(k)
-    if (i === undefined) return false
-    this.m.delete(k)
+    if (i === undefined || i < 0) return false
+    this.m.set(k, -1)
     this.a[i] = undefined
     this.free.push(i)
+    this.live--
+    this.dead++
+    if (this.dead > this.live + 16) this.sweep()
     return true
   }
-  /** Same as `delete`: the interface of `Idx.drop`. */
+  /** Removes a key for good, with no marker: for a node that dies and does not come back by itself (as `Idx.drop`). */
   drop(k: string): void {
-    this.delete(k)
+    const i = this.m.get(k)
+    if (i === undefined) return
+    this.m.delete(k)
+    if (i < 0) this.dead--
+    else {
+      this.live--
+      this.a[i] = undefined
+      this.free.push(i)
+    }
+  }
+  private sweep(): void {
+    const n = new Map<string, number>()
+    for (const [k, i] of this.m) if (i >= 0) n.set(k, i)
+    this.m = n
+    this.dead = 0
   }
 }
 
