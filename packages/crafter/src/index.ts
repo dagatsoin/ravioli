@@ -1,6 +1,6 @@
 import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from './core'
 import { CrafterError, RT } from './schema'
-import { esc } from './leaf'
+import { esc, leafType, RRec } from './leaf'
 import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
 
@@ -50,6 +50,11 @@ export interface Container<M extends AnyType> {
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
   tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void }
+  /**
+   * Has the open root transaction a net change so far (NC1 to NC6): `false` outside any transaction. Since the lot C66a.
+   * @implements choice 66
+   */
+  hasNetChange(): boolean
 }
 
 class ContainerImpl {
@@ -98,6 +103,34 @@ class ContainerImpl {
   computed(fn: () => any, options?: { compare?: 'reference' | 'content' }): ComputedImpl { return this.core.computed(fn, options) }
   untracked<R>(fn: () => R): R { return this.core.untracked(fn) }
   tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void } { return this.core.tracker(onInvalidate) }
+  /**
+   * The commit's own count mode (`hasNet`), asked earlier and only when called; nothing is open at depth 0. The one write
+   * a commit adds, a `nullify` reference set back to `null` (NC1), is discounted without being made: no judgement, no mark.
+   */
+  hasNetChange(): boolean {
+    const k = this.core
+    if (k.depth === 0) return false
+    const D = k.beforeView
+    const A = k.afterView
+    if (!k.hasNet(D, A)) return false
+    if (k.linkTouched.length === 0) return true
+    // slots the commit will write back to null: a nullify field of a carrier in the tree before and after, null before,
+    // holding a node that is out of the tree at the call
+    let count = 0
+    for (const n of k.modelsTouched) {
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
+        if (leafType(n.$t.props[prop]).options?.onDelete !== 'nullify') continue
+        if (D.leaf(n, prop) !== null) continue
+        const rec = A.leaf(n, prop)
+        const t = rec instanceof RRec ? rec.target : null
+        if (t === null || k.pub(A, t)) continue
+        if (k.pub(D, n) && k.pub(A, n)) count++
+      }
+    }
+    return count === 0 || k.emit(D, A).length > count
+  }
 }
 
 /** A shape declared with `shape()` is untyped: its container is loosely typed (typing is the DSL's job). */
