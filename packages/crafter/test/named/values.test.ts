@@ -54,7 +54,7 @@ describe('frozen', () => {
     expect(() => { root.cfg.theme = 'dark' }).toThrow()
     expect(() => root.cfg.sizes.push(3)).toThrow()
     const fresh = { theme: 'dark', sizes: [9] }
-    c.step(() => { root.cfg = fresh })
+    c.transaction(() => { root.cfg = fresh })
     expect(Object.isFrozen(root.cfg)).toBe(true)
     expect(Object.isFrozen(root.cfg.sizes)).toBe(true)
     expect(() => { root.cfg.sizes[0] = 1 }).toThrow()
@@ -64,7 +64,7 @@ describe('frozen', () => {
     const { c, root, batches } = rig()
     const old = root.cfg
     const next = { theme: 'dark', sizes: [3] }
-    c.step(() => { root.cfg = next })
+    c.transaction(() => { root.cfg = next })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/cfg', value: { theme: 'dark', sizes: [3] } }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/cfg', value: old }])
     expect(c.getSnapshot().cfg).toBe(root.cfg)
@@ -72,31 +72,31 @@ describe('frozen', () => {
 
   it('compare by reference (default): the same reference is no change, an equal copy is a change', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.cfg = root.cfg })
+    c.transaction(() => { root.cfg = root.cfg })
     expect(batches).toHaveLength(0)
-    c.step(() => { root.cfg = { theme: 'light', sizes: [1, 2] } })
+    c.transaction(() => { root.cfg = { theme: 'light', sizes: [1, 2] } })
     expect(batches).toHaveLength(1)
   })
 
   it('compare by content: an equal copy is no change, a different content is', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.loose = { k: 1 } })
+    c.transaction(() => { root.loose = { k: 1 } })
     expect(batches).toHaveLength(0)
-    c.step(() => { root.loose = { k: 2 } })
+    c.transaction(() => { root.loose = { k: 2 } })
     expect(batches).toHaveLength(1)
   })
 
   it('refuses what is not pure JSON with INVALID_VALUE', () => {
     const { c, root } = rig()
     const bad: any[] = [new Date(), new Socket(), () => 1, undefined, { a: undefined }, [undefined], NaN, Infinity, new Map(), Symbol('s')]
-    for (const v of bad) expectCode(() => c.step(() => { root.cfg = v }), 'INVALID_VALUE')
+    for (const v of bad) expectCode(() => c.transaction(() => { root.cfg = v }), 'INVALID_VALUE')
     expect(root.cfg.theme).toBe('light')
   })
 
   it('an object holding a $opaque key in a frozen field is plain data: no key is reserved in data', () => {
     const { c, root, batches } = rig()
     const odd = { $opaque: 'Socket', $custom: 'X', $ref: 'r1', $id: 'zz', state: { n: 1 } }
-    c.step(() => { root.cfg = odd })
+    c.transaction(() => { root.cfg = odd })
     expect(c.getSnapshot().cfg).toEqual(odd)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/cfg', value: odd }])
     const replica: any = createContainer(Doc, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
@@ -106,7 +106,7 @@ describe('frozen', () => {
   it('a refused step gives the previous reference back', () => {
     const { c, root } = rig()
     const old = root.cfg
-    expect(() => c.step(() => { root.cfg = { theme: 'x', sizes: [] }; throw new Error('no') })).toThrow()
+    expect(() => c.transaction(() => { root.cfg = { theme: 'x', sizes: [] }; throw new Error('no') })).toThrow()
     expect(root.cfg).toBe(old)
   })
 })
@@ -125,9 +125,9 @@ describe('opaque', () => {
   it('reassigning emits replace with the marker (inverse too); assigning the same object emits nothing', () => {
     const { c, root, batches } = rig()
     const same = root.sock
-    c.step(() => { root.sock = same })
+    c.transaction(() => { root.sock = same })
     expect(batches).toHaveLength(0)
-    c.step(() => { root.sock = new Socket(5) })
+    c.transaction(() => { root.sock = new Socket(5) })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/sock', value: { $opaque: 'Socket' } }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/sock', value: { $opaque: 'Socket' } }])
     expect(root.sock.id).toBe(5)
@@ -135,9 +135,9 @@ describe('opaque', () => {
 
   it('a nullable opaque: null is written as null, a value as the marker', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.maybeSock = new Socket(1) })
+    c.transaction(() => { root.maybeSock = new Socket(1) })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/maybeSock', value: { $opaque: 'Socket' } }])
-    c.step(() => { root.maybeSock = null })
+    c.transaction(() => { root.maybeSock = null })
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/maybeSock', value: null }])
   })
 
@@ -147,7 +147,7 @@ describe('opaque', () => {
     c.autorun(() => { runs++; void root.sock })
     root.sock.id = 41
     expect(batches).toHaveLength(0)
-    expect(() => c.step(() => { root.sock.id = 42; throw new Error('no') })).toThrow()
+    expect(() => c.transaction(() => { root.sock.id = 42; throw new Error('no') })).toThrow()
     expect(root.sock.id).toBe(42)
     expect(runs).toBe(1)
   })
@@ -155,7 +155,7 @@ describe('opaque', () => {
   it('a refused step gives back the previous reference', () => {
     const { c, root } = rig()
     const old = root.sock
-    expect(() => c.step(() => { root.sock = new Socket(9); throw new Error('no') })).toThrow()
+    expect(() => c.transaction(() => { root.sock = new Socket(9); throw new Error('no') })).toThrow()
     expect(root.sock).toBe(old)
   })
 
@@ -163,7 +163,7 @@ describe('opaque', () => {
     const { c, root } = rig()
     let runs = 0
     c.autorun(() => { runs++; void root.sock })
-    c.step(() => { root.sock = new Socket(2) })
+    c.transaction(() => { root.sock = new Socket(2) })
     expect(runs).toBe(2)
   })
 
@@ -173,7 +173,7 @@ describe('opaque', () => {
     const first = replica.root.sock
     expect(first).toBeInstanceOf(Socket)
     expect(first).not.toBe(root.sock)
-    c.step(() => { root.sock = new Socket(77) })
+    c.transaction(() => { root.sock = new Socket(77) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
     expect(replica.root.sock).toBeInstanceOf(Socket)
     expect(replica.root.sock).not.toBe(root.sock)
@@ -193,7 +193,7 @@ describe('custom', () => {
 
   it('a signal inside a step becomes replace {$custom, state} with the whole state; inverse carries the previous state', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.counter.set(4) })
+    c.transaction(() => { root.counter.set(4) })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 4 } } }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/counter', value: { $custom: 'Counter', state: { n: 3 } } }])
     expect(c.getSnapshot().counter.state.n).toBe(4)
@@ -209,18 +209,18 @@ describe('custom', () => {
 
   it('a signal with an unchanged state, or several signals ending where they started, emit nothing', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.counter.set(3) })
-    c.step(() => { root.counter.set(5); root.counter.set(3) })
+    c.transaction(() => { root.counter.set(3) })
+    c.transaction(() => { root.counter.set(5); root.counter.set(3) })
     expect(batches).toHaveLength(0)
   })
 
   it('a silent internal write is not seen: object and known state diverge until the next signal (contract of the type)', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.counter.setSilently(10) })
+    c.transaction(() => { root.counter.setSilently(10) })
     expect(batches).toHaveLength(0)
     expect(c.getSnapshot().counter.state.n).toBe(3)
     expect(root.counter.n).toBe(10)
-    c.step(() => { root.counter.set(11) })
+    c.transaction(() => { root.counter.set(11) })
     expect(c.getSnapshot().counter.state.n).toBe(11)
   })
 
@@ -231,7 +231,7 @@ describe('custom', () => {
     const heard: any[] = []
     replica.subscribe((b: any) => heard.push(b))
     mine.hydrated.length = 0
-    c.step(() => { root.counter.set(6) })
+    c.transaction(() => { root.counter.set(6) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
     expect(replica.root.counter).toBe(mine)
     expect(mine.n).toBe(6)
@@ -245,7 +245,7 @@ describe('custom', () => {
     const { c, root, batches } = rig()
     const obj = root.counter
     obj.hydrated.length = 0
-    expect(() => c.step(() => { obj.set(50); throw new Error('no') })).toThrow()
+    expect(() => c.transaction(() => { obj.set(50); throw new Error('no') })).toThrow()
     expect(batches).toHaveLength(0)
     expect(obj.n).toBe(3)
     expect(obj.hydrated).toEqual([{ n: 3 }])
@@ -256,7 +256,7 @@ describe('custom', () => {
     const { c, root, batches } = rig()
     const old = root.counter
     const fresh = new CounterObj()
-    c.step(() => {
+    c.transaction(() => {
       root.counter = fresh
       fresh.set(21)
     })
@@ -273,7 +273,7 @@ describe('custom', () => {
     expect(root.maybeCounter).toBeNull()
     const replica: any = createContainer(Doc, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
     const o = new CounterObj()
-    c.step(() => { root.maybeCounter = o; o.set(2) })
+    c.transaction(() => { root.maybeCounter = o; o.set(2) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
     expect(replica.root.maybeCounter).toBeInstanceOf(CounterObj)
     expect(replica.root.maybeCounter.n).toBe(2)
@@ -296,7 +296,7 @@ describe('custom: the signal is a write that wakes the readers of the field', ()
     const { c, root } = rig()
     const seen: number[] = []
     c.autorun(() => { seen.push(root.counter.n) })
-    c.step(() => { root.counter.set(4); root.counter.set(5) })
+    c.transaction(() => { root.counter.set(4); root.counter.set(5) })
     expect(seen).toEqual([3, 5])
   })
 
@@ -312,8 +312,8 @@ describe('custom: the signal is a write that wakes the readers of the field', ()
     const { c, root } = rig()
     let runs = 0
     c.autorun(() => { runs++; void root.counter })
-    c.step(() => { root.counter.set(3) })
-    c.step(() => { root.counter.set(8); root.counter.set(3) })
+    c.transaction(() => { root.counter.set(3) })
+    c.transaction(() => { root.counter.set(8); root.counter.set(3) })
     expect(runs).toBe(1)
   })
 
@@ -321,7 +321,7 @@ describe('custom: the signal is a write that wakes the readers of the field', ()
     const { c, root } = rig()
     let runs = 0
     c.autorun(() => { runs++; void root.counter })
-    c.step(() => { root.counter.setSilently(9) })
+    c.transaction(() => { root.counter.setSilently(9) })
     expect(runs).toBe(1)
   })
 
@@ -329,7 +329,7 @@ describe('custom: the signal is a write that wakes the readers of the field', ()
     const { c, root } = rig()
     let runs = 0
     c.autorun(() => { runs++; void root.title })
-    c.step(() => { root.counter.set(7) })
+    c.transaction(() => { root.counter.set(7) })
     expect(runs).toBe(1)
   })
 
@@ -338,7 +338,7 @@ describe('custom: the signal is a write that wakes the readers of the field', ()
     let runs = 0
     c.autorun(() => { runs++; void root.counter })
     const twin = new CounterObj()
-    c.step(() => {
+    c.transaction(() => {
       root.counter = twin
       twin.set(3)
     })
@@ -352,7 +352,7 @@ describe('custom: the signal is a write that wakes the readers of the field', ()
     const replica: any = createContainer(Doc, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
     let runs = 0
     replica.autorun(() => { runs++; void replica.root.counter })
-    c.step(() => { root.counter.set(12) })
+    c.transaction(() => { root.counter.set(12) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
     expect(runs).toBe(2)
     expect(replica.root.counter.n).toBe(12)
@@ -365,7 +365,7 @@ describe('custom: replaced objects and the wake phase', () => {
     const old = root.counter
     old.hydrated.length = 0
     const fresh = new CounterObj()
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.counter = fresh
       fresh.set(40)
       throw new Error('no')
@@ -385,7 +385,7 @@ describe('custom: replaced objects and the wake phase', () => {
     const { c, root } = rig()
     const old = root.counter
     const fresh = new CounterObj()
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       old.set(11)
       root.counter = fresh
       fresh.set(12)
@@ -400,7 +400,7 @@ describe('custom: replaced objects and the wake phase', () => {
     const { c, root, batches } = rig()
     const old = root.counter
     const fresh = new CounterObj()
-    c.step(() => {
+    c.transaction(() => {
       root.counter = fresh
       fresh.set(21)
     })
@@ -418,7 +418,7 @@ describe('custom: replaced objects and the wake phase', () => {
     const { c, root, batches } = rig()
     const old = root.counter
     const fresh = new CounterObj()
-    c.step(() => {
+    c.transaction(() => {
       root.counter = fresh
       fresh.set(30)
       old.set(31)
@@ -431,7 +431,7 @@ describe('custom: replaced objects and the wake phase', () => {
     const { c, root, batches } = rig()
     const old = root.counter
     const fresh = new CounterObj()
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.counter = fresh
       fresh.set(21)
       throw new Error('refused')
@@ -447,7 +447,7 @@ describe('custom: replaced objects and the wake phase', () => {
     expect(root.counter.n).toBe(3)
     expect(runs).toBe(1)
     // and the same inside a later step: ignored too
-    c.step(() => { fresh.set(78); root.title = 'later' })
+    c.transaction(() => { fresh.set(78); root.title = 'later' })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'later' }])
     expect(c.getSnapshot().counter.state.n).toBe(3)
@@ -463,7 +463,7 @@ describe('custom: replaced objects and the wake phase', () => {
         seenInside.push(c.batchId) // the implicit step has not run yet: still the batch of the title
       }
     })
-    c.step(() => { root.title = 'go' })
+    c.transaction(() => { root.title = 'go' })
     expect(seenInside).toEqual([1])
     expect(c.getSnapshot().counter.state.n).toBe(9)
     expect(root.counter.n).toBe(9)
@@ -480,10 +480,10 @@ describe('custom: replaced objects and the wake phase', () => {
     })
     c.autorun(() => {
       if (c.root.title === 'go') {
-        c.step(() => { c.root.counter.set(5); throw new Error('queued failure') })
+        c.transaction(() => { c.root.counter.set(5); throw new Error('queued failure') })
       }
     })
-    c.step(() => { c.root.title = 'go' })
+    c.transaction(() => { c.root.title = 'go' })
     expect(errors).toHaveLength(1)
     expect(c.getSnapshot().counter.state.n).toBe(3)
     expect(c.root.counter.n).toBe(3)

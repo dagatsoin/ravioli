@@ -21,7 +21,7 @@ describe('plain reference (refusal by default)', () => {
   it('a reference is written with the id of the target; the target stays where it is', () => {
     const { c, root, batches } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
     const m = root.mentors.at(0)
     expect(m.who).toBe(ann)
     expect(root.people.length).toBe(3)
@@ -35,9 +35,9 @@ describe('plain reference (refusal by default)', () => {
   it('changing the reference emits one replace with {"$ref": id}; the new target is not moved', () => {
     const { c, root, batches } = rig()
     const [ann, bob] = root.people.toArray()
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
     const mId = idOf(root.mentors.at(0))
-    c.step(() => { root.mentors.at(0).who = bob })
+    c.transaction(() => { root.mentors.at(0).who = bob })
     expect(batches[1].patches).toEqual([{ op: 'replace', path: `/mentors/${mId}/who`, value: { $ref: idOf(bob) } }])
     expect(root.mentors.at(0).who).toBe(bob)
     expect(root.people.at(1)).toBe(bob)
@@ -46,9 +46,9 @@ describe('plain reference (refusal by default)', () => {
   it('deleting a target that is still referenced is refused: DANGLING_REFERENCE, nothing changes, identities kept', () => {
     const { c, root, batches } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
     batches.length = 0
-    expectCode(() => c.step(() => { root.people.shift() }), 'DANGLING_REFERENCE')
+    expectCode(() => c.transaction(() => { root.people.shift() }), 'DANGLING_REFERENCE')
     expect(batches).toHaveLength(0)
     expect(root.people.at(0)).toBe(ann)
     expect(isAlive(ann)).toBe(true)
@@ -59,8 +59,8 @@ describe('plain reference (refusal by default)', () => {
   it('deleting the target and its referrer in the same step is accepted', () => {
     const { c, root } = rig()
     const ann = root.people.at(0)
-    const mentor = (c.step(() => { const m = c.create(Mentor, { who: { $ref: idOf(ann) } }); root.mentors.push(m); return m }))
-    c.step(() => { root.mentors.clear(); root.people.shift() })
+    const mentor = (c.transaction(() => { const m = c.create(Mentor, { who: { $ref: idOf(ann) } }); root.mentors.push(m); return m }))
+    c.transaction(() => { root.mentors.clear(); root.people.shift() })
     expect(isAlive(ann)).toBe(false)
     expect(isAlive(mentor)).toBe(false)
   })
@@ -68,9 +68,9 @@ describe('plain reference (refusal by default)', () => {
   it('judged on the net result: removing the target and putting it in another list is a move, accepted', () => {
     const { c, root, batches } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
     const before = wireOf(c)
-    c.step(() => { root.alumni.push(root.people.shift()) })
+    c.transaction(() => { root.alumni.push(root.people.shift()) })
     expect(root.alumni.at(0)).toBe(ann)
     expect(root.mentors.at(0).who).toBe(ann)
     const last = batches[batches.length - 1]
@@ -81,15 +81,15 @@ describe('plain reference (refusal by default)', () => {
   it('the same holds when the target is removed then re-inserted at another place of the same list', () => {
     const { c, root } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
-    c.step(() => { const a = root.people.shift(); root.people.push(a) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { const a = root.people.shift(); root.people.push(a) })
     expect(root.people.at(2)).toBe(ann)
     expect(root.mentors.at(0).who).toBe(ann)
   })
 
   it('pointing at a target that is not in the tree at commit is refused', () => {
     const { c, root } = rig()
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       const ghost = c.create(Person, { name: 'ghost' })
       root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ghost) } }))
     }), 'DANGLING_REFERENCE')
@@ -99,7 +99,7 @@ describe('plain reference (refusal by default)', () => {
   it('a target born in the same step is fine: the add of the target comes before the reference', () => {
     const { c, root, batches } = rig()
     let mentor: any
-    c.step(() => {
+    c.transaction(() => {
       const dan = c.create(Person, { name: 'dan' })
       root.people.push(dan)
       mentor = c.create(Mentor, { who: { $ref: idOf(dan) } })
@@ -115,8 +115,8 @@ describe('plain reference (refusal by default)', () => {
   it('null is not a valid value of a plain reference', () => {
     const { c, root } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
-    expectCode(() => c.step(() => { root.mentors.at(0).who = null }), 'INVALID_VALUE')
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    expectCode(() => c.transaction(() => { root.mentors.at(0).who = null }), 'INVALID_VALUE')
   })
 })
 
@@ -130,11 +130,11 @@ describe('reference with onDelete: nullify', () => {
   it('deleting the target sets the reference to null with `replace <path> null`, after the removal', () => {
     const { c, root, batches } = rig()
     const bob = root.people.at(1)
-    c.step(() => { root.lead = bob })
+    c.transaction(() => { root.lead = bob })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/lead', value: { $ref: idOf(bob) } }])
     const before = wireOf(c)
     const bobId = idOf(bob)
-    c.step(() => { root.people.splice(1, 1) })
+    c.transaction(() => { root.people.splice(1, 1) })
     expect(root.lead).toBeNull()
     expect(isAlive(bob)).toBe(false)
     expect(batches[1].patches).toEqual([
@@ -148,14 +148,14 @@ describe('reference with onDelete: nullify', () => {
   it('the null is an ordinary write of the step: readers wake once and a refused step restores the reference', () => {
     const { c, root } = rig()
     const bob = root.people.at(1)
-    c.step(() => { root.lead = bob })
+    c.transaction(() => { root.lead = bob })
     let runs = 0
     c.autorun(() => { runs++; void root.lead })
     expect(runs).toBe(1)
-    expect(() => c.step(() => { root.people.splice(1, 1); throw new Error('x') })).toThrow()
+    expect(() => c.transaction(() => { root.people.splice(1, 1); throw new Error('x') })).toThrow()
     expect(root.lead).toBe(bob)
     expect(runs).toBe(1)
-    c.step(() => { root.people.splice(1, 1) })
+    c.transaction(() => { root.people.splice(1, 1) })
     expect(runs).toBe(2)
     expect(root.lead).toBeNull()
   })
@@ -163,10 +163,10 @@ describe('reference with onDelete: nullify', () => {
   it('moving the target does not touch the reference and does not wake its readers', () => {
     const { c, root, batches } = rig()
     const bob = root.people.at(1)
-    c.step(() => { root.lead = bob })
+    c.transaction(() => { root.lead = bob })
     let runs = 0
     c.autorun(() => { runs++; void root.lead })
-    c.step(() => { root.alumni.push(root.people.splice(1, 1)[0]) })
+    c.transaction(() => { root.alumni.push(root.people.splice(1, 1)[0]) })
     expect(root.lead).toBe(bob)
     expect(runs).toBe(1)
     expect(batches[1].patches.some((p: any) => p.path === '/lead')).toBe(false)
@@ -174,20 +174,20 @@ describe('reference with onDelete: nullify', () => {
 
   it('explicit null is written as replace <path> null, never as a remove', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.lead = root.people.at(0) })
-    c.step(() => { root.lead = null })
+    c.transaction(() => { root.lead = root.people.at(0) })
+    c.transaction(() => { root.lead = null })
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/lead', value: null }])
   })
 
   it('a reader of lead.name wakes when the target changes and when lead changes, not when the target moves', () => {
     const { c, root } = rig()
     const [ann, bob] = root.people.toArray()
-    c.step(() => { root.lead = ann })
+    c.transaction(() => { root.lead = ann })
     const seen: any[] = []
     c.autorun(() => { seen.push(root.lead === null ? null : root.lead.name) })
-    c.step(() => { ann.name = 'ANN' })
-    c.step(() => { root.lead = bob })
-    c.step(() => { root.alumni.push(root.people.splice(1, 1)[0]) })
+    c.transaction(() => { ann.name = 'ANN' })
+    c.transaction(() => { root.lead = bob })
+    c.transaction(() => { root.alumni.push(root.people.splice(1, 1)[0]) })
     expect(seen).toEqual(['ann', 'ANN', 'bob'])
   })
 })
@@ -196,7 +196,7 @@ describe('assigning an instance that sits elsewhere: a move (Q3)', () => {
   it('into an owning field: the old slot is vacated, same instance', () => {
     const { c, root, batches } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.backup = root.people.at(0) })
+    c.transaction(() => { root.backup = root.people.at(0) })
     expect(root.backup).toBe(ann)
     expect(root.people.length).toBe(2)
     expect(batches[0].patches.every((p: any) => p.op === 'move')).toBe(true)
@@ -205,7 +205,7 @@ describe('assigning an instance that sits elsewhere: a move (Q3)', () => {
   it('a reference never moves its target: assigning to a reference field only writes the id', () => {
     const { c, root } = rig()
     const cy = root.people.at(2)
-    c.step(() => { root.lead = cy })
+    c.transaction(() => { root.lead = cy })
     expect(root.people.at(2)).toBe(cy)
     expect(root.people.length).toBe(3)
   })
@@ -213,8 +213,8 @@ describe('assigning an instance that sits elsewhere: a move (Q3)', () => {
   it('the target must be alive', () => {
     const { c, root } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.people.shift() })
-    expectCode(() => c.step(() => { root.lead = ann }), 'DEAD_INSTANCE')
+    c.transaction(() => { root.people.shift() })
+    expectCode(() => c.transaction(() => { root.lead = ann }), 'DEAD_INSTANCE')
   })
 })
 
@@ -222,7 +222,7 @@ describe('ids and hydration', () => {
   it('the hydration wire carries the ids a $ref points to; a hydrated container resolves them', () => {
     const { c, root } = rig()
     const bob = root.people.at(1)
-    c.step(() => { root.lead = bob })
+    c.transaction(() => { root.lead = bob })
     const b: any = createContainer(Team, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'x' })
     expect(b.root.lead).toBe(b.root.people.at(1))
     expect(b.root.lead.name).toBe('bob')
@@ -231,9 +231,9 @@ describe('ids and hydration', () => {
 
   it('a replica receiving the batch of a nullify deletion never sees a dangling reference', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.lead = root.people.at(1) })
+    c.transaction(() => { root.lead = root.people.at(1) })
     const replica: any = createContainer(Team, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
-    c.step(() => { root.people.splice(1, 1) })
+    c.transaction(() => { root.people.splice(1, 1) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[1])))
     expect(replica.root.lead).toBeNull()
     expect(replica.root.people.length).toBe(2)
@@ -312,7 +312,7 @@ describe('applyBatch resolves references at the end of the batch (spec/API.md se
   it('removing the target of a plain reference without removing the reference is BAD_PATCH at the end of the batch', () => {
     const { c, root, batches, replica } = replicaRig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
     expectCode(() => replica.applyBatch({ id: 2, origin: 'p', patches: [{ op: 'remove', path: `/people/${idOf(ann)}` }] }), 'BAD_PATCH')
     expect(replica.root.people.length).toBe(3)
@@ -321,9 +321,9 @@ describe('applyBatch resolves references at the end of the batch (spec/API.md se
 
   it('a nullify reaches the replica as a replace to null after the removal and leaves no dangling reference', () => {
     const { c, root, batches, replica } = replicaRig()
-    c.step(() => { root.lead = root.people.at(1) })
+    c.transaction(() => { root.lead = root.people.at(1) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
-    c.step(() => { root.people.splice(1, 1) })
+    c.transaction(() => { root.people.splice(1, 1) })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[1])))
     expect(replica.root.lead).toBeNull()
     expect(replica.getSnapshot()).toEqual(c.getSnapshot())

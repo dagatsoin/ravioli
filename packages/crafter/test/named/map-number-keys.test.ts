@@ -19,7 +19,7 @@ function expectRefused(input: any, write: (root: any, c: any) => void): void {
   const { c, root, batches } = rig(input)
   const snap = JSON.stringify(c.getSnapshot())
   const wire = JSON.stringify(c.getHydration())
-  expectCode(() => c.step(() => write(root, c)), 'INVALID_VALUE')
+  expectCode(() => c.transaction(() => write(root, c)), 'INVALID_VALUE')
   expect(JSON.stringify(c.getSnapshot())).toBe(snap)
   expect(JSON.stringify(c.getHydration())).toBe(wire)
   expect(batches).toHaveLength(0)
@@ -28,7 +28,7 @@ function expectRefused(input: any, write: (root: any, c: any) => void): void {
 describe('the keys of a number map', () => {
   it('25. set, get, has, delete, size; keys, entries and forEach give numbers, in insertion order', () => {
     const { c, root } = rig()
-    c.step(() => { root.m.set(2, 'b'); root.m.set(1, 'a'); root.m.set(10, 'j') })
+    c.transaction(() => { root.m.set(2, 'b'); root.m.set(1, 'a'); root.m.set(10, 'j') })
     expect(root.m.size).toBe(3)
     expect(keysOf(root.m)).toEqual([2, 1, 10])
     expect(Array.from(root.m.entries())).toEqual([[2, 'b'], [1, 'a'], [10, 'j']])
@@ -40,21 +40,21 @@ describe('the keys of a number map', () => {
     expect(root.m.get(1)).toBe('a')
     expect(root.m.has(10)).toBe(true)
     expect(root.m.has(3)).toBe(false)
-    c.step(() => { expect(root.m.delete(1)).toBe(true); expect(root.m.delete(1)).toBe(false) })
+    c.transaction(() => { expect(root.m.delete(1)).toBe(true); expect(root.m.delete(1)).toBe(false) })
     expect(keysOf(root.m)).toEqual([2, 10])
     expect(root.m.size).toBe(2)
   })
 
   it('26. -0 is the key 0', () => {
     const { c, root } = rig()
-    c.step(() => { root.m.set(-0, 'z') })
+    c.transaction(() => { root.m.set(-0, 'z') })
     expect(root.m.get(0)).toBe('z')
     expect(root.m.has(0)).toBe(true)
     expect(root.m.has(-0)).toBe(true)
     expect(Object.is(keysOf(root.m)[0], 0)).toBe(true)
     expect(c.getSnapshot().m).toEqual({ 0: 'z' })
     expect(wireOf(c).m.$map[0].$key).toBe('0')
-    c.step(() => { root.m.set(0, 'y') })
+    c.transaction(() => { root.m.set(0, 'y') })
     expect(root.m.size).toBe(1)
     expect(root.m.get(-0)).toBe('y')
   })
@@ -67,17 +67,17 @@ describe('the keys of a number map', () => {
 
   it('28. a text key in a number map and a number key in a text map: INVALID_VALUE on set; absent on get, has, delete', () => {
     const { c, root, batches } = rig({ t: { 1: 'x' } })
-    c.step(() => { root.m.set(1, 'a') })
+    c.transaction(() => { root.m.set(1, 'a') })
     expect(root.m.get('1')).toBeUndefined()
     expect(root.m.has('1')).toBe(false)
-    c.step(() => { expect(root.m.delete('1')).toBe(false) })
+    c.transaction(() => { expect(root.m.delete('1')).toBe(false) })
     expect(root.m.get(1)).toBe('a')
     expect(batches).toHaveLength(1)
-    expectCode(() => c.step(() => { root.m.set('1', 'b') }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.m.set('x', 'b') }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.m.set('1', 'b') }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.m.set('x', 'b') }), 'INVALID_VALUE')
     expect(root.m.get(1)).toBe('a')
     expect(root.m.size).toBe(1)
-    expectCode(() => c.step(() => { root.t.set(1, 'b') }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.t.set(1, 'b') }), 'INVALID_VALUE')
     expect(root.t.get('1')).toBe('x')
     expect(root.t.get(1 as any)).toBeUndefined()
     expect(batches).toHaveLength(1)
@@ -93,14 +93,14 @@ describe('the keys of a number map', () => {
 
   it('30. paths: the segment is String(key)', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.m.set(1, 'a'); root.m.set(2.5, 'b'); root.m.set(-3, 'c'); root.m.set(1e21, 'd') })
+    c.transaction(() => { root.m.set(1, 'a'); root.m.set(2.5, 'b'); root.m.set(-3, 'c'); root.m.set(1e21, 'd') })
     expect(batches).toHaveLength(1)
     const adds = batches[0].patches
     expect(adds.map((p: any) => p.op)).toEqual(['add', 'add', 'add', 'add'])
     expect(adds.map((p: any) => p.path)).toEqual(['/m/1', '/m/2.5', '/m/-3', '/m/1e+21'])
     expect(adds[0]).toEqual({ op: 'add', path: '/m/1', value: 'a', after: null })
     expect(adds[1]).toEqual({ op: 'add', path: '/m/2.5', value: 'b', after: '1' })
-    c.step(() => { root.m.set(2.5, 'B'); root.m.delete(-3) })
+    c.transaction(() => { root.m.set(2.5, 'B'); root.m.delete(-3) })
     expect(batches).toHaveLength(2)
     // Emission rule (spec section 6): phase 1 detach (`remove`), phase 2 attach, phase 3 order, phase 4 values
     // (`replace`). So the removal of -3 comes before the replacement of 2.5, as for a map with text keys.
@@ -113,19 +113,19 @@ describe('the keys of a number map', () => {
   it('31. wire form: $keys: "number" and each $key the text of its number; the user snapshot is a record', () => {
     const { c, root } = rig()
     expect(wireOf(c).m).toEqual({ $map: [], $keys: 'number' })
-    c.step(() => { root.m.set(1, 'a') })
+    c.transaction(() => { root.m.set(1, 'a') })
     expect(wireOf(c).m).toEqual({ $map: [{ $key: '1', value: 'a' }], $keys: 'number' })
     expect(c.getSnapshot().m).toEqual({ 1: 'a' })
     expect(Object.keys(c.getSnapshot().m)).toEqual(['1'])
     expect(wireOf(c).t).toEqual({ $map: [] })
     expect('$keys' in wireOf(c).t).toBe(false)
-    c.step(() => { root.t.set('k', 'v') })
+    c.transaction(() => { root.t.set('k', 'v') })
     expect('$keys' in wireOf(c).t).toBe(false)
   })
 
   it('32. hydration round trip: the keys come back as numbers, in order', () => {
     const { c, root } = rig()
-    c.step(() => { root.m.set(10, 'j'); root.m.set(2, 'b'); root.m.set(1, 'a') })
+    c.transaction(() => { root.m.set(10, 'j'); root.m.set(2, 'b'); root.m.set(1, 'a') })
     const hydration = copyOf(c.getHydration())
     expect(hydration.state.m.$map.map((e: any) => e.$key)).toEqual(['10', '2', '1'])
     const twin: any = createContainer(N, { hydration, origin: 'h' })
@@ -138,8 +138,8 @@ describe('the keys of a number map', () => {
   it('33. replica: the batches apply; get(1) finds, get("1") does not', () => {
     const { c, root, batches } = rig({ m: { 5: 'e' } })
     const replica = replicaOf(N, c)
-    c.step(() => { root.m.set(1, 'a'); root.m.set(2.5, 'b') })
-    c.step(() => { root.m.set(1, 'A'); root.m.delete(5) })
+    c.transaction(() => { root.m.set(1, 'a'); root.m.set(2.5, 'b') })
+    c.transaction(() => { root.m.set(1, 'A'); root.m.delete(5) })
     for (const b of batches) feed(replica, b)
     expect(replica.root.m.get(1)).toBe('A')
     expect(replica.root.m.get('1')).toBeUndefined()
@@ -153,7 +153,7 @@ describe('the keys of a number map', () => {
 
   it('34. a received key that is not the canonical text of a finite number is BAD_PATCH, nothing changes', () => {
     const { c, root } = rig({ m: { 1: 'a', 2: 'b' } })
-    c.step(() => { root.m.set(3, 'c') })
+    c.transaction(() => { root.m.set(3, 'c') })
     const wire = wireOf(c)
     const replica = replicaOf(N, c)
     const batch = (patch: any): any => ({ id: replica.batchId + 1, origin: 'p', patches: [patch] })
@@ -201,10 +201,10 @@ describe('the keys of a number map', () => {
 
   it('36. a map of models with number keys: the path of a leaf goes through the key', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.byId.set(7, c.create(Todo, todo('x'))) })
+    c.transaction(() => { root.byId.set(7, c.create(Todo, todo('x'))) })
     expect(batches[0].patches).toHaveLength(1)
     expect(batches[0].patches[0].path).toBe('/byId/7')
-    c.step(() => { root.byId.get(7).title = 'y' })
+    c.transaction(() => { root.byId.get(7).title = 'y' })
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/byId/7/title', value: 'y' }])
     expect(root.byId.get('7')).toBeUndefined()
     expect(keysOf(root.byId)).toEqual([7])
@@ -213,7 +213,7 @@ describe('the keys of a number map', () => {
   it('37. a change of order above the threshold is one reorder whose order holds the texts of the keys', () => {
     const { c, root, batches } = rig({ m: { 1: 'a', 2: 'b', 3: 'c', 4: 'd' } })
     const w0 = wireOf(c)
-    c.step(() => {
+    c.transaction(() => {
       root.m.clear()
       root.m.set(4, 'd'); root.m.set(3, 'c'); root.m.set(2, 'b'); root.m.set(1, 'a')
     })
@@ -232,21 +232,21 @@ describe('the keys of a number map', () => {
     const seen: any[] = []
     c.autorun(() => { seen.push(root.m.get(1)) })
     expect(seen).toEqual(['a'])
-    c.step(() => { root.m.set(2, 'b') })
+    c.transaction(() => { root.m.set(2, 'b') })
     expect(seen).toEqual(['a'])
-    c.step(() => { root.m.set(1, 'A') })
+    c.transaction(() => { root.m.set(1, 'A') })
     expect(seen).toEqual(['a', 'A'])
-    c.step(() => { root.m.delete(1) })
+    c.transaction(() => { root.m.delete(1) })
     expect(seen).toEqual(['a', 'A', undefined])
   })
 
   it('39. the key option: "string" is the default; anything else is SCHEMA_ERROR at the first container', () => {
     const S = model('S', { m: map(str, { key: 'string' }), d: map(str) })
     const { c, root, batches } = rigOf(S, {})
-    c.step(() => { root.m.set('a', 'x'); root.d.set('a', 'x') })
+    c.transaction(() => { root.m.set('a', 'x'); root.d.set('a', 'x') })
     expect(batches[0].patches.map((p: any) => p.path).sort()).toEqual(['/d/a', '/m/a'])
     expect(wireOf(c).m).toEqual(wireOf(c).d)
-    expectCode(() => c.step(() => { root.m.set(1 as any, 'x') }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.m.set(1 as any, 'x') }), 'INVALID_VALUE')
     let Bad: any
     expect(() => { Bad = model('Bad', { m: map(str, { key: 'boolean' } as any) }) }).not.toThrow()
     expectCode(() => createContainer(Bad), 'SCHEMA_ERROR')
@@ -257,11 +257,11 @@ describe('the keys of a number map', () => {
     const { c, root, batches } = rigOf(Holder, { n: { m: { 1: 'a', 2: 'b', 3: 'c' }, byId: {}, t: {} } }, { inverse: true })
     const m = root.n.m
     // the same record: nothing
-    c.step(() => { root.n = { m: { '1': 'a', '2': 'b', '3': 'c' }, byId: {}, t: {} } })
+    c.transaction(() => { root.n = { m: { '1': 'a', '2': 'b', '3': 'c' }, byId: {}, t: {} } })
     expect(batches).toHaveLength(0)
     expect(root.n.m).toBe(m)
     // one key leaves, one is rewritten, one arrives (a number text with a fraction): the map is the same object
-    c.step(() => { root.n = { m: { '2': 'B', '3': 'c', '2.5': 'x' }, byId: {}, t: {} } })
+    c.transaction(() => { root.n = { m: { '2': 'B', '3': 'c', '2.5': 'x' }, byId: {}, t: {} } })
     expect(root.n.m).toBe(m)
     expect(keysOf(root.n.m)).toEqual([2, 3, 2.5])
     expect(root.n.m.get(2)).toBe('B')
@@ -275,7 +275,7 @@ describe('the keys of a number map', () => {
     expect(patches.every((p: any) => ['remove', 'replace', 'add', 'move'].includes(p.op))).toBe(true)
     // a text that is not the canonical text of a finite number is INVALID_VALUE: nothing changes, no batch
     const snap = JSON.stringify(c.getSnapshot())
-    expectCode(() => c.step(() => { root.n = { m: { '01': 'x' }, byId: {}, t: {} } }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.n = { m: { '01': 'x' }, byId: {}, t: {} } }), 'INVALID_VALUE')
     expect(JSON.stringify(c.getSnapshot())).toBe(snap)
     expect(batches).toHaveLength(1)
   })

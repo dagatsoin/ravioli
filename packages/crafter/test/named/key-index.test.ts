@@ -254,7 +254,7 @@ function play(rg: Rig, ops: Op[]): number {
   const idBefore = c.batchId
   const n = batches.length
   const trial = ref.clone()
-  c.step(() => { for (const op of ops) applyOp(rg, trial, op) })
+  c.transaction(() => { for (const op of ops) applyOp(rg, trial, op) })
   ref.adopt(trial)
   const after = wireOf(c)
   const made = batches.length - n
@@ -271,7 +271,7 @@ function playRefused(rg: Rig, ops: Op[]): void {
   const idBefore = c.batchId
   const n = batches.length
   const trial = ref.clone()
-  expect(() => c.step(() => { for (const op of ops) applyOp(rg, trial, op); throw new Error('boom') })).toThrow('boom')
+  expect(() => c.transaction(() => { for (const op of ops) applyOp(rg, trial, op); throw new Error('boom') })).toThrow('boom')
   expect(wireOf(c)).toBe(before)
   expect(c.batchId).toBe(idBefore)
   expect(batches).toHaveLength(n)
@@ -577,7 +577,7 @@ describe('key index and model identities', () => {
     c.subscribe((b: any) => feed(twin, b))
     const items: any[] = root.litem.toArray()
     const ids = items.map(t => idOf(t))
-    c.step(() => {
+    c.transaction(() => {
       for (let i = 0; i < 301; i++) root.litem.push(root.litem.shift())
     })
     const shift = 301 % count
@@ -592,7 +592,7 @@ describe('key index and model identities', () => {
     const { c, root } = setup(5)
     const items: any[] = root.litem.toArray()
     const ids = items.map(t => idOf(t))
-    c.step(() => {
+    c.transaction(() => {
       for (let i = 0; i < 300; i++) {
         const [t] = root.litem.splice(i % 5, 1)
         root.litem.insert((i * 3) % 5, t)
@@ -607,9 +607,9 @@ describe('key index and model identities', () => {
     const { c, root } = setup(3)
     let previous = root.litem.at(0)
     for (let i = 0; i < 300; i++) {
-      c.step(() => { root.litem.shift() })
+      c.transaction(() => { root.litem.shift() })
       expect(isAlive(previous)).toBe(false)
-      c.step(() => { root.litem.push(c.create(Item, { n: i, label: 'a0' })) })
+      c.transaction(() => { root.litem.push(c.create(Item, { n: i, label: 'a0' })) })
       const fresh = root.litem.at(root.litem.length - 1)
       expect(fresh).not.toBe(previous)
       expect(isAlive(fresh)).toBe(true)
@@ -626,7 +626,7 @@ describe('key index and model identities', () => {
     c.subscribe((b: any) => feed(twin, b))
     const first = root.mmap.get('a0')
     const id = idOf(first)
-    c.step(() => {
+    c.transaction(() => {
       for (let i = 0; i < 300; i++) {
         const t = root.mmap.get('a0')
         root.mmap.delete('a0')
@@ -646,11 +646,11 @@ describe('key index and model identities', () => {
     const { c, root } = setup(3)
     for (let i = 0; i < 300; i++) {
       const old = root.mmap.get('a1')
-      c.step(() => { root.mmap.delete('a1') })
+      c.transaction(() => { root.mmap.delete('a1') })
       expect(isAlive(old)).toBe(false)
       expect(root.mmap.get('a1')).toBeUndefined()
       expect(root.mmap.has('a1')).toBe(false)
-      c.step(() => { root.mmap.set('a1', c.create(Item, { n: i, label: 'a1' })) })
+      c.transaction(() => { root.mmap.set('a1', c.create(Item, { n: i, label: 'a1' })) })
       const fresh = root.mmap.get('a1')
       expect(fresh).not.toBe(old)
       expect(isAlive(fresh)).toBe(true)

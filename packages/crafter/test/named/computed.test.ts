@@ -32,8 +32,8 @@ describe('computed: lazy and cached', () => {
     const { c, root } = boardRig()
     const { comp, runs } = counted(c, root)
     comp.get()
-    c.step(() => { root.name = 'x' })
-    c.step(() => { root.tags.push('t') })
+    c.transaction(() => { root.name = 'x' })
+    c.transaction(() => { root.tags.push('t') })
     expect(runs()).toBe(1) // nobody read it since: nothing ran
     expect(comp.get()).toBe('x/3')
     expect(runs()).toBe(2) // one run for both writes
@@ -42,7 +42,7 @@ describe('computed: lazy and cached', () => {
   it('a computed created inside a step is fine, and sees the state of the step', () => {
     const { c, root } = boardRig()
     let seen = ''
-    c.step(() => {
+    c.transaction(() => {
       root.name = 'in step'
       const comp = c.computed(() => root.name.toUpperCase())
       seen = comp.get()
@@ -56,10 +56,10 @@ describe('computed: revalidation by stamp', () => {
     const { c, root } = boardRig()
     const { comp, runs } = counted(c, root)
     comp.get()
-    c.step(() => { root.todos.at(0).title = 'elsewhere'; root.archive.push(c.create(Todo, todo('z'))); root.scores.set('k', 1) })
+    c.transaction(() => { root.todos.at(0).title = 'elsewhere'; root.archive.push(c.create(Todo, todo('z'))); root.scores.set('k', 1) })
     expect(comp.get()).toBe('b/2')
     expect(runs()).toBe(1)
-    c.step(() => { root.tags.push('t') }) // a source (the length of tags)
+    c.transaction(() => { root.tags.push('t') }) // a source (the length of tags)
     expect(runs()).toBe(1) // nothing runs at the commit: nobody reads
     expect(comp.get()).toBe('b/3')
     expect(comp.get()).toBe('b/3')
@@ -70,8 +70,8 @@ describe('computed: revalidation by stamp', () => {
     const { c, root } = boardRig()
     const { comp } = counted(c, root)
     comp.get()
-    c.step(() => { root.name = 'tmp'; root.name = 'b' })
-    c.step(() => { root.name = 'b' })
+    c.transaction(() => { root.name = 'tmp'; root.name = 'b' })
+    c.transaction(() => { root.name = 'b' })
     expect(comp.get()).toBe('b/2')
   })
 
@@ -81,13 +81,13 @@ describe('computed: revalidation by stamp', () => {
     let runs = 0
     const comp = c.computed(() => { runs++; return t.done ? t.title : root.name })
     expect(comp.get()).toBe('b')
-    c.step(() => { t.done = true })
+    c.transaction(() => { t.done = true })
     expect(comp.get()).toBe('t0') // now reads the title, no longer the name
     expect(runs).toBe(2)
-    c.step(() => { root.name = 'unread now' })
+    c.transaction(() => { root.name = 'unread now' })
     expect(comp.get()).toBe('t0')
     expect(runs).toBe(2) // the name is not a source any more
-    c.step(() => { t.title = 'T0' })
+    c.transaction(() => { t.title = 'T0' })
     expect(comp.get()).toBe('T0')
     expect(runs).toBe(3)
   })
@@ -100,13 +100,13 @@ describe('computed: revalidation by stamp', () => {
     const byIteration = c.computed(() => { runs++; return root.todos.toArray().map((t: any) => t.title).join(',') })
     byLength.get(); byPosition.get(); byIteration.get()
     expect(runs).toBe(3)
-    c.step(() => { root.todos.swap(1, 2) }) // order only
+    c.transaction(() => { root.todos.swap(1, 2) }) // order only
     byLength.get()
     byPosition.get()
     expect(runs).toBe(3)
     expect(byIteration.get()).toBe('t0,t2,t1')
     expect(runs).toBe(4)
-    c.step(() => { root.todos.at(0).title = 'T0' }) // a leaf of an element
+    c.transaction(() => { root.todos.at(0).title = 'T0' }) // a leaf of an element
     byLength.get()
     expect(runs).toBe(4)
     expect(byPosition.get()).toBe('T0')
@@ -125,10 +125,10 @@ describe('computed: the value is what counts', () => {
     const seen: string[] = []
     c.autorun(() => { seen.push(label.get()) })
     expect(seen).toEqual(['short'])
-    c.step(() => { root.name = 'abcd' }) // short to long: everything follows
+    c.transaction(() => { root.name = 'abcd' }) // short to long: everything follows
     expect(seen).toEqual(['short', 'long'])
     expect([longRuns, labelRuns]).toEqual([2, 2])
-    c.step(() => { root.name = 'abcde' }) // still long: isLong runs, its value is the same
+    c.transaction(() => { root.name = 'abcde' }) // still long: isLong runs, its value is the same
     expect(longRuns).toBe(3)
     expect(labelRuns).toBe(2) // the dependent did not re-run
     expect(seen).toEqual(['short', 'long']) // the autorun did not run
@@ -139,9 +139,9 @@ describe('computed: the value is what counts', () => {
     const { comp } = counted(c, root)
     const seen: string[] = []
     c.autorun(() => { seen.push(comp.get()) })
-    c.step(() => { root.name = 'a'; root.name = 'b'; root.name = 'c'; root.tags.push('t') })
+    c.transaction(() => { root.name = 'a'; root.name = 'b'; root.name = 'c'; root.tags.push('t') })
     expect(seen).toEqual(['b/2', 'c/3'])
-    c.step(() => { root.todos.at(0).title = 'nothing to do with it' })
+    c.transaction(() => { root.todos.at(0).title = 'nothing to do with it' })
     expect(seen).toHaveLength(2)
   })
 
@@ -150,8 +150,8 @@ describe('computed: the value is what counts', () => {
     const comp = c.computed(() => ({ n: root.name.length }))
     let runs = 0
     c.autorun(() => { runs++; comp.get() })
-    c.step(() => { root.name = 'x' }) // length 1 ('b' before): same content, a new object each run
-    c.step(() => { root.name = 'y' })
+    c.transaction(() => { root.name = 'x' }) // length 1 ('b' before): same content, a new object each run
+    c.transaction(() => { root.name = 'y' })
     expect(runs).toBe(1)
   })
 
@@ -160,10 +160,10 @@ describe('computed: the value is what counts', () => {
     const comp = c.computed(() => ({ n: root.name }), { compare: 'reference' })
     let runs = 0
     c.autorun(() => { runs++; comp.get() })
-    c.step(() => { root.name = 'x' })
-    c.step(() => { root.name = 'x' }) // not a change of the source: nothing recomputed, nobody woken
+    c.transaction(() => { root.name = 'x' })
+    c.transaction(() => { root.name = 'x' }) // not a change of the source: nothing recomputed, nobody woken
     expect(runs).toBe(2)
-    c.step(() => { root.name = 'y' })
+    c.transaction(() => { root.name = 'y' })
     expect(runs).toBe(3)
   })
 
@@ -173,7 +173,7 @@ describe('computed: the value is what counts', () => {
     const comp = c.computed(() => { void root.name; return shared })
     let runs = 0
     c.autorun(() => { runs++; comp.get() })
-    c.step(() => { root.name = 'x' })
+    c.transaction(() => { root.name = 'x' })
     expect(runs).toBe(1)
   })
 })
@@ -189,7 +189,7 @@ describe('computed: the diamond', () => {
     c.autorun(() => { seen.push(d.get()) })
     expect(seen).toEqual(['b-b+b-c'])
     expect(evals).toEqual({ b: 1, c: 1, d: 1 })
-    c.step(() => { root.name = 'x'; root.name = 'y' })
+    c.transaction(() => { root.name = 'x'; root.name = 'y' })
     expect(seen).toEqual(['b-b+b-c', 'y-b+y-c'])
     expect(evals).toEqual({ b: 2, c: 2, d: 2 })
   })
@@ -201,9 +201,9 @@ describe('computed: the diamond', () => {
     const sum = c.computed(() => left.get() + right.get())
     let runs = 0
     c.autorun(() => { runs++; sum.get() })
-    c.step(() => { root.tags.push('t'); root.scores.set('k', 1) }) // 2 + 0 becomes 3 + 1
+    c.transaction(() => { root.tags.push('t'); root.scores.set('k', 1) }) // 2 + 0 becomes 3 + 1
     expect(runs).toBe(2)
-    c.step(() => { root.tags.push('u'); root.scores.delete('k') }) // left 3 to 4, right 1 to 0: the sum stays 4
+    c.transaction(() => { root.tags.push('u'); root.scores.delete('k') }) // left 3 to 4, right 1 to 0: the sum stays 4
     expect(runs).toBe(2)
   })
 })
@@ -213,7 +213,7 @@ describe('computed: reading inside a step', () => {
     const { c, root } = boardRig()
     const { comp, runs } = counted(c, root)
     comp.get()
-    c.step(() => {
+    c.transaction(() => {
       root.name = 'zz'
       expect(comp.get()).toBe('zz/2')
       root.tags.push('t')
@@ -232,7 +232,7 @@ describe('computed: reading inside a step', () => {
     const { comp } = counted(c, root)
     const seen: string[] = []
     c.autorun(() => { seen.push(comp.get()) })
-    c.step(() => {
+    c.transaction(() => {
       root.name = 'one'
       comp.get()
       root.name = 'two'
@@ -247,7 +247,7 @@ describe('computed: a refused step', () => {
     const { c, root } = boardRig()
     const { comp, runs } = counted(c, root)
     expect(comp.get()).toBe('b/2')
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.name = 'q'
       expect(comp.get()).toBe('q/2')
       throw new Error('refused')
@@ -264,7 +264,7 @@ describe('computed: a refused step', () => {
     const comp = c.computed(() => { runs++; return t.done ? t.title : root.name })
     expect(comp.get()).toBe('b')
     expect(runs).toBe(1)
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       t.done = true
       expect(comp.get()).toBe('t0') // now depends on done and title
       throw new Error('refused')
@@ -272,10 +272,10 @@ describe('computed: a refused step', () => {
     expect(runs).toBe(2)
     expect(comp.get()).toBe('b')
     expect(runs).toBe(2) // no re-run
-    c.step(() => { t.title = 'T0' }) // not a source of the restored dependencies
+    c.transaction(() => { t.title = 'T0' }) // not a source of the restored dependencies
     expect(comp.get()).toBe('b')
     expect(runs).toBe(2)
-    c.step(() => { root.name = 'changed' }) // a source again
+    c.transaction(() => { root.name = 'changed' }) // a source again
     expect(comp.get()).toBe('changed')
     expect(runs).toBe(3)
   })
@@ -286,25 +286,26 @@ describe('computed: a refused step', () => {
     const seen: string[] = []
     c.autorun(() => { seen.push(comp.get()) })
     expect(runs()).toBe(1)
-    expect(() => c.step(() => { root.name = 'x'; root.tags.push('t'); throw new Error('refused') })).toThrow()
+    expect(() => c.transaction(() => { root.name = 'x'; root.tags.push('t'); throw new Error('refused') })).toThrow()
     expect(seen).toEqual(['b/2'])
     expect(runs()).toBe(1) // not evaluated by the rollback
-    c.step(() => { root.name = 'y' })
+    c.transaction(() => { root.name = 'y' })
     expect(seen).toEqual(['b/2', 'y/2'])
   })
 
-  it('a refused step that reads the computed in a nested step that fails: same result, cache given back', () => {
+  it('a computed read in a nested transaction that fails and is caught: the value of the restored state', () => {
     const { c, root } = boardRig()
     const { comp, runs } = counted(c, root)
     comp.get()
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       try {
-        c.step(() => { root.name = 'inner'; comp.get(); throw new Error('inner') })
-      } catch (e) { /* swallowed: the root step is doomed */ }
-    })).toThrow()
+        c.transaction(() => { root.name = 'inner'; comp.get(); throw new Error('inner') })
+      } catch (e) { /* caught: the root transaction goes on */ }
+    })).not.toThrow()
     expect(runs()).toBe(2)
     expect(comp.get()).toBe('b/2')
-    expect(runs()).toBe(2)
+    // T17: `get()` may run `fn` once more than without the nested transaction, never once less
+    expect([2, 3]).toContain(runs())
   })
 })
 
@@ -316,11 +317,11 @@ describe('computed: on a replica', () => {
     const comp = replica.computed(() => { runs++; return `${replica.root.name}/${replica.root.tags.length}` })
     const seen: string[] = []
     replica.autorun(() => { seen.push(comp.get()) })
-    c.step(() => { root.name = 'n'; root.tags.push('t') })
+    c.transaction(() => { root.name = 'n'; root.tags.push('t') })
     feed(replica, batches[0])
     expect(seen).toEqual(['b/2', 'n/3'])
     expect(runs).toBe(2)
-    c.step(() => { root.todos.at(0).title = 'elsewhere' })
+    c.transaction(() => { root.todos.at(0).title = 'elsewhere' })
     feed(replica, batches[1])
     expect(seen).toHaveLength(2)
     expect(runs).toBe(2)
@@ -354,7 +355,7 @@ describe('computed: a function that throws (choice 34)', () => {
     const { c, root } = boardRig()
     const { comp, runs } = fragile(c, root)
     expect(comp.get()).toBe('ok:b')
-    c.step(() => { root.name = 'bad' })
+    c.transaction(() => { root.name = 'bad' })
     expect(() => comp.get()).toThrow('cannot compute')
     expect(runs()).toBe(2)
     expect(() => comp.get()).toThrow('cannot compute') // no value kept: nothing cached to return
@@ -365,7 +366,7 @@ describe('computed: a function that throws (choice 34)', () => {
     const { c, root } = boardRig()
     const { comp } = fragile(c, root)
     comp.get()
-    c.step(() => { root.name = 'bad' })
+    c.transaction(() => { root.name = 'bad' })
     let got: unknown = 'untouched'
     try { got = comp.get() } catch (e) { /* expected */ }
     expect(got).toBe('untouched')
@@ -374,9 +375,9 @@ describe('computed: a function that throws (choice 34)', () => {
   it('once the cause is fixed, the next get recomputes and returns the right value', () => {
     const { c, root } = boardRig()
     const { comp, runs } = fragile(c, root)
-    c.step(() => { root.name = 'bad' })
+    c.transaction(() => { root.name = 'bad' })
     expect(() => comp.get()).toThrow()
-    c.step(() => { root.name = 'fixed' })
+    c.transaction(() => { root.name = 'fixed' })
     expect(comp.get()).toBe('ok:fixed')
     expect(comp.get()).toBe('ok:fixed')
     expect(runs()).toBe(2) // the failed first read, then one good run, cached
@@ -384,10 +385,10 @@ describe('computed: a function that throws (choice 34)', () => {
 
   it('a failure on the very first get leaves it usable', () => {
     const { c, root } = boardRig()
-    c.step(() => { root.name = 'bad' })
+    c.transaction(() => { root.name = 'bad' })
     const { comp } = fragile(c, root)
     expect(() => comp.get()).toThrow('cannot compute')
-    c.step(() => { root.name = 'good' })
+    c.transaction(() => { root.name = 'good' })
     expect(comp.get()).toBe('ok:good')
   })
 
@@ -396,9 +397,9 @@ describe('computed: a function that throws (choice 34)', () => {
     const { comp } = fragile(c, root)
     const outer = c.computed(() => comp.get().toUpperCase())
     expect(outer.get()).toBe('OK:B')
-    c.step(() => { root.name = 'bad' })
+    c.transaction(() => { root.name = 'bad' })
     expect(() => outer.get()).toThrow('cannot compute')
-    c.step(() => { root.name = 'z' })
+    c.transaction(() => { root.name = 'z' })
     expect(outer.get()).toBe('OK:Z')
   })
 
@@ -415,7 +416,7 @@ describe('computed: a function that throws (choice 34)', () => {
     // decision of 2026-12-17 (choice 34 completed): with no onError, the error of an observer is rethrown to the
     // caller of the step once every observer has run; the commit stands.
     try {
-      c.step(() => { root.name = 'bad' })
+      c.transaction(() => { root.name = 'bad' })
     } catch (e) {
       errors.push(e)
     }
@@ -423,7 +424,7 @@ describe('computed: a function that throws (choice 34)', () => {
     expect((errors[0] as Error).message).toBe('cannot compute')
     expect(root.name).toBe('bad') // the commit is not undone by an observer
     expect(healthy).toEqual(['b', 'bad']) // the other observer woke normally
-    c.step(() => { root.name = 'back' })
+    c.transaction(() => { root.name = 'back' })
     expect(healthy).toEqual(['b', 'bad', 'back'])
     expect(failing).toEqual(['ok:b', 'ok:back']) // the failing autorun is woken again once it can succeed
   })
@@ -433,7 +434,7 @@ describe('computed: a function that throws (choice 34)', () => {
     const c2: any = createContainer(Board, { input: { name: 'b', todos: [], archive: [], tags: [] } as any, onError: (e: unknown) => errors.push(e) })
     const { comp } = fragile(c2, c2.root)
     c2.autorun(() => { comp.get() })
-    c2.step(() => { c2.root.name = 'bad' })
+    c2.transaction(() => { c2.root.name = 'bad' })
     expect(errors).toHaveLength(1)
     expect((errors[0] as Error).message).toBe('cannot compute')
     expect(c2.root.name).toBe('bad')
@@ -443,7 +444,7 @@ describe('computed: a function that throws (choice 34)', () => {
     const { c, root } = boardRig()
     const { comp, runs } = fragile(c, root)
     comp.get()
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.name = 'bad'
       try { comp.get() } catch (e) { /* the error is the computed's */ }
       throw new Error('refused')
@@ -461,7 +462,7 @@ describe('computed: independent containers', () => {
     let runs = 0
     const comp = one.c.computed(() => { runs++; return one.root.name })
     comp.get()
-    two.c.step(() => { two.root.name = 'other' })
+    two.c.transaction(() => { two.root.name = 'other' })
     expect(comp.get()).toBe('b')
     expect(runs).toBe(1)
   })

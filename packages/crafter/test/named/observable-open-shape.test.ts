@@ -521,10 +521,10 @@ describe('a refused step has neither added a key nor fixed a type', () => {
     expect(o.k).toBe(1)
   })
 
-  it('a doomed root update (an inner update failed, the outer caught it) adds no key', () => {
+  it('an inner update that failed and was caught adds no key', () => {
     const o: any = observable({ a: 1 })
     const inner = update(() => { o.k = 1; throw new Error('inner') })
-    expectCode(() => update(() => { try { inner() } catch { /* swallowed */ } })(), 'STEP_DOOMED')
+    expect(() => update(() => { try { inner() } catch { /* caught: the outer update goes on */ } })()).not.toThrow()
     expect(o.k).toBeUndefined()
     expect(rig.batches).toHaveLength(1)
   })
@@ -1047,7 +1047,7 @@ describe('choice 59: the open shape of observable() on a replica', () => {
     // a container with a schema
     const board = boardRig()
     const schemaReplica = replicaOf(Board, board.c)
-    board.c.step(() => { board.root.archive.push(board.root.todos.at(0)) })
+    board.c.transaction(() => { board.root.archive.push(board.root.todos.at(0)) })
     const batch = copyOf(board.batches[0])
     batch.patches.filter((p: any) => p.op === 'move').pop().keys = 'number'
     expectCode(() => schemaReplica.applyBatch(batch), 'BAD_PATCH')

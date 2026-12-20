@@ -105,8 +105,8 @@ function walk(seed: number, steps: number): void {
   const reader = world()
   for (let s = 0; s < steps; s++) {
     const ops = plan(rnd)
-    plain.c.step(() => { for (const op of ops) op(plain, false) })
-    reader.c.step(() => { for (const op of ops) op(reader, true) })
+    plain.c.transaction(() => { for (const op of ops) op(plain, false) })
+    reader.c.transaction(() => { for (const op of ops) op(reader, true) })
     expect({ seed, s, logs: reader.logs, errors: reader.errors }).toEqual({ seed, s, logs: plain.logs, errors: plain.errors })
   }
   expect(reader.ks.map(k => show(() => k.get()))).toEqual(plain.ks.map(k => show(() => k.get())))

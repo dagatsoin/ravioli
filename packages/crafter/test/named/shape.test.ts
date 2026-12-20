@@ -166,7 +166,7 @@ describe('shape(): errors raised at the seal, not at the declaration', () => {
     const c: any = createContainer(Good, { input: { n: 1 } })
     expectCode(() => c.create(Bad, {}), 'WRITE_OUTSIDE_STEP')
     expect(calls).toBe(0)
-    c.step(() => { c.root.n = 2 })
+    c.transaction(() => { c.root.n = 2 })
     expect(c.getSnapshot()).toEqual({ n: 2 })
   })
 
@@ -259,35 +259,35 @@ describe('shape(): create(), the step and the seal', () => {
 
   it('a bad shape given to create inside a step is SCHEMA_ERROR, and the step is refused with it', () => {
     const { c, root, batches } = rig()
-    expectCode(() => c.step(() => { root.n = 2; c.create(Bad, {}) }), 'SCHEMA_ERROR')
-    expectCode(() => c.step(() => { root.n = 2; c.create(Bad, {}) }), 'SCHEMA_ERROR') // not marked sealed
+    expectCode(() => c.transaction(() => { root.n = 2; c.create(Bad, {}) }), 'SCHEMA_ERROR')
+    expectCode(() => c.transaction(() => { root.n = 2; c.create(Bad, {}) }), 'SCHEMA_ERROR') // not marked sealed
     expect(c.getSnapshot()).toEqual({ n: 1 })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
   })
 
-  it('a seal error caught inside the step dooms it: STEP_DOOMED', () => {
+  it('a seal error caught inside the transaction dooms it: TRANSACTION_DOOMED', () => {
     const { c, root, batches } = rig()
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       root.n = 2
       try { c.create(Bad, {}) } catch { /* caught by the function */ }
-    }), 'STEP_DOOMED')
+    }), 'TRANSACTION_DOOMED')
     expect(c.getSnapshot()).toEqual({ n: 1 })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
-    c.step(() => { root.n = 3 })
+    c.transaction(() => { root.n = 3 })
     expect(c.getSnapshot()).toEqual({ n: 3 })
     expect(c.batchId).toBe(1)
   })
 
-  it('the type given to create must be a shape: SCHEMA_ERROR inside a step, which dooms it', () => {
+  it('the type given to create must be a shape: SCHEMA_ERROR inside a transaction, which dooms it', () => {
     const { c, root } = rig()
     for (const v of [{ name: 'x' }, { slot: NODE, shape: Good }, () => Good, 'Good', null, undefined]) {
-      expectCode(() => c.step(() => c.create(v, {})), 'SCHEMA_ERROR')
-      expectCode(() => c.step(() => {
+      expectCode(() => c.transaction(() => c.create(v, {})), 'SCHEMA_ERROR')
+      expectCode(() => c.transaction(() => {
         root.n = 2
         try { c.create(v, {}) } catch { /* caught by the function */ }
-      }), 'STEP_DOOMED')
+      }), 'TRANSACTION_DOOMED')
       expectCode(() => c.create(v, {}), 'WRITE_OUTSIDE_STEP')
     }
     expect(c.getSnapshot()).toEqual({ n: 1 })
@@ -298,9 +298,9 @@ describe('shape(): create(), the step and the seal', () => {
     let thunkCalls = 0
     const Counted = shape('StepCounted', { v: () => { thunkCalls++; return num() } })
     const { c } = rig()
-    expect(() => c.step(() => { c.create(Counted, { v: 1 }); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { c.create(Counted, { v: 1 }); throw new Error('refused') })).toThrow('refused')
     expect(thunkCalls).toBe(1)
-    c.step(() => { c.create(Counted, { v: 2 }) })
+    c.transaction(() => { c.create(Counted, { v: 2 }) })
     expect(thunkCalls).toBe(1)
   })
 })
@@ -322,7 +322,7 @@ describe('shape(): one class per declaration', () => {
   it('an instance made by create() has the prototype of the instances the container builds itself', () => {
     const a: any = createContainer(Shelf, { input })
     let made: any
-    a.step(() => { made = a.create(Item, { title: 'z' }) }) // create() is only allowed inside a step
+    a.transaction(() => { made = a.create(Item, { title: 'z' }) }) // create() is only allowed inside a step
     expect(Object.getPrototypeOf(made)).toBe(Object.getPrototypeOf(a.root.items.at(0)))
   })
 
@@ -339,8 +339,8 @@ describe('shape(): one class per declaration', () => {
     const a: any = createContainer(One, { input: { n: 1 } })
     const b: any = createContainer(Two, { input: { n: 2 } })
     expect(Object.getPrototypeOf(a.root)).not.toBe(Object.getPrototypeOf(b.root))
-    b.step(() => { b.root.extra = 'e'; b.root.n = 3 })
-    a.step(() => { a.root.n = 9 })
+    b.transaction(() => { b.root.extra = 'e'; b.root.n = 3 })
+    a.transaction(() => { a.root.n = 9 })
     expect(a.getSnapshot()).toEqual({ n: 9 })
     expect(b.getSnapshot()).toEqual({ n: 3, extra: 'e' })
   })
@@ -356,7 +356,7 @@ describe('shape(): one class per declaration', () => {
   it('creating containers of another shape does not touch the instances of the first', () => {
     const a: any = createContainer(Shelf, { input })
     createContainer(shape('IdNoise', { q: str() }), { input: { q: 'q' } })
-    a.step(() => { a.root.items.at(0).title = 'changed' })
+    a.transaction(() => { a.root.items.at(0).title = 'changed' })
     expect(a.getSnapshot().items[0]).toEqual({ title: 'changed' })
   })
 })
@@ -373,7 +373,7 @@ describe('shape(): the fields are copied and read once', () => {
     const { c, root } = rigOf(S, { a: 'x', b: 1 })
     expect(c.getSnapshot()).toEqual({ a: 'x', b: 1 })
     expect(Object.keys(c.getSnapshot())).toEqual(['a', 'b'])
-    expectCode(() => c.step(() => { root.b = 'text' }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.b = 'text' }), 'INVALID_VALUE')
   })
 
   it('mutating a FieldSpec afterwards changes nothing, before or after the first container', () => {
@@ -387,8 +387,8 @@ describe('shape(): the fields are copied and read once', () => {
     const b: any = createContainer(S, { input: { n: 2 } })
     expect(a.getSnapshot()).toEqual({ n: 1, s: null })
     expect(b.getSnapshot()).toEqual({ n: 2, s: null })
-    b.step(() => { b.root.s = null })
-    expectCode(() => b.step(() => { b.root.n = 'x' }), 'INVALID_VALUE')
+    b.transaction(() => { b.root.s = null })
+    expectCode(() => b.transaction(() => { b.root.n = 'x' }), 'INVALID_VALUE')
   })
 
   it('a thunk is not called by shape(), and called once per shape whatever the number of containers', () => {
@@ -398,8 +398,8 @@ describe('shape(): the fields are copied and read once', () => {
     const a: any = createContainer(S, { input: { n: 1, kids: [1, 2] } })
     expect(calls).toBe(1)
     const b: any = createContainer(S, { input: { n: 2 } })
-    a.step(() => { a.root.kids.push(3) })
-    b.step(() => { b.create(S, { n: 3 }) }) // create() is only allowed inside a step
+    a.transaction(() => { a.root.kids.push(3) })
+    b.transaction(() => { b.create(S, { n: 3 }) }) // create() is only allowed inside a step
     expect(calls).toBe(1)
     expect(a.getSnapshot()).toEqual({ n: 1, kids: [1, 2, 3] })
   })
@@ -435,7 +435,7 @@ describe('shape(): recursion through a thunk', () => {
     c.subscribe((b: any) => batches.push(b))
     const from = c.getHydration()
     expect(Object.getPrototypeOf(c.root)).toBe(Object.getPrototypeOf(c.root.kids.at(0).kids.at(0)))
-    c.step(() => {
+    c.transaction(() => {
       const a = c.root.kids.at(0)
       a.kids.push(c.create(Tree, { name: 'a2' }))
       c.root.kids.push(a.kids.shift())
@@ -456,7 +456,7 @@ describe('shape(): primitives', () => {
     const { c, root, batches } = rigOf(P, { s: 'a', n: 1, b: false })
     const from = c.getHydration()
     expect(c.getSnapshot()).toEqual({ s: 'a', n: 1, b: false, ns: null, nn: null, nb: null })
-    c.step(() => { root.s = 'b'; root.n = 2; root.b = true; root.ns = 'x'; root.nn = 0; root.nb = false })
+    c.transaction(() => { root.s = 'b'; root.n = 2; root.b = true; root.ns = 'x'; root.nn = 0; root.nb = false })
     expect(root.ns).toBe('x')
     expect(c.getSnapshot()).toEqual({ s: 'b', n: 2, b: true, ns: 'x', nn: 0, nb: false })
     expect(batches).toHaveLength(1)
@@ -465,18 +465,18 @@ describe('shape(): primitives', () => {
 
   it('a write of the wrong type is INVALID_VALUE and changes nothing; so is null on a field that is not nullable', () => {
     const { c, root, batches } = rigOf(P, { s: 'a', n: 1, b: false })
-    expectCode(() => c.step(() => { root.s = 5 }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.n = 'x' }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.b = 1 }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.s = null }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.ns = 3 }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.s = 5 }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.n = 'x' }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.b = 1 }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.s = null }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.ns = 3 }), 'INVALID_VALUE')
     expect(batches).toHaveLength(0)
     expect(c.getSnapshot().s).toBe('a')
   })
 
   it('writing the same value is no change: no batch', () => {
     const { c, root, batches } = rigOf(P, { s: 'a', n: 1, b: false })
-    c.step(() => { root.s = 'a'; root.n = 1; root.ns = null })
+    c.transaction(() => { root.s = 'a'; root.n = 1; root.ns = null })
     expect(batches).toHaveLength(0)
   })
 
@@ -501,25 +501,25 @@ describe('shape(): JSON (the frozen kind)', () => {
 
   it('compare by reference by default: the same reference is no change, an equal copy is one', () => {
     const { c, root, batches } = rigOf(Doc, {})
-    c.step(() => { root.cfg = root.cfg })
+    c.transaction(() => { root.cfg = root.cfg })
     expect(batches).toHaveLength(0)
-    c.step(() => { root.cfg = { theme: 'light', sizes: [1, 2] } })
+    c.transaction(() => { root.cfg = { theme: 'light', sizes: [1, 2] } })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/cfg', value: { theme: 'light', sizes: [1, 2] } }])
   })
 
   it('eqContent: an equal copy is no change, a different content is', () => {
     const { c, root, batches } = rigOf(Doc, {})
-    c.step(() => { root.loose = { k: 1 } })
+    c.transaction(() => { root.loose = { k: 1 } })
     expect(batches).toHaveLength(0)
-    c.step(() => { root.loose = { k: 2 } })
+    c.transaction(() => { root.loose = { k: 2 } })
     expect(batches).toHaveLength(1)
   })
 
   it('what is not pure JSON is INVALID_VALUE and the previous value stays', () => {
     const { c, root } = rigOf(Doc, {})
     for (const v of [new Date(), new Socket(), () => 1, undefined, { a: undefined }, NaN, new Map()]) {
-      expectCode(() => c.step(() => { root.cfg = v }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.cfg = v }), 'INVALID_VALUE')
     }
     expect(root.cfg.theme).toBe('light')
   })
@@ -527,8 +527,8 @@ describe('shape(): JSON (the frozen kind)', () => {
   it('a nullable JSON field takes null and a value, and the twin follows', () => {
     const { c, root, batches } = rigOf(Doc, {})
     const from = c.getHydration()
-    c.step(() => { root.maybe = { a: [1] } })
-    c.step(() => { root.maybe = null })
+    c.transaction(() => { root.maybe = { a: [1] } })
+    c.transaction(() => { root.maybe = null })
     expect(batches).toHaveLength(2)
     expectTwinFollows(Doc, c, batches, from)
   })
@@ -553,10 +553,10 @@ describe('shape(): LOCAL (the opaque kind)', () => {
 
   it('reassigning emits a replace with the marker; the same object is no change', () => {
     const { c, root, batches } = rigOf(Hub, {})
-    c.step(() => { root.built = root.built })
+    c.transaction(() => { root.built = root.built })
     expect(batches).toHaveLength(0)
     const s = new Socket(5)
-    c.step(() => { root.built = s })
+    c.transaction(() => { root.built = s })
     expect(root.built).toBe(s)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/built', value: { $opaque: 'Socket' } }])
   })
@@ -564,10 +564,10 @@ describe('shape(): LOCAL (the opaque kind)', () => {
   it('a field without factory keeps what is assigned; nullable takes null and the object', () => {
     const { c, root, batches } = rigOf(Hub, {})
     const s = new Socket(2)
-    c.step(() => { root.maybe = s; root.bare = s })
+    c.transaction(() => { root.maybe = s; root.bare = s })
     expect(root.maybe).toBe(s)
     expect(root.bare).toBe(s)
-    c.step(() => { root.maybe = null })
+    c.transaction(() => { root.maybe = null })
     expect(c.getSnapshot().maybe).toBeNull()
     expect(batches).toHaveLength(2)
   })
@@ -577,7 +577,7 @@ describe('shape(): LOCAL (the opaque kind)', () => {
     const twin: any = createContainer(Hub, { hydration: copyOf(c.getHydration()), origin: 'twin' })
     expect(twin.root.built).toBeInstanceOf(Socket)
     expect(twin.root.built).not.toBe(root.built)
-    c.step(() => { root.built = new Socket(7) })
+    c.transaction(() => { root.built = new Socket(7) })
     feed(twin, batches[0])
     expect(twin.getSnapshot()).toEqual(c.getSnapshot())
   })
@@ -603,7 +603,7 @@ describe('shape(): EXTERN (the custom kind)', () => {
 
   it('the signal of the object is a change of the field, with the new state', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.gauge.set(8) })
+    c.transaction(() => { root.gauge.set(8) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: state(8) }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/gauge', value: state(3) }])
@@ -613,7 +613,7 @@ describe('shape(): EXTERN (the custom kind)', () => {
     const { c, root } = rig()
     const old = root.gauge
     const fresh = new Counter()
-    c.step(() => { root.gauge = fresh; fresh.set(4) })
+    c.transaction(() => { root.gauge = fresh; fresh.set(4) })
     expect(old.listeners.size).toBe(0)
     expect(fresh.listeners.size).toBe(1)
     expect(c.getSnapshot().gauge).toEqual(state(4))
@@ -626,8 +626,8 @@ describe('shape(): EXTERN (the custom kind)', () => {
   it('a replica follows the signals through the batches', () => {
     const { c, root, batches } = rig()
     const from = c.getHydration()
-    c.step(() => { root.gauge.set(11) })
-    c.step(() => { root.spare = new Counter(); root.spare.set(2) })
+    c.transaction(() => { root.gauge.set(11) })
+    c.transaction(() => { root.spare = new Counter(); root.spare.set(2) })
     expectTwinFollows(Panel, c, batches, from)
   })
 })
@@ -646,7 +646,7 @@ describe('shape(): REF', () => {
   it('a reference is written with the id of its target; the snapshot carries {$ref}', () => {
     const { c, root, batches } = rig()
     const [ann, bob] = root.people.toArray()
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })); root.lead = bob })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })); root.lead = bob })
     expect(root.mentors.at(0).who).toBe(ann)
     expect(root.lead).toBe(bob)
     expect(c.getSnapshot().mentors).toEqual([{ who: { $ref: idOf(ann) } }])
@@ -658,11 +658,11 @@ describe('shape(): REF', () => {
   it('retargeting emits one replace with {$ref}; the twin follows', () => {
     const { c, root, batches } = rig()
     const [ann, bob] = root.people.toArray()
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
     const from = c.getHydration()
     const mId = idOf(root.mentors.at(0))
     batches.length = 0
-    c.step(() => { root.mentors.at(0).who = bob })
+    c.transaction(() => { root.mentors.at(0).who = bob })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: `/mentors/${mId}/who`, value: { $ref: idOf(bob) } }])
     expectTwinFollows(Team, c, batches, from)
   })
@@ -670,9 +670,9 @@ describe('shape(): REF', () => {
   it('without nullify, deleting a referenced target is refused: DANGLING_REFERENCE, nothing changes', () => {
     const { c, root, batches } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
     batches.length = 0
-    expectCode(() => c.step(() => { root.people.shift() }), 'DANGLING_REFERENCE')
+    expectCode(() => c.transaction(() => { root.people.shift() }), 'DANGLING_REFERENCE')
     expect(batches).toHaveLength(0)
     expect(root.people.at(0)).toBe(ann)
     expect(root.mentors.at(0).who).toBe(ann)
@@ -681,8 +681,8 @@ describe('shape(): REF', () => {
   it('moving the target to another list is not a deletion', () => {
     const { c, root } = rig()
     const ann = root.people.at(0)
-    c.step(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
-    c.step(() => { root.alumni.push(root.people.shift()) })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, { who: { $ref: idOf(ann) } })) })
+    c.transaction(() => { root.alumni.push(root.people.shift()) })
     expect(root.mentors.at(0).who).toBe(ann)
     expect(root.alumni.at(0)).toBe(ann)
   })
@@ -691,8 +691,8 @@ describe('shape(): REF', () => {
     const { c, root, batches } = rig()
     const from = c.getHydration()
     const bob = root.people.at(1)
-    c.step(() => { root.lead = bob })
-    c.step(() => { root.people.splice(1, 1) })
+    c.transaction(() => { root.lead = bob })
+    c.transaction(() => { root.people.splice(1, 1) })
     expect(root.lead).toBeNull()
     expect(c.getSnapshot().lead).toBeNull()
     expect(batches).toHaveLength(2)
@@ -728,8 +728,8 @@ describe('shape(): LIST, MAP and SET', () => {
   it('lists and maps of primitives: input, writes, snapshot, and the twin follows', () => {
     const { c, root, batches } = rigOf(Board, { tags: ['x', 'y'], nums: [3, 1, 2], scores: { a: 1 } }, { inverse: true })
     const from = c.getHydration()
-    c.step(() => { root.tags.push('z'); root.nums.sort((a: number, b: number) => a - b); root.flags.push(true) })
-    c.step(() => { root.scores.set('b', 2); root.scores.delete('a'); root.tags.reverse() })
+    c.transaction(() => { root.tags.push('z'); root.nums.sort((a: number, b: number) => a - b); root.flags.push(true) })
+    c.transaction(() => { root.scores.set('b', 2); root.scores.delete('a'); root.tags.reverse() })
     expect(c.getSnapshot().tags).toEqual(['z', 'y', 'x'])
     expect(c.getSnapshot().nums).toEqual([1, 2, 3])
     expect(c.getSnapshot().scores).toEqual({ b: 2 })
@@ -739,9 +739,9 @@ describe('shape(): LIST, MAP and SET', () => {
 
   it('an item of the wrong primitive kind is INVALID_VALUE and nothing changes', () => {
     const { c, root, batches } = rigOf(Board, {})
-    expectCode(() => c.step(() => { root.tags.push(1) }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.nums.push('1') }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.scores.set('k', 'v') }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.tags.push(1) }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.nums.push('1') }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.scores.set('k', 'v') }), 'INVALID_VALUE')
     expect(batches).toHaveLength(0)
   })
 
@@ -749,14 +749,14 @@ describe('shape(): LIST, MAP and SET', () => {
     const { c, root, batches } = rigOf(Board, { todos: [todo('a'), todo('b'), todo('c')], byKey: { k: todo('k') } }, { inverse: true })
     const from = c.getHydration()
     const [a, b, cc] = root.todos.toArray()
-    c.step(() => { root.todos.move(0, 2); root.byKey.set('j', c.create(Todo, todo('j'))) })
+    c.transaction(() => { root.todos.move(0, 2); root.byKey.set('j', c.create(Todo, todo('j'))) })
     const order = root.todos.toArray()
     expect(order[0]).toBe(b)
     expect(order[1]).toBe(cc)
     expect(order[2]).toBe(a)
     expect(root.todos.indexOf(a)).toBe(2)
-    c.step(() => { root.todos.at(0).done = true; root.byKey.get('k').title = 'kk' })
-    c.step(() => { root.todos.pop() })
+    c.transaction(() => { root.todos.at(0).done = true; root.byKey.get('k').title = 'kk' })
+    c.transaction(() => { root.todos.pop() })
     expect(c.getSnapshot().todos).toEqual([todo('b', true), todo('c')])
     expect(c.getSnapshot().byKey).toEqual({ k: todo('kk'), j: todo('j') })
     expect(batches).toHaveLength(3)
@@ -766,28 +766,28 @@ describe('shape(): LIST, MAP and SET', () => {
   it('a node removed from a list is dead and refuses to be read: DEAD_INSTANCE', () => {
     const { c, root } = rigOf(Board, { todos: [todo('a'), todo('b')] })
     const a = root.todos.at(0)
-    c.step(() => { root.todos.shift() })
+    c.transaction(() => { root.todos.shift() })
     expectCode(() => a.title, 'DEAD_INSTANCE')
   })
 
   it('a node of another shape in a list of nodes is refused: INVALID_VALUE', () => {
     const { c, root } = rigOf(Board, {})
     const Alien = shape('CollAlien', { title: str(), done: bool() })
-    expectCode(() => c.step(() => { root.todos.push(c.create(Alien, todo('x'))) }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.todos.push(c.create(Alien, todo('x'))) }), 'INVALID_VALUE')
     expect(root.todos.length).toBe(0)
   })
 
   it('sets of primitives: add, delete, duplicates, snapshot, and the twin follows', () => {
     const { c, root, batches } = rigOf(Board, { labels: ['a', 'b'], sizes: [1] })
     const from = c.getHydration()
-    c.step(() => { root.labels.add('c'); root.labels.delete('a'); root.sizes.add(2) })
-    c.step(() => { root.labels.add('c') })
+    c.transaction(() => { root.labels.add('c'); root.labels.delete('a'); root.sizes.add(2) })
+    c.transaction(() => { root.labels.add('c') })
     expect(root.labels.has('c')).toBe(true)
     expect(root.labels.has('a')).toBe(false)
     expect([...root.sizes]).toEqual([1, 2])
     expect(batches).toHaveLength(1) // the second step changed nothing
     expectTwinFollows(Board, c, batches, from)
-    expectCode(() => c.step(() => { root.labels.add(5) }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.labels.add(5) }), 'INVALID_VALUE')
   })
 })
 
@@ -809,7 +809,7 @@ describe('shape(): NODE (a nested model)', () => {
 
   it('a field of the child is written in place: one replace patch, a path ending in zip', () => {
     const { c, root, batches } = rigOf(User, input)
-    c.step(() => { root.home.zip = 2 })
+    c.transaction(() => { root.home.zip = 2 })
     expect(batches[0].patches).toHaveLength(1)
     expect(batches[0].patches[0]).toMatchObject({ op: 'replace', value: 2 })
     expect(String(batches[0].patches[0].path).endsWith('/zip')).toBe(true)
@@ -818,15 +818,15 @@ describe('shape(): NODE (a nested model)', () => {
   it('a nullable child is set from create(), set back to null, and the twin follows', () => {
     const { c, root, batches } = rigOf(User, input)
     const from = c.getHydration()
-    c.step(() => { root.work = c.create(Address, { street: 'w', zip: 9 }) })
-    c.step(() => { root.work = null })
+    c.transaction(() => { root.work = c.create(Address, { street: 'w', zip: 9 }) })
+    c.transaction(() => { root.work = null })
     expect(c.getSnapshot().work).toBeNull()
     expectTwinFollows(User, c, batches, from)
   })
 
   it('a child that is not nullable cannot be nulled: INVALID_VALUE', () => {
     const { c, root } = rigOf(User, input)
-    expectCode(() => c.step(() => { root.home = null }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.home = null }), 'INVALID_VALUE')
   })
 
 })
@@ -842,7 +842,7 @@ describe('shape(): the services of the container over a shape', () => {
     const comp = c.computed(() => { runs++; return root.name + root.tags.length })
     const seen: any[] = []
     const stop = c.autorun(() => { seen.push(comp.get()) })
-    c.step(() => { root.name = 'b'; root.tags.push('t') })
+    c.transaction(() => { root.name = 'b'; root.tags.push('t') })
     expect(seen).toEqual(['a0', 'b1'])
     expect(runs).toBe(2)
     stop()
@@ -850,7 +850,7 @@ describe('shape(): the services of the container over a shape', () => {
 
   it('hydration round trip: a container made from the hydration of another one is the same state, same batch number', () => {
     const { c, root } = rigOf(S, { name: 'a', tags: ['x'] })
-    c.step(() => { root.tags.push('y') })
+    c.transaction(() => { root.tags.push('y') })
     const twin: any = createContainer(S, { hydration: copyOf(c.getHydration()), origin: 'r' })
     expect(twin.getSnapshot()).toEqual(c.getSnapshot())
     expect(twin.batchId).toBe(c.batchId)
@@ -885,8 +885,8 @@ describe('shape(): DATE (choice 56)', () => {
     expect(root.due.getTime()).toBe(T0)
     expect(root.end).toBeNull()
     expect(c.getSnapshot()).toEqual({ name: 'e', due: marker(T0), end: null })
-    c.step(() => { root.due = new Date(T1); root.end = new (Crafter as any).CrafterDate(T0) })
-    c.step(() => { root.end = null })
+    c.transaction(() => { root.due = new Date(T1); root.end = new (Crafter as any).CrafterDate(T0) })
+    c.transaction(() => { root.end = null })
     expect(c.getSnapshot()).toEqual({ name: 'e', due: marker(T1), end: null })
     expect(batches).toHaveLength(2)
     expect(batches[0].patches).toEqual([
@@ -912,10 +912,10 @@ describe('shape(): DATE (choice 56)', () => {
     const { c, root, batches } = rigOf(S, { m: { 2: 'b' } }, { inverse: true })
     const from = c.getHydration()
     expect(Array.from(root.m.keys())).toEqual([2])
-    c.step(() => { root.m.set(1, 'a'); root.m.set(2.5, 'c'); root.t.set('k', 'v') })
+    c.transaction(() => { root.m.set(1, 'a'); root.m.set(2.5, 'c'); root.t.set('k', 'v') })
     expect(Array.from(root.m.keys())).toEqual([2, 1, 2.5])
     expect(root.m.get('1')).toBeUndefined()
-    expectCode(() => c.step(() => { root.m.set('1', 'x') }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.m.set('1', 'x') }), 'INVALID_VALUE')
     expect(c.getSnapshot()).toEqual({ m: { 1: 'a', 2: 'b', 2.5: 'c' }, t: { k: 'v' } })
     expect(copyOf(c.getHydration().state).m.$keys).toBe('number')
     expect(batches).toHaveLength(1)

@@ -110,7 +110,7 @@ const richRig = (options: { origin?: string } = {}): any =>
 function play(rig: any, body: (root: any, c: any) => void): { batch: any; before: any; after: any } {
   const before = wireOf(rig.c)
   const n = rig.batches.length
-  rig.c.step((root: any) => body(root, rig.c))
+  rig.c.transaction((root: any) => body(root, rig.c))
   expect(rig.batches).toHaveLength(n + 1)
   const batch = rig.batches[n]
   const after = wireOf(rig.c)
@@ -128,7 +128,7 @@ describe('a model field given an entry', () => {
     const a = root.a
     const id = idOf(a)
     const w = watch(c, () => { void root.a.title })
-    c.step(() => { root.a = { title: 'A', done: false } })
+    c.transaction(() => { root.a = { title: 'A', done: false } })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(root.a).toBe(a)
@@ -143,7 +143,7 @@ describe('a model field given an entry', () => {
     const onTitle = watch(c, () => { void root.a.title })
     const onDone = watch(c, () => { void root.a.done })
     const onB = watch(c, () => { void root.b.title })
-    c.step(() => { root.a = { title: 'A2', done: false } })
+    c.transaction(() => { root.a = { title: 'A2', done: false } })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/a/title', value: 'A2' }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/a/title', value: 'A' }])
@@ -157,10 +157,10 @@ describe('a model field given an entry', () => {
   it('its own snapshot and its own wire form change nothing', () => {
     const { c, root, batches } = pairRig()
     const a = root.a
-    c.step(() => { root.a = getSnapshot(root.a) })
+    c.transaction(() => { root.a = getSnapshot(root.a) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
-    c.step(() => { root.a = copyOf(c.getHydration().state.a) }) // it carries $id
+    c.transaction(() => { root.a = copyOf(c.getHydration().state.a) }) // it carries $id
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(root.a).toBe(a)
@@ -169,7 +169,7 @@ describe('a model field given an entry', () => {
   // 4
   it('an empty nullable field: the entry builds a node with the next id of the step, one add', () => {
     const { c, root, batches } = boardRig({ inverse: true })
-    c.step(() => { root.pinned = todo('P') })
+    c.transaction(() => { root.pinned = todo('P') })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'add', path: '/pinned', value: { $id: 'o:1:0', title: 'P', done: false } }])
     expect(idOf(root.pinned)).toBe('o:1:0')
@@ -196,7 +196,7 @@ describe('a model field given an entry', () => {
     const { c, root, batches } = pairRig()
     const old = root.a
     let created: any
-    c.step(() => {
+    c.transaction(() => {
       root.a = { $id: 'ext:9:9', title: 'N', done: false }
       created = c.create(Todo, todo('z'))
       expect(idOf(created)).toBe('o:1:0')
@@ -213,7 +213,7 @@ describe('a model field given an entry', () => {
     const old = root.a
     const oldId = idOf(old)
     let created: any
-    c.step(() => {
+    c.transaction(() => {
       created = c.create(Todo, getSnapshot(root.a))
       root.a = created
     })
@@ -227,7 +227,7 @@ describe('a model field given an entry', () => {
   it('nested models are reconciled too: a deep leaf is one replace at its deep path', () => {
     const { c, root, batches } = holderRig()
     const [outer, inner, a, b] = [root.outer, root.outer.inner, root.outer.inner.a, root.outer.inner.b]
-    c.step(() => { root.outer = { n: 1, inner: { a: todo('A'), b: todo('B2') } } })
+    c.transaction(() => { root.outer = { n: 1, inner: { a: todo('A'), b: todo('B2') } } })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/outer/inner/b/title', value: 'B2' }])
     expect(root.outer).toBe(outer)
     expect(root.outer.inner).toBe(inner)
@@ -242,7 +242,7 @@ describe('a model field given an entry', () => {
     const [a, b] = ts.map((t: any) => idOf(t))
     const snapshot = copyOf(c.getSnapshot())
     const hydration = copyOf(c.getHydration())
-    const attempt = (fail: boolean): void => c.step(() => {
+    const attempt = (fail: boolean): void => c.transaction(() => {
       root.todos = [named(a, 't0x'), named(b, 't1'), todo('new')] // a title changed, c dropped, a node added
       if (fail) throw new Error('boom')
     })
@@ -267,7 +267,7 @@ describe('a list of models given an array without ids: by position', () => {
   it('the same content: an empty step', () => {
     const { c, root, batches } = boardRig()
     const was = root.todos.toArray()
-    c.step(() => { root.todos = [todo('t0'), todo('t1'), todo('t2')] })
+    c.transaction(() => { root.todos = [todo('t0'), todo('t1'), todo('t2')] })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(root.todos.toArray().every((t: any, i: number) => t === was[i])).toBe(true)
@@ -297,7 +297,7 @@ describe('a list of models given an array without ids: by position', () => {
   it('a longer array appends new nodes with the next ranks, in order', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const last = idOf(root.todos.at(2))
-    c.step(() => { root.todos = [todo('t0'), todo('t1'), todo('t2'), todo('n1'), todo('n2')] })
+    c.transaction(() => { root.todos = [todo('t0'), todo('t1'), todo('t2'), todo('n1'), todo('n2')] })
     expect(batches[0].patches).toEqual([
       { op: 'add', path: '/todos/o:1:0', value: { $id: 'o:1:0', title: 'n1', done: false }, after: last },
       { op: 'add', path: '/todos/o:1:1', value: { $id: 'o:1:1', title: 'n2', done: false }, after: 'o:1:0' },
@@ -310,7 +310,7 @@ describe('a list of models given an array without ids: by position', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const l = root.todos
     const was = l.toArray()
-    c.step(() => { root.todos = [] })
+    c.transaction(() => { root.todos = [] })
     expect(opsOf(batches[0])).toEqual(['remove', 'remove', 'remove'])
     expect(was.every((t: any) => !isAlive(t))).toBe(true)
     expect(root.todos).toBe(l)
@@ -323,9 +323,9 @@ describe('a list of models given an array without ids: by position', () => {
     const onLength = watch(c, () => { void root.todos.length })
     const onTitle = watch(c, () => { void root.todos.at(1).title })
     const onOrder = watch(c, () => { void root.todos.toArray() })
-    c.step(() => { root.todos = [todo('t0'), todo('T1'), todo('t2')] }) // one title changes
+    c.transaction(() => { root.todos = [todo('t0'), todo('T1'), todo('t2')] }) // one title changes
     expect([onLength.runs, onTitle.runs, onOrder.runs]).toEqual([1, 2, 1])
-    c.step(() => { root.todos = [todo('t0'), todo('T1')] }) // shorter
+    c.transaction(() => { root.todos = [todo('t0'), todo('T1')] }) // shorter
     expect([onLength.runs, onTitle.runs, onOrder.runs]).toEqual([2, 2, 2])
   })
 })
@@ -338,7 +338,7 @@ describe('a list of models given instances or $id: by identity', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const [a, b, cc] = root.todos.toArray()
     const idb = idOf(b) // read before the step: a dead node has no id (DEAD_INSTANCE)
-    c.step(() => { root.todos = root.todos.toArray().filter((t: any) => t.title !== 't1') })
+    c.transaction(() => { root.todos = root.todos.toArray().filter((t: any) => t.title !== 't1') })
     expect(batches[0].patches).toEqual([{ op: 'remove', path: `/todos/${idb}` }])
     expectSame(root.todos.toArray(), [a, cc])
     expect(isAlive(b)).toBe(false)
@@ -382,12 +382,12 @@ describe('a list of models given instances or $id: by identity', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const [a, b, cc] = root.todos.toArray()
     const idb = idOf(b) // read before the step: a dead node has no id (DEAD_INSTANCE)
-    c.step(() => { root.todos = copyOf(c.getHydration().state.todos) })
+    c.transaction(() => { root.todos = copyOf(c.getHydration().state.todos) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     const w = copyOf(c.getHydration().state.todos)
     w.$list.splice(1, 1)
-    c.step(() => { root.todos = w })
+    c.transaction(() => { root.todos = w })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'remove', path: `/todos/${idb}` }])
     expectSame(root.todos.toArray(), [a, cc])
@@ -413,15 +413,15 @@ describe('a list of models given instances or $id: by identity', () => {
     const t = root.todos.at(0)
     const id = idOf(t)
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => { root.todos = [t, t] }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.todos = [named(id, 'x'), named(id, 'y')] }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.todos = [t, named(id, 'x')] }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.todos = [t, t] }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.todos = [named(id, 'x'), named(id, 'y')] }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.todos = [t, named(id, 'x')] }), 'INVALID_VALUE')
     expect(copyOf(c.getHydration())).toEqual(before)
     expect(batches).toHaveLength(0)
     expect(root.todos.at(0)).toBe(t)
     expect(isAlive(t)).toBe(true)
     // named once, the same node is fine (control: the refusals above are about the repetition, not about plain data)
-    c.step(() => { root.todos = [named(id, 'x')] })
+    c.transaction(() => { root.todos = [named(id, 'x')] })
     expect(root.todos.length).toBe(1)
     expect(root.todos.at(0)).toBe(t)
     expect(t.title).toBe('x')
@@ -434,11 +434,11 @@ describe('a list of models given instances or $id: by identity', () => {
     expect(root.who).toBe(a)
     expect(root.leafy.lead).toBe(b)
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => { root.todos = [named('b', 'B'), named('c', 'C')] }), 'DANGLING_REFERENCE')
+    expectCode(() => c.transaction(() => { root.todos = [named('b', 'B'), named('c', 'C')] }), 'DANGLING_REFERENCE')
     expect(copyOf(c.getHydration())).toEqual(before)
     expect(isAlive(a)).toBe(true)
     expect(batches).toHaveLength(0)
-    c.step(() => { root.todos = [named('a', 'A'), named('c', 'C')] }) // b is the nullify target
+    c.transaction(() => { root.todos = [named('a', 'A'), named('c', 'C')] }) // b is the nullify target
     expect(isAlive(b)).toBe(false)
     expect(root.leafy.lead).toBe(null)
     expect(root.who).toBe(a)
@@ -453,7 +453,7 @@ describe('a list of models given instances or $id: by identity', () => {
     const { c, root, batches } = holderRig()
     const a = root.todos.at(0)
     expect(root.who).toBe(a)
-    c.step(() => { root.todos = [todo('A2'), todo('B'), todo('C')] }) // by position: a stays and takes 'A2'
+    c.transaction(() => { root.todos = [todo('A2'), todo('B'), todo('C')] }) // by position: a stays and takes 'A2'
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/todos/a/title', value: 'A2' }])
     expect(root.who).toBe(a)
     expect(root.todos.at(0)).toBe(a)
@@ -471,7 +471,7 @@ describe('lists of primitives, maps, sets', () => {
   it('a list of primitives given an array: matched by value (Myers), the kept cells keep their ids, a changed value is a new cell', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const [idX, idY] = c.getHydration().state.tags.$list.map((x: any) => x.$id)
-    c.step(() => { root.tags = ['x', 'z', 'w'] })
+    c.transaction(() => { root.tags = ['x', 'z', 'w'] })
     expect(byPath(batches[0].patches)).toEqual(byPath([
       { op: 'remove', path: `/tags/${idY}` },
       { op: 'add', path: '/tags/o:1:0', value: 'z', after: idX },
@@ -485,14 +485,14 @@ describe('lists of primitives, maps, sets', () => {
   it('the same array is an empty step; a shorter one removes cells from the end', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const ids = c.getHydration().state.tags.$list.map((x: any) => x.$id)
-    c.step(() => { root.tags = ['x', 'y'] })
+    c.transaction(() => { root.tags = ['x', 'y'] })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
-    c.step(() => { root.tags = ['x'] })
+    c.transaction(() => { root.tags = ['x'] })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'remove', path: `/tags/${ids[1]}` }])
     expect(root.tags.toArray()).toEqual(['x'])
-    c.step(() => { root.tags = [] })
+    c.transaction(() => { root.tags = [] })
     expect(batches[1].patches).toEqual([{ op: 'remove', path: `/tags/${ids[0]}` }])
     expect(root.tags.length).toBe(0)
   })
@@ -500,7 +500,7 @@ describe('lists of primitives, maps, sets', () => {
   // 25
   it('a map given a record: by key; absent keys deleted, new keys appended, kept keys stay in place', () => {
     const { c, root, batches } = richRig()
-    c.step(() => { root.scores = { c: 3, a: 10, d: 4 } })
+    c.transaction(() => { root.scores = { c: 3, a: 10, d: 4 } })
     expect(Array.from(root.scores.keys())).toEqual(['a', 'c', 'd'])
     expect(byPath(batches[0].patches)).toEqual(byPath([
       { op: 'replace', path: '/scores/a', value: 10 },
@@ -515,7 +515,7 @@ describe('lists of primitives, maps, sets', () => {
   it('a map of models given a record: the model under a key is kept and takes the content', () => {
     const { c, root, batches } = richRig()
     const [k1, k2] = [root.byKey.get('k1'), root.byKey.get('k2')]
-    c.step(() => { root.byKey = { k2: todo('y2'), k1: todo('x'), k3: todo('z') } })
+    c.transaction(() => { root.byKey = { k2: todo('y2'), k1: todo('x'), k3: todo('z') } })
     expect(root.byKey.get('k1')).toBe(k1)
     expect(root.byKey.get('k2')).toBe(k2)
     expect(k2.title).toBe('y2')
@@ -549,8 +549,8 @@ describe('lists of primitives, maps, sets', () => {
     expect(batches).toHaveLength(1)
     expect(batch.patches.find((p: any) => p.op === 'remove').path).toBe('/labels/b')
     expect(batch.patches.find((p: any) => p.op === 'add').path).toBe('/labels/d')
-    c.step(() => { root.labels = ['c', 'd', 'a'] })
-    c.step(() => { root.labels = ['c', 'd', 'd', 'a'] }) // a value given twice counts once
+    c.transaction(() => { root.labels = ['c', 'd', 'a'] })
+    c.transaction(() => { root.labels = ['c', 'd', 'd', 'a'] }) // a value given twice counts once
     expect(batches).toHaveLength(1)
     expect(c.batchId).toBe(1)
   })
@@ -559,7 +559,7 @@ describe('lists of primitives, maps, sets', () => {
   it('a collection is never replaced: the same collection instance before and after', () => {
     const { c, root } = richRig()
     const held = { todos: root.todos, tags: root.tags, scores: root.scores, labels: root.labels, byKey: root.byKey }
-    c.step(() => {
+    c.transaction(() => {
       root.todos = [todo('n')]
       root.tags = ['q']
       root.scores = { z: 1 }
@@ -579,8 +579,8 @@ describe('lists of primitives, maps, sets', () => {
   it('a collection instance of another field is not an entry: INVALID_VALUE; the collection it holds is no change', () => {
     const { c, root, batches } = boardRig()
     const was = root.todos
-    expectCode(() => c.step(() => { root.todos = root.archive }), 'INVALID_VALUE') // pin
-    c.step(() => { root.todos = root.todos })
+    expectCode(() => c.transaction(() => { root.todos = root.archive }), 'INVALID_VALUE') // pin
+    c.transaction(() => { root.todos = root.todos })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(root.todos).toBe(was)
@@ -598,14 +598,14 @@ describe('the leaves of a kept node', () => {
   // 31
   it('frozen by reference: the same object is no change, an equal copy is a replace; by content an equal copy is no change', () => {
     const { c, root, batches } = holderRig()
-    c.step(() => { root.leafy = entryOf(root) })
+    c.transaction(() => { root.leafy = entryOf(root) })
     expect(batches).toHaveLength(0)
-    c.step(() => { root.leafy = entryOf(root, { cfg: { a: 1 } }) })
+    c.transaction(() => { root.leafy = entryOf(root, { cfg: { a: 1 } }) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/leafy/cfg', value: { a: 1 } }])
-    c.step(() => { root.leafy = entryOf(root, { cfgC: { a: 1 } }) }) // content: equal copy
+    c.transaction(() => { root.leafy = entryOf(root, { cfgC: { a: 1 } }) }) // content: equal copy
     expect(batches).toHaveLength(1)
-    c.step(() => { root.leafy = entryOf(root, { cfgC: { a: 2 } }) })
+    c.transaction(() => { root.leafy = entryOf(root, { cfgC: { a: 2 } }) })
     expect(batches).toHaveLength(2)
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/leafy/cfgC', value: { a: 2 } }])
     expect(root.leafy.cfgC).toEqual({ a: 2 })
@@ -617,19 +617,19 @@ describe('the leaves of a kept node', () => {
     const sock = root.leafy.sock
     const made = socketsMade
     const withoutSock = (): any => { const e = entryOf(root); delete e.sock; return e }
-    c.step(() => { root.leafy = withoutSock() })
-    c.step(() => { root.leafy = entryOf(root, { sock: { $opaque: 'Socket' } }) })
+    c.transaction(() => { root.leafy = withoutSock() })
+    c.transaction(() => { root.leafy = entryOf(root, { sock: { $opaque: 'Socket' } }) })
     expect(batches).toHaveLength(0)
     expect(root.leafy.sock).toBe(sock)
     expect(socketsMade).toBe(made)
     const other = new Socket(7)
-    c.step(() => { root.leafy = entryOf(root, { sock: other }) })
+    c.transaction(() => { root.leafy = entryOf(root, { sock: other }) })
     expect(root.leafy.sock).toBe(other)
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/leafy/sock', value: { $opaque: 'Socket' } }])
-    c.step(() => { root.leafy = entryOf(root, { sock: other }) }) // the same object: no change
+    c.transaction(() => { root.leafy = entryOf(root, { sock: other }) }) // the same object: no change
     expect(batches).toHaveLength(1)
-    c.step(() => { root.leafy = entryOf(root, { sock: null }) })
+    c.transaction(() => { root.leafy = entryOf(root, { sock: null }) })
     expect(root.leafy.sock).toBe(null)
     expect(batches).toHaveLength(2)
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/leafy/sock', value: null }])
@@ -641,7 +641,7 @@ describe('the leaves of a kept node', () => {
     const { c, root, batches } = holderRig()
     const g: Gauge = root.leafy.gauge
     const calls = g.hydrateCalls.length
-    c.step(() => { root.leafy = entryOf(root, { gauge: { $custom: 'Gauge', state: { n: 0 } } }) })
+    c.transaction(() => { root.leafy = entryOf(root, { gauge: { $custom: 'Gauge', state: { n: 0 } } }) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(root.leafy.gauge).toBe(g)
@@ -654,7 +654,7 @@ describe('the leaves of a kept node', () => {
     const g: Gauge = root.leafy.gauge
     const calls = g.hydrateCalls.length
     const state = { n: 5 }
-    c.step(() => { root.leafy = entryOf(root, { gauge: { $custom: 'Gauge', state } }) })
+    c.transaction(() => { root.leafy = entryOf(root, { gauge: { $custom: 'Gauge', state } }) })
     expect(root.leafy.gauge).toBe(g)
     expect(g.n).toBe(5)
     expect(g.hydrateCalls).toHaveLength(calls + 1)
@@ -666,7 +666,7 @@ describe('the leaves of a kept node', () => {
     expect(c.batchId).toBe(1)
     // a refused step: the object is given its previous state back
     const calls2 = g.hydrateCalls.length
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.leafy = entryOf(root, { gauge: { $custom: 'Gauge', state: { n: 7 } } })
       throw new Error('boom')
     })).toThrow('boom')
@@ -681,32 +681,32 @@ describe('the leaves of a kept node', () => {
   it('reference: the same $ref is no change; another one is one replace; the instance is accepted in place of the marker', () => {
     const { c, root, batches } = holderRig()
     const [a, , cc] = root.todos.toArray()
-    c.step(() => { root.leafy = entryOf(root, { lead: { $ref: 'b' } }) })
+    c.transaction(() => { root.leafy = entryOf(root, { lead: { $ref: 'b' } }) })
     expect(batches).toHaveLength(0)
-    c.step(() => { root.leafy = entryOf(root, { lead: { $ref: 'c' } }) })
+    c.transaction(() => { root.leafy = entryOf(root, { lead: { $ref: 'c' } }) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/leafy/lead', value: { $ref: 'c' } }])
     expect(root.leafy.lead).toBe(cc)
-    c.step(() => { root.leafy = entryOf(root, { lead: a }) })
+    c.transaction(() => { root.leafy = entryOf(root, { lead: a }) })
     expect(batches).toHaveLength(2)
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/leafy/lead', value: { $ref: 'a' } }])
     expect(root.leafy.lead).toBe(a)
-    c.step(() => { root.leafy = entryOf(root, { lead: cc }) })
-    c.step(() => { root.leafy = entryOf(root, { lead: cc }) })
+    c.transaction(() => { root.leafy = entryOf(root, { lead: cc }) })
+    c.transaction(() => { root.leafy = entryOf(root, { lead: cc }) })
     expect(batches).toHaveLength(3)
   })
 
   // 36
   it('a $ref to a node that the same entry creates with its $id is resolved at the end; a $ref with no instance is INVALID_VALUE', () => {
     const { c, root, batches } = holderRig()
-    c.step(() => {
+    c.transaction(() => {
       root.team = { lead: { $ref: 'n:1' }, members: [{ $id: 'n:1', title: 'n', done: false }] }
     })
     expect(root.team.lead).toBe(root.team.members.at(0))
     expect(idOf(root.team.members.at(0))).toBe('n:1')
     expect(batches).toHaveLength(1)
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       root.team = { lead: { $ref: 'nope' }, members: [{ $id: 'n:1', title: 'n', done: false }] }
     }), 'INVALID_VALUE')
     expect(copyOf(c.getHydration())).toEqual(before)
@@ -723,9 +723,9 @@ describe('set, map.set and the insertions', () => {
     const { c, root, batches } = rig
     const [a, b, cc] = root.todos.toArray()
     const idb = idOf(b)
-    c.step(() => { root.todos.set(1, todo('t1')) }) // identical
+    c.transaction(() => { root.todos.set(1, todo('t1')) }) // identical
     expect(batches).toHaveLength(0)
-    c.step(() => { root.todos.set(1, named(idb, 't1')) }) // the $id of the occupant, identical
+    c.transaction(() => { root.todos.set(1, named(idb, 't1')) }) // the $id of the occupant, identical
     expect(batches).toHaveLength(0)
     play(rig, () => { root.todos.set(1, todo('S')) })
     expect(root.todos.at(1)).toBe(b)
@@ -738,9 +738,9 @@ describe('set, map.set and the insertions', () => {
   it('map.set(key, entry): the occupant of the key is kept; a new key builds a node', () => {
     const { c, root, batches } = richRig()
     const k1 = root.byKey.get('k1')
-    c.step(() => { root.byKey.set('k1', todo('x')) }) // identical
+    c.transaction(() => { root.byKey.set('k1', todo('x')) }) // identical
     expect(batches).toHaveLength(0)
-    c.step(() => {
+    c.transaction(() => {
       root.byKey.set('k1', todo('x2'))
       root.byKey.set('k9', todo('new'))
     })
@@ -757,7 +757,7 @@ describe('set, map.set and the insertions', () => {
   it('push, unshift, insert and splice build a node from an entry, ids in order; an entry with the $id of an element of the same list is ALREADY_IN_LIST', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const [a, b, cc] = root.todos.toArray()
-    c.step(() => {
+    c.transaction(() => {
       root.todos.push(todo('p'))
       root.todos.unshift(todo('u'))
       root.todos.insert(1, todo('i'))
@@ -774,10 +774,10 @@ describe('set, map.set and the insertions', () => {
     expect(batches).toHaveLength(1)
     expect(opsOf(batches[0])).toEqual(['add', 'add', 'add', 'add'])
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => { root.todos.push(named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
-    expectCode(() => c.step(() => { root.todos.unshift(named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
-    expectCode(() => c.step(() => { root.todos.insert(0, named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
-    expectCode(() => c.step(() => { root.todos.splice(0, 0, named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.push(named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.unshift(named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.insert(0, named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.splice(0, 0, named(idOf(a), 'x')) }), 'ALREADY_IN_LIST')
     expect(copyOf(c.getHydration())).toEqual(before)
   })
 })
@@ -791,8 +791,8 @@ describe('errors', () => {
     class Thing { x = 1 }
     const bad: any[] = [5, 'text', () => 1, new Thing(), new Map(), new Set()]
     for (const v of bad) {
-      expectCode(() => c.step(() => { root.pinned = v }), 'INVALID_VALUE')
-      expectCode(() => c.step(() => { root.todos = v }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.pinned = v }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.todos = v }), 'INVALID_VALUE')
     }
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
@@ -804,11 +804,11 @@ describe('errors', () => {
   it('a missing required key is SCHEMA_ERROR, a value of the wrong type INVALID_VALUE; the step is refused and nothing changed', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => { root.pinned = { title: 'x' } }), 'SCHEMA_ERROR') // a new node
-    expectCode(() => c.step(() => { root.todos = [{ title: 't0' }, todo('t1'), todo('t2')] }), 'SCHEMA_ERROR') // a kept node
-    expectCode(() => c.step(() => { root.pinned = { title: 5, done: false } }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.todos = [todo('t0'), { title: 'x', done: 'no' }, todo('t2')] }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.todos = [todo('t0'), todo('t1'), todo('t2'), { title: 5, done: false }] }), 'INVALID_VALUE') // a new node
+    expectCode(() => c.transaction(() => { root.pinned = { title: 'x' } }), 'SCHEMA_ERROR') // a new node
+    expectCode(() => c.transaction(() => { root.todos = [{ title: 't0' }, todo('t1'), todo('t2')] }), 'SCHEMA_ERROR') // a kept node
+    expectCode(() => c.transaction(() => { root.pinned = { title: 5, done: false } }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.todos = [todo('t0'), { title: 'x', done: 'no' }, todo('t2')] }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.todos = [todo('t0'), todo('t1'), todo('t2'), { title: 5, done: false }] }), 'INVALID_VALUE') // a new node
     expect(copyOf(c.getHydration())).toEqual(before)
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
@@ -818,34 +818,34 @@ describe('errors', () => {
   it('a $id of another model, or that is not a non-empty string, is INVALID_VALUE; of an ancestor, CYCLE', () => {
     const { c, root } = holderRig()
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => { root.outer = { $id: 'l', n: 1, inner: { a: todo('A'), b: todo('B') } } }), 'INVALID_VALUE') // a Leafy
+    expectCode(() => c.transaction(() => { root.outer = { $id: 'l', n: 1, inner: { a: todo('A'), b: todo('B') } } }), 'INVALID_VALUE') // a Leafy
     for (const bad of ['', 5, null, true, {}]) {
-      expectCode(() => c.step(() => { root.todos = [{ $id: bad, title: 'x', done: false }] }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.todos = [{ $id: bad, title: 'x', done: false }] }), 'INVALID_VALUE')
     }
     expect(copyOf(c.getHydration())).toEqual(before)
 
     const tree = rigOf(Tree, { name: 'r', kids: [{ name: 'k', kids: [] }] } as any)
     const kid = tree.root.kids.at(0)
     const treeBefore = copyOf(tree.c.getHydration())
-    expectCode(() => tree.c.step(() => { kid.kids.push({ $id: idOf(tree.root), name: 'x' }) }), 'CYCLE')
-    expectCode(() => tree.c.step(() => { kid.kids = [{ $id: idOf(kid), name: 'x' }] }), 'CYCLE')
+    expectCode(() => tree.c.transaction(() => { kid.kids.push({ $id: idOf(tree.root), name: 'x' }) }), 'CYCLE')
+    expectCode(() => tree.c.transaction(() => { kid.kids = [{ $id: idOf(kid), name: 'x' }] }), 'CYCLE')
     expect(copyOf(tree.c.getHydration())).toEqual(treeBefore)
   })
 
   // 43
-  it('an error caught inside the step dooms it: STEP_DOOMED; outside a step: WRITE_OUTSIDE_STEP', () => {
+  it('an error caught inside the transaction dooms it: TRANSACTION_DOOMED; outside a transaction: WRITE_OUTSIDE_STEP', () => {
     const { c, root, batches } = boardRig()
-    expectCode(() => c.step(() => {
-      try { root.pinned = 5 } catch { /* caught, the step is doomed all the same */ }
+    expectCode(() => c.transaction(() => {
+      try { root.pinned = 5 } catch { /* caught, the transaction is doomed all the same */ }
       root.name = 'other'
-    }), 'STEP_DOOMED')
-    expectCode(() => c.step(() => {
+    }), 'TRANSACTION_DOOMED')
+    expectCode(() => c.transaction(() => {
       try { root.todos = [{ title: 'x' }] } catch { /* caught */ }
-    }), 'STEP_DOOMED')
+    }), 'TRANSACTION_DOOMED')
     expect(root.name).toBe('b')
     expect(batches).toHaveLength(0)
     // control: a valid entry inside a step, with the same try/catch, raises nothing and the step commits
-    expect(() => c.step(() => { try { root.pinned = todo('ok') } catch { /* none expected */ } })).not.toThrow()
+    expect(() => c.transaction(() => { try { root.pinned = todo('ok') } catch { /* none expected */ } })).not.toThrow()
     expect(root.pinned.title).toBe('ok')
     expectCode(() => { root.pinned = todo('x') }, 'WRITE_OUTSIDE_STEP')
     expectCode(() => { root.todos = [] }, 'WRITE_OUTSIDE_STEP')
@@ -883,7 +883,7 @@ describe('replica, inverse, ids', () => {
       const replica = replicaOf(Board, c)
       const tableBefore = boardTable(replica.root)
       const before = wireOf(c)
-      c.step(() => { body(root) })
+      c.transaction(() => { body(root) })
       expect({ name, batches: rig.batches.length }).toEqual({ name, batches: 1 })
       const batch = rig.batches[0]
       const after = wireOf(c)
@@ -905,10 +905,10 @@ describe('replica, inverse, ids', () => {
     const entry = (): any[] => [todo('t0'), todo('t1'), todo('t2'), todo('n1'), todo('n2'), todo('n3')]
     const one = richRig({ origin: 'same' })
     const two = richRig({ origin: 'same' })
-    expect(() => one.c.step(() => { one.root.todos = entry(); throw new Error('boom') })).toThrow('boom')
+    expect(() => one.c.transaction(() => { one.root.todos = entry(); throw new Error('boom') })).toThrow('boom')
     expect(one.batches).toHaveLength(0)
-    one.c.step(() => { one.root.todos = entry() })
-    two.c.step(() => { two.root.todos = entry() })
+    one.c.transaction(() => { one.root.todos = entry() })
+    two.c.transaction(() => { two.root.todos = entry() })
     const minted = idsOf(one.root.todos).slice(3)
     expect(minted).toEqual(['same:1:0', 'same:1:1', 'same:1:2'])
     expect(idsOf(two.root.todos)).toEqual(idsOf(one.root.todos))
@@ -921,14 +921,14 @@ describe('replica, inverse, ids', () => {
       input: { name: 'b', todos: [todo('t0'), todo('t1')], tags: ['x'] } as any, alwaysEmit: true,
     } as any)
     const root = c.root
-    c.step(() => {
+    c.transaction(() => {
       root.todos = [todo('t0'), todo('t1')]
       root.tags = ['x']
       root.name = 'b'
     })
     expect(c.lastBatch).toBeUndefined()
     expect(c.batchId).toBe(0)
-    c.step(() => { root.todos = [todo('t0'), todo('T1')] })
+    c.transaction(() => { root.todos = [todo('t0'), todo('T1')] })
     expect(c.lastBatch).toBeDefined()
     expect(c.lastBatch.patches).toHaveLength(1)
   })
@@ -1067,19 +1067,19 @@ describe('a node named elsewhere in the entry is never matched by place', () => 
     const before = copyOf(c.getHydration())
     const id0 = idOf(items[0])
     // the same known $id in a field and in an element of a list
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       root.shelf = { first: named(id0, 't0'), items: [named(id0, 't0'), todo('x')], last: null }
     }), 'INVALID_VALUE')
     // the three instances in the list, and the $id of one of them in a field
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       root.shelf = { first: null, items: [items[0], items[1], items[2]], last: named(idOf(items[1]), 't1') }
     }), 'INVALID_VALUE')
     // an unknown $id, twice in the list
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       root.shelf = { first: null, items: [named('ext:1:1', 'u'), named('ext:1:1', 'v')], last: null }
     }), 'INVALID_VALUE')
     // an unknown $id, once in a field and once in the list
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       root.shelf = { first: named('ext:1:1', 'u'), items: [named('ext:1:1', 'v')], last: null }
     }), 'INVALID_VALUE')
     expect(copyOf(c.getHydration())).toEqual(before)
@@ -1095,7 +1095,7 @@ describe('a node named elsewhere in the entry is never matched by place', () => 
     const g = k0.kids.at(0)
     const G = (): any => ({ $id: idOf(g), name: 'g', kids: [] })
     const treeBefore = copyOf(tree.c.getHydration())
-    expectCode(() => tree.c.step(() => {
+    expectCode(() => tree.c.transaction(() => {
       tree.root.kids = [{ $id: idOf(k0), name: 'k0', kids: [G()] }, { $id: idOf(k1), name: 'k1', kids: [G()] }]
     }), 'INVALID_VALUE')
     expect(copyOf(tree.c.getHydration())).toEqual(treeBefore)
@@ -1109,12 +1109,12 @@ describe('a node named elsewhere in the entry is never matched by place', () => 
     const a = root.outer.inner.a
     const idA = idOf(a)
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       root.todos = [...root.todos.toArray(), { $id: idA, title: 'A', done: false }]
     }), 'REQUIRED_SLOT_VACATED')
     expect(copyOf(c.getHydration())).toEqual(before)
     expect(batches).toHaveLength(0)
-    c.step(() => {
+    c.transaction(() => {
       root.todos = [...root.todos.toArray(), { $id: idA, title: 'A', done: false }]
       root.outer.inner.a = todo('f')
     })
@@ -1186,7 +1186,7 @@ describe('a node named elsewhere in the entry is never matched by place', () => 
     // node, so it refuses a `replace` of a frozen value that has one (a fault of the tool, not of the core). The batch is
     // replayed by a replica instead, which reads the wire with the schema.
     const replica = replicaOf(Crate, rig.c)
-    rig.c.step((r: any) => { r.box = { cfg: { $id: idOf(it0) }, item: todo('I') } })
+    rig.c.transaction((r: any) => { r.box = { cfg: { $id: idOf(it0) }, item: todo('I') } })
     expect(rig.batches).toHaveLength(1)
     const batch = rig.batches[0]
     feed(replica, batch)
@@ -1340,10 +1340,10 @@ describe('review findings of the first reconcile code', () => {
     const { c, root } = boardRig({ inverse: true })
     const a = root.todos.at(0)
     const before = copyOf(c.getHydration())
-    expectCode(() => c.step(() => { root.todos.push(a, a) }), 'ALREADY_IN_LIST')
-    expectCode(() => c.step(() => { root.todos.unshift(a, a) }), 'ALREADY_IN_LIST')
-    expectCode(() => c.step(() => { root.todos.insert(1, a, a) }), 'ALREADY_IN_LIST')
-    expectCode(() => c.step(() => { root.todos.splice(1, 0, a, a) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.push(a, a) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.unshift(a, a) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.insert(1, a, a) }), 'ALREADY_IN_LIST')
+    expectCode(() => c.transaction(() => { root.todos.splice(1, 0, a, a) }), 'ALREADY_IN_LIST')
     expect(copyOf(c.getHydration())).toEqual(before)
   })
 })
@@ -1410,16 +1410,16 @@ describe('review of the D7 fixes: the order of the errors in one call (provision
       const kid = root.kids.at(0)
       const before = copyOf(c.getHydration())
       const fine = { name: 'ok', kids: [] }
-      expectCode(() => c.step(() => { call(kid.kids, [root, 'x']) }), 'CYCLE')
-      expectCode(() => c.step(() => { call(kid.kids, [root, fine, 'x']) }), 'CYCLE')
-      expectCode(() => c.step(() => { call(kid.kids, [fine, root, 'x']) }), 'CYCLE')
+      expectCode(() => c.transaction(() => { call(kid.kids, [root, 'x']) }), 'CYCLE')
+      expectCode(() => c.transaction(() => { call(kid.kids, [root, fine, 'x']) }), 'CYCLE')
+      expectCode(() => c.transaction(() => { call(kid.kids, [fine, root, 'x']) }), 'CYCLE')
       expect(copyOf(c.getHydration())).toEqual(before)
     })
 
     it(`${name}: a bad item before an ancestor gives its own code, the first fault met (provisional reading (session, 2026-12-20))`, () => {
       const { c, root } = treeRig()
       const kid = root.kids.at(0)
-      expectCode(() => c.step(() => { call(kid.kids, ['x', root]) }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { call(kid.kids, ['x', root]) }), 'INVALID_VALUE')
     })
 
     it(`${name}: a bad entry before an instance already in the list is INVALID_VALUE, after it ALREADY_IN_LIST (provisional reading (session, 2026-12-20))`, () => {
@@ -1427,8 +1427,8 @@ describe('review of the D7 fixes: the order of the errors in one call (provision
       const a = root.todos.at(0)
       const before = copyOf(c.getHydration())
       const bad = { $id: '', title: 'x', done: false }
-      expectCode(() => c.step(() => { call(root.todos, [bad, a]) }), 'INVALID_VALUE')
-      expectCode(() => c.step(() => { call(root.todos, [a, bad]) }), 'ALREADY_IN_LIST')
+      expectCode(() => c.transaction(() => { call(root.todos, [bad, a]) }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { call(root.todos, [a, bad]) }), 'ALREADY_IN_LIST')
       expect(copyOf(c.getHydration())).toEqual(before)
     })
 
@@ -1436,9 +1436,9 @@ describe('review of the D7 fixes: the order of the errors in one call (provision
       const { c, root } = boardRig({ inverse: true })
       const a = root.todos.at(0)
       const before = copyOf(c.getHydration())
-      expectCode(() => c.step(() => { call(root.todos, [a, a]) }), 'ALREADY_IN_LIST')
-      expectCode(() => c.step(() => { call(root.todos, [a, a, todo('z')]) }), 'ALREADY_IN_LIST')
-      expectCode(() => c.step(() => { call(root.todos, [todo('z'), a, a]) }), 'ALREADY_IN_LIST')
+      expectCode(() => c.transaction(() => { call(root.todos, [a, a]) }), 'ALREADY_IN_LIST')
+      expectCode(() => c.transaction(() => { call(root.todos, [a, a, todo('z')]) }), 'ALREADY_IN_LIST')
+      expectCode(() => c.transaction(() => { call(root.todos, [todo('z'), a, a]) }), 'ALREADY_IN_LIST')
       expect(copyOf(c.getHydration())).toEqual(before)
     })
   }

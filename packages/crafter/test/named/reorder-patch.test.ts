@@ -134,7 +134,7 @@ function play(rig: Rig, body: (root: any, c: any) => void, pure = false): { batc
   const wireBefore = wireOf(rig.c)
   const replica = replicaOf(rig.schema, rig.c)
   const before = collect(replica.root)
-  rig.c.step(() => body(rig.root, rig.c))
+  rig.c.transaction(() => body(rig.root, rig.c))
   expect(rig.batches).toHaveLength(1)
   const batch = rig.batches[0]
   const wireAfter = wireOf(rig.c)
@@ -281,7 +281,7 @@ describe('move, swap and set(i, x) never give a reorder, whatever the size of th
 
   it('a reorder step followed by moves that undo it is no change at all: no batch', () => {
     const rig = bagRig({ items: 10 })
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.items.reverse() })
     expect(rig.batches).toHaveLength(0)
     expect(rig.c.batchId).toBe(0)
   })
@@ -816,7 +816,7 @@ describe('inverse: same collections, the order before, exact on a JSON copy and 
     ]
     const wires: any[] = [wireOf(rig.c)]
     for (const step of steps) {
-      rig.c.step(() => step(rig.root))
+      rig.c.transaction(() => step(rig.root))
       wires.push(wireOf(rig.c))
     }
     expect(rig.batches).toHaveLength(steps.length)
@@ -852,7 +852,7 @@ describe('inverse: same collections, the order before, exact on a JSON copy and 
 
   it('a refused step leaves no batch and no inverse', () => {
     const rig = bagRig({ items: 8 })
-    expect(() => rig.c.step(() => { rig.root.items.reverse(); throw new Error('no') })).toThrow('no')
+    expect(() => rig.c.transaction(() => { rig.root.items.reverse(); throw new Error('no') })).toThrow('no')
     expect(rig.batches).toHaveLength(0)
     expect(rig.c.batchId).toBe(0)
   })
@@ -1152,14 +1152,14 @@ describe('applyBatch of a reorder', () => {
       const ids = members.map(x => idOf(x))
       const labels: string[] = []
       replica.autorun(() => { labels.push(members[2].label) })
-      rig.c.step(() => { rig.root.items.reverse() })
+      rig.c.transaction(() => { rig.root.items.reverse() })
       feed(replica, rig.batches[0])
       members.forEach((x, i) => {
         expect(isAlive(x)).toBe(true)
         expect(idOf(x)).toBe(ids[i])
         expect(replica.root.items.at(5 - i)).toBe(x)
       })
-      rig.c.step(() => { rig.root.items.at(3).label = 'seen' }) // members[2] sits at 3 after the reverse
+      rig.c.transaction(() => { rig.root.items.at(3).label = 'seen' }) // members[2] sits at 3 after the reverse
       feed(replica, rig.batches[1])
       expect(labels).toEqual(['i2', 'seen'])
     })
@@ -1193,7 +1193,7 @@ describe('applyBatch of a reorder', () => {
       const b = replicaOf(Bag, rig.c)
       const ca = listCounts(a, 6)
       const cb = listCounts(b, 6)
-      rig.c.step(() => applyPerm(rig.root.items, 'list', [0, 4, 3, 2, 1, 5]))
+      rig.c.transaction(() => applyPerm(rig.root.items, 'list', [0, 4, 3, 2, 1, 5]))
       const batch = rig.batches[0]
       expect(reorders(batch.patches)).toHaveLength(1) // a real reorder is under test
       const after = keysOf(rig.c, 'items')
@@ -1217,7 +1217,7 @@ describe('applyBatch of a reorder', () => {
       const b = replicaOf(Bag, rig.c)
       const ca = listCounts(a, 5)
       const cb = listCounts(b, 5)
-      rig.c.step(() => rig.root.items.reverse())
+      rig.c.transaction(() => rig.root.items.reverse())
       feed(a, rig.batches[0])
       feed(b, { ...rig.batches[0], patches: allMoves('/items', before, before.slice().reverse()) })
       expect(ca).toEqual(cb)
@@ -1240,7 +1240,7 @@ describe('applyBatch of a reorder', () => {
       // [100, 110, 120, 130] sorted into [130, 120, 110, 100]: r = 4 cells, the longest common subsequence of the two
       // orders has length 1 (any single cell), so m = 4 - 1 = 3; m >= 3 and 16 * 3 > 4: the spec (choice 52) wants a `reorder`.
       // (The former target [110, 100, 130, 120] kept `110 130` in place: m = 2, so moves.)
-      rig.c.step(() => rig.root.nums.sort((x: number, y: number) => y - x))
+      rig.c.transaction(() => rig.root.nums.sort((x: number, y: number) => y - x))
       expect(reorders(rig.batches[0].patches)).toHaveLength(1)
       const after = keysOf(rig.c, 'nums')
       feed(a, rig.batches[0])
@@ -1268,7 +1268,7 @@ describe('applyBatch of a reorder', () => {
       const b = replicaOf(Bag, rig.c)
       const ca = counts(a)
       const cb = counts(b)
-      rig.c.step(() => applyPerm(rig.root.byKey, 'map', [4, 1, 5, 0, 3, 2]))
+      rig.c.transaction(() => applyPerm(rig.root.byKey, 'map', [4, 1, 5, 0, 3, 2]))
       expect(reorders(rig.batches[0].patches)).toHaveLength(1)
       const after = keysOf(rig.c, 'byKey')
       feed(a, rig.batches[0])
@@ -1291,7 +1291,7 @@ describe('applyBatch of a reorder', () => {
       const b = replicaOf(Bag, rig.c)
       const ca = counts(a)
       const cb = counts(b)
-      rig.c.step(() => applyPerm(rig.root.tags, 'set', [5, 4, 3, 2, 1, 0]))
+      rig.c.transaction(() => applyPerm(rig.root.tags, 'set', [5, 4, 3, 2, 1, 0]))
       expect(reorders(rig.batches[0].patches)).toHaveLength(1)
       const after = keysOf(rig.c, 'tags')
       feed(a, rig.batches[0])
@@ -1331,7 +1331,7 @@ describe('applyBatch of a reorder', () => {
         const rig = bagRig({ items: r, more: 0 })
         let runs = 0
         rig.c.autorun(() => { runs++; rig.root.items.toArray().map((x: any) => idOf(x)) })
-        rig.c.step(() => applyPerm(rig.root.items, 'list', perm))
+        rig.c.transaction(() => applyPerm(rig.root.items, 'list', perm))
         return runs
       }
       expect(wake(6, reversedPerm(6))).toBe(2)
@@ -1346,7 +1346,7 @@ describe('applyBatch of a reorder', () => {
       const items = keysOf(t.rig.c, 'items')
       t.replica.applyBatch(t.batchOf([{ op: 'reorder', path: '/items', order: items.slice().reverse() }]))
       expectCode(() => t.replica.applyBatch({ id: 1, origin: 'p', patches: [] }), 'BATCH_GAP')
-      t.replica.step((r: any) => { r.items.swap(0, 1) })
+      t.replica.transaction((r: any) => { r.items.swap(0, 1) })
       expect(t.replica.batchId).toBe(2)
     })
 
@@ -1368,14 +1368,14 @@ describe('applyBatch of a reorder', () => {
 describe('order is a plain array that belongs to the batch', () => {
   it('a later step does not change it, nor the inverse', () => {
     const rig = bagRig({ items: 6 })
-    rig.c.step(() => rig.root.items.reverse())
+    rig.c.transaction(() => rig.root.items.reverse())
     const first = rig.batches[0]
     const orderP: string[] = first.patches[0].order
     const orderI: string[] = first.inverse[0].order
     const snapshotP = orderP.slice()
     const snapshotI = orderI.slice()
-    rig.c.step(() => rig.root.items.reverse())
-    rig.c.step(() => { rig.root.items.splice(0, 1); rig.root.items.push(rig.c.create(Item, { n: 1, label: 'z' })); rig.root.items.sort((a: any, b: any) => a.n - b.n) })
+    rig.c.transaction(() => rig.root.items.reverse())
+    rig.c.transaction(() => { rig.root.items.splice(0, 1); rig.root.items.push(rig.c.create(Item, { n: 1, label: 'z' })); rig.root.items.sort((a: any, b: any) => a.n - b.n) })
     expect(orderP).toEqual(snapshotP)
     expect(orderI).toEqual(snapshotI)
     expect(first.patches[0].order).toBe(orderP)
@@ -1383,7 +1383,7 @@ describe('order is a plain array that belongs to the batch', () => {
 
   it('it is a real array, apart from the collection and from the inverse, and writing into it does not touch the collection', () => {
     const rig = bagRig({ items: 6, tags: 6 })
-    rig.c.step(() => { rig.root.items.reverse(); applyPerm(rig.root.tags, 'set', reversedPerm(6)) })
+    rig.c.transaction(() => { rig.root.items.reverse(); applyPerm(rig.root.tags, 'set', reversedPerm(6)) })
     const batch = rig.batches[0]
     const [p, q] = byPath(reorders(batch.patches))
     for (const order of [p.order, q.order, ...reorders(batch.inverse).map(x => x.order)]) {
@@ -1397,24 +1397,24 @@ describe('order is a plain array that belongs to the batch', () => {
     try { p.order.reverse(); p.order.push('x'); q.order.length = 0 } catch { /* a frozen array is no live view either */ }
     expect(idsOf(rig.root.items)).toEqual(items)
     expect(Array.from(rig.root.tags)).toEqual(tags)
-    rig.c.step(() => rig.root.items.at(0).label = 'again')
+    rig.c.transaction(() => rig.root.items.at(0).label = 'again')
     expect(idsOf(rig.root.items)).toEqual(items)
   })
 
   it('the batch survives a JSON round trip as it is (what a consumer on the wire gets)', () => {
     const rig = bagRig({ items: 6, nums: 6, scores: 6 })
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.nums.reverse(); applyPerm(rig.root.scores, 'map', reversedPerm(6)) })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.nums.reverse(); applyPerm(rig.root.scores, 'map', reversedPerm(6)) })
     expect(JSON.parse(JSON.stringify(rig.batches[0]))).toEqual(rig.batches[0])
   })
 
   it('a replica that is fed a batch keeps the order it received independent of its own collection', () => {
     const rig = bagRig({ items: 6 })
     const replica = replicaOf(Bag, rig.c)
-    rig.c.step(() => rig.root.items.reverse())
+    rig.c.transaction(() => rig.root.items.reverse())
     const batch = copyOf(rig.batches[0])
     const order = batch.patches[0].order.slice()
     replica.applyBatch(batch)
-    replica.step((r: any) => r.items.reverse())
+    replica.transaction((r: any) => r.items.reverse())
     expect(batch.patches[0].order).toEqual(order)
     expect(replica.root.items.toArray().map((x: any) => idOf(x))).toEqual(order.slice().reverse())
   })

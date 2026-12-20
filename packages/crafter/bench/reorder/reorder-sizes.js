@@ -21,9 +21,9 @@ for (const arg of process.argv.slice(2)) {
       const batches = [];
       c.subscribe((b) => batches.push(b));
       const ops = {
-        reverse: () => c.step((r) => { r.list.reverse(); }),
-        "sort asc": () => c.step((r) => { r.list.sort((a, b) => a.n - b.n); }),
-        "sort desc": () => c.step((r) => { r.list.sort((a, b) => b.n - a.n); }),
+        reverse: () => c.transaction((r) => { r.list.reverse(); }),
+        "sort asc": () => c.transaction((r) => { r.list.sort((a, b) => a.n - b.n); }),
+        "sort desc": () => c.transaction((r) => { r.list.sort((a, b) => b.n - a.n); }),
       };
       for (const name of Object.keys(ops)) {
         batches.length = 0;

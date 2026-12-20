@@ -35,7 +35,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('[1,2,3] given [0,1,2,3] is one insertion at the head: the three other cells keep their ids, no patch for them', () => {
     const { c, root, batches } = numsRig([1, 2, 3])
     const ids = cellIds(c)
-    c.step(() => { root.xs = [0, 1, 2, 3] })
+    c.transaction(() => { root.xs = [0, 1, 2, 3] })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'add', path: '/xs/o:1:0', value: 0, after: null }])
     expect(cellIds(c)).toEqual(['o:1:0', ...ids])
@@ -45,7 +45,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('a removal in the middle is one remove; the other cells keep their ids', () => {
     const { c, root, batches } = numsRig([1, 2, 3])
     const [a, b, d] = cellIds(c)
-    c.step(() => { root.xs = [1, 3] })
+    c.transaction(() => { root.xs = [1, 3] })
     expect(batches[0].patches).toEqual([{ op: 'remove', path: `/xs/${b}` }])
     expect(cellIds(c)).toEqual([a, d])
   })
@@ -53,7 +53,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('several insertions: new cells take their ids in the order of the new array, left to right', () => {
     const { c, root, batches } = numsRig([3])
     const [three] = cellIds(c)
-    c.step(() => { root.xs = [1, 2, 3, 4] })
+    c.transaction(() => { root.xs = [1, 2, 3, 4] })
     expect(byPath(batches[0].patches)).toEqual(byPath([
       { op: 'add', path: '/xs/o:1:0', value: 1, after: null },
       { op: 'add', path: '/xs/o:1:1', value: 2, after: 'o:1:0' },
@@ -65,7 +65,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('a changed value is a removal and an insertion (a new cell, another id), never a replace', () => {
     const { c, root, batches } = numsRig([1, 2, 3])
     const [a, b, d] = cellIds(c)
-    c.step(() => { root.xs = [1, 9, 3] })
+    c.transaction(() => { root.xs = [1, 9, 3] })
     expect(byPath(batches[0].patches)).toEqual(byPath([
       { op: 'remove', path: `/xs/${b}` },
       { op: 'add', path: '/xs/o:1:0', value: 9, after: a },
@@ -77,7 +77,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('a move of a scalar is a removal and an insertion (Myers knows no move): [1,2,3] given [2,3,1]', () => {
     const { c, root, batches } = numsRig([1, 2, 3])
     const [one, two, three] = cellIds(c)
-    c.step(() => { root.xs = [2, 3, 1] })
+    c.transaction(() => { root.xs = [2, 3, 1] })
     expect(byPath(batches[0].patches)).toEqual(byPath([
       { op: 'remove', path: `/xs/${one}` },
       { op: 'add', path: '/xs/o:1:0', value: 1, after: three },
@@ -89,10 +89,10 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('duplicates are matched in order, the earliest first: [x,x] given [x] removes the second cell; [x] given [x,x] adds after the first', () => {
     const { c, root, batches } = numsRig([7, 7])
     const [first, second] = cellIds(c)
-    c.step(() => { root.xs = [7] })
+    c.transaction(() => { root.xs = [7] })
     expect(batches[0].patches).toEqual([{ op: 'remove', path: `/xs/${second}` }])
     expect(cellIds(c)).toEqual([first])
-    c.step(() => { root.xs = [7, 7] })
+    c.transaction(() => { root.xs = [7, 7] })
     expect(batches[1].patches).toEqual([{ op: 'add', path: '/xs/o:2:0', value: 7, after: first }])
     expect(cellIds(c)).toEqual([first, 'o:2:0'])
   })
@@ -100,7 +100,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('duplicates around a different value: [1,2,1] given [1,1] removes only the cell of 2', () => {
     const { c, root, batches } = numsRig([1, 2, 1])
     const [a, b, d] = cellIds(c)
-    c.step(() => { root.xs = [1, 1] })
+    c.transaction(() => { root.xs = [1, 1] })
     expect(batches[0].patches).toEqual([{ op: 'remove', path: `/xs/${b}` }])
     expect(cellIds(c)).toEqual([a, d])
   })
@@ -108,18 +108,18 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('the same array is an empty step, and so is the same array with -0 for 0; an empty array removes every cell', () => {
     const { c, root, batches } = numsRig([0, 1, 2])
     const ids = cellIds(c)
-    c.step(() => { root.xs = [0, 1, 2] })
-    c.step(() => { root.xs = [-0, 1, 2] })
+    c.transaction(() => { root.xs = [0, 1, 2] })
+    c.transaction(() => { root.xs = [-0, 1, 2] })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
-    c.step(() => { root.xs = [] })
+    c.transaction(() => { root.xs = [] })
     expect(byPath(batches[0].patches)).toEqual(byPath(ids.map(id => ({ op: 'remove', path: `/xs/${id}` }))))
   })
 
   it('a list of strings reads the same: [a,b] given [b,c] removes the cell of a and adds c after b', () => {
     const { c, root, batches } = rigOf(Nums, { xs: [], tags: ['a', 'b'] }, { inverse: true }) as any
     const [ia, ib] = c.getHydration().state.tags.$list.map((x: any) => x.$id)
-    c.step(() => { root.tags = ['b', 'c'] })
+    c.transaction(() => { root.tags = ['b', 'c'] })
     expect(byPath(batches[0].patches)).toEqual(byPath([
       { op: 'remove', path: `/tags/${ia}` },
       { op: 'add', path: '/tags/o:1:0', value: 'c', after: ib },
@@ -130,7 +130,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
     const { c, root, batches } = numsRig([1, 2, 3, 4])
     const replica = replicaOf(Nums, c)
     const before = wireOf(c)
-    c.step(() => { root.xs = [0, 2, 3, 5, 4] })
+    c.transaction(() => { root.xs = [0, 2, 3, 5, 4] })
     const after = wireOf(c)
     expectBatchReplays(before, after, copyOf(batches[0].patches))
     expectBatchReplays(after, before, copyOf(batches[0].inverse))
@@ -146,7 +146,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
     const next = old.slice()
     next.splice(n / 2, 0, -1)
     const t0 = Date.now()
-    c.step(() => { root.xs = next })
+    c.transaction(() => { root.xs = next })
     const elapsed = Date.now() - t0
     expect(batches[0].patches).toHaveLength(1)
     expect(batches[0].patches[0]).toMatchObject({ op: 'add', value: -1 })
@@ -158,7 +158,7 @@ describe('D7 final: a plain array given to a list of scalars is matched by value
   it('plain objects without $id stay matched by position: the nodes keep their ids and take the content', () => {
     const { c, root } = boardRig({ inverse: true })
     const [a, b, d] = idsOf(root.todos)
-    c.step(() => { root.todos = [todo('t1'), todo('t2')] })
+    c.transaction(() => { root.todos = [todo('t1'), todo('t2')] })
     expect(idsOf(root.todos)).toEqual([a, b])
     expect(root.todos.at(0).title).toBe('t1')
     expect(root.todos.at(1).title).toBe('t2')
@@ -206,12 +206,12 @@ describe('D8 final: -0 is stored as 0', () => {
 
   it('writing -0 to a field is stored as 0, and the patch and its inverse carry 0', () => {
     const { c, root, batches } = zRig({ n: 5 })
-    c.step(() => { root.n = -0 })
+    c.transaction(() => { root.n = -0 })
     expect(isZero(root.n)).toBe(true)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/n', value: 0 }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/n', value: 5 }])
-    c.step(() => { root.n = 7 })
-    c.step(() => { root.n = 0 })
+    c.transaction(() => { root.n = 7 })
+    c.transaction(() => { root.n = 0 })
     expect(batches[2].inverse).toEqual([{ op: 'replace', path: '/n', value: 7 }])
   })
 
@@ -219,44 +219,44 @@ describe('D8 final: -0 is stored as 0', () => {
     const { c, root, batches } = zRig()
     let woken = 0
     c.autorun(() => { void root.n; void root.xs.at(0); void root.m.get('k'); void root.inner.n; woken++ })
-    c.step(() => { root.n = -0 })
-    c.step(() => { root.xs.set(0, -0) })
-    c.step(() => { root.m.set('k', -0) })
-    c.step(() => { root.inner.n = -0 })
-    c.step(() => { root.inner = { n: -0 } })
-    c.step(() => { root.s.add(-0) })
+    c.transaction(() => { root.n = -0 })
+    c.transaction(() => { root.xs.set(0, -0) })
+    c.transaction(() => { root.m.set('k', -0) })
+    c.transaction(() => { root.inner.n = -0 })
+    c.transaction(() => { root.inner = { n: -0 } })
+    c.transaction(() => { root.s.add(-0) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(woken).toBe(1)
-    c.step(() => { root.n = 0 })
+    c.transaction(() => { root.n = 0 })
     expect(batches).toHaveLength(0)
   })
 
   it('a list item, a map value and a set member written as -0 are stored as 0, in the patch too', () => {
     const { c, root, batches } = zRig()
-    c.step(() => { root.xs.push(-0); root.xs.set(1, -0); root.m.set('j', -0) })
+    c.transaction(() => { root.xs.push(-0); root.xs.set(1, -0); root.m.set('j', -0) })
     expect(isZero(root.xs.at(1))).toBe(true)
     expect(isZero(root.xs.at(2))).toBe(true)
     expect(isZero(root.m.get('j'))).toBe(true)
     for (const p of batches[0].patches) {
       if ('value' in p) expect(p.value).toEqual(0)
     }
-    c.step(() => { root.s.delete(0); root.s.add(-0) })
+    c.transaction(() => { root.s.delete(0); root.s.add(-0) })
     expect(isZero((Array.from(root.s.values()) as any[]).find((x: number) => x === 0))).toBe(true)
     expect(root.s.has(0)).toBe(true)
   })
 
   it('an entry holding -0 is reconciled as 0: a list of scalars [-0, 5] given over [0, 5] is an empty step', () => {
     const { c, root, batches } = zRig()
-    c.step(() => { root.xs = [-0, 5] })
-    c.step(() => { root.m = { k: -0 } })
+    c.transaction(() => { root.xs = [-0, 5] })
+    c.transaction(() => { root.m = { k: -0 } })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
   })
 
   it('a nullable number given -0 is stored as 0', () => {
     const { c, root, batches } = zRig()
-    c.step(() => { root.maybe = -0 })
+    c.transaction(() => { root.maybe = -0 })
     expect(isZero(root.maybe)).toBe(true)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/maybe', value: 0 }])
   })
@@ -264,7 +264,7 @@ describe('D8 final: -0 is stored as 0', () => {
   it('a patch received by applyBatch that carries -0 is stored as 0 on the replica', () => {
     const { c, root, batches } = zRig({ n: 5 })
     const replica = replicaOf(Z, c)
-    c.step(() => { root.n = 7 })
+    c.transaction(() => { root.n = 7 })
     const received = { ...batches[0], patches: [{ op: 'replace', path: '/n', value: -0 }] }
     replica.applyBatch(received)
     expect(isZero(replica.root.n)).toBe(true)
@@ -273,10 +273,10 @@ describe('D8 final: -0 is stored as 0', () => {
 
   it('a frozen value compared by content: {a:-0} given over {a:0} is no change; by reference an equal copy is one, and the patch carries 0', () => {
     const { c, root, batches } = zRig({ cfgC: { a: 0 } })
-    c.step(() => { root.cfgC = { a: -0 } })
+    c.transaction(() => { root.cfgC = { a: -0 } })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
-    c.step(() => { root.cfg = { a: -0 } })
+    c.transaction(() => { root.cfg = { a: -0 } })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/cfg', value: { a: 0 } }])
     expect(c.getSnapshot().cfg).toEqual({ a: 0 })
@@ -298,7 +298,7 @@ function observeDates(): any {
   const c: any = createContainer(Ev, { input: { name: 'e', due: winter, end: summer } as any, inverse: true })
   const batches: any[] = []
   c.subscribe((b: any) => batches.push(b))
-  c.step(() => { c.root.due = new Date('2026-12-20T23:30:00-10:00') })
+  c.transaction(() => { c.root.due = new Date('2026-12-20T23:30:00-10:00') })
   return {
     offsetOfLocalNoon: new Date(2026, 11, 20, 12).getTimezoneOffset(),
     winterMs: winter.getTime(),
@@ -406,11 +406,11 @@ describe('D8 final: new CrafterDate() is an empty date, and nothing in Crafter r
         const replica: any = createContainer(Ev, { hydration: copyOf(source.getHydration()), origin: 'r' })
         const day = source.computed(() => source.root.due.getTime())
         source.autorun(() => { void day.get() })
-        source.step(() => { source.root.due = new Date(T + 1000) })
-        source.step(() => { source.root.due = new CrafterDate(T + 2000) })
-        source.step(() => { source.root.end = null })
-        source.step(() => { source.root.end = new Date(T + 3000) })
-        source.step(() => { source.root.due = { $custom: 'Date', state: T + 4000 } as any })
+        source.transaction(() => { source.root.due = new Date(T + 1000) })
+        source.transaction(() => { source.root.due = new CrafterDate(T + 2000) })
+        source.transaction(() => { source.root.end = null })
+        source.transaction(() => { source.root.end = new Date(T + 3000) })
+        source.transaction(() => { source.root.due = { $custom: 'Date', state: T + 4000 } as any })
         for (const b of batches) replica.applyBatch(copyOf(b))
         void replica.getSnapshot()
         void source.getHydration()
@@ -452,11 +452,11 @@ describe('D8 final: new CrafterDate() is an empty date, and nothing in Crafter r
         const batches: any[] = []
         c.subscribe((b: any) => batches.push(b))
         const r: any = createContainer(Ev, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
-        c.step(() => { c.root.due = new Date(T + 5) })
+        c.transaction(() => { c.root.due = new Date(T + 5) })
         r.applyBatch(JSON.parse(JSON.stringify(batches[0])))
         void r.getSnapshot()
         void c.getHydration()
-        try { c.step(() => { c.root.due = new Date(T + 9); throw new Error('boom') }) } catch (e: any) {
+        try { c.transaction(() => { c.root.due = new Date(T + 9); throw new Error('boom') }) } catch (e: any) {
           if (e.message !== 'boom') throw e
         }
       } catch (e: any) {

@@ -109,13 +109,13 @@ function makeOp(w, m) {
       let flip = false, done = false;
       const mid = r >> 1;
       return {
-        step: () => { done = flip; c.step((rr) => { if (!flip) rr.list.move(0, mid); else rr.list.move(mid, 0); }); flip = !flip; },
+        step: () => { done = flip; c.transaction((rr) => { if (!flip) rr.list.move(0, mid); else rr.list.move(mid, 0); }); flip = !flip; },
         shadow: () => { if (!done) { const x = ord.shift(); ord.splice(mid, 0, x); } else { const x = ord.splice(mid, 1)[0]; ord.unshift(x); } return ord; },
         order: () => ord,
       };
     }
     return {
-      step: () => c.step((rr) => {
+      step: () => c.transaction((rr) => {
         if (MODE === "full") rr.list.reverse();
         else for (let a = 0, b = m - 1; a < b; a++, b--) rr.list.swap(idx[a], idx[b]);
       }),
@@ -131,7 +131,7 @@ function makeOp(w, m) {
     let ord = Array.from({ length: r }, (_, i) => "k" + i);
     let pick = null;
     return {
-      step: () => c.step((rr) => {
+      step: () => c.transaction((rr) => {
         const mp = rr.byId;
         if (MODE === "full") {
           const ks = Array.from(mp.keys()).reverse();
@@ -157,7 +157,7 @@ function makeOp(w, m) {
   let ord = Array.from({ length: r }, (_, i) => i); // set
   let pick = null;
   return {
-    step: () => c.step((rr) => {
+    step: () => c.transaction((rr) => {
       const st = rr.party;
       if (MODE === "full") {
         const vs = Array.from(st.values()).reverse();

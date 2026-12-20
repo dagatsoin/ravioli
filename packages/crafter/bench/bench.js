@@ -23,7 +23,7 @@
 //
 // Three variants are timed on every case:
 //   mobx        runInAction(...) per step
-//   crafter     container.step(...) per step, no subscriber (patches are not written)
+//   crafter     container.transaction(...) per step, no subscriber (patches are not written)
 //   crafterSub  same, with one batch subscriber that reads batch.patches.length (patches are written)
 //
 // Every case runs with 0 readers and with N autoruns that each read the name of a different element
@@ -199,7 +199,7 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         const { c, box } = open(BranchRoot, { branch: branchInput("same", 0), filler: Array.from({ length: items }, (_, id) => itemInput(id)) });
         const root = c.root;
         if (plain) {
-          try { c.step((r) => { r.branch = branchInput("same", 0); }); } catch (e) { return undefined; }
+          try { c.transaction((r) => { r.branch = branchInput("same", 0); }); } catch (e) { return undefined; }
         }
         for (let i = 0; i < readers; i++) {
           const j = i % 10;
@@ -207,24 +207,24 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
           else if (i % 3 === 1) c.autorun(() => { box.sink += root.branch.nested.a + root.branch.count; });
           else c.autorun(() => { box.sink += root.branch.items.at(j).qty; });
         }
-        if (plain) return { replace: (s) => c.step((r) => { r.branch = branchInput(mode, s); }) };
-        return { replace: (s) => c.step((r) => { r.branch = c.create(Branch, branchInput(mode, s)); }) };
+        if (plain) return { replace: (s) => c.transaction((r) => { r.branch = branchInput(mode, s); }) };
+        return { replace: (s) => c.transaction((r) => { r.branch = c.create(Branch, branchInput(mode, s)); }) };
       },
       types(K) {
         const keys = Array.from({ length: K }, (_, i) => `m${i}`);
         const { c, box } = open(typeRoot(K), Object.fromEntries(keys.map((k, i) => [k, typeInput(i, 0)])));
         const nodes = keys.map((k) => c.root[k]);
         return {
-          write: (s) => c.step(() => { nodes[s % K].v = s; }),
+          write: (s) => c.transaction(() => { nodes[s % K].v = s; }),
           read: (s) => { let a = 0, i = s % K; for (let j = 0; j < READS; j++) { a += nodes[i].v; if (++i === K) i = 0; } box.sink += a; },
-          create: (s) => c.step((r) => { const i = s % K; r[keys[i]] = c.create(T[i], typeInput(i, s)); }),
+          create: (s) => c.transaction((r) => { const i = s % K; r[keys[i]] = c.create(T[i], typeInput(i, s)); }),
         };
       },
       frozen() {
         const { c, box } = open(Fz, { n: 0 });
         const r = c.root;
         return {
-          write: (s) => c.step(() => { r.blob = { a: s, b: "x" }; }),
+          write: (s) => c.transaction(() => { r.blob = { a: s, b: "x" }; }),
           read: () => { let a = 0; for (let j = 0; j < READS; j++) a += r.blob.a; box.sink += a; },
         };
       },
@@ -232,16 +232,16 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         const P = 1000;
         const { c, box } = open(RefRoot, { people: Array.from({ length: P }, (_, i) => ({ name: `p${i}` })) });
         const people = c.root.people.toArray();
-        c.step((r) => { for (let i = 0; i < P; i++) r.pointers.push(c.create(Pointer, { who: { $ref: idOf(people[i]) }, soft: null })); });
+        c.transaction((r) => { for (let i = 0; i < P; i++) r.pointers.push(c.create(Pointer, { who: { $ref: idOf(people[i]) }, soft: null })); });
         const holders = c.root.pointers.toArray();
         return {
-          write: (s) => c.step(() => { holders[s % 100].soft = ((s / 100) | 0) % 2 === 0 ? people[(s * 13 + 5) % P] : null; }),
-          retarget: (s) => c.step(() => { holders[s % 100].who = people[(s * 13 + 5) % P]; }),
+          write: (s) => c.transaction(() => { holders[s % 100].soft = ((s / 100) | 0) % 2 === 0 ? people[(s * 13 + 5) % P] : null; }),
+          retarget: (s) => c.transaction(() => { holders[s % 100].who = people[(s * 13 + 5) % P]; }),
           read: (s) => { let a = 0, i = s % 100; for (let j = 0; j < READS; j++) { if (holders[i].who) a++; if (++i === 100) i = 0; } box.sink += a; },
-          nullify: (s) => c.step((r) => {
+          nullify: (s) => c.transaction((r) => {
             if (s % 2 === 0) { const p = c.create(Person, { name: `d${s}` }); r.people.push(p); holders[0].soft = p; } else r.people.pop();
           }),
-          plain: (s) => c.step((r) => {
+          plain: (s) => c.transaction((r) => {
             if (s % 2 === 0) r.people.push(c.create(Person, { name: `d${s}` })); else r.people.pop();
           }),
         };
@@ -251,10 +251,10 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         const r = c.root;
         const pool = [{ id: 1 }, { id: 2 }];
         return {
-          signal: (s) => c.step(() => { r.gauge.set(s); }),
-          replace: (s) => c.step(() => { const g = new Gauge(); r.gauge = g; g.set(s + 1); }),
+          signal: (s) => c.transaction(() => { r.gauge.set(s); }),
+          replace: (s) => c.transaction(() => { const g = new Gauge(); r.gauge = g; g.set(s + 1); }),
           readCustom: () => { let a = 0; for (let j = 0; j < READS; j++) a += r.gauge.n; box.sink += a; },
-          opaqueWrite: (s) => c.step(() => { r.sock = pool[s & 1]; }),
+          opaqueWrite: (s) => c.transaction(() => { r.sock = pool[s & 1]; }),
           readOpaque: () => { let a = 0; for (let j = 0; j < READS; j++) a += r.sock.id; box.sink += a; },
         };
       },
@@ -294,31 +294,31 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         listLength: () => root.list.length,
         mapSize: () => root.byId.size,
         readName: (item) => item.name,
-        setCounter: (v) => c.step((r) => { r.counter = v; }),
-        noChange: () => c.step((r) => { r.counter = r.counter; }),
-        renameItem: (i, v) => c.step((r) => { r.list.at(i).name = v; }),
-        pushOrPop: (s) => c.step((r) => {
+        setCounter: (v) => c.transaction((r) => { r.counter = v; }),
+        noChange: () => c.transaction((r) => { r.counter = r.counter; }),
+        renameItem: (i, v) => c.transaction((r) => { r.list.at(i).name = v; }),
+        pushOrPop: (s) => c.transaction((r) => {
           if (s % 2 === 0) r.list.push(c.create(Item, itemInput(fresh++)));
           else r.list.pop();
         }),
-        renameMapItem: (k, v) => c.step((r) => { r.byId.get(k).name = v; }),
-        toggleSet: (s) => c.step((r) => { if (s % 2) r.party.delete(7); else r.party.add(7); }),
+        renameMapItem: (k, v) => c.transaction((r) => { r.byId.get(k).name = v; }),
+        toggleSet: (s) => c.transaction((r) => { if (s % 2) r.party.delete(7); else r.party.add(7); }),
         // Rotating key: the same key is deleted then added back, the key moves every two steps.
-        toggleSetRotating: (s) => c.step((r) => { const k = (s >> 1) % 1000; if (s % 2) r.party.add(k); else r.party.delete(k); }),
+        toggleSetRotating: (s) => c.transaction((r) => { const k = (s >> 1) % 1000; if (s % 2) r.party.add(k); else r.party.delete(k); }),
         // Native reverse when the list has one, else n/2 swaps (bench.reverseKind says which).
-        reverse: () => c.step((r) => {
+        reverse: () => c.transaction((r) => {
           const l = r.list;
           if (nativeReverse) { l.reverse(); return; }
           const n = l.length;
           for (let i = 0; i < n >> 1; i++) l.swap(i, n - 1 - i);
         }),
         // Ascending on even steps, descending on odd steps, on the field n.
-        sort: nativeSort ? (s) => c.step((r) => { r.list.sort(s % 2 === 0 ? byN : (a, b) => b.n - a.n); }) : undefined,
-        unshiftOrShift: (s) => c.step((r) => {
+        sort: nativeSort ? (s) => c.transaction((r) => { r.list.sort(s % 2 === 0 ? byN : (a, b) => b.n - a.n); }) : undefined,
+        unshiftOrShift: (s) => c.transaction((r) => {
           if (s % 2 === 0) r.list.unshift(c.create(Item, itemInput(fresh++)));
           else r.list.shift();
         }),
-        moveItem: (s) => c.step((r) => { if (s % 2 === 0) r.list.move(0, 10); else r.list.move(10, 0); }),
+        moveItem: (s) => c.transaction((r) => { if (s % 2 === 0) r.list.move(0, 10); else r.list.move(10, 0); }),
         // Computed cases on this world: an autorun reads `top`; the step writes the source (`counter`). Kinds: write,
         // inread (the step also reads `top`), switch (`top = gold >= 50 ? price : 0`, the step flips gold and reads
         // `top` inside the step: the sources of the computed change within the step), chain2, chain3.
@@ -331,9 +331,9 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
           else if (kind === "switch") top = c.computed(() => (item0.n >= 50 ? root.counter : 0));
           else top = c.computed(() => root.counter * 2);
           c.autorun(() => { acc += top.get(); });
-          if (kind === "inread") return { step: (s) => c.step((r) => { r.counter = s + 1; acc += top.get(); }) };
-          if (kind === "switch") return { step: (s) => c.step((r) => { item0.n = s % 2 === 0 ? 60 : 40; r.counter = s + 1; acc += top.get(); }) };
-          return { step: (s) => c.step((r) => { r.counter = s + 1; }) };
+          if (kind === "inread") return { step: (s) => c.transaction((r) => { r.counter = s + 1; acc += top.get(); }) };
+          if (kind === "switch") return { step: (s) => c.transaction((r) => { item0.n = s % 2 === 0 ? 60 : 40; r.counter = s + 1; acc += top.get(); }) };
+          return { step: (s) => c.transaction((r) => { r.counter = s + 1; }) };
         },
         sink: () => sink,
         container: c,

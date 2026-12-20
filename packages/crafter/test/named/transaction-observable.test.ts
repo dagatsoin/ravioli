@@ -117,29 +117,32 @@ describe('what an abandoned inner update leaves', () => {
 
   // 55
   it('55. a key added, removed or given another kind in an abandoned inner update is as before', () => {
+    // `a` belongs to the layout of the object (it cannot be removed); `m` is a key added by a first update, which can
     const o: any = observable({ a: 1 })
+    write(() => { o.m = 1 })
     const other: any = observable({ z: 1 })
     const seen: unknown[] = []
-    autorun(() => { seen.push([keys(o), o.a, o.k]) })
+    autorun(() => { seen.push([keys(o), o.a, o.m, o.k]) })
     expect(seen).toHaveLength(1)
     const inner = update(() => {
       o.k = 5 // added
-      remove(o, 'a') // removed
-      o.a = 'text' // given another kind
+      remove(o, 'm') // removed
+      o.m = 'text' // given another kind
       return refuse('no')
     })
     update(() => {
       inner()
-      expect(keys(o)).toEqual(['a'])
+      expect(keys(o)).toEqual(['a', 'm'])
       expect(o.a).toBe(1)
+      expect(o.m).toBe(1)
       expect(o.k).toBeUndefined()
       other.z = 2
     })()
     expect(seen).toHaveLength(1) // a reader of keys(o) is not woken by the root commit
-    expect(getSnapshot(o)).toEqual({ a: 1 })
-    expectCode(() => write(() => { o.a = 'x' }), 'INVALID_VALUE') // the old kind of `a` is back
-    write(() => { o.a = 2 })
-    expect(o.a).toBe(2)
+    expect(getSnapshot(o)).toEqual({ a: 1, m: 1 })
+    expectCode(() => write(() => { o.m = 'x' }), 'INVALID_VALUE') // the old kind of `m` is back
+    write(() => { o.m = 2 })
+    expect(o.m).toBe(2)
     // an added key whose kind was fixed in the abandoned update is free again, in the same root update
     const p: any = observable({ a: 1 })
     const inner2 = update(() => { p.k = 5; return refuse('no') })

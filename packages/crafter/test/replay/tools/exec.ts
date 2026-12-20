@@ -8,7 +8,8 @@
  *  - the batch replayed on the previous state gives the new state (reference applier, strict about identities);
  *  - the inverse batch gives the previous state back;
  *  - a step is refused if and only if its final state calls for it, and with the expected code: the function threw
- *    (that very error), a nested step failed (STEP_DOOMED), a required model field is empty (REQUIRED_SLOT_VACATED),
+ *    (that very error, also one that a nested transaction let out), the root is doomed (TRANSACTION_DOOMED; a nested failure
+ *    that the function caught refuses nothing: the nested transaction is undone alone), a required model field is empty (REQUIRED_SLOT_VACATED),
  *    a published non-nullify reference points at an unpublished node (DANGLING_REFERENCE); nothing else may refuse;
  *  - a refused step emits nothing and keeps state, user snapshot, identities (models, custom objects) and the
  *    agreement between a custom object and its known state;
@@ -25,7 +26,8 @@
  *    resolve; dead instances throw.
  *
  * With the case flag `transactions` (generator option `transactions`, spec/API.md section 4, "Transactions and nesting",
- * choice 58) the executor runs `transaction` instead of `step` and the nested operations carry their end:
+ * choice 58) the nested operations carry their end (without it, `nested` is a nested transaction that keeps or throws, caught
+ * by the replay; the executor always runs `transaction`, `step` is gone):
  *  - `nestedTx` ends by `keep`, `refuse` (returns `refuse(reason)`), `throw` or `doom` (an invalid write caught inside, then a
  *    normal return); the enclosing function catches the error it lets out, or not; nests to depth 3; `badWrite` is an
  *    invalid write caught inside the transaction that is open (it dooms that one);
@@ -46,7 +48,7 @@ import { EntryEnv, normModelLive, placesOf, planEntry } from './entries'
 import { Case, Op, TxEnd } from './ops'
 import { Rng } from './rng'
 import {
-  buildSchema, Counter, FROZEN_POOL, genInput, ItemSpec, modelOf, ModelSpec, newOpaque, Prim, SchemaSpec,
+  buildSchema, Counter, FROZEN_POOL, genInput, ItemSpec, modelOf, ModelSpec, newOpaque, Prim, resetOpaque, SchemaSpec,
   Skip, snapshotToInput, STRINGS,
 } from './schema'
 
@@ -131,8 +133,14 @@ export function subtreeOf(schema: SchemaSpec, node: ModelNode): Set<any> {
 // ---------------------------------------------------------------------------------------------------
 // small helpers
 
-const identities = new WeakMap<object, number>()
+/** The numbering of `identityOf` depends on the order in which objects are met: it starts again at each run, so that a
+ *  run and its twin (oracle T10) number what they print the same way. */
+let identities = new WeakMap<object, number>()
 let identityCounter = 0
+const resetIdentities = (): void => {
+  identities = new WeakMap()
+  identityCounter = 0
+}
 function identityOf(v: any): string {
   if (v === null || typeof v !== 'object') return JSON.stringify(v)
   let n = identities.get(v)
@@ -379,6 +387,8 @@ function predictCommit(schema: SchemaSpec, root: any): string[] | null {
 }
 
 function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string | null {
+  resetOpaque()
+  resetIdentities()
   const schema = c.schema
   const { types, root: rootType } = buildSchema(schema, api)
   const input = genInput(schema, schema.models[0].name, new Rng(c.init), 0, () => undefined)
@@ -393,11 +403,10 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
   const graveyard: any[] = []
   const failures: string[] = []
   const minted = new Set<string>()
-  let expectRefuse = false
 
   // case flag `transactions`: the nesting rule of choice 58 (see the header)
   const tx = c.transactions === true
-  const open = <R>(host: any, fn: () => R): R => (tx ? host.transaction(fn) : host.step(fn))
+  const open = <R>(host: any, fn: () => R): R => host.transaction(fn)
   interface Level {
     /** a write failed and was caught inside it: it cannot be kept (T14) */
     doomed: boolean
@@ -740,6 +749,7 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
         const id = api.idOf(copy)
         if (minted.has(id)) failures.push(`id ${id} was minted twice in one root step (the creation rank must be unique)`)
         minted.add(id)
+        levels[levels.length - 1].born.push({ inst: copy, id }) // an abandon gives its rank back
         const v = m.via
         if (v.kind === 'list') {
           const at = v.coll.indexOf(m.inst)
@@ -998,23 +1008,9 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
         break
       }
       case 'nested': {
-        if (tx) {
-          // the nested step of the first pieces, under the nesting rule: a nested transaction that ends by throwing or by keeping
-          runTx(op, path, op.throws ? 'throw' : 'keep', true)
-          break
-        }
-        let threw = false
-        try {
-          primary.step(() => runOps(op.ops || [], op.throws ? (op.ops || []).length : null, path))
-        } catch (e: any) {
-          threw = true
-          // only the error that the replay threw itself may come out of an inner step: anything else is a core fault
-          if (!op.throws || !(e instanceof Error) || e.message !== 'boom' || e instanceof api.CrafterError) {
-            failures.push(`nested step: ${op.throws ? '' : 'a step that must succeed '}raised ${e && e.code ? e.code : e && e.message}${e && e.stack ? `\n${e.stack}` : ''}`)
-          }
-          expectRefuse = true
-        }
-        if (op.throws && !threw) failures.push('nested step: a step that throws did not propagate the error')
+        // the nested step of the first pieces, under the nesting rule (choice 58): a nested transaction that ends by
+        // throwing is undone alone and the replay catches the error, so the root goes on; one that ends by keeping is kept
+        runTx(op, path, op.throws ? 'throw' : 'keep', true)
         break
       }
       case 'autorunCreate': {
@@ -1219,7 +1215,6 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
     const aliveBefore = autoruns.length
     batches.length = 0
     minted.clear() // decision (A): ids are minted again after a refusal; only a repeat inside one root step is a fault
-    expectRefuse = false
     levels = [{ doomed: false, born: [] }]
     rootEscape = null
     abandons = 0
@@ -1243,26 +1238,20 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
     }
     const accepted = error === null
     // The refusal expected, and nothing else: a step is refused if and only if one of these holds.
-    //  - the function threw (throwAfter): `step` rethrows that very error, whatever happened before
-    //  - a nested step failed and the function returned: STEP_DOOMED
+    //  - the function threw, or an error was left uncaught by a nested transaction (the function threw): that very error
+    //    is rethrown, whatever happened before
+    //  - the root itself is doomed: TRANSACTION_DOOMED (when a commit check fails too, either code)
     //  - the net result breaks a commit check: one of the predicted codes
-    // With `transactions`: the function threw, or an error was left uncaught by a nested transaction (the function threw,
-    // that very error is rethrown); the root itself is doomed (TRANSACTION_DOOMED; when a commit check fails too, either code);
-    // the net result breaks a commit check. A nested failure that the function caught calls for nothing.
+    // A nested failure that the function caught calls for nothing: the nested transaction is undone alone (choice 58).
     const calledFor = predicted as string[] | null // assigned in the closure above
     let wanted: string
-    if (tx) {
-      if (rootEscape !== null) wanted = 'the error that left the function'
-      else if (levels[0].doomed) wanted = ['TRANSACTION_DOOMED', ...(calledFor || [])].join(' or ')
-      else if (calledFor !== null) wanted = calledFor.join(' or ')
-      else wanted = ''
-    } else if (step.throwAfter !== null) wanted = 'the error thrown by the step function'
-    else if (expectRefuse) wanted = 'STEP_DOOMED'
+    if (rootEscape !== null) wanted = 'the error that left the function'
+    else if (levels[0].doomed) wanted = ['TRANSACTION_DOOMED', ...(calledFor || [])].join(' or ')
     else if (calledFor !== null) wanted = calledFor.join(' or ')
     else wanted = ''
     const got = accepted
       ? ''
-      : tx && rootEscape !== null
+      : rootEscape !== null
         ? (Object.is(error, rootEscape) ? wanted : `another error (${error && error.code ? error.code : error && error.message}) than the one that left the function`)
         : error instanceof api.CrafterError ? error.code : error instanceof Error && error.message === 'boom' ? 'the error thrown by the step function' : `an unexpected error: ${error && error.stack ? error.stack : error}`
     if (failures.length > 0) return `${at}: ${failures.join('; ')}`
@@ -1284,7 +1273,9 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
       if (!trace) return
       trace.steps.push({
         accepted: ok,
-        state: after.print + after.idPrint,
+        // the hydrated state only: the numbers `identityOf` gives to custom objects and to frozen values depend on the order in
+        // which a run meets them, and a twin without the abandoned operations never meets what died in them
+        state: fullPrint(after.wire),
         ids: JSON.stringify(Array.from(after.ids.values())),
         batch: JSON.stringify(batches.map(b => ({ id: b.id, origin: b.origin, patches: b.patches, inverse: b.inverse }))),
         runs: autoruns.map(a => a.runs),

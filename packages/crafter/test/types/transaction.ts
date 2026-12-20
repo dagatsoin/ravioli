@@ -1,7 +1,6 @@
 /**
  * Type tests of `transaction(fn, options?)`, `refuse` and `isRefusal` (spec/API.md section 4, "Transactions and nesting";
  * choice 58). Checked by `tsc --noEmit -p test/types`. Every `@ts-expect-error` has a positive control just above it.
- * Red until the lot of the nesting rule lands (`transaction`, `refuse`, `isRefusal`, `Refusal` do not exist yet).
  */
 import { Container, isRefusal, ObservableContainer, refuse, Refusal, update } from '../../src'
 import { Equal, Expect } from './helpers'
@@ -15,10 +14,12 @@ declare const flag: boolean
 export const plain = c.transaction(() => 5)
 export const withRoot = c.transaction(root => root.name)
 
-// a branch that returns a refusal widens the result
+// a branch that returns a refusal widens the result. With two return types TypeScript keeps the literal `5` of the
+// other branch (`5 | Refusal<string>`), as for any function with several returns; the test types the branch as a
+// number, the signature `transaction<R>(fn): R` is unchanged.
 export const maybe = c.transaction(() => {
   if (flag) return refuse('no')
-  return 5
+  return 5 as number
 })
 
 // `refuse()` and `refuse(reason)`

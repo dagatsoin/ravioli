@@ -31,27 +31,27 @@ const byN = (x: any, y: any): number => x.n - y.n
 describe.each(MODES)('batch number, %s', mode => {
   it('reverse() twice in one step: no batch number, no batch', () => {
     const { c, root, batches } = rig(mode)
-    c.step(() => { root.items.reverse(); root.items.reverse() })
+    c.transaction(() => { root.items.reverse(); root.items.reverse() })
     expect(c.batchId).toBe(0)
     expect(batches).toHaveLength(0)
-    c.step(() => { root.nums.reverse(); root.nums.reverse() })
+    c.transaction(() => { root.nums.reverse(); root.nums.reverse() })
     expect(c.batchId).toBe(0)
   })
 
   it('reverse() twice in two steps: the number advances by one each time', () => {
     const { c, root } = rig(mode)
-    c.step(() => root.items.reverse())
+    c.transaction(() => root.items.reverse())
     expect(c.batchId).toBe(1)
-    c.step(() => root.items.reverse())
+    c.transaction(() => root.items.reverse())
     expect(c.batchId).toBe(2)
   })
 
   it('one reverse() advances the number by 1 (nodes and primitives), and a delivered batch has that id', () => {
     const { c, root, batches } = rig(mode)
-    c.step(() => root.items.reverse())
+    c.transaction(() => root.items.reverse())
     expect(c.batchId).toBe(1)
     expect(root.items.toArray().map((i: any) => i.n)).toEqual([2, 1, 3])
-    c.step(() => root.nums.reverse())
+    c.transaction(() => root.nums.reverse())
     expect(c.batchId).toBe(2)
     expect(root.nums.toArray()).toEqual([2, 1, 3])
     if (mode === 'subscribed') expect(batches.map(b => b.id)).toEqual([1, 2])
@@ -60,43 +60,43 @@ describe.each(MODES)('batch number, %s', mode => {
 
   it('sorting a list that is already sorted advances nothing', () => {
     const { c, root, batches } = rig(mode)
-    c.step(() => root.items.sort(byN))
+    c.transaction(() => root.items.sort(byN))
     expect(c.batchId).toBe(1)
-    c.step(() => root.items.sort(byN))
+    c.transaction(() => root.items.sort(byN))
     expect(c.batchId).toBe(1)
-    c.step(() => { root.items.sort(byN); root.items.sort(byN) })
+    c.transaction(() => { root.items.sort(byN); root.items.sort(byN) })
     expect(c.batchId).toBe(1)
-    c.step(() => root.nums.sort((x: number, y: number) => x - y))
+    c.transaction(() => root.nums.sort((x: number, y: number) => x - y))
     expect(c.batchId).toBe(2)
-    c.step(() => root.nums.sort((x: number, y: number) => x - y))
+    c.transaction(() => root.nums.sort((x: number, y: number) => x - y))
     expect(c.batchId).toBe(2)
     if (mode === 'subscribed') expect(batches.map(b => b.id)).toEqual([1, 2])
   })
 
   it('a sort that leaves the order as it is, then a real sort: the numbers follow the net changes only', () => {
     const { c, root } = rig(mode)
-    c.step(() => root.items.sort(() => 0))
+    c.transaction(() => root.items.sort(() => 0))
     expect(c.batchId).toBe(0)
-    c.step(() => root.items.sort(byN))
+    c.transaction(() => root.items.sort(byN))
     expect(c.batchId).toBe(1)
   })
 
   it('a Set delete then add of the FIRST value in one step moves it to the end: one batch', () => {
     const { c, root, batches } = rig(mode)
-    c.step(() => { root.tags.delete('x'); root.tags.add('x') })
+    c.transaction(() => { root.tags.delete('x'); root.tags.add('x') })
     expect(c.batchId).toBe(1)
     expect(batches).toHaveLength(mode === 'subscribed' ? 1 : 0)
     expect(Array.from(root.tags)).toEqual(['y', 'x'])
     expect(root.tags.size).toBe(2)
-    c.step(() => { root.tags.add('z'); root.tags.delete('z') })
+    c.transaction(() => { root.tags.add('z'); root.tags.delete('z') })
     expect(c.batchId).toBe(1)
-    c.step(() => { root.tags.delete('x'); root.tags.add('x'); root.tags.add('w') })
+    c.transaction(() => { root.tags.delete('x'); root.tags.add('x'); root.tags.add('w') })
     expect(c.batchId).toBe(2)
   })
 
   it('a Set delete then add of the LAST value (insertion order really unchanged): no change, no batch', () => {
     const { c, root, batches } = rig(mode)
-    c.step(() => { root.tags.delete('y'); root.tags.add('y') })
+    c.transaction(() => { root.tags.delete('y'); root.tags.add('y') })
     expect(c.batchId).toBe(0)
     expect(batches).toHaveLength(0)
     expect(Array.from(root.tags)).toEqual(['x', 'y'])
@@ -105,17 +105,17 @@ describe.each(MODES)('batch number, %s', mode => {
   it('an instance created and never attached, then a write in the same step: same number as without it', () => {
     const { c, root, batches } = rig(mode)
     let orphan: any
-    c.step(() => { orphan = c.create(Item, { n: 9, label: 'o' }) })
+    c.transaction(() => { orphan = c.create(Item, { n: 9, label: 'o' }) })
     expect(c.batchId).toBe(0)
     expect(batches).toHaveLength(0)
     expect(isAlive(orphan)).toBe(false)
-    c.step(() => {
+    c.transaction(() => {
       const o = c.create(Item, { n: 8, label: 'p' })
       o.n = 80
       root.items.reverse()
     })
     expect(c.batchId).toBe(1)
-    c.step(() => {
+    c.transaction(() => {
       const o = c.create(Item, { n: 7, label: 'q' })
       o.label = 'qq'
       root.nums.push(4)
@@ -144,8 +144,8 @@ describe('the two modes agree', () => {
       r => r.nums.sort((x: number, y: number) => x - y),
     ]
     for (const s of steps) {
-      a.c.step(() => s(a.root))
-      b.c.step(() => s(b.root))
+      a.c.transaction(() => s(a.root))
+      b.c.transaction(() => s(b.root))
       expect(b.c.batchId).toBe(a.c.batchId)
       expect(JSON.stringify(b.c.getHydration())).toBe(JSON.stringify(a.c.getHydration()))
     }

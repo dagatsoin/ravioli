@@ -71,7 +71,7 @@ describe('computed content: the default is by content', () => {
     const { c, root } = worldRig()
     const { comp, seen } = watched(c, root, () => ({ k: 1, l: [1, 2] }))
     const first = comp.get()
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(1)
     expect(comp.get()).toBe(first)
   })
@@ -80,7 +80,7 @@ describe('computed content: the default is by content', () => {
     const { c, root } = worldRig()
     const empty = watched(c, root, () => [1, 2], {})
     const undef = watched(c, root, () => [1, 2], { compare: undefined })
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(empty.seen).toHaveLength(1)
     expect(undef.seen).toHaveLength(1)
   })
@@ -88,7 +88,7 @@ describe('computed content: the default is by content', () => {
   it('no option: another content wakes the reader once', () => {
     const { c, root } = worldRig()
     const { seen } = watched(c, root, t => ({ t }))
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
     expect(seen[1]).toEqual({ t: 1 })
   })
@@ -108,7 +108,7 @@ describe('computed content: the option { compare: "reference" } (the MobX defaul
   it('an equal copy is a change: the reader is woken and holds the new object', () => {
     const { c, root } = worldRig()
     const { seen } = watched(c, root, () => ({ k: 1 }), REFERENCE)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
     expect(seen[1]).not.toBe(seen[0])
   })
@@ -117,14 +117,14 @@ describe('computed content: the option { compare: "reference" } (the MobX defaul
     const { c, root } = worldRig()
     const shared = [1, 2]
     const { seen } = watched(c, root, () => shared, REFERENCE)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(1)
   })
 
   it('-0 differs from 0 (Object.is)', () => {
     const { c, root } = worldRig()
     const { seen } = watched(c, root, t => (t === 0 ? 0 : -0), REFERENCE)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
     expect(Object.is(seen[1], -0)).toBe(true)
   })
@@ -134,7 +134,7 @@ describe('computed content: the option { compare: "reference" } (the MobX defaul
     const b = c.computed(() => { root.tick; return { k: 1 } }, REFERENCE)
     const seen: unknown[] = []
     c.autorun(() => { seen.push(b.get()) })
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
   })
 
@@ -160,8 +160,8 @@ describe('computed content: the three rules of the default', () => {
     const comp = c.computed(() => { root.tick; return big })
     const seen: unknown[] = []
     c.autorun(() => { seen.push(comp.get()) })
-    c.step(() => { root.tick = 1 })
-    c.step(() => { root.tick = 2 })
+    c.transaction(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 2 })
     expect(seen).toHaveLength(1)
     expect(comp.get()).toBe(big)
     expect(reads).toBe(0)
@@ -174,7 +174,7 @@ describe('computed content: the three rules of the default', () => {
     const comp = c.computed(() => { root.tick; return [inner, { t: 1 }] })
     const seen: unknown[] = []
     c.autorun(() => { seen.push(comp.get()) })
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(1) // equal content
     expect(reads).toBe(0) // the same inner object stops the walk at once
   })
@@ -183,16 +183,16 @@ describe('computed content: the three rules of the default', () => {
     const { c, root } = worldRig()
     const same = watched(c, root, () => [root.enemies.at(0), root.enemies.at(1)])
     const other = watched(c, root, t => [root.enemies.at(t)])
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(same.seen).toHaveLength(1) // the very same nodes
     expect(other.seen).toHaveLength(2) // another node: identity decides
   })
 
   it('two instances with equal fields are two contents (identity, never the fields)', () => {
     const { c, root } = worldRig()
-    c.step(() => { root.enemies.at(0).x = 5; root.enemies.at(1).x = 5 }) // same x and y: equal fields
+    c.transaction(() => { root.enemies.at(0).x = 5; root.enemies.at(1).x = 5 }) // same x and y: equal fields
     const { seen } = watched(c, root, t => [root.enemies.at(t)])
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
   })
 
@@ -200,7 +200,7 @@ describe('computed content: the three rules of the default', () => {
     const { c, root } = worldRig()
     const top = watched(c, root, t => (t === 0 ? 0 : -0))
     const nested = watched(c, root, t => ({ a: [t === 0 ? 0 : -0] }))
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(top.seen).toHaveLength(1)
     expect(nested.seen).toHaveLength(1)
   })
@@ -211,7 +211,7 @@ describe('computed content: same content', () => {
     const { c, root } = worldRig()
     const { comp, seen, runs } = watched(c, root, () => ({ a: [1, 2], b: { c: 'x' } }), CONTENT)
     const first = comp.get()
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(runs()).toBe(2) // fn did run: the comparison happens after the run
     expect(comp.get()).toBe(first)
     expect(seen).toHaveLength(1)
@@ -221,7 +221,7 @@ describe('computed content: same content', () => {
     const { c, root } = worldRig()
     const { comp } = watched(c, root, () => [{ k: 1 }], CONTENT)
     const first = comp.get()
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(comp.get()).toBe(first)
     expect(first).toEqual([{ k: 1 }])
   })
@@ -234,8 +234,8 @@ describe('computed content: same content', () => {
     const seen: number[] = []
     c.autorun(() => { seen.push(outer.get()) })
     expect(outerRuns).toBe(1)
-    c.step(() => { root.tick = 1 })
-    c.step(() => { root.tick = 2 })
+    c.transaction(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 2 })
     expect(outerRuns).toBe(1)
     expect(seen).toEqual([3])
   })
@@ -251,7 +251,7 @@ describe('computed content: same content', () => {
     const { c, root } = worldRig()
     const { comp, seen } = watched(c, root, () => ({ k: 1 }), CONTENT)
     const first = comp.get()
-    c.step(() => {
+    c.transaction(() => {
       root.tick = 5
       expect(comp.get()).toBe(first)
     })
@@ -265,7 +265,7 @@ describe('computed content: another content', () => {
     const { c, root } = worldRig()
     const { comp, seen } = watched(c, root, t => ({ a: [1, t] }), CONTENT)
     const first = comp.get()
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
     expect(seen[1]).toEqual({ a: [1, 1] })
     expect(comp.get()).toBe(seen[1])
@@ -276,7 +276,7 @@ describe('computed content: another content', () => {
     const { c, root } = worldRig()
     const shapes: unknown[] = [[1, 2], [1, 2, 3], [2, 1], [2, 1, undefined], { a: 1 }, { a: 1, b: 2 }, { a: 1 }]
     const { seen } = watched(c, root, t => shapes[t], CONTENT)
-    for (let t = 1; t < shapes.length; t++) c.step(() => { root.tick = t })
+    for (let t = 1; t < shapes.length; t++) c.transaction(() => { root.tick = t })
     expect(seen).toHaveLength(shapes.length)
   })
 
@@ -284,21 +284,21 @@ describe('computed content: another content', () => {
     const { c, root } = worldRig()
     const values: unknown[] = [[], {}, null, undefined, 0, '0', false, [0], { 0: 0 }]
     const { seen } = watched(c, root, t => values[t], CONTENT)
-    for (let t = 1; t < values.length; t++) c.step(() => { root.tick = t })
+    for (let t = 1; t < values.length; t++) c.transaction(() => { root.tick = t })
     expect(seen).toHaveLength(values.length)
   })
 
   it('the key order counts, as for frozen and custom (choice 53)', () => {
     const { c, root } = worldRig()
     const { seen } = watched(c, root, t => (t === 0 ? { a: 1, b: 2 } : { b: 2, a: 1 }), CONTENT)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
   })
 
   it('a change deep inside is seen', () => {
     const { c, root } = worldRig()
     const { seen } = watched(c, root, t => ({ a: [{ b: [{ c: t }] }] }), CONTENT)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
   })
 })
@@ -308,12 +308,12 @@ describe('computed content: what is a leaf', () => {
   it('NaN equals NaN, 0 and -0 are equal (Object.is, but no difference between 0 and -0)', () => {
     const { c, root } = worldRig()
     const nan = watched(c, root, () => [NaN], CONTENT)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(nan.seen).toHaveLength(1)
 
     const { c: c2, root: root2 } = worldRig()
     const zero = watched(c2, root2, t => [t === 0 ? 0 : -0], CONTENT)
-    c2.step(() => { root2.tick = 1 })
+    c2.transaction(() => { root2.tick = 1 })
     expect(zero.seen).toHaveLength(1)
   })
 
@@ -321,7 +321,7 @@ describe('computed content: what is a leaf', () => {
     const { c, root } = worldRig()
     const { comp, seen } = watched(c, root, () => ({ first: root.enemies.at(0), all: root.enemies.toArray() }), CONTENT)
     const first = comp.get()
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(comp.get() === first).toBe(true) // not toBe: a failure would print whole nodes
     expect(seen.length).toBe(1)
   })
@@ -329,7 +329,7 @@ describe('computed content: what is a leaf', () => {
   it('another node with equal fields is another content', () => {
     const { c, root } = worldRig()
     const { seen } = watched(c, root, t => [root.enemies.at(t)], CONTENT) // enemies 0 and 1 are not the same node
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen.length).toBe(2)
   })
 
@@ -339,23 +339,23 @@ describe('computed content: what is a leaf', () => {
     for (const make of makers) {
       const { c, root } = worldRig()
       const { seen } = watched(c, root, () => [make()], CONTENT)
-      c.step(() => { root.tick = 1 })
+      c.transaction(() => { root.tick = 1 })
       expect(seen).toHaveLength(2)
     }
     // and the very same one is the same content
     const shared = new Date(0)
     const { c, root } = worldRig()
     const { seen } = watched(c, root, () => [shared], CONTENT)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(1)
   })
 
   it('a primitive result behaves as Object.is', () => {
     const { c, root } = worldRig()
     const { seen } = watched(c, root, t => (t < 2 ? 'same' : 'other'), CONTENT)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toEqual(['same'])
-    c.step(() => { root.tick = 2 })
+    c.transaction(() => { root.tick = 2 })
     expect(seen).toEqual(['same', 'other'])
   })
 })
@@ -372,11 +372,11 @@ describe('computed content: diamonds, per computed', () => {
     const seen: string[] = []
     c.autorun(() => { seen.push(d.get()) })
     expect([bRuns, dRuns, seen.length]).toEqual([1, 1, 1])
-    c.step(() => { root.tick = 2 }) // parity 0 -> 0: b is the same content, but cc changed
+    c.transaction(() => { root.tick = 2 }) // parity 0 -> 0: b is the same content, but cc changed
     expect(seen).toEqual(['0/0', '0/20'])
     expect(bRuns).toBe(2)
     expect(dRuns).toBe(2)
-    c.step(() => { root.tick = 3 }) // parity changes: d once
+    c.transaction(() => { root.tick = 3 }) // parity changes: d once
     expect(seen).toEqual(['0/0', '0/20', '1/30'])
     expect(dRuns).toBe(3)
   })
@@ -385,7 +385,7 @@ describe('computed content: diamonds, per computed', () => {
     const { c, root } = worldRig()
     const inner = c.computed(() => { root.tick; return { k: 1 } }, CONTENT)
     const { seen } = watched(c, root, () => ({ wrapped: inner.get() }), REFERENCE)
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(seen).toHaveLength(2) // the wrapper is a new object each run, by reference
     expect(seen[1]).toEqual({ wrapped: { k: 1 } })
   })
@@ -398,10 +398,10 @@ describe('computed content: errors, rollback, transactions', () => {
     const comp = c.computed(() => { root.tick; if (mode === 'boom') throw new Error('boom'); return { k: 1 } }, CONTENT)
     const before = comp.get()
     mode = 'boom'
-    c.step(() => { root.tick = 1 })
+    c.transaction(() => { root.tick = 1 })
     expect(() => comp.get()).toThrow('boom')
     mode = 'ok'
-    c.step(() => { root.tick = 2 })
+    c.transaction(() => { root.tick = 2 })
     const after = comp.get()
     expect(after).toEqual({ k: 1 })
     expect(after).not.toBe(before)
@@ -440,7 +440,7 @@ describe('computed content: errors, rollback, transactions', () => {
     const { c, root } = worldRig()
     const { comp, seen } = watched(c, root, t => ({ t }), CONTENT)
     const first = comp.get()
-    expect(() => c.step(() => { root.tick = 9; comp.get(); throw new Error('no') })).toThrow('no')
+    expect(() => c.transaction(() => { root.tick = 9; comp.get(); throw new Error('no') })).toThrow('no')
     expect(comp.get()).toBe(first)
     expect(seen).toHaveLength(1)
   })
@@ -454,7 +454,7 @@ describe('computed content: errors, rollback, transactions', () => {
   it('the comparison runs when fn has run, not at every commit: a write elsewhere runs nothing', () => {
     const { c, root } = worldRig()
     const { runs } = watched(c, root, t => ({ t: t * 0 }), CONTENT)
-    c.step(() => { root.name = 'elsewhere' })
+    c.transaction(() => { root.name = 'elsewhere' })
     expect(runs()).toBe(1)
   })
 })
@@ -516,8 +516,8 @@ describe('computed content: visibleEnemies, 2 000 enemies (the use case of quest
     const b = battlefield()
     const first = b.visibleEnemies.get()
     const filterRuns = b.visibleRuns()
-    b.c.step(() => { b.root.enemies.at(1500).y = 3 }) // not read by the filter...
-    b.c.step(() => { b.root.enemies.at(1500).x = 15001 }) // ...this one is: it is still far
+    b.c.transaction(() => { b.root.enemies.at(1500).y = 3 }) // not read by the filter...
+    b.c.transaction(() => { b.root.enemies.at(1500).x = 15001 }) // ...this one is: it is still far
     expect(b.visibleRuns()).toBeGreaterThan(filterRuns)
     expect(b.visibleEnemies.get() === first).toBe(true)
     expect(b.nap.wakes).toBe(1)
@@ -527,7 +527,7 @@ describe('computed content: visibleEnemies, 2 000 enemies (the use case of quest
 
   it('a step that makes one enemy visible wakes each reader once', () => {
     const b = battlefield()
-    b.c.step(() => { b.root.enemies.at(1500).x = 25 })
+    b.c.transaction(() => { b.root.enemies.at(1500).x = 25 })
     expect(b.nap.wakes).toBe(2)
     expect(b.nap.xs).toEqual([0, 10, 20, 30, 40, 50, 25]) // list order, enemy 1500 last
     expect(b.display).toHaveLength(2)
@@ -540,11 +540,11 @@ describe('computed content: visibleEnemies, 2 000 enemies (the use case of quest
     const sleeper = { wakes: 0 }
     b.c.autorun(() => { sleeper.wakes++; b.visibleEnemies.get() })
     expect(sleeper.wakes).toBe(1)
-    b.c.step(() => { b.root.enemies.at(1500).x = 25 })
+    b.c.transaction(() => { b.root.enemies.at(1500).x = 25 })
     expect(sleeper.wakes).toBe(2) // the enemy became visible: the content changed
     const listNow = b.visibleEnemies.get()
-    b.c.step(() => { b.root.enemies.at(1500).x = 26 })
-    b.c.step(() => { b.root.tick = 1 })
+    b.c.transaction(() => { b.root.enemies.at(1500).x = 26 })
+    b.c.transaction(() => { b.root.tick = 1 })
     expect(b.visibleEnemies.get() === listNow).toBe(true) // same content: the old object is kept
     expect(sleeper.wakes).toBe(2) // ...and the reader that depends only on the computed is not woken
     // nap and xs read e.x themselves: they depend on the moved enemy's x and legitimately wake (25 -> 26)

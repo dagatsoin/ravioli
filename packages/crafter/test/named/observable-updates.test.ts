@@ -78,12 +78,12 @@ describe('update: one root update is one step', () => {
     expect(rig.batches).toHaveLength(2)
   })
 
-  it('an inner update that fails dooms the root update even if the outer function catches the error', () => {
+  it('an inner update that fails is undone alone when the outer function catches the error', () => {
     const a: any = observable({ v: 1 })
     const inner = update(() => { a.v = 2; throw new Error('inner') })
-    expectCode(() => update(() => { a.v = 5; try { inner() } catch { /* swallowed */ } })(), 'STEP_DOOMED')
-    expect(a.v).toBe(1)
-    expect(rig.batches).toHaveLength(1)
+    expect(() => update(() => { a.v = 5; try { inner() } catch { /* caught: the outer update goes on */ } })()).not.toThrow()
+    expect(a.v).toBe(5)
+    expect(rig.batches).toHaveLength(2) // the creation, the update
   })
 
   it('an observable assigned into another is moved, not refused', () => {
@@ -437,7 +437,7 @@ describe('isolation from other containers', () => {
     const plain: any = createContainer(Holder, { input: { n: 1 } as any })
     expectCode(() => update(() => { plain.root.n = 2 })(), 'WRITE_OUTSIDE_STEP')
     const o: any = observable({ x: 1 })
-    expectCode(() => plain.step(() => { plain.root.child = o }), 'CROSS_CONTAINER_MOVE')
+    expectCode(() => plain.transaction(() => { plain.root.child = o }), 'CROSS_CONTAINER_MOVE')
 
     const c: any = createObservableContainer({ origin: 'q' })
     const mine: any = c.observable({ n: 1 })

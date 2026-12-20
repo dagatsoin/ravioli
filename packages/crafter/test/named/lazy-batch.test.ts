@@ -67,8 +67,8 @@ function same(t: Twin): void {
 
 /** Runs the same step on both twins and checks that nothing observable differs. Returns the outcome. */
 function both(t: Twin, fn: (root: any, c: any) => void): string {
-  const ra = outcome(() => t.a.step((root: any) => fn(root, t.a)))
-  const rb = outcome(() => t.b.step((root: any) => fn(root, t.b)))
+  const ra = outcome(() => t.a.transaction((root: any) => fn(root, t.a)))
+  const rb = outcome(() => t.b.transaction((root: any) => fn(root, t.b)))
   expect(rb).toBe(ra)
   same(t)
   return ra
@@ -227,19 +227,20 @@ describe('lazy batch: a refused step', () => {
     expect(t.b.batchId).toBe(1)
   })
 
-  it('a doomed step (inner step failed, outer caught it): STEP_DOOMED, nothing kept', () => {
+  it('an inner transaction failed and the outer caught it: the root commits the rest, in both twins', () => {
     const t = twins(Board, BOARD_INPUT())
     const r = both(t, (root, c) => {
       root.name = 'kept?'
       try {
-        c.step(() => { root.todos.pop(); throw new Error('inner') })
+        c.transaction(() => { root.todos.pop(); throw new Error('inner') })
       } catch {
         // swallowed on purpose
       }
     })
-    expect(r).toBe('STEP_DOOMED')
-    expect(t.a.batchId).toBe(0)
-    expect(t.b.getSnapshot().name).toBe('b')
+    expect(r).toBe('ok')
+    expect(t.a.batchId).toBe(1)
+    expect(t.b.batchId).toBe(1)
+    expect(t.b.getSnapshot().name).toBe('kept?')
     expect(t.b.getSnapshot().todos).toHaveLength(3)
   })
 
@@ -365,8 +366,8 @@ describe('lazy batch: a subscriber that arrives late', () => {
     // an autorun on both that queues a step when the name changes
     let guardA = false
     let guardB = false
-    t.a.autorun(() => { if (t.a.root.name === 'y' && !guardA) { guardA = true; t.a.step((r: any) => { r.tags.push('queued') }) } })
-    t.b.autorun(() => { if (t.b.root.name === 'y' && !guardB) { guardB = true; t.b.step((r: any) => { r.tags.push('queued') }) } })
+    t.a.autorun(() => { if (t.a.root.name === 'y' && !guardA) { guardA = true; t.a.transaction((r: any) => { r.tags.push('queued') }) } })
+    t.b.autorun(() => { if (t.b.root.name === 'y' && !guardB) { guardB = true; t.b.transaction((r: any) => { r.tags.push('queued') }) } })
     expect(both(t, root => { root.name = 'y' })).toBe('ok')
     expect(t.b.batchId).toBe(3)
     expect(t.gb.map((x: any) => x.id)).toEqual([2, 3])

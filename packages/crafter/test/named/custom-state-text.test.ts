@@ -64,7 +64,7 @@ describe('a signal of the known state, or of another one', () => {
     let runs = 0
     c.autorun(() => { runs++; void root.c })
     root.c.put({ n: 1, xs: [1, { y: 2 }] })
-    c.step(() => { root.c.put({ n: 1, xs: [1, { y: 2 }] }) })
+    c.transaction(() => { root.c.put({ n: 1, xs: [1, { y: 2 }] }) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(c.lastBatch).toBeUndefined()
@@ -100,7 +100,7 @@ describe('several signals in one step', () => {
     const { c, root, batches } = rig({ n: 1, xs: [1] })
     let runs = 0
     c.autorun(() => { runs++; void root.c })
-    c.step(() => {
+    c.transaction(() => {
       root.c.put({ n: 2, xs: [1, 2] })
       root.c.put({ n: 3, xs: [] })
       root.c.put({ n: 1, xs: [1] })
@@ -115,7 +115,7 @@ describe('several signals in one step', () => {
     const { c, root, batches } = rig({ n: 1, xs: [1] })
     let runs = 0
     c.autorun(() => { runs++; void root.c })
-    c.step(() => {
+    c.transaction(() => {
       root.c.put({ n: 2, xs: [1, 2] })
       root.c.put({ n: 1, xs: [1] })
       root.c.put({ n: 4, xs: [4] })
@@ -128,7 +128,7 @@ describe('several signals in one step', () => {
 
   it('an in-place mutation between two signals of one step: the last signal wins, as one replace', () => {
     const { c, root, batches } = rig({ n: 1, xs: [1] })
-    c.step(() => {
+    c.transaction(() => {
       root.c.state = { n: 2, xs: [1] }
       root.c.signal()
       root.c.state.xs.push(2)
@@ -144,7 +144,7 @@ describe('rollback after a signal', () => {
     const { c, root, batches } = rig(copyOf(start))
     const obj = root.c
     const snapBefore = copyOf(c.getSnapshot())
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       obj.put({ n: 2, deep: { xs: [], s: 'b' } })
       obj.state.deep.xs.push(9)
       obj.signal()
@@ -165,7 +165,7 @@ describe('rollback after a signal', () => {
 
   it('a rollback after a signal that came back to the start is still the start', () => {
     const { c, root, batches } = rig({ n: 1 })
-    expect(() => c.step(() => { root.c.put({ n: 2 }); root.c.put({ n: 1 }); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.c.put({ n: 2 }); root.c.put({ n: 1 }); throw new Error('refused') })).toThrow('refused')
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
     expect(root.c.state).toEqual({ n: 1 })
     expect(batches).toHaveLength(0)
@@ -174,7 +174,7 @@ describe('rollback after a signal', () => {
   it('with an object that shares its state object with Crafter (Alias), the same exactness', () => {
     const start = { n: 1, xs: [1] }
     const { c, root } = rig(copyOf(start), AliasDoc)
-    expect(() => c.step(() => { root.c.put({ n: 2, xs: [] }); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.c.put({ n: 2, xs: [] }); throw new Error('refused') })).toThrow('refused')
     expect(c.getSnapshot().c).toEqual(stateOf(start))
     expect(root.c.state).toEqual(start)
   })
@@ -234,7 +234,7 @@ describe('the caller mutates the state it handed over', () => {
     const { c, root, batches } = rig({ n: 1 })
     const fresh = new Store()
     fresh.state = { n: 5 }
-    c.step(() => { root.c = fresh })
+    c.transaction(() => { root.c = fresh })
     expect(root.c).toBe(fresh)
     expect(batches).toHaveLength(0)
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
@@ -249,7 +249,7 @@ describe('the caller mutates the state it handed over', () => {
     const { c, root, batches } = rig({ n: 1 })
     const fresh = new Store()
     fresh.state = { n: 5, tags: [] }
-    c.step(() => {
+    c.transaction(() => {
       root.c = fresh
       fresh.state.tags.push('x')
       fresh.signal()
@@ -290,7 +290,7 @@ describe('the caller mutates the state it handed over', () => {
 
   it('a rollback gives back to hydrate a copy of the known state, not frozen, held by nobody else (Alias)', () => {
     const { c, root, batches } = rig({ n: 1 }, AliasDoc)
-    expect(() => c.step(() => { root.c.put({ n: 2 }); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.c.put({ n: 2 }); throw new Error('refused') })).toThrow('refused')
     const last = root.c.hydrateCalls[root.c.hydrateCalls.length - 1]
     expect(last).toEqual({ n: 1 })
     expect(Object.isFrozen(last)).toBe(false)
@@ -404,7 +404,7 @@ describe('sizes and shapes of the state', () => {
 
   it('two signals in a step that only reorder keys and come back to the starting order: nothing', () => {
     const { c, root, batches } = rig({ a: 1, b: 2 })
-    c.step(() => { root.c.put({ b: 2, a: 1 }); root.c.put({ a: 1, b: 2 }) })
+    c.transaction(() => { root.c.put({ b: 2, a: 1 }); root.c.put({ a: 1, b: 2 }) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
   })
@@ -531,7 +531,7 @@ describe('a state inside an add', () => {
     const c: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
-    c.step(() => { c.root.items.push(c.create(Item, { c: stateOf({ n: 1, xs: [1] }) })) })
+    c.transaction(() => { c.root.items.push(c.create(Item, { c: stateOf({ n: 1, xs: [1] }) })) })
     expect(batches).toHaveLength(1)
     const add = batches[0].patches.find((p: any) => p.op === 'add')
     const state = add.value.c.state
@@ -548,7 +548,7 @@ describe('a state inside an add', () => {
     const c: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
-    c.step(() => { c.root.items.push(c.create(Item, { c: stateOf({ n: 1 }) })) })
+    c.transaction(() => { c.root.items.push(c.create(Item, { c: stateOf({ n: 1 }) })) })
     const replica: any = createContainer(Bag, { input: { items: [] } as any, origin: 'r' } as any)
     const wire = copyOf(batches[0])
     replica.applyBatch(wire)
@@ -576,7 +576,7 @@ describe('a state that has no JSON text', () => {
 
   it.each(noText)('%s in a signal: INVALID_VALUE, the step is refused and nothing is published', (_name, make) => {
     const { c, root, batches } = rig({ n: 1 })
-    expectCode(() => c.step(() => { root.c.put(make()) }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.c.put(make()) }), 'INVALID_VALUE')
     expect(batches).toHaveLength(0)
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
     expect(c.batchId).toBe(0)
@@ -621,7 +621,7 @@ describe('the text is taken during the listener call', () => {
       obj.signal() // the state object is the same one the class keeps
       obj.state.n = 2 // written after the call, never signalled
     })
-    c.step(() => { root.title = 'x' })
+    c.transaction(() => { root.title = 'x' })
     expect(batches).toHaveLength(2)
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
@@ -640,7 +640,7 @@ describe('the text is taken during the listener call', () => {
       obj.state.n = 2
     })
     go = true
-    c.step(() => { root.title = 'x' })
+    c.transaction(() => { root.title = 'x' })
     expect(batches).toHaveLength(2)
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 1 }))
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/c', value: stateOf({ n: 1 }) }])
@@ -663,7 +663,7 @@ describe('the text is taken during the listener call', () => {
       fired = true
       try { c.root.c.put(make()) } catch (e) { thrown = e }
     })
-    c.step(() => { c.root.title = 'x' })
+    c.transaction(() => { c.root.title = 'x' })
     expect(thrown).not.toBeNull()
     expect(thrown.code).toBe('INVALID_VALUE')
     expect(errors).toHaveLength(0)
@@ -698,7 +698,7 @@ describe('no JSON text: a signal outside any step, an add, a hydration', () => {
     const src: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
     const batches: any[] = []
     src.subscribe((b: any) => batches.push(b))
-    src.step(() => { src.root.items.push(src.create(Item, { c: stateOf({ n: 1 }) })) })
+    src.transaction(() => { src.root.items.push(src.create(Item, { c: stateOf({ n: 1 }) })) })
     const replica: any = createContainer(Bag, { input: { items: [] } as any, origin: 'r' } as any)
     const wire = copyOf(batches[0])
     wire.patches.find((p: any) => p.op === 'add').value.c.state = make()
@@ -748,22 +748,22 @@ describe('a signal without JSON text during subscribe leaves no listener behind'
     c.subscribe((b: any) => batches.push(b))
     const fresh = new Eager()
     Eager.bad = true
-    expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { c.root.c = fresh }), 'INVALID_VALUE')
     expect(batches).toHaveLength(0)
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 0 }))
     expect(fresh.listeners.size).toBe(0)
   })
 
-  it('RED: a later signal of that object, valid or not, has no effect on the container (no STEP_DOOMED on an unrelated step)', () => {
+  it('RED: a later signal of that object, valid or not, has no effect on the container (no TRANSACTION_DOOMED on an unrelated transaction)', () => {
     const c: any = createContainer(EDoc, { input: { title: 't', c: stateOf({ n: 0 }) } as any, alwaysEmit: true } as any)
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
     const fresh = new Eager()
     Eager.bad = true
-    expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { c.root.c = fresh }), 'INVALID_VALUE')
     Eager.bad = false
     // an unrelated step in which the orphan signals a state with no text
-    c.step(() => {
+    c.transaction(() => {
       c.root.title = 'u'
       fresh.state = undefined
       fresh.signal()
@@ -775,7 +775,7 @@ describe('a signal without JSON text during subscribe leaves no listener behind'
     expect(batches).toHaveLength(1)
     expect(c.getSnapshot().c).toEqual(stateOf({ n: 0 }))
     // and the object can be attached again later, once it behaves
-    c.step(() => { c.root.c = fresh })
+    c.transaction(() => { c.root.c = fresh })
     expect(fresh.listeners.size).toBe(1)
   })
 
@@ -785,7 +785,7 @@ describe('a signal without JSON text during subscribe leaves no listener behind'
     const src: any = createContainer(Bag, { input: { items: [] } as any, inverse: true } as any)
     const batches: any[] = []
     src.subscribe((b: any) => batches.push(b))
-    src.step(() => { src.root.items.push(src.create(Item, { c: stateOf({ n: 1 }) })) })
+    src.transaction(() => { src.root.items.push(src.create(Item, { c: stateOf({ n: 1 }) })) })
     const replica: any = createContainer(Bag, { input: { items: [] } as any, origin: 'r' } as any)
     const made = Eager.all.length
     Eager.bad = true

@@ -45,7 +45,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     let nth = 0
     c.autorun(() => { nth++; void root.gauge.n })
     const twin = new Gauge()
-    c.step(() => { root.gauge = twin; twin.set(3) })
+    c.transaction(() => { root.gauge = twin; twin.set(3) })
     expect(root.gauge).toBe(twin)
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
@@ -57,8 +57,8 @@ describe('decision 1: custom replaced by an object of the same state', () => {
   it('stays wired: a later signal of the new object is a change like any other', () => {
     const { c, root, batches } = panelRig()
     const twin = new Gauge()
-    c.step(() => { root.gauge = twin; twin.set(3) })
-    c.step(() => { twin.set(4) })
+    c.transaction(() => { root.gauge = twin; twin.set(3) })
+    c.transaction(() => { twin.set(4) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 4 } } }])
   })
@@ -70,7 +70,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     c.autorun(() => { gaugeRuns++; void root.gauge })
     c.autorun(() => { titleRuns++; void root.title })
     const twin = new Gauge()
-    c.step(() => { root.gauge = twin; twin.set(3); root.title = 'u' })
+    c.transaction(() => { root.gauge = twin; twin.set(3); root.title = 'u' })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'u' }])
     expect(gaugeRuns).toBe(1)
@@ -83,7 +83,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     c.autorun(() => { runs++; void root.gauge })
     const a = new Gauge()
     const b = new Gauge()
-    c.step(() => { root.gauge = a; a.set(9); root.gauge = b; b.set(3) })
+    c.transaction(() => { root.gauge = a; a.set(9); root.gauge = b; b.set(3) })
     expect(root.gauge).toBe(b)
     expect(batches).toHaveLength(0)
     expect(runs).toBe(1)
@@ -94,7 +94,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     let runs = 0
     c.autorun(() => { runs++; void root.gauge })
     const other = new Gauge()
-    c.step(() => { root.gauge = other; other.set(8) })
+    c.transaction(() => { root.gauge = other; other.set(8) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 8 } } }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 3 } } }])
@@ -111,14 +111,14 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     expect(k.get()).toBe(first)
     expect(unobserved.get()).toBe(first)
     const twin = new Gauge()
-    c.step(() => { root.gauge = twin; twin.set(3) })
+    c.transaction(() => { root.gauge = twin; twin.set(3) })
     expect(runs).toBe(1)
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(k.get()).toBe(twin)
     expect(unobserved.get()).toBe(twin)
     expect(k.get()).toBe(root.gauge)
-    c.step(() => { k.get().set(4) })
+    c.transaction(() => { k.get().set(4) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/gauge', value: { $custom: 'Gauge', state: { n: 4 } } }])
   })
@@ -129,7 +129,7 @@ describe('decision 1: custom replaced by an object of the same state', () => {
     const k = c.computed(() => root.gauge)
     expect(k.get()).toBe(first)
     const twin = new Gauge()
-    expect(() => c.step(() => { root.gauge = twin; twin.set(3); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.gauge = twin; twin.set(3); throw new Error('refused') })).toThrow('refused')
     expect(k.get()).toBe(first)
     expect(root.gauge).toBe(first)
     expect(batches).toHaveLength(0)
@@ -180,7 +180,7 @@ describe('decision 5: a computed over a dead node throws DEAD_INSTANCE', () => {
     const seen: Array<number | string> = []
     c.autorun(() => { try { seen.push(k.get()) } catch (e: any) { seen.push(e.code) } })
     expect(seen).toEqual([1])
-    try { c.step(() => { root.items.shift() }) } catch { /* an observer may rethrow */ }
+    try { c.transaction(() => { root.items.shift() }) } catch { /* an observer may rethrow */ }
     expect(codeOf(() => k.get())).toBe('DEAD_INSTANCE')
   })
 
@@ -189,7 +189,7 @@ describe('decision 5: a computed over a dead node throws DEAD_INSTANCE', () => {
     const node = root.items.at(0)
     const k = c.computed(() => node.x)
     expect(k.get()).toBe(1)
-    c.step(() => { root.items.shift() })
+    c.transaction(() => { root.items.shift() })
     expect(codeOf(() => k.get())).toBe('DEAD_INSTANCE')
   })
 })
@@ -235,7 +235,7 @@ describe('decision 2: opaque without a factory', () => {
     const { c, root, batches } = hubRig()
     expect(root.maybeBare).toBeNull()
     const s = new Socket(1)
-    c.step(() => { root.maybeBare = s })
+    c.transaction(() => { root.maybeBare = s })
     expect(root.maybeBare).toBe(s)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/maybeBare', value: { $opaque: 'Socket' } }])
     expect(c.getSnapshot().maybeBare).toEqual({ $opaque: 'Socket' })
@@ -244,11 +244,11 @@ describe('decision 2: opaque without a factory', () => {
   it('a non-nullable one without factory takes an assigned value like any opaque (marker in snapshot and patch)', () => {
     const { c, root, batches } = hubRig()
     const s = new Socket(2)
-    c.step(() => { root.bare = s })
+    c.transaction(() => { root.bare = s })
     expect(root.bare).toBe(s)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/bare', value: { $opaque: 'Socket' } }])
     expect(c.getSnapshot().bare).toEqual({ $opaque: 'Socket' })
-    c.step(() => { root.bare = s })
+    c.transaction(() => { root.bare = s })
     expect(batches).toHaveLength(1) // the same object is not a change
   })
 
@@ -256,10 +256,10 @@ describe('decision 2: opaque without a factory', () => {
     const a = hubRig()
     const b = copyOf(a.c)
     const mine = new Socket(5)
-    b.step(() => { b.root.maybeBare = mine; b.root.title = 's' }) // local batch 1 of b
+    b.transaction(() => { b.root.maybeBare = mine; b.root.title = 's' }) // local batch 1 of b
     expect(b.root.maybeBare).toBe(mine)
-    a.c.step(() => { a.root.title = 's' }) // batch 1 of a, not applied on b: the batch ids stay aligned
-    a.c.step(() => { a.root.maybeBare = new Socket(6) }) // batch 2 carries the marker
+    a.c.transaction(() => { a.root.title = 's' }) // batch 1 of a, not applied on b: the batch ids stay aligned
+    a.c.transaction(() => { a.root.maybeBare = new Socket(6) }) // batch 2 carries the marker
     b.applyBatch(wire(a.batches[1]))
     expect(b.root.maybeBare).toBeNull()
     expect(b.batchId).toBe(2)
@@ -267,7 +267,7 @@ describe('decision 2: opaque without a factory', () => {
 
   it('a hydration gives null to a nullable field without factory even if the producer held an object', () => {
     const a = hubRig()
-    a.c.step(() => { a.root.maybeBare = new Socket(6) })
+    a.c.transaction(() => { a.root.maybeBare = new Socket(6) })
     const b = copyOf(a.c)
     expect(b.root.maybeBare).toBeNull()
   })
@@ -276,15 +276,15 @@ describe('decision 2: opaque without a factory', () => {
     const a = hubRig()
     const b = copyOf(a.c)
     const mine = new Socket(5)
-    b.step(() => { b.root.bare = mine; b.root.title = 's' }) // local batch 1 of b
-    a.c.step(() => { a.root.title = 's' }) // batch 1 of a, not applied on b: the batch ids stay aligned
-    a.c.step(() => { a.root.bare = new Socket(6) }) // batch 2 carries the marker
+    b.transaction(() => { b.root.bare = mine; b.root.title = 's' }) // local batch 1 of b
+    a.c.transaction(() => { a.root.title = 's' }) // batch 1 of a, not applied on b: the batch ids stay aligned
+    a.c.transaction(() => { a.root.bare = new Socket(6) }) // batch 2 carries the marker
     expect(() => b.applyBatch(wire(a.batches[1]))).not.toThrow()
     expect(b.root.bare).toBe(mine) // not the producer's, not a new one: the local value
     expect(b.batchId).toBe(2)
     expect(a.root.bare).not.toBe(b.root.bare) // instances may differ
     // a second patch changes nothing either, and the applier is not broken
-    a.c.step(() => { a.root.title = 'u' })
+    a.c.transaction(() => { a.root.title = 'u' })
     b.applyBatch(wire(a.batches[2]))
     expect(b.root.title).toBe('u')
     expect(b.root.bare).toBe(mine)
@@ -292,7 +292,7 @@ describe('decision 2: opaque without a factory', () => {
 
   it('a hydration of a non-nullable field without factory raises no error', () => {
     const a = hubRig()
-    a.c.step(() => { a.root.bare = new Socket(6) })
+    a.c.transaction(() => { a.root.bare = new Socket(6) })
     const b = (): any => copyOf(a.c)
     expect(b).not.toThrow()
     expect(b().root.bare).not.toBe(a.root.bare)
@@ -301,7 +301,7 @@ describe('decision 2: opaque without a factory', () => {
   it('a replica (read-only) applies the same rule: no error on a marker for a field without factory', () => {
     const a = hubRig()
     const r: any = createContainer(Hub, { hydration: JSON.parse(JSON.stringify(a.c.getHydration())), origin: 'r' })
-    a.c.step(() => { a.root.bare = new Socket(1); a.root.maybeBare = new Socket(2) })
+    a.c.transaction(() => { a.root.bare = new Socket(1); a.root.maybeBare = new Socket(2) })
     expect(() => r.applyBatch(wire(a.batches[0]))).not.toThrow()
     expect(r.root.maybeBare).toBeNull()
     expect(r.batchId).toBe(1)
@@ -312,7 +312,7 @@ describe('decision 2: opaque without a factory', () => {
     const b = copyOf(a.c)
     expect(b.root.built).toBeInstanceOf(Socket)
     expect(b.root.built.id).toBe(100)
-    a.c.step(() => { a.root.built = new Socket(1); a.root.maybeBuilt = new Socket(2) })
+    a.c.transaction(() => { a.root.built = new Socket(1); a.root.maybeBuilt = new Socket(2) })
     b.applyBatch(wire(a.batches[0]))
     expect(b.root.built).toBeInstanceOf(Socket)
     expect(b.root.built.id).toBe(100)
@@ -342,13 +342,13 @@ describe('decision 3: an autorun that throws', () => {
       void root.other // read before the error
       if (root.n === 1) throw new Error('boom')
     })
-    c.step(() => { root.n = 1 })
+    c.transaction(() => { root.n = 1 })
     expect(runs).toBe(2)
     expect(errors).toHaveLength(1)
-    c.step(() => { root.other = 5 }) // a source read before the error: wakes it again, it fails again
+    c.transaction(() => { root.other = 5 }) // a source read before the error: wakes it again, it fails again
     expect(runs).toBe(3)
     expect(errors).toHaveLength(2)
-    c.step(() => { root.n = 2 }) // the cause is gone
+    c.transaction(() => { root.n = 2 }) // the cause is gone
     expect(runs).toBe(4)
     expect(errors).toHaveLength(2)
   })
@@ -361,7 +361,7 @@ describe('decision 3: an autorun that throws', () => {
     c.autorun(() => { if (root.n === 1) throw boom })
     c.autorun(() => { seen.push(root.n) })
     let returned: unknown
-    expect(() => { returned = c.step(() => { root.n = 1; return 'done' }) }).not.toThrow()
+    expect(() => { returned = c.transaction(() => { root.n = 1; return 'done' }) }).not.toThrow()
     expect(returned).toBe('done')
     expect(errors).toEqual([boom])
     expect(root.n).toBe(1)
@@ -376,7 +376,7 @@ describe('decision 3: an autorun that throws', () => {
     const e2 = new Error('two')
     c.autorun(() => { if (root.n === 1) throw e1 })
     c.autorun(() => { if (root.n === 1) throw e2 })
-    c.step(() => { root.n = 1 })
+    c.transaction(() => { root.n = 1 })
     expect(errors).toEqual([e1, e2])
   })
 
@@ -388,7 +388,7 @@ describe('decision 3: an autorun that throws', () => {
     c.autorun(() => { seen.push(root.n) }) // registered after: must still run
     let thrown: unknown
     try {
-      c.step(() => { root.n = 1; return 'ignored' })
+      c.transaction(() => { root.n = 1; return 'ignored' })
     } catch (e) {
       thrown = e
     }
@@ -403,9 +403,9 @@ describe('decision 3: an autorun that throws', () => {
     const { c, root, batches } = cellRig()
     let runs = 0
     c.autorun(() => { runs++; if (root.n === 1) throw new Error('boom') })
-    expect(() => c.step(() => { root.n = 1 })).toThrow('boom')
+    expect(() => c.transaction(() => { root.n = 1 })).toThrow('boom')
     expect(runs).toBe(2)
-    expect(() => c.step(() => { root.n = 2 })).not.toThrow() // the cause is gone: it runs, no error
+    expect(() => c.transaction(() => { root.n = 2 })).not.toThrow() // the cause is gone: it runs, no error
     expect(runs).toBe(3)
     expect(root.n).toBe(2)
     expect(batches).toHaveLength(2)
@@ -421,7 +421,7 @@ describe('decision 3: an autorun that throws', () => {
     c.autorun(() => { if (root.n === 1) throw e2 })
     let thrown: any
     try {
-      c.step(() => { root.n = 1 })
+      c.transaction(() => { root.n = 1 })
     } catch (e) {
       thrown = e
     }
@@ -438,7 +438,7 @@ describe('decision 3: an autorun that throws', () => {
     let runs = 0
     c.autorun(() => { runs++; if (root.n === 1) throw new Error('observer') })
     const own = new Error('own')
-    expect(() => c.step(() => { root.n = 1; throw own })).toThrow(own)
+    expect(() => c.transaction(() => { root.n = 1; throw own })).toThrow(own)
     expect(runs).toBe(1)
     expect(root.n).toBe(0)
   })
@@ -446,7 +446,7 @@ describe('decision 3: an autorun that throws', () => {
   it('a step that wakes no failing autorun does not throw (the rule is only for errors of observers)', () => {
     const { c, root } = cellRig()
     c.autorun(() => { if (root.n === 1) throw new Error('boom') })
-    expect(() => c.step(() => { root.other = 3 })).not.toThrow()
+    expect(() => c.transaction(() => { root.other = 3 })).not.toThrow()
     expect(root.other).toBe(3)
   })
 })

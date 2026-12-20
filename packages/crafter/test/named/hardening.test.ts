@@ -51,7 +51,7 @@ describe('1. a computed that reads itself', () => {
     const { c, root, batches, comp } = rig(false)
     expect(comp.get()).toBe(1)
     let value: unknown
-    const e = thrownBy(() => c.step(() => {
+    const e = thrownBy(() => c.transaction(() => {
       root.flag = true
       value = comp.get()
     }))
@@ -70,12 +70,12 @@ describe('1. a computed that reads itself', () => {
 
   it('the container stays usable at the next step: a commit, a batch, the computed reads again', () => {
     const { c, root, batches, comp } = rig(false)
-    thrownBy(() => c.step(() => {
+    thrownBy(() => c.transaction(() => {
       root.flag = true
       comp.get()
     }))
     const before = batches.length
-    c.step(() => {
+    c.transaction(() => {
       root.flag = false
       root.y = 7
     })
@@ -85,7 +85,7 @@ describe('1. a computed that reads itself', () => {
     expect(c.getSnapshot()).toEqual({ flag: false, y: 7 })
     expect(comp.get()).toBe(7)
     // and once more, to be sure that no step is still open
-    c.step(() => { root.y = 8 })
+    c.transaction(() => { root.y = 8 })
     expect(comp.get()).toBe(8)
     expect(batches).toHaveLength(before + 2)
   })
@@ -94,7 +94,7 @@ describe('1. a computed that reads itself', () => {
     const { c, root, batches, comp } = rig(true)
     const e = thrownBy(() => comp.get())
     if (e !== undefined) expect(e).toBeInstanceOf(CrafterError)
-    c.step(() => {
+    c.transaction(() => {
       root.flag = false
       root.y = 3
     })
@@ -109,10 +109,10 @@ describe('1. a computed that reads itself', () => {
     const root = c.root
     const a: { get(): number } = c.computed(() => (root.flag ? b.get() : root.y))
     const b: { get(): number } = c.computed(() => a.get())
-    const e = thrownBy(() => c.step(() => { root.y = 2; a.get() }))
+    const e = thrownBy(() => c.transaction(() => { root.y = 2; a.get() }))
     if (e !== undefined) expect(e).toBeInstanceOf(CrafterError)
     const before = batches.length
-    c.step(() => {
+    c.transaction(() => {
       root.flag = false
       root.y = 5
     })
@@ -132,9 +132,9 @@ describe('2. a forged shape', () => {
     const c: any = createContainer(Doc, { input: { title: 't' } as any })
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
-    expectCode(() => c.step(() => { c.create({ kind: 'model' } as any, {}) }), 'SCHEMA_ERROR')
+    expectCode(() => c.transaction(() => { c.create({ kind: 'model' } as any, {}) }), 'SCHEMA_ERROR')
     expect(batches).toHaveLength(0)
-    c.step(() => { c.root.title = 'u' })
+    c.transaction(() => { c.root.title = 'u' })
     expect(batches).toHaveLength(1)
     expect(c.getSnapshot().title).toBe('u')
   })
@@ -227,11 +227,11 @@ describe('4. a custom whose unsubscribe throws during a refused attachment', () 
     const { c, batches } = rig()
     const fresh = new Flaky()
     Flaky.bad = true
-    expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { c.root.c = fresh }), 'INVALID_VALUE')
     expect(batches).toHaveLength(0)
     expect(fresh.listeners.size).toBe(0)
     Flaky.bad = false
-    c.step(() => { c.root.c = fresh })
+    c.transaction(() => { c.root.c = fresh })
     expect(fresh.listeners.size).toBe(1)
   })
 
@@ -239,9 +239,9 @@ describe('4. a custom whose unsubscribe throws during a refused attachment', () 
     const { c, batches } = rig()
     const fresh = new Flaky()
     Flaky.bad = true
-    expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { c.root.c = fresh }), 'INVALID_VALUE')
     Flaky.bad = false
-    c.step(() => { c.root.c = fresh })
+    c.transaction(() => { c.root.c = fresh })
     const before = batches.length
     fresh.set(5)
     expect(batches).toHaveLength(before + 1)
@@ -256,11 +256,11 @@ describe('4. a custom whose unsubscribe throws during a refused attachment', () 
     const fresh = new Flaky()
     Flaky.bad = true
     for (let i = 0; i < 3; i++) {
-      expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { c.root.c = fresh }), 'INVALID_VALUE')
       expect(fresh.listeners.size).toBe(0)
     }
     Flaky.bad = false
-    c.step(() => { c.root.c = fresh })
+    c.transaction(() => { c.root.c = fresh })
     expect(fresh.listeners.size).toBe(1)
     const before = batches.length
     fresh.set(2)
@@ -272,10 +272,10 @@ describe('4. a custom whose unsubscribe throws during a refused attachment', () 
     const fresh = new Flaky()
     const other = new Flaky()
     Flaky.bad = true
-    expectCode(() => c.step(() => { c.root.c = fresh }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { c.root.c = fresh }), 'INVALID_VALUE')
     Flaky.bad = false
-    c.step(() => { c.root.c = fresh })
-    c.step(() => { c.root.c = other })
+    c.transaction(() => { c.root.c = fresh })
+    c.transaction(() => { c.root.c = other })
     expect(fresh.listeners.size).toBe(0)
     expect(other.listeners.size).toBe(1)
   })
@@ -330,7 +330,7 @@ describe('5. a subscribe that signals a state with no text and returns no functi
     const { c, batches } = rig()
     const fresh = new NoUn()
     NoUn.bad = true
-    const e: any = thrownBy(() => c.step(() => { c.root.c = fresh }))
+    const e: any = thrownBy(() => c.transaction(() => { c.root.c = fresh }))
     expect(e).toBeInstanceOf(CrafterError)
     expect(e.code).toBe('INVALID_VALUE')
     expect(batches).toHaveLength(0)
@@ -341,13 +341,13 @@ describe('5. a subscribe that signals a state with no text and returns no functi
     const { c, batches } = rig()
     const fresh = new NoUn()
     NoUn.bad = true
-    thrownBy(() => c.step(() => { c.root.c = fresh }))
+    thrownBy(() => c.transaction(() => { c.root.c = fresh }))
     NoUn.bad = false
-    c.step(() => { c.root.title = 'u' })
+    c.transaction(() => { c.root.title = 'u' })
     expect(batches).toHaveLength(1)
     // the orphan signals a valid state outside any step, then inside an unrelated step: nothing moves
     fresh.set(9)
-    c.step(() => { c.root.title = 'v' })
+    c.transaction(() => { c.root.title = 'v' })
     expect(batches).toHaveLength(2)
     expect(c.getSnapshot()).toEqual({ title: 'v', c: stateOf(0) })
   })

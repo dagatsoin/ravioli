@@ -43,7 +43,7 @@ describe('computed sources in a step: the minimal scenario', () => {
   it('(defect) read after the sources changed, then the old source changes: the autorun is woken and sees the new value', () => {
     const { c, root, worth, seen } = worthRig()
     expect(seen).toEqual([60])
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       expect(worth.get()).toBe(0)
       root.gold = 90
@@ -55,13 +55,13 @@ describe('computed sources in a step: the minimal scenario', () => {
 
   it('(defect) the autorun never stays behind: it shows what a fresh read gives', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
+    c.transaction(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
     expect(seen[seen.length - 1]).toBe(worth.get())
   })
 
   it('(defect) the old source changes before the computed is read at the end of its detour', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       root.price = 70
       expect(worth.get()).toBe(0) // gold is 40: price is not read
@@ -75,7 +75,7 @@ describe('computed sources in a step: the minimal scenario', () => {
 describe('computed sources in a step: before or after the change of sources (controls)', () => {
   it('read once at the start of the step, with the same sources still in place', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       expect(worth.get()).toBe(60)
       root.gold = 40
       root.gold = 90
@@ -86,7 +86,7 @@ describe('computed sources in a step: before or after the change of sources (con
 
   it('read after the writes, with the branch back on price: the autorun is woken', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       root.gold = 90
       root.price = 70
@@ -97,7 +97,7 @@ describe('computed sources in a step: before or after the change of sources (con
 
   it('read once on the detour and once again after the way back: price is a source again', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       expect(worth.get()).toBe(0)
       root.gold = 90
@@ -109,7 +109,7 @@ describe('computed sources in a step: before or after the change of sources (con
 
   it('the detour stays: gold is net changed, which wakes the autorun whatever happened to price', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       expect(worth.get()).toBe(0)
       root.price = 70
@@ -120,7 +120,7 @@ describe('computed sources in a step: before or after the change of sources (con
 
   it('no read in the step at all: the plain wake-up rule', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => { root.gold = 40; root.gold = 90; root.price = 70 })
+    c.transaction(() => { root.gold = 40; root.gold = 90; root.price = 70 })
     expect(seen).toEqual([60, 70])
     expect(worth.get()).toBe(70)
   })
@@ -139,7 +139,7 @@ describe('computed sources in a step: several changes of sources in one step', (
   it('(defect) two detours, then back on x, then x changes: the autorun sees the new x', () => {
     const { c, root, pick, seen } = pickRig()
     expect(seen).toEqual([10])
-    c.step(() => {
+    c.transaction(() => {
       root.k = 1
       expect(pick.get()).toBe(20)
       root.k = 2
@@ -153,7 +153,7 @@ describe('computed sources in a step: several changes of sources in one step', (
 
   it('(defect) the old sources change between the detours', () => {
     const { c, root, pick, seen } = pickRig()
-    c.step(() => {
+    c.transaction(() => {
       root.k = 1
       expect(pick.get()).toBe(20)
       root.x = 11 // x is no longer a source
@@ -168,7 +168,7 @@ describe('computed sources in a step: several changes of sources in one step', (
 
   it('the way back is read: x is a source again, the autorun is woken (control)', () => {
     const { c, root, pick, seen } = pickRig()
-    c.step(() => {
+    c.transaction(() => {
       root.k = 1
       pick.get()
       root.k = 2
@@ -182,7 +182,7 @@ describe('computed sources in a step: several changes of sources in one step', (
 
   it('a detour that ends on another branch: k is net changed, which wakes the autorun (control)', () => {
     const { c, root, pick, seen } = pickRig()
-    c.step(() => {
+    c.transaction(() => {
       root.k = 1
       pick.get()
       root.x = 11
@@ -199,7 +199,7 @@ describe('computed sources in a step: the old and the new source', () => {
     const alt = c.computed(() => (root.gold >= 50 ? root.price : root.fallback))
     const seen: number[] = []
     c.autorun(() => { seen.push(alt.get()) })
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       expect(alt.get()).toBe(5)
       root.price = 70 // the old source
@@ -215,7 +215,7 @@ describe('computed sources in a step: the old and the new source', () => {
     const alt = c.computed(() => (root.gold >= 50 ? root.price : root.fallback))
     const seen: number[] = []
     c.autorun(() => { seen.push(alt.get()) })
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       alt.get()
       root.fallback = 7
@@ -230,7 +230,7 @@ describe('computed sources in a step: the old and the new source', () => {
     const alt = c.computed(() => (root.gold >= 50 ? root.price : root.fallback))
     const seen: number[] = []
     c.autorun(() => { seen.push(alt.get()) })
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       alt.get()
       root.fallback = 7
@@ -242,7 +242,7 @@ describe('computed sources in a step: the old and the new source', () => {
 describe('computed sources in a step: a source that changes and comes back (net nothing)', () => {
   it('the old source changes and comes back after the detour: no wake-up', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       worth.get()
       root.price = 70
@@ -255,16 +255,16 @@ describe('computed sources in a step: a source that changes and comes back (net 
 
   it('the way and back, with no write to the old source: no wake-up', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => { root.gold = 40; worth.get(); root.gold = 90 })
+    c.transaction(() => { root.gold = 40; worth.get(); root.gold = 90 })
     expect(worth.get()).toBe(60)
     expect(seen).toEqual([60])
   })
 
   it('(defect) a change that comes back, then a real change in a later step: woken exactly once, in the later step (the computed kept the sources of its detour after the commit)', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => { root.gold = 40; worth.get(); root.price = 70; root.price = 60; root.gold = 90 })
+    c.transaction(() => { root.gold = 40; worth.get(); root.price = 70; root.price = 60; root.gold = 90 })
     expect(seen).toEqual([60])
-    c.step(() => { root.price = 80 })
+    c.transaction(() => { root.price = 80 })
     expect(seen).toEqual([60, 80])
   })
 })
@@ -282,7 +282,7 @@ describe('computed sources in a step: a computed of a computed', () => {
   it('(defect) the outer is read on the detour: the autorun on the outer is woken when the old source changes', () => {
     const { c, root, outer, seen } = chainRig()
     expect(seen).toEqual([61])
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       expect(outer.get()).toBe(1)
       root.gold = 90
@@ -294,7 +294,7 @@ describe('computed sources in a step: a computed of a computed', () => {
 
   it('(defect) only the inner is read on the detour', () => {
     const { c, root, inner, outer, seen } = chainRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       expect(inner.get()).toBe(0)
       root.gold = 90
@@ -306,7 +306,7 @@ describe('computed sources in a step: a computed of a computed', () => {
 
   it('the outer is read after the way back: woken (control)', () => {
     const { c, root, outer, seen } = chainRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       outer.get()
       root.gold = 90
@@ -322,7 +322,7 @@ describe('computed sources in a step: a computed of a computed', () => {
     const outer = c.computed(() => inner.get() > 10)
     const seen: boolean[] = []
     c.autorun(() => { seen.push(outer.get()) })
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       outer.get()
       root.gold = 90
@@ -338,7 +338,7 @@ describe('computed sources in a step: an autorun that reads the computed and a d
     const worth = c.computed(() => (root.gold >= 50 ? root.price : 0))
     const seen: string[] = []
     c.autorun(() => { seen.push(`${worth.get()}|${root.other}`) })
-    c.step(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
+    c.transaction(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
     expect(seen).toEqual(['60|0', '70|0'])
   })
 
@@ -347,7 +347,7 @@ describe('computed sources in a step: an autorun that reads the computed and a d
     const worth = c.computed(() => (root.gold >= 50 ? root.price : 0))
     const seen: string[] = []
     c.autorun(() => { seen.push(`${worth.get()}|${root.other}`) })
-    c.step(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70; root.other = 1 })
+    c.transaction(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70; root.other = 1 })
     expect(seen).toEqual(['60|0', '70|1'])
   })
 
@@ -356,7 +356,7 @@ describe('computed sources in a step: an autorun that reads the computed and a d
     const worth = c.computed(() => (root.gold >= 50 ? root.price : 0))
     const seen: string[] = []
     c.autorun(() => { seen.push(`${worth.get()}|${root.price}`) })
-    c.step(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
+    c.transaction(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
     expect(seen).toEqual(['60|60', '70|70'])
   })
 
@@ -367,7 +367,7 @@ describe('computed sources in a step: an autorun that reads the computed and a d
     const two: number[] = []
     c.autorun(() => { one.push(worth.get()) })
     c.autorun(() => { two.push(worth.get() * 2) })
-    c.step(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
+    c.transaction(() => { root.gold = 40; worth.get(); root.gold = 90; root.price = 70 })
     expect(one).toEqual([60, 70])
     expect(two).toEqual([120, 140])
   })
@@ -376,9 +376,9 @@ describe('computed sources in a step: an autorun that reads the computed and a d
 describe('computed sources in a step: the sources change in a nested step', () => {
   it('(defect) the computed is read in a nested step, the old source changes in the outer step', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
-      c.step(() => { expect(worth.get()).toBe(0) })
+      c.transaction(() => { expect(worth.get()).toBe(0) })
       root.gold = 90
       root.price = 70
     })
@@ -388,8 +388,8 @@ describe('computed sources in a step: the sources change in a nested step', () =
 
   it('(defect) the whole detour is inside a nested step, the old source changes in the outer step', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
-      c.step(() => {
+    c.transaction(() => {
+      c.transaction(() => {
         root.gold = 40
         expect(worth.get()).toBe(0)
         root.gold = 90
@@ -402,10 +402,10 @@ describe('computed sources in a step: the sources change in a nested step', () =
 
   it('(defect) the old source changes in a nested step after the detour', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       expect(worth.get()).toBe(0)
-      c.step(() => {
+      c.transaction(() => {
         root.gold = 90
         root.price = 70
       })
@@ -416,18 +416,18 @@ describe('computed sources in a step: the sources change in a nested step', () =
 
   it('the nested step reads the computed after the way back: woken (control)', () => {
     const { c, root, worth, seen } = worthRig()
-    c.step(() => {
+    c.transaction(() => {
       root.gold = 40
       worth.get()
       root.gold = 90
-      c.step(() => { expect(worth.get()).toBe(60); root.price = 70 })
+      c.transaction(() => { expect(worth.get()).toBe(60); root.price = 70 })
     })
     expect(seen).toEqual([60, 70])
   })
 
   it('a refused step takes its writes with it: no wake-up, the cache of before comes back (control)', () => {
     const { c, root, worth, seen } = worthRig()
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.gold = 40
       worth.get()
       root.gold = 90
@@ -495,14 +495,14 @@ describe('computed sources in a step: random walk against a full recomputation (
       } else if (r < 0.85) {
         expect(q.get()).toBe(Q(ref, P(ref)))
       } else if (depth === 0) {
-        c.step(() => { for (let i = 1 + int(3); i > 0; i--) op(1) })
+        c.transaction(() => { for (let i = 1 + int(3); i > 0; i--) op(1) })
       }
     }
 
     for (let n = 0; n < 300; n++) {
       const before = oracle(ref)
       const runsBefore = [...runs]
-      c.step(() => { for (let i = 1 + int(6); i > 0; i--) op(0) })
+      c.transaction(() => { for (let i = 1 + int(6); i > 0; i--) op(0) })
       const after = oracle(ref)
       // every autorun whose read value differs after the commit was woken, exactly once, and shows the fresh value;
       // one whose value is the same was not woken
@@ -561,7 +561,7 @@ describe('computed sources in a step: a computed over a node removed in the step
 
   /** The step of the scenario: write to the node, read `reads` times, remove the node. Returns what the step returns. */
   function runStep(r: Rig, read: () => unknown, reads: number): string {
-    return r.c.step(() => {
+    return r.c.transaction(() => {
       r.a.x = 2
       for (let i = 0; i < reads; i++) read()
       r.root.items.shift()
@@ -627,7 +627,7 @@ describe('computed sources in a step: a computed over a node removed in the step
       const k = r.c.computed(() => r.a.x)
       r.c.autorun(() => { r.seen.push(`${r.root.other}|${show(() => k.get())}`) })
       expect(r.seen).toEqual(['0|1'])
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 2
         for (let i = 0; i < reads; i++) k.get()
         r.root.items.shift()
@@ -667,7 +667,7 @@ describe('computed sources in a step: a computed over a node removed in the step
     const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.b.x))
     r.c.autorun(() => { r.seen.push(show(() => k.get())) })
     expect(r.seen).toEqual(['1'])
-    r.c.step(() => {
+    r.c.transaction(() => {
       r.a.x = 5
       r.root.pick = 1
       r.root.items.shift() // a is removed, k now reads b
@@ -681,7 +681,7 @@ describe('computed sources in a step: a computed over a node removed in the step
     const r = w2Rig()
     const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.b.x))
     r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-    r.c.step(() => {
+    r.c.transaction(() => {
       r.a.x = 5
       expect(k.get()).toBe(5)
       r.root.pick = 1
@@ -697,7 +697,7 @@ describe('computed sources in a step: a computed over a node removed in the step
     const r = w2Rig()
     const k = r.c.computed(() => r.b.x)
     r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-    r.c.step(() => { r.b.x = 3; k.get(); r.b.x = 4; k.get() })
+    r.c.transaction(() => { r.b.x = 3; k.get(); r.b.x = 4; k.get() })
     expect(r.seen).toEqual(['2', '4'])
   })
 })
@@ -739,7 +739,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const k = r.c.computed(() => (r.root.b ? r.root.b.x : r.root.y))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
       expect(r.seen).toEqual(['1'])
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.b = r.c.create(Item, { x: 5 })
         if (read) expect(k.get()).toBe(5)
         r.root.b = null
@@ -753,7 +753,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig()
       const k = r.c.computed(() => (r.root.b ? r.root.b.x : r.root.y))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.b = r.c.create(Item, { x: 5 })
         if (read) expect(k.get()).toBe(5)
         r.root.b = null
@@ -767,7 +767,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const k = r.c.computed(() => (r.root.pick === 0 ? r.root.other + r.a.x : r.a.x))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
       expect(r.seen).toEqual(['1'])
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.pick = 1
         if (read) expect(k.get()).toBe(1)
         r.root.pick = 0
@@ -782,7 +782,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const k = r.c.computed(() => (r.root.pick === 0 ? r.root.other + r.a.x : r.a.x))
       let runs = 0
       r.c.autorun(() => { runs++; k.get() })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.pick = 1
         if (read) k.get()
         r.root.pick = 0
@@ -797,7 +797,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig(true)
       const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.root.other))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.pick = 1
         if (read) expect(k.get()).toBe(0)
         r.root.other = 9
@@ -813,7 +813,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig(true)
       const k = r.c.computed(() => (r.root.pick === 0 ? r.a.x : r.root.other))
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 5
         r.root.pick = 1
         if (read) expect(k.get()).toBe(0)
@@ -830,15 +830,15 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig()
       const k = r.c.computed(() => r.a.x + r.root.other)
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 2
         if (read) expect(k.get()).toBe(2)
         r.root.items.shift()
       })
       expect(r.seen).toEqual(['1'])
-      r.c.step(() => { r.root.other = 1 })
+      r.c.transaction(() => { r.root.other = 1 })
       expect(r.seen).toEqual(['1', 'DEAD_INSTANCE'])
-      r.c.step(() => { r.root.other = 2 })
+      r.c.transaction(() => { r.root.other = 2 })
       expect(r.seen).toHaveLength(2)
     })
 
@@ -849,7 +849,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const sum = r.c.computed(() => left.get() + right.get())
       r.c.autorun(() => { r.seen.push(show(() => sum.get())) })
       expect(r.seen).toEqual(['11'])
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 2
         if (read) expect(sum.get()).toBe(22)
         r.root.items.shift()
@@ -865,7 +865,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const right = r.c.computed(() => r.root.other)
       const sum = r.c.computed(() => left.get() + right.get())
       r.c.autorun(() => { r.seen.push(show(() => sum.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 2
         if (read) expect(sum.get()).toBe(2)
         r.root.items.shift()
@@ -881,7 +881,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const join = r.c.computed(() => (r.root.pick === 0 ? left.get() + right.get() : right.get()))
       r.c.autorun(() => { r.seen.push(show(() => join.get())) })
       expect(r.seen).toEqual(['3'])
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 5
         if (read) expect(join.get()).toBe(7)
         r.root.pick = 1
@@ -896,7 +896,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig(true)
       const k = r.c.computed(() => r.a.x + r.b.x)
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 5
         r.b.x = 6
         if (read) expect(k.get()).toBe(11)
@@ -912,7 +912,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig()
       const k = r.c.computed(() => r.b.x + r.a.x)
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 5
         if (read) expect(k.get()).toBe(7)
         r.root.items.shift()
@@ -925,7 +925,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig()
       const k = r.c.computed(() => { if (r.root.pick === 1) throw new Error('boom'); return r.root.y })
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.pick = 1
         if (read) expect(show(() => k.get())).toBe('boom')
         r.root.y = 2
@@ -937,7 +937,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const r = rig(true)
       const k = r.c.computed(() => { if (r.root.pick === 1) throw new Error('boom'); return r.root.y })
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.pick = 1
         if (read) expect(show(() => k.get())).toBe('boom')
         r.root.pick = 0
@@ -953,7 +953,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const k = r.c.computed(() => ({ v: r.root.y * 2 }), { compare: 'reference' })
       let runs = 0
       r.c.autorun(() => { runs++; k.get() })
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.root.y = 5
         if (read) expect(k.get().v).toBe(10)
         r.root.y = 1
@@ -967,7 +967,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       const k = r.c.computed(() => { evals++; return r.a.x })
       r.c.autorun(() => { r.seen.push(show(() => k.get())) })
       expect(evals).toBe(1)
-      r.c.step(() => {
+      r.c.transaction(() => {
         r.a.x = 2
         if (read) k.get()
         r.root.items.shift()
@@ -1001,7 +1001,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
       let runs = 0
       c.autorun(() => { runs++; void k.get() })
       const twin = new Gauge()
-      c.step(() => {
+      c.transaction(() => {
         root.gauge = twin
         twin.set(3)
         if (read) expect(k.get()).toBe(twin)
@@ -1016,7 +1016,7 @@ describe('computed sources in a step: wake-up on the sources at the start of the
     let evals = 0
     const k = r.c.computed(() => { evals++; return r.root.pick === 0 ? r.root.y : r.root.other })
     r.c.autorun(() => { r.seen.push(show(() => k.get())) })
-    r.c.step(() => {
+    r.c.transaction(() => {
       r.root.pick = 1
       k.get()
       r.root.pick = 0

@@ -54,6 +54,7 @@ describe('custom objects and abandoned transactions', () => {
   it('44. a signal received in an abandoned transaction: the object is given its previous state by hydrate, after the transaction is undone', () => {
     const { c, root, batches } = panelRig()
     const g: Gauge = root.a
+    const created = g.hydrateCalls.length // the creation of the container hydrates the object once
     const titleAtHydrate: string[] = []
     Gauge.onHydrate = () => { titleAtHydrate.push(root.title) }
     c.transaction(() => {
@@ -65,7 +66,7 @@ describe('custom objects and abandoned transactions', () => {
       expect(g.n).toBe(1)
       root.title = 'final'
     })
-    expect(g.hydrateCalls).toEqual([{ n: 1 }]) // once, with the state of the savepoint
+    expect(g.hydrateCalls.slice(created)).toEqual([{ n: 1 }]) // once by the abandon, with the state of the savepoint
     expect(titleAtHydrate).toEqual(['t0']) // the other field the transaction wrote already read its value of before
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'final' }]) // no patch for the field

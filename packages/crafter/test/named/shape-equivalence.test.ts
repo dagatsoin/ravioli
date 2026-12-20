@@ -62,26 +62,26 @@ function boardSide(kind: 'typed' | 'shape', options: { inverse?: boolean; always
 
 /** The scripted sequence: one entry per step; `null` marks a step that must change nothing or be refused. */
 const boardScript: Array<(s: Side) => void> = [
-  s => s.c.step(() => { s.c.root.todos.push(s.c.create(s.Todo, { title: 'n1', done: false })); s.c.root.name = 'b2' }),
-  s => s.c.step(() => { s.c.root.todos.move(0, 2) }),
-  s => s.c.step(() => { s.c.root.archive.push(s.c.root.todos.shift()) }),
-  s => s.c.step(() => { s.c.root.pinned = s.c.create(s.Todo, { title: 'pin', done: false }) }),
-  s => s.c.step(() => { s.c.root.pinned.done = true }),
-  s => s.c.step(() => { s.c.root.pinned = null }),
-  s => s.c.step(() => { s.c.root.tags.push('z'); s.c.root.tags.reverse() }),
-  s => s.c.step(() => { s.c.root.scores.set('a', 1); s.c.root.scores.set('b', 2) }),
-  s => s.c.step(() => { s.c.root.scores.delete('a'); s.c.root.scores.set('b', 3) }),
-  s => s.c.step(() => { s.c.root.labels.add('q'); s.c.root.labels.add('r') }),
-  s => s.c.step(() => { s.c.root.labels.delete('q') }),
-  s => s.c.step(() => { s.c.root.byKey.set('k', s.c.create(s.Todo, { title: 'k', done: false })) }),
-  s => s.c.step(() => { s.c.root.byKey.get('k').done = true; s.c.root.todos.at(0).title = 'renamed' }),
-  s => s.c.step(() => { s.c.root.name = 'b2' }), // no change
-  s => s.c.step(() => { s.c.root.todos.splice(0, 1, s.c.create(s.Todo, { title: 'sp', done: false })) }),
-  s => s.c.step(() => { s.c.root.todos.reverse() }),
-  s => s.c.step(() => { s.c.root.todos.sort((a: any, b: any) => (a.title < b.title ? -1 : 1)) }),
-  s => { try { s.c.step(() => { s.c.root.name = 'doomed'; throw new Error('refused') }) } catch { /* the step is refused */ } },
-  s => s.c.step(() => { s.c.root.archive.clear(); s.c.root.byKey.delete('k') }),
-  s => s.c.step(() => { s.c.root.name = 'end' }, { key: 'last' }),
+  s => s.c.transaction(() => { s.c.root.todos.push(s.c.create(s.Todo, { title: 'n1', done: false })); s.c.root.name = 'b2' }),
+  s => s.c.transaction(() => { s.c.root.todos.move(0, 2) }),
+  s => s.c.transaction(() => { s.c.root.archive.push(s.c.root.todos.shift()) }),
+  s => s.c.transaction(() => { s.c.root.pinned = s.c.create(s.Todo, { title: 'pin', done: false }) }),
+  s => s.c.transaction(() => { s.c.root.pinned.done = true }),
+  s => s.c.transaction(() => { s.c.root.pinned = null }),
+  s => s.c.transaction(() => { s.c.root.tags.push('z'); s.c.root.tags.reverse() }),
+  s => s.c.transaction(() => { s.c.root.scores.set('a', 1); s.c.root.scores.set('b', 2) }),
+  s => s.c.transaction(() => { s.c.root.scores.delete('a'); s.c.root.scores.set('b', 3) }),
+  s => s.c.transaction(() => { s.c.root.labels.add('q'); s.c.root.labels.add('r') }),
+  s => s.c.transaction(() => { s.c.root.labels.delete('q') }),
+  s => s.c.transaction(() => { s.c.root.byKey.set('k', s.c.create(s.Todo, { title: 'k', done: false })) }),
+  s => s.c.transaction(() => { s.c.root.byKey.get('k').done = true; s.c.root.todos.at(0).title = 'renamed' }),
+  s => s.c.transaction(() => { s.c.root.name = 'b2' }), // no change
+  s => s.c.transaction(() => { s.c.root.todos.splice(0, 1, s.c.create(s.Todo, { title: 'sp', done: false })) }),
+  s => s.c.transaction(() => { s.c.root.todos.reverse() }),
+  s => s.c.transaction(() => { s.c.root.todos.sort((a: any, b: any) => (a.title < b.title ? -1 : 1)) }),
+  s => { try { s.c.transaction(() => { s.c.root.name = 'doomed'; throw new Error('refused') }) } catch { /* the step is refused */ } },
+  s => s.c.transaction(() => { s.c.root.archive.clear(); s.c.root.byKey.delete('k') }),
+  s => s.c.transaction(() => { s.c.root.name = 'end' }, { key: 'last' }),
 ]
 
 const options = [{ inverse: false }, { inverse: true }, { alwaysEmit: true }]
@@ -143,7 +143,7 @@ describe('shape() against the typed constructors: a node moved to another list',
     for (const s of [typed, shaped]) {
       const node = s.c.root.archive.at(0)
       ids.push(idOf(node))
-      s.c.step(() => { s.c.root.todos.push(s.c.root.archive.at(0)) })
+      s.c.transaction(() => { s.c.root.todos.push(s.c.root.archive.at(0)) })
       expect(s.c.root.todos.at(3)).toBe(node)
       expect(s.c.root.archive.length).toBe(0)
       expect(idOf(s.c.root.todos.at(3))).toBe(idOf(node))
@@ -162,7 +162,7 @@ describe('shape() against the typed constructors: errors', () => {
   it('todos = [] is an ordinary write: it empties the list on both sides, with the same batches', () => {
     const typed = boardSide('typed', { inverse: true })
     const shaped = boardSide('shape', { inverse: true })
-    for (const s of [typed, shaped]) s.c.step(() => { s.c.root.todos = [] })
+    for (const s of [typed, shaped]) s.c.transaction(() => { s.c.root.todos = [] })
     expect(typed.c.root.todos.length).toBe(0)
     expect(shaped.c.root.todos.length).toBe(0)
     expect(copy(shaped.c.getSnapshot())).toEqual(copy(typed.c.getSnapshot()))
@@ -175,10 +175,10 @@ describe('shape() against the typed constructors: errors', () => {
     const shaped = boardSide('shape', {})
     const before = copy(shaped.c.getSnapshot())
     for (const s of [typed, shaped]) {
-      expect(() => s.c.step(() => { s.c.root.name = 5 })).toThrow()
-      expect(() => s.c.step(() => { s.c.root.tags.push(1) })).toThrow()
+      expect(() => s.c.transaction(() => { s.c.root.name = 5 })).toThrow()
+      expect(() => s.c.transaction(() => { s.c.root.tags.push(1) })).toThrow()
       // an instance already in this very list is refused (a node of another list would be moved, not refused)
-      expect(() => s.c.step(() => { s.c.root.todos.push(s.c.root.todos.at(0)) })).toThrow()
+      expect(() => s.c.transaction(() => { s.c.root.todos.push(s.c.root.todos.at(0)) })).toThrow()
     }
     expect(copy(shaped.c.getSnapshot())).toEqual(before)
     expect(copy(typed.c.getSnapshot())).toEqual(before)
@@ -189,7 +189,7 @@ describe('shape() against the typed constructors: errors', () => {
     const typed = boardSide('typed', {})
     const shaped = boardSide('shape', {})
     const codeOf = (s: Side, fn: () => void): string => {
-      try { s.c.step(fn) } catch (e: any) { return e.code }
+      try { s.c.transaction(fn) } catch (e: any) { return e.code }
       return 'none'
     }
     const mistakes: Array<(s: Side) => () => void> = [
@@ -279,24 +279,24 @@ function deskSide(kind: 'typed' | 'shape'): Side {
 }
 
 const deskScript: Array<(s: Side, M: any) => void> = [
-  (s, M) => s.c.step(() => { s.c.root.title = 'd2'; s.c.root.cfg = { theme: 'dark', sizes: [3] } }),
-  (s, M) => s.c.step(() => { s.c.root.loose = { k: 1 } }), // equal by content: no change
-  (s, M) => s.c.step(() => { s.c.root.loose = { k: 2 } }),
-  (s, M) => s.c.step(() => { s.c.root.sock = new Socket(5); s.c.root.maybeSock = new Socket(6) }),
-  (s, M) => s.c.step(() => { s.c.root.maybeSock = null }),
-  (s, M) => s.c.step(() => { s.c.root.gauge.set(9) }),
-  (s, M) => s.c.step(() => { s.c.root.maybeGauge = new Gauge(); s.c.root.maybeGauge.set(1) }),
-  (s, M) => s.c.step(() => { s.c.root.maybeGauge = null }),
-  (s, M) => s.c.step(() => { s.c.root.gauge = new Gauge() }),
-  (s, M) => s.c.step(() => { s.c.root.lead = s.c.root.people.at(1) }),
-  (s, M) => s.c.step(() => {
+  (s, M) => s.c.transaction(() => { s.c.root.title = 'd2'; s.c.root.cfg = { theme: 'dark', sizes: [3] } }),
+  (s, M) => s.c.transaction(() => { s.c.root.loose = { k: 1 } }), // equal by content: no change
+  (s, M) => s.c.transaction(() => { s.c.root.loose = { k: 2 } }),
+  (s, M) => s.c.transaction(() => { s.c.root.sock = new Socket(5); s.c.root.maybeSock = new Socket(6) }),
+  (s, M) => s.c.transaction(() => { s.c.root.maybeSock = null }),
+  (s, M) => s.c.transaction(() => { s.c.root.gauge.set(9) }),
+  (s, M) => s.c.transaction(() => { s.c.root.maybeGauge = new Gauge(); s.c.root.maybeGauge.set(1) }),
+  (s, M) => s.c.transaction(() => { s.c.root.maybeGauge = null }),
+  (s, M) => s.c.transaction(() => { s.c.root.gauge = new Gauge() }),
+  (s, M) => s.c.transaction(() => { s.c.root.lead = s.c.root.people.at(1) }),
+  (s, M) => s.c.transaction(() => {
     s.c.root.mentors.set('m', s.c.create(M.Mentor, { who: { $ref: idOf(s.c.root.people.at(0)) } }))
   }),
-  (s, M) => s.c.step(() => { s.c.root.mentors.get('m').who = s.c.root.people.at(2) }),
-  (s, M) => s.c.step(() => { s.c.root.nums.add(1); s.c.root.nums.add(2); s.c.root.nums.delete(1) }),
-  (s, M) => { try { s.c.step(() => { s.c.root.people.splice(2, 1) }) } catch { /* dangling: refused */ } },
-  (s, M) => s.c.step(() => { s.c.root.mentors.delete('m'); s.c.root.people.splice(1, 1) }), // the nullify fires
-  (s, M) => s.c.step(() => { s.c.root.people.push(s.c.create(s.Todo, { name: 'dee' })) }),
+  (s, M) => s.c.transaction(() => { s.c.root.mentors.get('m').who = s.c.root.people.at(2) }),
+  (s, M) => s.c.transaction(() => { s.c.root.nums.add(1); s.c.root.nums.add(2); s.c.root.nums.delete(1) }),
+  (s, M) => { try { s.c.transaction(() => { s.c.root.people.splice(2, 1) }) } catch { /* dangling: refused */ } },
+  (s, M) => s.c.transaction(() => { s.c.root.mentors.delete('m'); s.c.root.people.splice(1, 1) }), // the nullify fires
+  (s, M) => s.c.transaction(() => { s.c.root.people.push(s.c.create(s.Todo, { name: 'dee' })) }),
 ]
 
 describe('shape() against the typed constructors: a model with every kind of leaf', () => {
@@ -335,19 +335,19 @@ describe('shape() against the typed constructors: the entries take a model', () 
     expectCode(() => createContainer(lazy(() => M) as any), 'SCHEMA_ERROR')
   })
 
-  it('create() of a lazy type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step', () => {
+  it('create() of a lazy type, or of a type that is not a model, is SCHEMA_ERROR and dooms the transaction', () => {
     const types: any[] = [lazy(() => M), str, list(M), nullable(M)]
     for (const t of types) {
       const c = rig()
-      expectCode(() => c.step(() => c.create(t, { n: 1 })), 'SCHEMA_ERROR')
-      expectCode(() => c.step(() => {
+      expectCode(() => c.transaction(() => c.create(t, { n: 1 })), 'SCHEMA_ERROR')
+      expectCode(() => c.transaction(() => {
         c.root.n = 2
         try { c.create(t, { n: 1 }) } catch { /* caught by the function */ }
-      }), 'STEP_DOOMED')
+      }), 'TRANSACTION_DOOMED')
       expect(copy(c.getSnapshot())).toEqual({ n: 1 })
       expect(c.batchId).toBe(0)
       // control: a model is accepted
-      c.step(() => { c.create(M, { n: 1 }) })
+      c.transaction(() => { c.create(M, { n: 1 }) })
     }
   })
 
@@ -392,17 +392,17 @@ describe('shape() against the typed constructors: date and number keys (choice 5
   }
 
   const script: Array<(s: Side) => void> = [
-    s => s.c.step(() => { s.c.root.due = new Date(T1) }),
-    s => s.c.step(() => { s.c.root.due = new C.CrafterDate(T1) }), // the same time: no change
-    s => s.c.step(() => { s.c.root.end = new C.CrafterDate(T0); s.c.root.name = 'b' }),
-    s => s.c.step(() => { s.c.root.end = s.c.root.due }),
-    s => s.c.step(() => { s.c.root.end = null }),
-    s => s.c.step(() => { s.c.root.byId.set(1, 'a'); s.c.root.byId.set(10, 'j'); s.c.root.byName.set('1', 'x') }),
-    s => s.c.step(() => { s.c.root.byId.set(1, 'A'); s.c.root.byId.delete(2) }),
-    s => s.c.step(() => { s.c.root.byId.set(-0, 'z'); s.c.root.byId.set(2.5, 'h') }),
-    s => { try { s.c.step(() => { s.c.root.byId.set('1', 'no') }) } catch { /* INVALID_VALUE */ } },
-    s => { try { s.c.step(() => { s.c.root.due = new Date(NaN) }) } catch { /* INVALID_VALUE */ } },
-    s => s.c.step(() => { s.c.root.byId.clear(); s.c.root.byId.set(10, 'j'); s.c.root.byId.set(0, 'z') }),
+    s => s.c.transaction(() => { s.c.root.due = new Date(T1) }),
+    s => s.c.transaction(() => { s.c.root.due = new C.CrafterDate(T1) }), // the same time: no change
+    s => s.c.transaction(() => { s.c.root.end = new C.CrafterDate(T0); s.c.root.name = 'b' }),
+    s => s.c.transaction(() => { s.c.root.end = s.c.root.due }),
+    s => s.c.transaction(() => { s.c.root.end = null }),
+    s => s.c.transaction(() => { s.c.root.byId.set(1, 'a'); s.c.root.byId.set(10, 'j'); s.c.root.byName.set('1', 'x') }),
+    s => s.c.transaction(() => { s.c.root.byId.set(1, 'A'); s.c.root.byId.delete(2) }),
+    s => s.c.transaction(() => { s.c.root.byId.set(-0, 'z'); s.c.root.byId.set(2.5, 'h') }),
+    s => { try { s.c.transaction(() => { s.c.root.byId.set('1', 'no') }) } catch { /* INVALID_VALUE */ } },
+    s => { try { s.c.transaction(() => { s.c.root.due = new Date(NaN) }) } catch { /* INVALID_VALUE */ } },
+    s => s.c.transaction(() => { s.c.root.byId.clear(); s.c.root.byId.set(10, 'j'); s.c.root.byId.set(0, 'z') }),
   ]
 
   it('same snapshots, hydrations, batches and wake-ups on a scripted sequence', () => {

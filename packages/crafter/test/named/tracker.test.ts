@@ -260,7 +260,7 @@ describe('container.tracker and container.untracked', () => {
     let told = 0
     const t = r.c.tracker(() => { told++ })
     t.track(() => r.root.n)
-    r.c.step((root: any) => { root.n = 1 })
+    r.c.transaction((root: any) => { root.n = 1 })
     expect(told).toBe(1)
 
     const source: any = createContainer(Counter, { input, origin: 's' })
@@ -270,7 +270,7 @@ describe('container.tracker and container.untracked', () => {
     let toldReplica = 0
     const u = replica.tracker(() => { toldReplica++ })
     u.track(() => replica.root.n)
-    source.step((root: any) => { root.n = 5 })
+    source.transaction((root: any) => { root.n = 5 })
     expect(toldReplica).toBe(0)
     replica.applyBatch(copyOf(batches[0]))
     expect(toldReplica).toBe(1)
@@ -280,9 +280,9 @@ describe('container.tracker and container.untracked', () => {
     const q = rigOf(Counter, input)
     let runs = 0
     q.c.autorun(() => { runs++; q.c.untracked(() => q.root.hidden); void q.root.shown })
-    q.c.step((root: any) => { root.hidden = 1 })
+    q.c.transaction((root: any) => { root.hidden = 1 })
     expect(runs).toBe(1)
-    q.c.step((root: any) => { root.shown = 1 })
+    q.c.transaction((root: any) => { root.shown = 1 })
     expect(runs).toBe(2)
     expect(q.c.untracked(() => 7)).toBe(7)
     const own = createObservableContainer({ origin: 'q' })

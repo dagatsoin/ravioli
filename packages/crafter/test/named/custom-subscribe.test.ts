@@ -96,13 +96,13 @@ describe('subscription at attachment', () => {
   it('at assignment: the new object is subscribed once, at the latest at the commit, and its signal is a change', () => {
     const { c, root, batches } = panelRig()
     const fresh = new Probe()
-    c.step(() => { root.a = fresh; fresh.set(5) })
+    c.transaction(() => { root.a = fresh; fresh.set(5) })
     expect(root.a).toBe(fresh)
     expect(fresh.subscribes).toBe(1)
     expect(fresh.listeners.size).toBe(1)
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/a', value: stateOf(5) }])
-    c.step(() => { fresh.set(6) })
+    c.transaction(() => { fresh.set(6) })
     expect(batches).toHaveLength(2)
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/a', value: stateOf(6) }])
   })
@@ -110,11 +110,11 @@ describe('subscription at attachment', () => {
   it('at assignment to a nullable field that was null', () => {
     const { c, root, batches } = panelRig()
     const b = new Probe()
-    c.step(() => { root.b = b; b.set(2) })
+    c.transaction(() => { root.b = b; b.set(2) })
     expect(b.listeners.size).toBe(1)
-    c.step(() => { b.set(3) })
+    c.transaction(() => { b.set(3) })
     expect(batches[batches.length - 1].patches).toEqual([{ op: 'replace', path: '/b', value: stateOf(3) }])
-    c.step(() => { root.b = null })
+    c.transaction(() => { root.b = null })
     expect(b.listeners.size).toBe(0)
     expect(b.unsubCalls).toBe(1)
   })
@@ -137,11 +137,11 @@ describe('subscription at attachment', () => {
     const { c, root, batches } = panelRig()
     const replica = replicaOf(Panel, c)
     expectOnlyHeldSubscribed([root.a, replica.root.a])
-    c.step(() => { root.a.set(4) })
+    c.transaction(() => { root.a.set(4) })
     feed(replica, batches[0])
     expect(replica.root.a.n).toBe(4)
     const fresh = new Probe()
-    c.step(() => { root.a = fresh; fresh.set(7); root.b = new Probe(); root.b.set(1) })
+    c.transaction(() => { root.a = fresh; fresh.set(7); root.b = new Probe(); root.b.set(1) })
     feed(replica, batches[1])
     expect(replica.root.a.n).toBe(7)
     expect(replica.root.b.n).toBe(1)
@@ -154,7 +154,7 @@ describe('unsubscription', () => {
     const { c, root } = panelRig()
     const old: Probe = root.a
     const fresh = new Probe()
-    c.step(() => { root.a = fresh; fresh.set(2) })
+    c.transaction(() => { root.a = fresh; fresh.set(2) })
     expect(old.unsubCalls).toBe(1)
     expect(old.listeners.size).toBe(0)
     expect(fresh.listeners.size).toBe(1)
@@ -164,8 +164,8 @@ describe('unsubscription', () => {
   it('on replacement by null (nullable field)', () => {
     const { c, root } = panelRig()
     const b = new Probe()
-    c.step(() => { root.b = b; b.set(1) })
-    c.step(() => { root.b = null })
+    c.transaction(() => { root.b = b; b.set(1) })
+    c.transaction(() => { root.b = null })
     expect(b.unsubCalls).toBe(1)
     expectOnlyHeldSubscribed([root.a])
   })
@@ -175,7 +175,7 @@ describe('unsubscription', () => {
     const old: Probe = root.a
     const x = new Probe()
     const y = new Probe()
-    c.step(() => { root.a = x; x.set(2); root.a = y; y.set(3) })
+    c.transaction(() => { root.a = x; x.set(2); root.a = y; y.set(3) })
     expect(old.unsubCalls).toBe(1)
     expect(x.listeners.size).toBe(0)
     expect(y.listeners.size).toBe(1)
@@ -188,7 +188,7 @@ describe('unsubscription', () => {
     for (let i = 0; i < 60; i++) {
       const p = new Probe()
       seen.push(p)
-      c.step(() => { root.a = p; p.set(100 + i) })
+      c.transaction(() => { root.a = p; p.set(100 + i) })
     }
     expect(root.a).toBe(seen[seen.length - 1])
     for (const p of seen.slice(0, -1)) expect(p.unsubCalls).toBe(1)
@@ -199,7 +199,7 @@ describe('unsubscription', () => {
     const c: any = createContainer(Table, { input: { rows: [{ p: stateOf(1) }, { p: stateOf(2) }] } as any })
     const gone: Probe = c.root.rows.at(0).p
     const kept: Probe = c.root.rows.at(1).p
-    c.step(() => { c.root.rows.shift() })
+    c.transaction(() => { c.root.rows.shift() })
     expect(gone.unsubCalls).toBe(1)
     expect(gone.listeners.size).toBe(0)
     expectOnlyHeldSubscribed([kept])
@@ -209,7 +209,7 @@ describe('unsubscription', () => {
     const Doc = model('Doc', { table: nullable(Table) })
     const c: any = createContainer(Doc, { input: { table: { rows: [{ p: stateOf(1) }, { p: stateOf(2) }] } } as any })
     const [x, y]: Probe[] = Probe.all.slice()
-    c.step(() => { c.root.table = null })
+    c.transaction(() => { c.root.table = null })
     expect(x.unsubCalls).toBe(1)
     expect(y.unsubCalls).toBe(1)
     expectOnlyHeldSubscribed([])
@@ -217,7 +217,7 @@ describe('unsubscription', () => {
 
   it('a created instance that was never attached does not keep a subscription after the commit', () => {
     const c: any = createContainer(Table, { input: { rows: [] } as any })
-    c.step(() => { c.create(Row, { p: stateOf(3) }) })
+    c.transaction(() => { c.create(Row, { p: stateOf(3) }) })
     expectOnlyHeldSubscribed([])
   })
 })
@@ -227,14 +227,14 @@ describe('rollback', () => {
     const { c, root, batches } = panelRig()
     const original: Probe = root.a
     const fresh = new Probe()
-    expect(() => c.step(() => { root.a = fresh; fresh.set(9); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.a = fresh; fresh.set(9); throw new Error('refused') })).toThrow('refused')
     expect(root.a).toBe(original)
     expect(fresh.listeners.size).toBe(0)
     expect(original.listeners.size).toBe(1)
     expectOnlyHeldSubscribed([original])
     expect(batches).toHaveLength(0)
     // the restored object is live again, the abandoned one is deaf
-    c.step(() => { original.set(7) })
+    c.transaction(() => { original.set(7) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/a', value: stateOf(7) }])
     fresh.set(50)
@@ -247,7 +247,7 @@ describe('rollback', () => {
     const original: Probe = root.a
     const x = new Probe()
     const y = new Probe()
-    expect(() => c.step(() => { root.a = x; root.a = y; throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.a = x; root.a = y; throw new Error('refused') })).toThrow('refused')
     expect(root.a).toBe(original)
     expectOnlyHeldSubscribed([original])
   })
@@ -255,7 +255,7 @@ describe('rollback', () => {
   it('a rollback of a step that attached an object to a nullable field leaves it unsubscribed', () => {
     const { c, root } = panelRig()
     const b = new Probe()
-    expect(() => c.step(() => { root.b = b; b.set(1); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.b = b; b.set(1); throw new Error('refused') })).toThrow('refused')
     expect(root.b).toBeNull()
     expectOnlyHeldSubscribed([root.a])
   })
@@ -265,7 +265,7 @@ describe('rollback', () => {
     const original: Probe = root.a
     for (let i = 0; i < 25; i++) {
       const p = new Probe()
-      expect(() => c.step(() => { root.a = p; p.set(i); throw new Error('refused') })).toThrow('refused')
+      expect(() => c.transaction(() => { root.a = p; p.set(i); throw new Error('refused') })).toThrow('refused')
     }
     expectOnlyHeldSubscribed([original])
   })
@@ -273,7 +273,7 @@ describe('rollback', () => {
   it('an instance removed and brought back in a refused step keeps one subscription on its object', () => {
     const c: any = createContainer(Table, { input: { rows: [{ p: stateOf(1) }] } as any })
     const p: Probe = c.root.rows.at(0).p
-    expect(() => c.step(() => { c.root.rows.shift(); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { c.root.rows.shift(); throw new Error('refused') })).toThrow('refused')
     expect(c.root.rows.at(0).p).toBe(p)
     expectOnlyHeldSubscribed([p])
   })
@@ -291,20 +291,20 @@ describe('signals', () => {
 
   it('inside a step: a write of that step, in the same batch as the others', () => {
     const { c, root, batches } = panelRig()
-    c.step(() => { root.title = 'u'; root.a.set(6) })
+    c.transaction(() => { root.title = 'u'; root.a.set(6) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toHaveLength(2)
   })
 
   it('the signal carries the whole state: the last one of a step wins', () => {
     const { c, root, batches } = panelRig()
-    c.step(() => { root.a.set(2); root.a.set(3) })
+    c.transaction(() => { root.a.set(2); root.a.set(3) })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/a', value: stateOf(3) }])
   })
 
   it('a signal that ends on the known state is net-empty: no batch', () => {
     const { c, root, batches } = panelRig()
-    c.step(() => { root.a.set(2); root.a.set(1) })
+    c.transaction(() => { root.a.set(2); root.a.set(1) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
   })
@@ -333,7 +333,7 @@ describe('signals', () => {
     const { c, root, batches } = panelRig()
     const old: Probe = root.a
     const fresh = new Probe()
-    c.step(() => { root.a = fresh; fresh.set(2); old.set(77) })
+    c.transaction(() => { root.a = fresh; fresh.set(2); old.set(77) })
     expect(c.getSnapshot().a).toEqual(stateOf(2))
     expect(batches).toHaveLength(1)
     old.set(78)
@@ -347,7 +347,7 @@ describe('signals', () => {
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
     const p: Probe = c.root.rows.at(0).p
-    c.step(() => { c.root.rows.shift() })
+    c.transaction(() => { c.root.rows.shift() })
     const n = batches.length
     expect(() => p.set(9)).not.toThrow()
     expect(batches).toHaveLength(n)
@@ -360,7 +360,7 @@ describe('hydrate by Crafter never signals back', () => {
     const { c, root, batches } = panelRig()
     const original: Probe = root.a
     expect(c.batchId).toBe(0)
-    expect(() => c.step(() => { original.set(5); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { original.set(5); throw new Error('refused') })).toThrow('refused')
     expect(original.n).toBe(1)
     expect(original.hydrateCalls.length).toBeGreaterThan(0)
     expect(batches).toHaveLength(0)
@@ -380,7 +380,7 @@ describe('hydrate by Crafter never signals back', () => {
     const got: any[] = []
     replica.subscribe((b: any) => got.push(b))
     Probe.echoOnHydrate = true
-    c.step(() => { root.a.set(4) })
+    c.transaction(() => { root.a.set(4) })
     expect(() => feed(replica, batches[0])).not.toThrow()
     expect(replica.root.a.n).toBe(4)
     expect(replica.batchId).toBe(1)
@@ -403,7 +403,7 @@ describe('one object, one field (provisional): CUSTOM_ALREADY_ATTACHED', () => {
   it('the object held by a is assigned to b: refused, the step is rolled back, nothing changes', () => {
     const { c, root, batches } = panelRig()
     const a: Probe = root.a
-    expectCode(() => c.step(() => { root.b = a }), 'CUSTOM_ALREADY_ATTACHED')
+    expectCode(() => c.transaction(() => { root.b = a }), 'CUSTOM_ALREADY_ATTACHED')
     expect(root.b).toBeNull()
     expect(root.a).toBe(a)
     expect(batches).toHaveLength(0)
@@ -415,7 +415,7 @@ describe('one object, one field (provisional): CUSTOM_ALREADY_ATTACHED', () => {
     const { c, root, batches } = panelRig()
     const original: Probe = root.a
     const p = new Probe()
-    expectCode(() => c.step(() => { root.a = p; root.b = p }), 'CUSTOM_ALREADY_ATTACHED')
+    expectCode(() => c.transaction(() => { root.a = p; root.b = p }), 'CUSTOM_ALREADY_ATTACHED')
     expect(root.a).toBe(original)
     expect(root.b).toBeNull()
     expect(batches).toHaveLength(0)
@@ -425,7 +425,7 @@ describe('one object, one field (provisional): CUSTOM_ALREADY_ATTACHED', () => {
   it('the same object assigned again to the field that holds it is not an attachment: no error, no change', () => {
     const { c, root, batches } = panelRig()
     const a: Probe = root.a
-    expect(() => c.step(() => { root.a = a })).not.toThrow()
+    expect(() => c.transaction(() => { root.a = a })).not.toThrow()
     expect(batches).toHaveLength(0)
     expect(a.listeners.size).toBe(1)
     expectOnlyHeldSubscribed([a])
@@ -434,9 +434,9 @@ describe('one object, one field (provisional): CUSTOM_ALREADY_ATTACHED', () => {
   it('an object that left its field may be attached again to another one later', () => {
     const { c, root } = panelRig()
     const old: Probe = root.a
-    c.step(() => { root.a = new Probe() })
+    c.transaction(() => { root.a = new Probe() })
     expect(old.listeners.size).toBe(0)
-    expect(() => c.step(() => { root.b = old })).not.toThrow()
+    expect(() => c.transaction(() => { root.b = old })).not.toThrow()
     expect(root.b).toBe(old)
     expect(old.listeners.size).toBe(1)
   })
@@ -444,7 +444,7 @@ describe('one object, one field (provisional): CUSTOM_ALREADY_ATTACHED', () => {
   it('the object of one row put in another row: refused', () => {
     const c: any = createContainer(Table, { input: { rows: [{ p: stateOf(1) }, { p: stateOf(2) }] } as any })
     const p0: Probe = c.root.rows.at(0).p
-    expectCode(() => c.step(() => { c.root.rows.at(1).p = p0 }), 'CUSTOM_ALREADY_ATTACHED')
+    expectCode(() => c.transaction(() => { c.root.rows.at(1).p = p0 }), 'CUSTOM_ALREADY_ATTACHED')
     expect(c.root.rows.at(1).p).not.toBe(p0)
   })
 })

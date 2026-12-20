@@ -64,6 +64,10 @@ export const OPAQUE_NAME = 'Sock'
 export const CUSTOM_NAME = 'Counter'
 
 let tagCounter = 0
+/** Numbers the tags again from 1: a run and its twin (oracle T10) must draw the same tags. */
+export function resetOpaque(): void {
+  tagCounter = 0
+}
 export function newOpaque(): { tag: number } {
   return { tag: ++tagCounter }
 }

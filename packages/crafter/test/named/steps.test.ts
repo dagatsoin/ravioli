@@ -22,10 +22,10 @@ describe('writes and reads', () => {
 
   it('a wrong runtime value throws INVALID_VALUE (type, undefined, null in a non-nullable field)', () => {
     const { c, root } = boardRig()
-    expectCode(() => c.step(() => { root.name = 5 }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.name = undefined }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.name = null }), 'INVALID_VALUE')
-    expectCode(() => c.step(() => { root.pinned = undefined }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.name = 5 }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.name = undefined }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.name = null }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.pinned = undefined }), 'INVALID_VALUE')
     expect(root.name).toBe('b')
   })
 })
@@ -33,12 +33,12 @@ describe('writes and reads', () => {
 describe('accepted steps and batches', () => {
   it('step returns what the function returns', () => {
     const { c } = boardRig()
-    expect(c.step((r: any) => r.todos.length)).toBe(3)
+    expect(c.transaction((r: any) => r.todos.length)).toBe(3)
   })
 
   it('a leaf write emits exactly one replace, numbered 1, with the container origin', () => {
     const { c, root, batches } = boardRig({ origin: 'p' })
-    c.step(() => { root.name = 'renamed' })
+    c.transaction(() => { root.name = 'renamed' })
     expect(batches).toHaveLength(1)
     expect(batches[0].id).toBe(1)
     expect(batches[0].origin).toBe('p')
@@ -51,7 +51,7 @@ describe('accepted steps and batches', () => {
     const { c, root, batches } = boardRig()
     const lastId = idOf(root.todos.at(2))
     let created: any
-    c.step((r: any) => {
+    c.transaction((r: any) => {
       created = c.create(Todo, todo('t3'))
       r.todos.push(created)
     })
@@ -65,7 +65,7 @@ describe('accepted steps and batches', () => {
   it('add then fill: one add carrying the final state, no replace after it', () => {
     const { c, root, batches } = boardRig()
     let created: any
-    c.step((r: any) => {
+    c.transaction((r: any) => {
       created = c.create(Todo, todo('draft'))
       r.todos.insert(0, created)
       created.title = 'final'
@@ -80,7 +80,7 @@ describe('accepted steps and batches', () => {
   it('removing an element emits a single remove at /todos/<id>; later neighbours are untouched', () => {
     const { c, root, batches } = boardRig()
     const ids = idsOf(root.todos)
-    c.step((r: any) => { r.todos.splice(1, 1) })
+    c.transaction((r: any) => { r.todos.splice(1, 1) })
     expect(batches[0].patches).toEqual([{ op: 'remove', path: `/todos/${ids[1]}` }])
     expect(idsOf(root.todos)).toEqual([ids[0], ids[2]])
   })
@@ -89,7 +89,7 @@ describe('accepted steps and batches', () => {
     const { c, root, batches } = boardRig()
     const wire = wireOf(c)
     const tagId = wire.tags.$list[1].$id
-    c.step((r: any) => { r.tags.set(1, 'z') })
+    c.transaction((r: any) => { r.tags.set(1, 'z') })
     expect(batches[0].patches).toEqual([{ op: 'replace', path: `/tags/${tagId}`, value: 'z' }])
     expect(wireOf(c).tags.$list[1]).toEqual({ $id: tagId, value: 'z' })
     expect(root.tags.toArray()).toEqual(['x', 'z'])
@@ -97,14 +97,14 @@ describe('accepted steps and batches', () => {
 
   it('map and set writes emit add/remove with after and String(value) segments', () => {
     const { c, root, batches } = boardRig()
-    c.step((r: any) => { r.scores.set('math', 3); r.scores.set('art', 1); r.labels.add('red') })
+    c.transaction((r: any) => { r.scores.set('math', 3); r.scores.set('art', 1); r.labels.add('red') })
     // exact content: no patch more, no patch less (only the order between unrelated collections is free)
     expect(byPath(batches[0].patches)).toEqual([
       { op: 'add', path: '/labels/red', value: 'red', after: null },
       { op: 'add', path: '/scores/art', value: 1, after: 'math' },
       { op: 'add', path: '/scores/math', value: 3, after: null },
     ])
-    c.step((r: any) => { r.scores.delete('math'); r.labels.delete('red') })
+    c.transaction((r: any) => { r.scores.delete('math'); r.labels.delete('red') })
     expect(byPath(batches[1].patches)).toEqual([
       { op: 'remove', path: '/labels/red' },
       { op: 'remove', path: '/scores/math' },
@@ -115,7 +115,7 @@ describe('accepted steps and batches', () => {
   it('a batch replays on the previous wire and its inverse gives it back', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const before = wireOf(c)
-    c.step((r: any) => {
+    c.transaction((r: any) => {
       r.name = 'n'
       r.todos.swap(0, 2)
       r.archive.push(r.todos.pop())
@@ -132,7 +132,7 @@ describe('accepted steps and batches', () => {
     const { c, root, batches } = boardRig()
     const [a, , z] = root.todos.toArray()
     const before = wireOf(c)
-    c.step((r: any) => { r.todos.swap(0, 2) })
+    c.transaction((r: any) => { r.todos.swap(0, 2) })
     expect(root.todos.at(0)).toBe(z)
     expect(root.todos.at(2)).toBe(a)
     const ops = batches[0].patches.map((p: any) => p.op)
@@ -149,10 +149,10 @@ describe('accepted steps and batches', () => {
 describe('empty net change', () => {
   it('writing the same value, writing and restoring, adding then removing: no batch, no number', () => {
     const { c, root, batches } = boardRig()
-    c.step(() => { root.name = 'b' })
-    c.step(() => { root.name = 'other'; root.name = 'b' })
-    c.step(() => { root.tags.push('q'); root.tags.pop() })
-    c.step(() => {
+    c.transaction(() => { root.name = 'b' })
+    c.transaction(() => { root.name = 'other'; root.name = 'b' })
+    c.transaction(() => { root.tags.push('q'); root.tags.pop() })
+    c.transaction(() => {
       root.todos.push(c.create(Todo, todo('ghost')))
       root.todos.pop()
     })
@@ -162,7 +162,7 @@ describe('empty net change', () => {
 
   it('moving an element away and back to the same place is empty', () => {
     const { c, root, batches } = boardRig()
-    c.step(() => {
+    c.transaction(() => {
       const t = root.todos.at(0)
       root.todos.splice(0, 1)
       root.todos.insert(0, t)
@@ -177,7 +177,7 @@ describe('refused steps', () => {
     const ids = idsOf(root.todos)
     const first = root.todos.at(0)
     const boom = new Error('boom')
-    expect(() => c.step(() => { root.name = 'x'; root.todos.shift(); root.tags.push('t'); throw boom })).toThrow(boom)
+    expect(() => c.transaction(() => { root.name = 'x'; root.todos.shift(); root.tags.push('t'); throw boom })).toThrow(boom)
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
     expect(root.name).toBe('b')
@@ -185,63 +185,64 @@ describe('refused steps', () => {
     expect(root.todos.at(0)).toBe(first)
     expect(first.title).toBe('t0')
     expect(root.tags.toArray()).toEqual(['x', 'y'])
-    c.step(() => { root.name = 'after' })
+    c.transaction(() => { root.name = 'after' })
     expect(batches[0].id).toBe(1)
   })
 
   it('a refused step does not consume a batch number; numbers go 1, 2, 3', () => {
     const { c, root, batches } = boardRig()
-    c.step(() => { root.name = '1' })
-    expect(() => c.step(() => { root.name = '2'; throw new Error('x') })).toThrow()
-    c.step(() => { root.name = '3' })
-    c.step(() => { root.name = '4' })
+    c.transaction(() => { root.name = '1' })
+    expect(() => c.transaction(() => { root.name = '2'; throw new Error('x') })).toThrow()
+    c.transaction(() => { root.name = '3' })
+    c.transaction(() => { root.name = '4' })
     expect(batches.map(b => b.id)).toEqual([1, 2, 3])
   })
 
   it('an element removed in a refused step is alive and in place afterwards', () => {
     const { c, root } = boardRig()
     const t = root.todos.at(1)
-    expect(() => c.step(() => { root.todos.splice(1, 1); throw new Error('x') })).toThrow()
+    expect(() => c.transaction(() => { root.todos.splice(1, 1); throw new Error('x') })).toThrow()
     expect(root.todos.at(1)).toBe(t)
     expect(t.title).toBe('t1')
   })
 })
 
-describe('nested steps', () => {
-  it('a nested step runs inline: one root step, one batch', () => {
+describe('nested transactions', () => {
+  it('a kept nested transaction: one root transaction, one batch', () => {
     const { c, root, batches } = boardRig()
-    c.step(() => {
+    c.transaction(() => {
       root.name = 'a'
-      c.step(() => { root.todos.pop() })
+      c.transaction(() => { root.todos.pop() })
       root.tags.push('n')
     })
     expect(batches).toHaveLength(1)
     expect(batches[0].id).toBe(1)
   })
 
-  it('a failing nested step dooms the root step even if the outer function swallows the error', () => {
+  it('a failing nested transaction is undone alone when the outer function catches the error', () => {
     const { c, root, batches } = boardRig()
-    expectCode(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.name = 'a'
       try {
-        c.step(() => { root.tags.push('t'); throw new Error('inner') })
+        c.transaction(() => { root.tags.push('t'); throw new Error('inner') })
       } catch (e) {
-        /* swallowed */
+        /* caught: the enclosing transaction goes on */
       }
-    }), 'STEP_DOOMED')
-    expect(batches).toHaveLength(0)
-    expect(root.name).toBe('b')
+    })).not.toThrow()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toEqual([{ op: 'replace', path: '/name', value: 'a' }])
+    expect(root.name).toBe('a')
     expect(root.tags.toArray()).toEqual(['x', 'y'])
   })
 
-  it('a mutator error swallowed by the function dooms the root step; unswallowed it propagates as is', () => {
+  it('a mutator error swallowed by the function dooms the root transaction; unswallowed it propagates as is', () => {
     const { c, root } = boardRig()
-    expectCode(() => c.step(() => {
+    expectCode(() => c.transaction(() => {
       try { root.name = 5 } catch (e) { /* swallowed */ }
       root.tags.push('t')
-    }), 'STEP_DOOMED')
+    }), 'TRANSACTION_DOOMED')
     expect(root.tags.toArray()).toEqual(['x', 'y'])
-    expectCode(() => c.step(() => { root.name = 5 }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.name = 5 }), 'INVALID_VALUE')
   })
 })
 
@@ -249,22 +250,22 @@ describe('subscribe', () => {
   it('delivers each batch once, stops after unsubscribe, and numbers advance without any subscriber', () => {
     const c: any = createContainer(Board, { input: { name: 'n' } as any })
     const seen: number[] = []
-    c.step((r: any) => { r.name = 'a' })
+    c.transaction((r: any) => { r.name = 'a' })
     expect(c.batchId).toBe(1)
     const off = c.subscribe((b: any) => seen.push(b.id))
-    c.step((r: any) => { r.name = 'b' })
+    c.transaction((r: any) => { r.name = 'b' })
     off()
-    c.step((r: any) => { r.name = 'c' })
+    c.transaction((r: any) => { r.name = 'c' })
     expect(seen).toEqual([2])
     expect(c.batchId).toBe(3)
   })
 
   it('the inverse is only present when the container asked for it', () => {
     const plain = boardRig()
-    plain.c.step(() => { plain.root.name = 'x' })
+    plain.c.transaction(() => { plain.root.name = 'x' })
     expect(plain.batches[0].inverse).toBeUndefined()
     const withInverse = boardRig({ inverse: true })
-    withInverse.c.step(() => { withInverse.root.name = 'x' })
+    withInverse.c.transaction(() => { withInverse.root.name = 'x' })
     expect(withInverse.batches[0].inverse).toEqual([{ op: 'replace', path: '/name', value: 'b' }])
   })
 })
@@ -283,7 +284,7 @@ describe('snapshots, hydration, ids', () => {
 
   it('the hydration carries ids and the batch number; a container built from it keeps ids and numbers', () => {
     const a = boardRig({ origin: 'a' })
-    a.c.step(() => { a.root.name = 'moved' })
+    a.c.transaction(() => { a.root.name = 'moved' })
     const h = a.c.getHydration()
     expect(h.batch).toBe(1)
     expect(h.state.$id).toBe(idOf(a.root))
@@ -313,7 +314,7 @@ describe('replica: applyBatch', () => {
 
   it('applies a batch, keeps ids, calls its own subscribers with the same batch, produces no batch of its own', () => {
     const { p, replica, heard } = pair()
-    p.c.step(() => { p.root.name = 'n'; p.root.todos.swap(0, 1); p.root.archive.push(p.root.todos.pop()) })
+    p.c.transaction(() => { p.root.name = 'n'; p.root.todos.swap(0, 1); p.root.archive.push(p.root.todos.pop()) })
     replica.applyBatch(JSON.parse(JSON.stringify(p.batches[0])))
     expect(replica.getSnapshot()).toEqual(p.c.getSnapshot())
     expect(idsOf(replica.root.todos)).toEqual(idsOf(p.root.todos))
@@ -325,15 +326,15 @@ describe('replica: applyBatch', () => {
   it('a replica instance keeps its identity when the batch only moves it', () => {
     const { p, replica } = pair()
     const mirror = replica.root.todos.at(0)
-    p.c.step(() => { p.root.archive.push(p.root.todos.shift()) })
+    p.c.transaction(() => { p.root.archive.push(p.root.todos.shift()) })
     replica.applyBatch(JSON.parse(JSON.stringify(p.batches[0])))
     expect(replica.root.archive.at(1)).toBe(mirror)
   })
 
   it('BATCH_GAP for an id other than batchId + 1, nothing changes', () => {
     const { p, replica } = pair()
-    p.c.step(() => { p.root.name = '1' })
-    p.c.step(() => { p.root.name = '2' })
+    p.c.transaction(() => { p.root.name = '1' })
+    p.c.transaction(() => { p.root.name = '2' })
     expectCode(() => replica.applyBatch(p.batches[1]), 'BATCH_GAP')
     expect(replica.batchId).toBe(0)
     expect(replica.root.name).toBe('b')
@@ -356,7 +357,7 @@ describe('replica: applyBatch', () => {
 
   it('no read-only replica (fifth decision): a local step runs like anywhere, and it still needs a step to write', () => {
     const { replica, heard } = pair()
-    replica.step((r: any) => { r.name = 'local' })
+    replica.transaction((r: any) => { r.name = 'local' })
     expect(replica.root.name).toBe('local')
     expect(replica.batchId).toBe(1)
     expect(heard).toHaveLength(1)
@@ -365,12 +366,12 @@ describe('replica: applyBatch', () => {
 
   it('a container that stepped locally refuses the next batch of the server with BATCH_GAP and changes nothing', () => {
     const { p, replica, heard } = pair()
-    replica.step((r: any) => { r.name = 'local' })
+    replica.transaction((r: any) => { r.name = 'local' })
     const snapshot = copyOf(replica.getSnapshot())
     const wire = wireOf(replica)
     expect(replica.batchId).toBe(1)
     expect(heard).toHaveLength(1)
-    p.c.step(() => { p.root.name = 'from the server' }) // the server's batch 1: the replica expects 2
+    p.c.transaction(() => { p.root.name = 'from the server' }) // the server's batch 1: the replica expects 2
     expectCode(() => replica.applyBatch(copyOf(p.batches[0])), 'BATCH_GAP')
     expect(replica.batchId).toBe(1)
     expect(replica.root.name).toBe('local')
@@ -382,7 +383,7 @@ describe('replica: applyBatch', () => {
   it('a container built from a hydration stays writable (a server restarted from a snapshot)', () => {
     const p = boardRig({ origin: 'p' })
     const restarted: any = createContainer(Board, { hydration: copyOf(p.c.getHydration()), origin: 'q' })
-    restarted.step((r: any) => { r.name = 'back' })
+    restarted.transaction((r: any) => { r.name = 'back' })
     expect(restarted.root.name).toBe('back')
     expect(restarted.batchId).toBe(1)
   })
@@ -390,7 +391,7 @@ describe('replica: applyBatch', () => {
   it('every instance that survives a batch keeps its identity on the replica; the ones that left are dead', () => {
     const { p, replica } = pair()
     const before = boardTable(replica.root)
-    p.c.step(() => {
+    p.c.transaction(() => {
       const moved = p.root.todos.at(0)
       p.root.archive.push(moved) // moved to another list
       p.root.todos.swap(0, 1) // reordered inside a list
@@ -406,7 +407,7 @@ describe('replica: applyBatch', () => {
     const { p, replica } = pair()
     const deadId = idOf(replica.root.todos.at(1))
     const old = replica.root.todos.at(1)
-    p.c.step(() => { p.root.todos.splice(1, 1) })
+    p.c.transaction(() => { p.root.todos.splice(1, 1) })
     feed(replica, p.batches[0])
     expect(isAlive(old)).toBe(false)
     // the primary never reuses an id, so this batch is written by hand (an application-level undo, or a replay)
@@ -433,7 +434,7 @@ describe('ids are deterministic (formerly: never reused)', () => {
   it('an id minted inside a refused step is minted again by the next step of the same key, with no conflict', () => {
     const { c, root } = boardRig()
     const minted: string[] = []
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       const a = c.create(Todo, todo('a'))
       const b = c.create(Todo, todo('b'))
       minted.push(idOf(a), idOf(b))
@@ -441,7 +442,7 @@ describe('ids are deterministic (formerly: never reused)', () => {
       throw new Error('refused')
     })).toThrow()
     const later: string[] = []
-    c.step(() => {
+    c.transaction(() => {
       for (let i = 0; i < 4; i++) {
         const t = c.create(Todo, todo(`t${i}`))
         later.push(idOf(t))
@@ -456,9 +457,9 @@ describe('ids are deterministic (formerly: never reused)', () => {
   it('an instance that dies at commit (created, never attached) leaves its id free for the next step', () => {
     const { c } = boardRig()
     let ghost = ''
-    c.step(() => { ghost = idOf(c.create(Todo, todo('ghost'))) })
+    c.transaction(() => { ghost = idOf(c.create(Todo, todo('ghost'))) })
     let next = ''
-    c.step((r: any) => {
+    c.transaction((r: any) => {
       const t = c.create(Todo, todo('real'))
       next = idOf(t)
       r.todos.push(t)
@@ -472,7 +473,7 @@ describe('errors', () => {
   it('CrafterError carries a code and is an Error', () => {
     const { c, root } = boardRig()
     try {
-      c.step(() => { root.name = 1 })
+      c.transaction(() => { root.name = 1 })
     } catch (e: any) {
       expect(e).toBeInstanceOf(Error)
       expect(e).toBeInstanceOf(CrafterError)

@@ -14,7 +14,7 @@ describe('autorun basics', () => {
     const { c, root } = boardRig()
     const seen: string[] = []
     c.autorun(() => { seen.push(root.name) })
-    c.step(() => { root.name = 'a'; root.name = 'b'; root.name = 'c' })
+    c.transaction(() => { root.name = 'a'; root.name = 'b'; root.name = 'c' })
     expect(seen).toEqual(['b', 'c'])
   })
 
@@ -22,8 +22,8 @@ describe('autorun basics', () => {
     const { c, root } = boardRig()
     let runs = 0
     c.autorun(() => { runs++; void root.name })
-    c.step(() => { root.name = 'x'; root.name = 'b' })
-    c.step(() => { root.name = 'b' })
+    c.transaction(() => { root.name = 'x'; root.name = 'b' })
+    c.transaction(() => { root.name = 'b' })
     expect(runs).toBe(1)
   })
 
@@ -31,7 +31,7 @@ describe('autorun basics', () => {
     const { c, root } = boardRig()
     let runs = 0
     c.autorun(() => { runs++; void root.name })
-    c.step(() => { root.todos.at(0).title = 'zz'; root.tags.push('k') })
+    c.transaction(() => { root.todos.at(0).title = 'zz'; root.tags.push('k') })
     expect(runs).toBe(1)
   })
 
@@ -41,7 +41,7 @@ describe('autorun basics', () => {
     c.subscribe(() => order.push('batch'))
     c.autorun(() => { void root.name; order.push('run') })
     order.length = 0
-    c.step(() => {
+    c.transaction(() => {
       root.name = 'later'
       order.push('in-step')
     })
@@ -52,7 +52,7 @@ describe('autorun basics', () => {
     const { c, root } = boardRig()
     let runs = 0
     c.autorun(() => { runs++; void root.name })
-    expect(() => c.step(() => { root.name = 'x'; throw new Error('no') })).toThrow()
+    expect(() => c.transaction(() => { root.name = 'x'; throw new Error('no') })).toThrow()
     expect(runs).toBe(1)
   })
 
@@ -61,7 +61,7 @@ describe('autorun basics', () => {
     let runs = 0
     const stop = c.autorun(() => { runs++; void root.name })
     stop()
-    c.step(() => { root.name = 'x' })
+    c.transaction(() => { root.name = 'x' })
     expect(runs).toBe(1)
   })
 
@@ -71,7 +71,7 @@ describe('autorun basics', () => {
     c.autorun(() => { runs[0]++; void root.name })
     c.autorun(() => { runs[1]++; void root.name; void root.tags.length })
     c.autorun(() => { runs[2]++; void root.tags.length })
-    c.step(() => { root.name = 'n'; root.tags.push('t') })
+    c.transaction(() => { root.name = 'n'; root.tags.push('t') })
     expect(runs).toEqual([2, 2, 2])
   })
 })
@@ -81,10 +81,10 @@ describe('what a list read subscribes to', () => {
     const { c, root } = boardRig()
     let runs = 0
     c.autorun(() => { runs++; void root.todos.length })
-    c.step(() => { root.todos.swap(0, 2) })
-    c.step(() => { root.todos.move(0, 1) })
+    c.transaction(() => { root.todos.swap(0, 2) })
+    c.transaction(() => { root.todos.move(0, 1) })
     expect(runs).toBe(1)
-    c.step(() => { root.todos.pop() })
+    c.transaction(() => { root.todos.pop() })
     expect(runs).toBe(2)
   })
 
@@ -92,11 +92,11 @@ describe('what a list read subscribes to', () => {
     const { c, root } = boardRig()
     const seen: string[] = []
     c.autorun(() => { seen.push(root.todos.at(0).title) })
-    c.step(() => { root.todos.push(c.create(Todo, todo('end'))) })
+    c.transaction(() => { root.todos.push(c.create(Todo, todo('end'))) })
     expect(seen).toEqual(['t0'])
-    c.step(() => { root.todos.swap(0, 1) })
+    c.transaction(() => { root.todos.swap(0, 1) })
     expect(seen).toEqual(['t0', 't1'])
-    c.step(() => { root.todos.at(0).title = 'T1' })
+    c.transaction(() => { root.todos.at(0).title = 'T1' })
     expect(seen).toEqual(['t0', 't1', 'T1'])
   })
 
@@ -104,7 +104,7 @@ describe('what a list read subscribes to', () => {
     const rig = rigOf(model('L', { items: list(model('I', { v: num })) }), { items: [{ v: 1 }, { v: 1 }] })
     let runs = 0
     rig.c.autorun(() => { runs++; void rig.root.items.at(0) })
-    rig.c.step(() => { rig.root.items.swap(0, 1) })
+    rig.c.transaction(() => { rig.root.items.swap(0, 1) })
     expect(runs).toBe(2)
   })
 })
@@ -122,13 +122,13 @@ describe('the order channel: iterating a list subscribes to order and membership
         const { c, root } = boardRig()
         let runs = 0
         c.autorun(() => { runs++; read(root.todos) })
-        c.step(() => { root.todos.swap(0, 2) })
+        c.transaction(() => { root.todos.swap(0, 2) })
         expect(runs).toBe(2)
-        c.step(() => { root.todos.move(0, 1) })
+        c.transaction(() => { root.todos.move(0, 1) })
         expect(runs).toBe(3)
-        c.step(() => { root.todos.set(0, root.todos.at(1)) })
+        c.transaction(() => { root.todos.set(0, root.todos.at(1)) })
         expect(runs).toBe(4)
-        c.step(() => { root.todos.move(0, 0); root.todos.swap(0, 1); root.todos.swap(0, 1) }) // net: unchanged
+        c.transaction(() => { root.todos.move(0, 0); root.todos.swap(0, 1); root.todos.swap(0, 1) }) // net: unchanged
         expect(runs).toBe(4)
       })
 
@@ -136,9 +136,9 @@ describe('the order channel: iterating a list subscribes to order and membership
         const { c, root } = boardRig()
         let runs = 0
         c.autorun(() => { runs++; read(root.todos) })
-        c.step(() => { root.todos.push(c.create(Todo, todo('new'))) })
+        c.transaction(() => { root.todos.push(c.create(Todo, todo('new'))) })
         expect(runs).toBe(2)
-        c.step(() => { root.todos.shift() })
+        c.transaction(() => { root.todos.shift() })
         expect(runs).toBe(3)
       })
 
@@ -146,8 +146,8 @@ describe('the order channel: iterating a list subscribes to order and membership
         const { c, root } = boardRig()
         let runs = 0
         c.autorun(() => { runs++; read(root.todos) })
-        c.step(() => { root.todos.at(0).title = 'renamed'; root.todos.at(1).done = true })
-        c.step(() => { root.archive.at(0).title = 'elsewhere'; root.name = 'other' })
+        c.transaction(() => { root.todos.at(0).title = 'renamed'; root.todos.at(1).done = true })
+        c.transaction(() => { root.archive.at(0).title = 'elsewhere'; root.name = 'other' })
         expect(runs).toBe(1)
       })
 
@@ -155,7 +155,7 @@ describe('the order channel: iterating a list subscribes to order and membership
         const { c, root } = boardRig()
         let runs = 0
         c.autorun(() => { runs++; read(root.todos) })
-        c.step(() => {
+        c.transaction(() => {
           const t = root.todos.at(1)
           root.todos.splice(1, 1)
           root.todos.insert(1, t)
@@ -169,9 +169,9 @@ describe('the order channel: iterating a list subscribes to order and membership
     const { c, root } = boardRig()
     const seen: string[] = []
     c.autorun(() => { seen.push(`${root.todos.toArray().map((t: any) => idOf(t)).length}:${root.todos.at(0).title}`) })
-    c.step(() => { root.todos.at(0).title = 'x' }) // the position channel
-    c.step(() => { root.todos.at(2).title = 'z' }) // nobody reads it
-    c.step(() => { root.todos.swap(0, 1) }) // order and position
+    c.transaction(() => { root.todos.at(0).title = 'x' }) // the position channel
+    c.transaction(() => { root.todos.at(2).title = 'z' }) // nobody reads it
+    c.transaction(() => { root.todos.swap(0, 1) }) // order and position
     expect(seen).toEqual(['3:t0', '3:x', '3:t1'])
   })
 
@@ -179,11 +179,11 @@ describe('the order channel: iterating a list subscribes to order and membership
     const { c, root } = boardRig()
     let runs = 0
     c.autorun(() => { runs++; root.tags.toArray() })
-    c.step(() => { root.tags.set(0, 'changed') })
+    c.transaction(() => { root.tags.set(0, 'changed') })
     expect(runs).toBe(2)
-    c.step(() => { root.tags.set(0, 'changed') }) // same value: no change
+    c.transaction(() => { root.tags.set(0, 'changed') }) // same value: no change
     expect(runs).toBe(2)
-    c.step(() => { root.tags.swap(0, 1) })
+    c.transaction(() => { root.tags.swap(0, 1) })
     expect(runs).toBe(3)
   })
 
@@ -192,10 +192,10 @@ describe('the order channel: iterating a list subscribes to order and membership
     const replica = replicaOf(Board, c)
     let runs = 0
     replica.autorun(() => { runs++; replica.root.todos.toArray().map((t: any) => idOf(t)) })
-    c.step(() => { root.todos.swap(0, 2) })
+    c.transaction(() => { root.todos.swap(0, 2) })
     feed(replica, batches[0])
     expect(runs).toBe(2)
-    c.step(() => { root.todos.at(0).title = 'leaf only' })
+    c.transaction(() => { root.todos.at(0).title = 'leaf only' })
     feed(replica, batches[1])
     expect(runs).toBe(2)
   })
@@ -209,12 +209,12 @@ describe('autoruns on a replica', () => {
     replica.autorun(() => { log.push(`name:${replica.root.name}`) })
     replica.autorun(() => { log.push(`todo0:${replica.root.todos.at(0).title}`) })
     replica.autorun(() => { log.push(`len:${replica.root.tags.length}`) })
-    c.step(() => { root.name = 'n1'; root.name = 'n2'; root.tags.push('t') })
+    c.transaction(() => { root.name = 'n1'; root.name = 'n2'; root.tags.push('t') })
     feed(replica, batches[0])
     expect(log.slice(0, 3)).toEqual(['name:b', 'todo0:t0', 'len:2'])
     expect(log.slice(3).sort()).toEqual(['len:3', 'name:n2']) // the wake order between autoruns is not specified
     expect(log).toHaveLength(5)
-    c.step(() => { root.todos.at(0).title = 'T0' })
+    c.transaction(() => { root.todos.at(0).title = 'T0' })
     feed(replica, batches[1])
     expect(log.slice(5)).toEqual(['todo0:T0'])
     expectCode(() => replica.applyBatch({ id: 3, origin: 'p', patches: [{ op: 'replace', path: '/name', value: 'x' }, { op: 'remove', path: '/todos/none' }] }), 'BAD_PATCH')
@@ -226,7 +226,7 @@ describe('autoruns on a replica', () => {
     const replica = replicaOf(Board, c)
     const seen: string[] = []
     replica.autorun(() => { seen.push(`${replica.root.name}/${replica.root.todos.length}/${replica.root.archive.length}`) })
-    c.step(() => { root.name = 'z'; root.archive.push(root.todos.pop()) })
+    c.transaction(() => { root.name = 'z'; root.archive.push(root.todos.pop()) })
     feed(replica, batches[0])
     expect(seen).toEqual(['b/3/1', 'z/2/2'])
   })
@@ -236,7 +236,7 @@ describe('observers created during a step', () => {
   it('its first run is deferred until after the commit', () => {
     const { c, root } = boardRig()
     const seen: string[] = []
-    c.step(() => {
+    c.transaction(() => {
       c.autorun(() => { seen.push(root.name) })
       expect(seen).toEqual([])
       root.name = 'in step'
@@ -247,12 +247,12 @@ describe('observers created during a step', () => {
   it('created in a step that is refused: it never runs', () => {
     const { c, root } = boardRig()
     let runs = 0
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       c.autorun(() => { runs++; void root.name })
       root.name = 'x'
       throw new Error('refused')
     })).toThrow()
-    c.step(() => { root.name = 'y' })
+    c.transaction(() => { root.name = 'y' })
     expect(runs).toBe(0)
   })
 
@@ -260,42 +260,42 @@ describe('observers created during a step', () => {
     const { c, root } = boardRig()
     let runs = 0
     let stop: () => void = () => undefined
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       stop = c.autorun(() => { runs++; void root.name; void root.tags.length })
       root.name = 'x'
       root.tags.push('t')
       throw new Error('refused')
     })).toThrow()
     expect(runs).toBe(0)
-    c.step(() => { root.name = 'y'; root.tags.push('u') })
-    c.step(() => { root.name = 'z' })
+    c.transaction(() => { root.name = 'y'; root.tags.push('u') })
+    c.transaction(() => { root.name = 'z' })
     expect(runs).toBe(0)
     expect(() => stop()).not.toThrow()
-    c.step(() => { root.name = 'w' })
+    c.transaction(() => { root.name = 'w' })
     expect(runs).toBe(0)
   })
 
-  it('created in a nested step of a doomed root step: it never runs either', () => {
+  it('created in a nested transaction that fails and is caught: it never runs, although the root is accepted', () => {
     const { c, root } = boardRig()
     let runs = 0
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       try {
-        c.step(() => { c.autorun(() => { runs++; void root.name }); throw new Error('inner') })
-      } catch (e) { /* swallowed: the root step is doomed */ }
-    })).toThrow()
-    c.step(() => { root.name = 'y' })
+        c.transaction(() => { c.autorun(() => { runs++; void root.name }); throw new Error('inner') })
+      } catch (e) { /* caught: the root transaction goes on */ }
+    })).not.toThrow()
+    c.transaction(() => { root.name = 'y' })
     expect(runs).toBe(0)
   })
 
   it('created in an accepted step and disposed in the same step: it never runs', () => {
     const { c, root } = boardRig()
     let runs = 0
-    c.step(() => {
+    c.transaction(() => {
       const stop = c.autorun(() => { runs++; void root.name })
       stop()
       root.name = 'x'
     })
-    c.step(() => { root.name = 'y' })
+    c.transaction(() => { root.name = 'y' })
     expect(runs).toBe(0)
   })
 })
@@ -309,11 +309,11 @@ describe('writes at wake-up are queued', () => {
       const n = root.n
       log.push(`run:${n}`)
       if (n > 0 && root.mirror !== n) {
-        const returned = c.step(() => { root.mirror = n })
+        const returned = c.transaction(() => { root.mirror = n })
         log.push(`queued:${returned === undefined}`)
       }
     })
-    c.step(() => { root.n = 5 })
+    c.transaction(() => { root.n = 5 })
     expect(root.mirror).toBe(5)
     expect(batches.map((b: any) => b.patches)).toEqual([
       [{ op: 'replace', path: '/n', value: 5 }],
@@ -330,12 +330,12 @@ describe('writes at wake-up are queued', () => {
     const M = model('Q', { n: num })
     const c: any = createContainer(M, { input: { n: 0 }, onError: (e: unknown) => errors.push(e) })
     c.autorun(() => {
-      if (c.root.n === 1) c.step(() => { c.root.n = 99; throw new Error('queued failure') })
+      if (c.root.n === 1) c.transaction(() => { c.root.n = 99; throw new Error('queued failure') })
     })
-    c.step(() => { c.root.n = 1 })
+    c.transaction(() => { c.root.n = 1 })
     expect(errors).toHaveLength(1)
     expect(c.root.n).toBe(1)
-    c.step(() => { c.root.n = 2 })
+    c.transaction(() => { c.root.n = 2 })
     expect(c.root.n).toBe(2)
   })
 })
@@ -346,7 +346,7 @@ describe('dead instances and replicas', () => {
     const t = root.todos.at(1)
     let runs = 0
     c.autorun(() => { runs++; void t.title })
-    c.step(() => { root.todos.splice(1, 1) })
+    c.transaction(() => { root.todos.splice(1, 1) })
     expect(isAlive(t)).toBe(false)
     expect(runs).toBe(1)
   })
@@ -356,7 +356,7 @@ describe('dead instances and replicas', () => {
     const replica: any = createContainer(Board, { hydration: JSON.parse(JSON.stringify(c.getHydration())), origin: 'r' })
     let runs = 0
     replica.autorun(() => { runs++; void replica.root.name })
-    c.step(() => { root.name = 'z'; root.name = 'zz' })
+    c.transaction(() => { root.name = 'z'; root.name = 'zz' })
     replica.applyBatch(JSON.parse(JSON.stringify(batches[0])))
     expect(runs).toBe(2)
     expect(replica.root.name).toBe('zz')

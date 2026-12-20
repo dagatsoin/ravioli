@@ -72,14 +72,14 @@ describe('two containers of one schema: independent state, ids, batches', () => 
     const A = shop({ origin: 'a' })
     const B = shop({ origin: 'b' })
     const bAtStart = snap(B.c)
-    A.c.step((r: any) => { r.count = 1; r.items.push(A.c.create(Item, { title: 'a1', n: 1 })) })
+    A.c.transaction((r: any) => { r.count = 1; r.items.push(A.c.create(Item, { title: 'a1', n: 1 })) })
     expect(snap(B.c)).toEqual(bAtStart)
     expect(B.c.batchId).toBe(0)
     expect(B.batches).toHaveLength(0)
-    B.c.step((r: any) => { r.count = 50; r.byKey.set('z', B.c.create(Item, { title: 'bz', n: 5 })) })
-    A.c.step((r: any) => { r.name = 'A2' })
-    B.c.step((r: any) => { r.tags.add('t') })
-    B.c.step((r: any) => { r.tags.add('u') })
+    B.c.transaction((r: any) => { r.count = 50; r.byKey.set('z', B.c.create(Item, { title: 'bz', n: 5 })) })
+    A.c.transaction((r: any) => { r.name = 'A2' })
+    B.c.transaction((r: any) => { r.tags.add('t') })
+    B.c.transaction((r: any) => { r.tags.add('u') })
 
     expect(A.c.batchId).toBe(2)
     expect(B.c.batchId).toBe(3)
@@ -109,17 +109,17 @@ describe('two containers of one schema: independent state, ids, batches', () => 
     expect(A.c.getHydration()).toEqual(B.c.getHydration())
     let ida = ''
     let idb = ''
-    A.c.step((r: any) => { const x = A.c.create(Item, { title: 'n', n: 1 }); ida = idOf(x); r.items.push(x) })
+    A.c.transaction((r: any) => { const x = A.c.create(Item, { title: 'n', n: 1 }); ida = idOf(x); r.items.push(x) })
     // B has not seen A's step: the same step in B mints the very same id and is accepted
-    B.c.step((r: any) => { const x = B.c.create(Item, { title: 'n', n: 1 }); idb = idOf(x); r.items.push(x) })
+    B.c.transaction((r: any) => { const x = B.c.create(Item, { title: 'n', n: 1 }); idb = idOf(x); r.items.push(x) })
     expect(idb).toBe(ida)
     expect(A.root.items.length).toBe(3)
     expect(B.root.items.length).toBe(3)
     expect(A.root.items.at(2)).not.toBe(B.root.items.at(2))
     // a resent step in A is refused by A alone
-    expectCode(() => A.c.step((r: any) => { r.items.push(A.c.create(Item, { title: 'n', n: 1 })) }, { key: 1 }), 'DUPLICATE_ID')
+    expectCode(() => A.c.transaction((r: any) => { r.items.push(A.c.create(Item, { title: 'n', n: 1 })) }, { key: 1 }), 'DUPLICATE_ID')
     expect(A.root.items.length).toBe(3)
-    B.c.step((r: any) => { r.items.push(B.c.create(Item, { title: 'm', n: 2 })) })
+    B.c.transaction((r: any) => { r.items.push(B.c.create(Item, { title: 'm', n: 2 })) })
     expect(B.root.items.length).toBe(4)
     expect(A.root.items.length).toBe(3)
   })
@@ -127,7 +127,7 @@ describe('two containers of one schema: independent state, ids, batches', () => 
   it('a write in one is invisible in the other, also through the same node ids', () => {
     const A = shop()
     const B = shop()
-    A.c.step((r: any) => { r.items.at(0).title = 'changed'; r.items.at(1).n = 77; r.byKey.get('k').title = 'kk' })
+    A.c.transaction((r: any) => { r.items.at(0).title = 'changed'; r.items.at(1).n = 77; r.byKey.get('k').title = 'kk' })
     expect(B.root.items.at(0).title).toBe('i0')
     expect(B.root.items.at(1).n).toBe(1)
     expect(B.root.byKey.get('k').title).toBe('k')
@@ -144,7 +144,7 @@ describe('two containers of one schema: independent state, ids, batches', () => 
     const B = shop()
     const a0 = A.root.items.at(0)
     const b0 = B.root.items.at(0)
-    A.c.step((r: any) => { r.items.shift() })
+    A.c.transaction((r: any) => { r.items.shift() })
     expect(isAlive(a0)).toBe(false)
     expect(isAlive(b0)).toBe(true)
     expectCode(() => a0.title, 'DEAD_INSTANCE')
@@ -155,11 +155,11 @@ describe('two containers of one schema: independent state, ids, batches', () => 
 
   it('hydration: a container built from the hydration of another keeps its own state afterwards', () => {
     const A = shop({ origin: 'a' })
-    A.c.step((r: any) => { r.count = 4 })
+    A.c.transaction((r: any) => { r.count = 4 })
     const B: any = createContainer(Shop, { hydration: copyOf(A.c.getHydration()), origin: 'b' })
     expect(B.batchId).toBe(1)
-    A.c.step((r: any) => { r.count = 5 })
-    B.step((r: any) => { r.count = 6 })
+    A.c.transaction((r: any) => { r.count = 5 })
+    B.transaction((r: any) => { r.count = 6 })
     expect(A.root.count).toBe(5)
     expect(B.root.count).toBe(6)
     expect(A.c.batchId).toBe(2)
@@ -176,12 +176,12 @@ describe('an instance of one container placed in another of the same schema', ()
     const B = shop()
     const aItem = A.root.items.at(0)
     const before = [snap(A.c), snap(B.c)]
-    expectCode(() => B.c.step((r: any) => { r.items.push(aItem) }), 'CROSS_CONTAINER_MOVE')
-    expectCode(() => B.c.step((r: any) => { r.items.set(0, aItem) }), 'CROSS_CONTAINER_MOVE')
-    expectCode(() => B.c.step((r: any) => { r.items.insert(1, aItem) }), 'CROSS_CONTAINER_MOVE')
-    expectCode(() => B.c.step((r: any) => { r.byKey.set('x', aItem) }), 'CROSS_CONTAINER_MOVE')
-    expectCode(() => B.c.step((r: any) => { r.pinned = aItem }), 'CROSS_CONTAINER_MOVE')
-    expectCode(() => A.c.step((r: any) => { r.pinned = B.root.items.at(1) }), 'CROSS_CONTAINER_MOVE')
+    expectCode(() => B.c.transaction((r: any) => { r.items.push(aItem) }), 'CROSS_CONTAINER_MOVE')
+    expectCode(() => B.c.transaction((r: any) => { r.items.set(0, aItem) }), 'CROSS_CONTAINER_MOVE')
+    expectCode(() => B.c.transaction((r: any) => { r.items.insert(1, aItem) }), 'CROSS_CONTAINER_MOVE')
+    expectCode(() => B.c.transaction((r: any) => { r.byKey.set('x', aItem) }), 'CROSS_CONTAINER_MOVE')
+    expectCode(() => B.c.transaction((r: any) => { r.pinned = aItem }), 'CROSS_CONTAINER_MOVE')
+    expectCode(() => A.c.transaction((r: any) => { r.pinned = B.root.items.at(1) }), 'CROSS_CONTAINER_MOVE')
     expect([snap(A.c), snap(B.c)]).toEqual(before)
     expect(A.c.batchId).toBe(0)
     expect(B.c.batchId).toBe(0)
@@ -192,8 +192,8 @@ describe('an instance of one container placed in another of the same schema', ()
     expect(idOf(aItem)).toBe(idOf(B.root.items.at(0)))
     expect(getSnapshot(aItem)).toEqual({ title: 'i0', n: 0 })
     // both are usable afterwards
-    A.c.step((r: any) => { r.count = 1 })
-    B.c.step((r: any) => { r.count = 2 })
+    A.c.transaction((r: any) => { r.count = 1 })
+    B.c.transaction((r: any) => { r.count = 2 })
     expect([A.root.count, B.root.count]).toEqual([1, 2])
   })
 
@@ -201,10 +201,10 @@ describe('an instance of one container placed in another of the same schema', ()
     const A = shop()
     const B = shop()
     let caught: any
-    A.c.step(() => {
+    A.c.transaction(() => {
       const x = A.c.create(Item, { title: 'loose', n: 1 })
       try {
-        B.c.step((r: any) => { r.items.push(x) })
+        B.c.transaction((r: any) => { r.items.push(x) })
       } catch (e) { caught = e }
     })
     expect(caught && caught.code).toBe('CROSS_CONTAINER_MOVE')
@@ -215,7 +215,7 @@ describe('an instance of one container placed in another of the same schema', ()
   it('moves inside one container still work while the other holds a same-id node', () => {
     const A = shop()
     const B = shop()
-    A.c.step((r: any) => { r.pinned = r.items.at(0) })
+    A.c.transaction((r: any) => { r.pinned = r.items.at(0) })
     expect(A.root.pinned).not.toBeNull()
     expect(A.root.items.length).toBe(1)
     expect(B.root.pinned).toBeNull()
@@ -229,11 +229,11 @@ describe('a refused step or a rollback in one container changes nothing in the o
   it('a throwing step in A (inverse on A, alwaysEmit on B) leaves B and its lastBatch alone', () => {
     const A = shop({ inverse: true })
     const B = shop({ alwaysEmit: true })
-    B.c.step((r: any) => { r.count = 2 })
+    B.c.transaction((r: any) => { r.count = 2 })
     const bBatch = B.c.lastBatch
     const bSnap = snap(B.c)
     const aSnap = snap(A.c)
-    expect(() => A.c.step((r: any) => { r.count = 99; r.items.push(A.c.create(Item, { title: 'x', n: 1 })); throw new Error('boom') })).toThrow('boom')
+    expect(() => A.c.transaction((r: any) => { r.count = 99; r.items.push(A.c.create(Item, { title: 'x', n: 1 })); throw new Error('boom') })).toThrow('boom')
     expect(snap(A.c)).toEqual(aSnap)
     expect(A.c.batchId).toBe(0)
     expect(A.batches).toHaveLength(0)
@@ -247,29 +247,30 @@ describe('a refused step or a rollback in one container changes nothing in the o
   it('a commit-check refusal in A (dangling reference, nested doom) leaves B intact, ids included', () => {
     const A = shop()
     const B = shop({ alwaysEmit: true })
-    A.c.step((r: any) => { r.fav = r.items.at(0) })
-    B.c.step((r: any) => { r.fav = r.items.at(0) })
+    A.c.transaction((r: any) => { r.fav = r.items.at(0) })
+    B.c.transaction((r: any) => { r.fav = r.items.at(0) })
     const bSnap = snap(B.c)
     const bLast = B.c.lastBatch
-    // remove the target of a plain-but-nullified reference: not a refusal (nullify). Use a doomed nested step instead.
-    expectCode(() => A.c.step((r: any) => {
-      try { A.c.step(() => { throw new Error('inner') }) } catch { /* swallowed on purpose */ }
+    // remove the target of a plain-but-nullified reference: not a refusal (nullify). Use a doomed transaction instead:
+    // an invalid write caught at the root dooms it.
+    expectCode(() => A.c.transaction((r: any) => {
+      try { r.count = 'x' as any } catch { /* swallowed on purpose */ }
       r.count = 5
-    }), 'STEP_DOOMED')
+    }), 'TRANSACTION_DOOMED')
     expect(A.root.count).toBe(0)
     expect(snap(B.c)).toEqual(bSnap)
     expect(B.c.lastBatch).toBe(bLast)
     // B's own refusal does not touch A either
     const aSnap = snap(A.c)
-    expect(() => B.c.step((r: any) => { r.count = 8; r.items.at(0).n = 'bad' as any })).toThrow()
+    expect(() => B.c.transaction((r: any) => { r.count = 8; r.items.at(0).n = 'bad' as any })).toThrow()
     expect(snap(A.c)).toEqual(aSnap)
     expect(B.c.lastBatch).toBe(bLast)
     expect(B.root.count).toBe(0)
     // after the refusals the next ids are the ones a fresh step mints, in each
     let ia = ''
     let ib = ''
-    A.c.step((r: any) => { const x = A.c.create(Item, { title: 'q', n: 1 }); ia = idOf(x); r.items.push(x) })
-    B.c.step((r: any) => { const x = B.c.create(Item, { title: 'q', n: 1 }); ib = idOf(x); r.items.push(x) })
+    A.c.transaction((r: any) => { const x = A.c.create(Item, { title: 'q', n: 1 }); ia = idOf(x); r.items.push(x) })
+    B.c.transaction((r: any) => { const x = B.c.create(Item, { title: 'q', n: 1 }); ib = idOf(x); r.items.push(x) })
     expect(ia).toBe(ib)
     expect(ia).toBe('o:2:0')
   })
@@ -284,7 +285,7 @@ describe('a refused step or a rollback in one container changes nothing in the o
     let runs = 0
     const comp = B.c.computed(() => { runs++; return B.root.count })
     expect(comp.get()).toBe(0)
-    expect(() => A.c.step((r: any) => { aProbe.set(8); r.sock = new Sock(5); r.count = 1; throw new Error('no') })).toThrow('no')
+    expect(() => A.c.transaction((r: any) => { aProbe.set(8); r.sock = new Sock(5); r.count = 1; throw new Error('no') })).toThrow('no')
     expect(A.root.probe).toBe(aProbe)
     expect(A.root.sock).toBe(aSock)
     expect(aProbe.n).toBe(0)
@@ -306,15 +307,15 @@ describe('alwaysEmit and lastBatch belong to each container', () => {
     const B = shop({ origin: 'b' })
     const C = shop({ alwaysEmit: true, origin: 'c' })
     expect(A.c.lastBatch).toBeUndefined()
-    A.c.step((r: any) => { r.count = 1 })
-    B.c.step((r: any) => { r.count = 2 })
+    A.c.transaction((r: any) => { r.count = 1 })
+    B.c.transaction((r: any) => { r.count = 2 })
     expect(A.c.lastBatch).toBeDefined()
     expect(A.c.lastBatch.origin).toBe('a')
     expect(A.c.lastBatch.id).toBe(1)
     expect(A.c.lastBatch.inverse).toBeDefined()
     expect(B.c.lastBatch).toBeUndefined()
     expect(C.c.lastBatch).toBeUndefined()
-    C.c.step((r: any) => { r.count = 3 })
+    C.c.transaction((r: any) => { r.count = 3 })
     expect(C.c.lastBatch.origin).toBe('c')
     expect(C.c.lastBatch.inverse).toBeUndefined()
     expect(A.c.lastBatch.origin).toBe('a')
@@ -322,20 +323,20 @@ describe('alwaysEmit and lastBatch belong to each container', () => {
     expect(C.c.lastBatch.patches).toEqual([{ op: 'replace', path: '/count', value: 3 }])
     // a step with no net change in one does not move the other's
     const aLast = A.c.lastBatch
-    C.c.step((r: any) => { r.count = 3 })
+    C.c.transaction((r: any) => { r.count = 3 })
     expect(C.c.lastBatch.id).toBe(1)
-    A.c.step((r: any) => { r.count = 1 })
+    A.c.transaction((r: any) => { r.count = 1 })
     expect(A.c.lastBatch).toBe(aLast)
     // the subscriber of a twin gets the same object as lastBatch, for its own container only
-    A.c.step((r: any) => { r.count = 10 })
+    A.c.transaction((r: any) => { r.count = 10 })
     expect(A.batches[A.batches.length - 1]).toBe(A.c.lastBatch)
     expect(B.batches).toHaveLength(1)
     expect(B.c.lastBatch).toBeUndefined()
     // applyBatch does not set lastBatch, in a replica of A while A's lastBatch moves
     const R = replicaOf(Shop, A.c)
-    A.c.step((r: any) => { r.count = 11 })
+    A.c.transaction((r: any) => { r.count = 11 })
     const R2: any = createContainer(Shop, { hydration: copyOf(A.c.getHydration()), alwaysEmit: true })
-    A.c.step((r: any) => { r.count = 12 })
+    A.c.transaction((r: any) => { r.count = 12 })
     feed(R2, A.c.lastBatch)
     expect(R2.lastBatch).toBeUndefined()
     expect(R.lastBatch).toBeUndefined()
@@ -345,7 +346,7 @@ describe('alwaysEmit and lastBatch belong to each container', () => {
   it('a batch of A, built twin-like, equals what a twin B of the same schema builds for the same step', () => {
     const A = shop({ alwaysEmit: true, inverse: true })
     const B = shop({ alwaysEmit: true, inverse: true })
-    const act = (c: any) => c.step((r: any) => { r.items.push(c.create(Item, { title: 'p', n: 4 })); r.count = 2; r.items.swap(0, 1) })
+    const act = (c: any) => c.transaction((r: any) => { r.items.push(c.create(Item, { title: 'p', n: 4 })); r.count = 2; r.items.swap(0, 1) })
     act(A.c)
     act(B.c)
     expect(A.c.lastBatch).toEqual(B.c.lastBatch)
@@ -366,18 +367,18 @@ describe('autoruns and computed values never cross containers', () => {
     const stopA = A.c.autorun(() => { ra++; seenA.push(A.root.count); void A.root.items.length; void A.root.items.at(0).title })
     const stopB = B.c.autorun(() => { rb++; seenB.push(B.root.count); void B.root.items.length; void B.root.items.at(0).title })
     expect([ra, rb]).toEqual([1, 1])
-    B.c.step((r: any) => { r.count = 1; r.items.at(0).title = 'x'; r.items.push(B.c.create(Item, { title: 'n', n: 0 })) })
+    B.c.transaction((r: any) => { r.count = 1; r.items.at(0).title = 'x'; r.items.push(B.c.create(Item, { title: 'n', n: 0 })) })
     expect([ra, rb]).toEqual([1, 2])
-    A.c.step((r: any) => { r.count = 7 })
+    A.c.transaction((r: any) => { r.count = 7 })
     expect([ra, rb]).toEqual([2, 2])
-    A.c.step((r: any) => { r.items.at(0).title = 'y' })
+    A.c.transaction((r: any) => { r.items.at(0).title = 'y' })
     expect([ra, rb]).toEqual([3, 2])
     stopA()
-    A.c.step((r: any) => { r.count = 8 })
-    B.c.step((r: any) => { r.count = 9 })
+    A.c.transaction((r: any) => { r.count = 8 })
+    B.c.transaction((r: any) => { r.count = 9 })
     expect([ra, rb]).toEqual([3, 3])
     stopB()
-    B.c.step((r: any) => { r.count = 10 })
+    B.c.transaction((r: any) => { r.count = 10 })
     expect([ra, rb]).toEqual([3, 3])
     expect(seenA).toEqual([0, 7, 7])
     expect(seenB).toEqual([0, 1, 9])
@@ -390,8 +391,8 @@ describe('autoruns and computed values never cross containers', () => {
     let rb = 0
     A.c.autorun(() => { ra++; void A.root.count })
     B.c.autorun(() => { rb++; void B.root.count })
-    expect(() => A.c.step((r: any) => { r.count = 5; throw new Error('x') })).toThrow('x')
-    B.c.step((r: any) => { r.count = 0 })
+    expect(() => A.c.transaction((r: any) => { r.count = 5; throw new Error('x') })).toThrow('x')
+    B.c.transaction((r: any) => { r.count = 0 })
     expect([ra, rb]).toEqual([1, 1])
   })
 
@@ -403,12 +404,12 @@ describe('autoruns and computed values never cross containers', () => {
     const ca = A.c.computed(() => { runsA++; return A.root.items.at(0).n + A.root.count })
     const cb = B.c.computed(() => { runsB++; return B.root.items.at(0).n + B.root.count })
     expect([ca.get(), cb.get()]).toEqual([0, 0])
-    B.c.step((r: any) => { r.items.at(0).n = 5; r.count = 1 })
+    B.c.transaction((r: any) => { r.items.at(0).n = 5; r.count = 1 })
     expect(ca.get()).toBe(0)
     expect(runsA).toBe(1)
     expect(cb.get()).toBe(6)
     expect(runsB).toBe(2)
-    A.c.step((r: any) => { r.count = 3 })
+    A.c.transaction((r: any) => { r.count = 3 })
     expect(cb.get()).toBe(6)
     expect(runsB).toBe(2)
     expect(ca.get()).toBe(3)
@@ -423,9 +424,9 @@ describe('autoruns and computed values never cross containers', () => {
     const seen: string[] = []
     A.c.autorun(() => { seen.push(`a${ca.get()}`) })
     B.c.autorun(() => { seen.push(`b${cb.get()}`) })
-    A.c.step((r: any) => { r.count = 1 })
-    B.c.step((r: any) => { r.count = 2 })
-    A.c.step((r: any) => { r.name = 'other' })
+    A.c.transaction((r: any) => { r.count = 1 })
+    B.c.transaction((r: any) => { r.count = 2 })
+    A.c.transaction((r: any) => { r.name = 'other' })
     expect(seen).toEqual(['a0', 'b0', 'a2', 'b4'])
   })
 
@@ -435,9 +436,9 @@ describe('autoruns and computed values never cross containers', () => {
     const B = shop()
     A.c.autorun(() => { if (A.root.count === 1) throw new Error('A-obs') })
     B.c.autorun(() => { if (B.root.count === 1) throw new Error('B-obs') })
-    A.c.step((r: any) => { r.count = 1 })
+    A.c.transaction((r: any) => { r.count = 1 })
     expect(errsA.map(e => e.message)).toEqual(['A-obs'])
-    expect(() => B.c.step((r: any) => { r.count = 1 })).toThrow('B-obs')
+    expect(() => B.c.transaction((r: any) => { r.count = 1 })).toThrow('B-obs')
     expect(errsA).toHaveLength(1)
     expect(B.root.count).toBe(1)
   })
@@ -445,8 +446,8 @@ describe('autoruns and computed values never cross containers', () => {
   it('a step queued by an autorun of A runs in A only', () => {
     const A = shop()
     const B = shop()
-    A.c.autorun(() => { if (A.root.count === 1) A.c.step((r: any) => { r.name = 'queued' }) })
-    A.c.step((r: any) => { r.count = 1 })
+    A.c.autorun(() => { if (A.root.count === 1) A.c.transaction((r: any) => { r.name = 'queued' }) })
+    A.c.transaction((r: any) => { r.count = 1 })
     expect(A.root.name).toBe('queued')
     expect(B.root.name).toBe('s')
     expect(A.c.batchId).toBe(2)
@@ -479,8 +480,8 @@ describe('applyBatch on a replica of A while B (same schema) lives and writes', 
       (r: any) => { r.name = 'B!' },
     ]
     aSteps.forEach((sa, i) => {
-      A.c.step(sa)
-      B.c.step(bSteps[i])
+      A.c.transaction(sa)
+      B.c.transaction(bSteps[i])
       feed(R, A.batches[i])
       if (i === 0) feed(S, B.batches[i])
       expect(copyOf(R.getHydration().state)).toEqual(copyOf(A.c.getHydration().state))
@@ -504,8 +505,8 @@ describe('applyBatch on a replica of A while B (same schema) lives and writes', 
   it('a batch of A on B (another writer of the same schema and origin, already ahead) is refused and changes nothing', () => {
     const A = shop()
     const B = shop()
-    A.c.step((r: any) => { r.count = 1 })
-    B.c.step((r: any) => { r.count = 2 })
+    A.c.transaction((r: any) => { r.count = 1 })
+    B.c.transaction((r: any) => { r.count = 2 })
     const bSnap = snap(B.c)
     expectCode(() => B.c.applyBatch(copyOf(A.batches[0])), 'BATCH_GAP')
     expect(snap(B.c)).toEqual(bSnap)
@@ -522,11 +523,11 @@ describe('applyBatch on a replica of A while B (same schema) lives and writes', 
   it('a twin that has not stepped accepts A\'s batch (same schema, same state) and stays a replica of A afterwards', () => {
     const A = shop({ origin: 'a' })
     const B = shop({ origin: 'a' })
-    A.c.step((r: any) => { r.items.push(A.c.create(Item, { title: 'z', n: 1 })); r.count = 4 })
+    A.c.transaction((r: any) => { r.items.push(A.c.create(Item, { title: 'z', n: 1 })); r.count = 4 })
     feed(B.c, A.batches[0])
     expect(B.c.getHydration()).toEqual(A.c.getHydration())
     expect(B.root.items.at(2)).not.toBe(A.root.items.at(2))
-    A.c.step((r: any) => { r.items.at(2).n = 9 })
+    A.c.transaction((r: any) => { r.items.at(2).n = 9 })
     expect(B.root.items.at(2).n).toBe(1)
     feed(B.c, A.batches[1])
     expect(B.root.items.at(2).n).toBe(9)
@@ -565,7 +566,7 @@ describe('custom and opaque fields belong to their container', () => {
     const pa: Probe = A.root.probe
     const pb: Probe = B.root.probe
     const fresh = new Probe()
-    A.c.step((r: any) => { r.probe = fresh; fresh.set(1) })
+    A.c.transaction((r: any) => { r.probe = fresh; fresh.set(1) })
     expect(pa.unsubCalls).toBe(1)
     expect(pa.listeners.size).toBe(0)
     expect(fresh.subscribes).toBe(1)
@@ -586,7 +587,7 @@ describe('custom and opaque fields belong to their container', () => {
     const B = shop()
     const pa: Probe = A.root.probe
     const pb: Probe = B.root.probe
-    expectCode(() => B.c.step((r: any) => { r.probe = pa }), 'CUSTOM_ALREADY_ATTACHED')
+    expectCode(() => B.c.transaction((r: any) => { r.probe = pa }), 'CUSTOM_ALREADY_ATTACHED')
     expect(B.root.probe).toBe(pb)
     expect(pa.listeners.size).toBe(1)
     expect(pb.listeners.size).toBe(1)
@@ -600,7 +601,7 @@ describe('custom and opaque fields belong to their container', () => {
     const B = mk()
     const pa: Probe = A.root.rows.at(0).p
     const pb: Probe = B.root.rows.at(0).p
-    A.step((r: any) => { r.rows.clear() })
+    A.transaction((r: any) => { r.rows.clear() })
     expect(pa.unsubCalls).toBe(1)
     expect(pb.unsubCalls).toBe(0)
     expect(pb.listeners.size).toBe(1)
@@ -620,15 +621,15 @@ describe('custom and opaque fields belong to their container', () => {
     expect(sb).toBeInstanceOf(Sock)
     expect(sa).not.toBe(sb)
     const mine = new Sock(7)
-    A.c.step((r: any) => { r.sock = mine })
+    A.c.transaction((r: any) => { r.sock = mine })
     expect(A.root.sock).toBe(mine)
     expect(B.root.sock).toBe(sb)
     expect(A.batches[0].patches).toEqual([{ op: 'replace', path: '/sock', value: { $opaque: 'SharedSock' } }])
     expect(B.batches).toHaveLength(0)
     // same object in both is allowed for opaque (stored as given) and tracked per container
-    B.c.step((r: any) => { r.sock = mine })
+    B.c.transaction((r: any) => { r.sock = mine })
     expect(B.root.sock).toBe(mine)
-    A.c.step((r: any) => { r.sock = sa })
+    A.c.transaction((r: any) => { r.sock = sa })
     expect(A.root.sock).toBe(sa)
     expect(B.root.sock).toBe(mine)
   })
@@ -641,8 +642,8 @@ describe('custom and opaque fields belong to their container', () => {
     expect(R.root.sock).not.toBe(B.root.sock)
     expect(R.root.probe).not.toBe(A.root.probe)
     const mine = new Sock(3)
-    A.c.step((r: any) => { r.sock = mine; r.probe.set(2) })
-    B.c.step((r: any) => { r.sock = new Sock(4) })
+    A.c.transaction((r: any) => { r.sock = mine; r.probe.set(2) })
+    B.c.transaction((r: any) => { r.sock = new Sock(4) })
     const before = R.root.sock
     feed(R, A.batches[0])
     expect(R.root.sock).not.toBe(mine)
@@ -659,15 +660,15 @@ describe('references never resolve across containers', () => {
   it('same ids in A and B: a reference of A reads A\'s node, B\'s reads B\'s', () => {
     const A = shop()
     const B = shop()
-    A.c.step((r: any) => { r.fav = r.items.at(1) })
+    A.c.transaction((r: any) => { r.fav = r.items.at(1) })
     expect(A.root.fav).toBe(A.root.items.at(1))
     expect(B.root.fav).toBeNull()
-    B.c.step((r: any) => { r.fav = r.items.at(0) })
+    B.c.transaction((r: any) => { r.fav = r.items.at(0) })
     expect(B.root.fav).toBe(B.root.items.at(0))
     expect(A.root.fav).toBe(A.root.items.at(1))
     expect(A.root.fav).not.toBe(B.root.items.at(1))
     // writes through the reference land in the owner container only
-    A.c.step((r: any) => { r.fav.title = 'via-ref' })
+    A.c.transaction((r: any) => { r.fav.title = 'via-ref' })
     expect(A.root.items.at(1).title).toBe('via-ref')
     expect(B.root.items.at(1).title).toBe('i1')
     expect(getSnapshot(B.root.fav).title).toBe('i0')
@@ -676,9 +677,9 @@ describe('references never resolve across containers', () => {
   it('removing the target in A nullifies A\'s reference only (B holds a node with the same id)', () => {
     const A = shop()
     const B = shop()
-    A.c.step((r: any) => { r.fav = r.items.at(0) })
-    B.c.step((r: any) => { r.fav = r.items.at(0) })
-    A.c.step((r: any) => { r.items.shift() })
+    A.c.transaction((r: any) => { r.fav = r.items.at(0) })
+    B.c.transaction((r: any) => { r.fav = r.items.at(0) })
+    A.c.transaction((r: any) => { r.items.shift() })
     expect(A.root.fav).toBeNull()
     expect(B.root.fav).toBe(B.root.items.at(0))
     expect(isAlive(B.root.fav)).toBe(true)
@@ -692,7 +693,7 @@ describe('references never resolve across containers', () => {
     const aNode = A.root.items.at(0)
     let threw: any
     try {
-      B.c.step((r: any) => { r.fav = aNode })
+      B.c.transaction((r: any) => { r.fav = aNode })
     } catch (e) { threw = e }
     if (threw !== undefined) {
       expect(typeof threw.code).toBe('string')
@@ -707,12 +708,12 @@ describe('references never resolve across containers', () => {
 
   it('a container hydrated from A resolves its references to its own nodes', () => {
     const A = shop()
-    A.c.step((r: any) => { r.fav = r.items.at(1) })
+    A.c.transaction((r: any) => { r.fav = r.items.at(1) })
     const B: any = createContainer(Shop, { hydration: copyOf(A.c.getHydration()), origin: 'b' })
     expect(B.root.fav).toBe(B.root.items.at(1))
     expect(B.root.fav).not.toBe(A.root.items.at(1))
     expect(B.root.fav).not.toBe(A.root.fav)
-    B.step((r: any) => { r.fav.title = 'only-b' })
+    B.transaction((r: any) => { r.fav.title = 'only-b' })
     expect(A.root.fav.title).toBe('i1')
   })
 
@@ -720,8 +721,8 @@ describe('references never resolve across containers', () => {
     const A = shop({ origin: 'a' })
     const B = shop({ origin: 'b' })
     const R: any = replicaOf(Shop, A.c)
-    A.c.step((r: any) => { r.items.push(A.c.create(Item, { title: 'new', n: 3 })); r.fav = r.items.at(2) })
-    B.c.step((r: any) => { r.fav = r.items.at(0) })
+    A.c.transaction((r: any) => { r.items.push(A.c.create(Item, { title: 'new', n: 3 })); r.fav = r.items.at(2) })
+    B.c.transaction((r: any) => { r.fav = r.items.at(0) })
     feed(R, A.batches[0])
     expect(R.root.fav).toBe(R.root.items.at(2))
     expect(R.root.fav.title).toBe('new')
@@ -748,7 +749,7 @@ describe('two different schemas carrying models of the same name or shape do not
     const S2 = mkSchema('same')
     const A: any = createContainer(S1, { input: input('same') })
     const B: any = createContainer(S2, { input: input('same') })
-    A.step((r: any) => { r.leaves.at(0).v = 10; r.count = 1 })
+    A.transaction((r: any) => { r.leaves.at(0).v = 10; r.count = 1 })
     expect(B.root.leaves.at(0).v).toBe(1)
     expect(B.root.count).toBe(0)
     // the two TwinLeaf types are different type objects: either refusal is faithful, never an acceptance
@@ -757,14 +758,14 @@ describe('two different schemas carrying models of the same name or shape do not
       try { fn() } catch (e) { thrown = e }
       expect(['CROSS_CONTAINER_MOVE', 'INVALID_VALUE']).toContain(thrown && thrown.code)
     }
-    refused(() => B.step((r: any) => { r.leaves.push(A.root.leaves.at(0)) }))
-    refused(() => A.step((r: any) => { r.byName.set('x', B.root.leaves.at(0)) }))
+    refused(() => B.transaction((r: any) => { r.leaves.push(A.root.leaves.at(0)) }))
+    refused(() => A.transaction((r: any) => { r.byName.set('x', B.root.leaves.at(0)) }))
     expect(A.root.leaves.length).toBe(1)
     expect(B.root.leaves.length).toBe(1)
     // a wire form of one schema read by the other schema's container is still just data for that schema
     const C: any = createContainer(S2, { hydration: copyOf(A.getHydration()) })
     expect(C.root.leaves.at(0).v).toBe(10)
-    C.step((r: any) => { r.leaves.at(0).v = 11 })
+    C.transaction((r: any) => { r.leaves.at(0).v = 11 })
     expect(A.root.leaves.at(0).v).toBe(10)
   })
 
@@ -780,11 +781,11 @@ describe('two different schemas carrying models of the same name or shape do not
     expect(C.getSnapshot().leaves[0]).toEqual({ v: '1' })
     expect(A.root.leaves.at(0).label).toBeUndefined()
     expect(B.root.leaves.at(0).label).toBe('l')
-    expectCode(() => A.step((r: any) => { r.leaves.at(0).v = 'text' }), 'INVALID_VALUE')
-    expectCode(() => C.step((r: any) => { r.leaves.at(0).v = 5 }), 'INVALID_VALUE')
-    B.step((r: any) => { r.leaves.at(0).label = 'm'; r.leaves.at(0).v = 2 })
-    C.step((r: any) => { r.leaves.at(0).v = 'ok' })
-    A.step((r: any) => { r.leaves.at(0).v = 3 })
+    expectCode(() => A.transaction((r: any) => { r.leaves.at(0).v = 'text' }), 'INVALID_VALUE')
+    expectCode(() => C.transaction((r: any) => { r.leaves.at(0).v = 5 }), 'INVALID_VALUE')
+    B.transaction((r: any) => { r.leaves.at(0).label = 'm'; r.leaves.at(0).v = 2 })
+    C.transaction((r: any) => { r.leaves.at(0).v = 'ok' })
+    A.transaction((r: any) => { r.leaves.at(0).v = 3 })
     expect(B.getSnapshot().leaves[0]).toEqual({ v: 2, label: 'm' })
     expect(C.getSnapshot().leaves[0]).toEqual({ v: 'ok' })
     expect(A.getSnapshot().leaves[0]).toEqual({ v: 3 })
@@ -798,9 +799,9 @@ describe('two different schemas carrying models of the same name or shape do not
     const R: any = createContainer(S1, { hydration: copyOf(A.getHydration()), origin: 'r' })
     const batchesA: any[] = []
     A.subscribe((b: any) => batchesA.push(b))
-    A.step((r: any) => { r.leaves.at(0).v = 4 })
-    B.step((r: any) => { r.leaves.at(0).label = 'b' })
-    A.step((r: any) => { r.count = 2 })
+    A.transaction((r: any) => { r.leaves.at(0).v = 4 })
+    B.transaction((r: any) => { r.leaves.at(0).label = 'b' })
+    A.transaction((r: any) => { r.count = 2 })
     batchesA.forEach(b => feed(R, b))
     expect(R.getSnapshot()).toEqual(A.getSnapshot())
     expect(B.getSnapshot().leaves[0]).toEqual({ v: 1, label: 'b' })
@@ -815,7 +816,7 @@ describe('many containers of one schema', () => {
     for (let i = 0; i < 50; i++) rigs.push(shop({ origin: `o${i}`, name: `s${i}` }))
     for (let round = 0; round < 3; round++) {
       rigs.forEach((rg, i) => {
-        rg.c.step((r: any) => { r.count = i * 10 + round + 1; if (round === 1) r.items.push(rg.c.create(Item, { title: `p${i}`, n: i })) })
+        rg.c.transaction((r: any) => { r.count = i * 10 + round + 1; if (round === 1) r.items.push(rg.c.create(Item, { title: `p${i}`, n: i })) })
       })
     }
     rigs.forEach((rg, i) => {
@@ -830,7 +831,7 @@ describe('many containers of one schema', () => {
     expect(fresh.c.batchId).toBe(0)
     expect(fresh.root.count).toBe(0)
     expect(fresh.root.items.length).toBe(2)
-    fresh.c.step((r: any) => { r.count = 1; r.items.push(fresh.c.create(Item, { title: 'n', n: 1 })) })
+    fresh.c.transaction((r: any) => { r.count = 1; r.items.push(fresh.c.create(Item, { title: 'n', n: 1 })) })
     expect(fresh.batches).toHaveLength(1)
     expect(fresh.batches[0].id).toBe(1)
     expect(fresh.batches[0].patches.some((p: any) => p.op === 'add')).toBe(true)
@@ -843,10 +844,10 @@ describe('many containers of one schema', () => {
       const rg = shop({ origin: `t${i}`, alwaysEmit: i % 2 === 0, inverse: i % 3 === 0 })
       const stop = rg.c.autorun(() => { void rg.root.count })
       const comp = rg.c.computed(() => rg.root.items.length)
-      rg.c.step((r: any) => { r.count = i; r.items.push(rg.c.create(Item, { title: 'x', n: i })) })
+      rg.c.transaction((r: any) => { r.count = i; r.items.push(rg.c.create(Item, { title: 'x', n: i })) })
       expect(comp.get()).toBe(3)
       if (i % 5 === 0) stop()
-      if (i % 7 === 0) expect(() => rg.c.step(() => { throw new Error('r') })).toThrow('r')
+      if (i % 7 === 0) expect(() => rg.c.transaction(() => { throw new Error('r') })).toThrow('r')
     }
     const probesBefore = Probe.all.length
     const A = shop({ origin: 'a' })
@@ -856,8 +857,8 @@ describe('many containers of one schema', () => {
     expect(A.c.lastBatch).toBeUndefined()
     let runs = 0
     A.c.autorun(() => { runs++; void A.root.count })
-    A.c.step((r: any) => { r.count = 1 })
-    B.c.step((r: any) => { r.count = 2 })
+    A.c.transaction((r: any) => { r.count = 1 })
+    B.c.transaction((r: any) => { r.count = 2 })
     expect(runs).toBe(2)
     expect(A.root.count).toBe(1)
     expect(B.root.count).toBe(2)

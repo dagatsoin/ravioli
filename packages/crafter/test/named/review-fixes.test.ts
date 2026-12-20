@@ -41,13 +41,13 @@ describe('computed: a computed that catches the error of another', () => {
     const { c, root, A } = rig()
     expect(A.get()).toBe('n/a')
     expect(A.get()).toBe('n/a')
-    c.step(() => { root.name = 'fine' })
+    c.transaction(() => { root.name = 'fine' })
     expect(A.get()).toBe('ok:fine')
     expect(A.get()).toBe('ok:fine')
-    c.step(() => { root.name = 'bad' })
+    c.transaction(() => { root.name = 'bad' })
     expect(A.get()).toBe('n/a')
     expect(A.get()).toBe('n/a')
-    c.step(() => { root.name = 'again' })
+    c.transaction(() => { root.name = 'again' })
     expect(A.get()).toBe('ok:again')
   })
 
@@ -57,8 +57,8 @@ describe('computed: a computed that catches the error of another', () => {
     const c2: any = c
     const seen: string[] = []
     const stop = c2.autorun(() => { seen.push(A.get()) }, { onError: (e: unknown) => errors.push(e) })
-    c.step(() => { root.name = 'bad2' })
-    c.step(() => { root.name = 'good' })
+    c.transaction(() => { root.name = 'bad2' })
+    c.transaction(() => { root.name = 'good' })
     expect(errors).toEqual([])
     expect(seen[0]).toBe('n/a')
     expect(seen[seen.length - 1]).toBe('ok:good')
@@ -94,7 +94,7 @@ describe('field names that Object.prototype also has', () => {
 
   it('writes inside a step work and are visible, and a refused step rolls them back', () => {
     const { c, root } = rig()
-    c.step(() => {
+    c.transaction(() => {
       root.toString = 'b'
       root.valueOf = 2
       root.hasOwnProperty = 'i'
@@ -104,7 +104,7 @@ describe('field names that Object.prototype also has', () => {
     expect(root.valueOf).toBe(2)
     expect(root.hasOwnProperty).toBe('i')
     expect(root.constructor).toBe('d')
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.toString = 'zzz'
       root.valueOf = 99
       root.hasOwnProperty = 'zzz'
@@ -119,7 +119,7 @@ describe('field names that Object.prototype also has', () => {
 
   it('a wrong type written to such a field is refused like for any field', () => {
     const { c, root } = rig()
-    expectCode(() => c.step(() => { root.valueOf = 'not a number' }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.valueOf = 'not a number' }), 'INVALID_VALUE')
     expect(root.valueOf).toBe(1)
   })
 
@@ -137,7 +137,7 @@ describe('field names that Object.prototype also has', () => {
   it('a batch replays on a replica and the replica equals the source', () => {
     const { c, root, batches } = rig()
     const replica: any = replicaOf(Odd, c)
-    c.step(() => {
+    c.transaction(() => {
       root.toString = 'b'
       root.valueOf = 5
       root.hasOwnProperty = 'i'

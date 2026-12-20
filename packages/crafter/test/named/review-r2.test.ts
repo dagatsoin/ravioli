@@ -27,7 +27,7 @@ describe('R2 defect 1: observer error on a replica', () => {
     const { src, rep, seen } = replicaRig()
     const boom = new Error('observer boom')
     armed(rep, boom)
-    src.step((r: any) => { r.name = 'boom' })
+    src.transaction((r: any) => { r.name = 'boom' })
     let thrown: any
     try { rep.applyBatch(copyOf(sentBatch(src))) } catch (e) { thrown = e }
     expect(thrown).toBe(boom)
@@ -39,9 +39,9 @@ describe('R2 defect 1: observer error on a replica', () => {
   it('without onError: the next batch is accepted (no BATCH_GAP)', () => {
     const { src, rep } = replicaRig()
     armed(rep, new Error('observer boom'))
-    src.step((r: any) => { r.name = 'boom' })
+    src.transaction((r: any) => { r.name = 'boom' })
     expect(() => rep.applyBatch(copyOf(sentBatch(src)))).toThrow('observer boom')
-    src.step((r: any) => { r.name = 'fine' })
+    src.transaction((r: any) => { r.name = 'fine' })
     expect(() => rep.applyBatch(copyOf(sentBatch(src)))).not.toThrow()
     expect(rep.batchId).toBe(2)
     expect(rep.root.name).toBe('fine')
@@ -52,7 +52,7 @@ describe('R2 defect 1: observer error on a replica', () => {
     const { src, rep } = replicaRig({ onError: e => errors.push(e) })
     const boom = new Error('observer boom')
     armed(rep, boom)
-    src.step((r: any) => { r.name = 'boom' })
+    src.transaction((r: any) => { r.name = 'boom' })
     expect(() => rep.applyBatch(copyOf(sentBatch(src)))).not.toThrow()
     expect(errors).toEqual([boom])
     expect(rep.batchId).toBe(1)
@@ -63,7 +63,7 @@ describe('R2 defect 1: observer error on a replica', () => {
     const { src, rep } = replicaRig()
     rep.autorun(() => { if (rep.root.name === 'boom') throw new Error('one') })
     rep.autorun(() => { if (rep.root.name === 'boom') throw new Error('two') })
-    src.step((r: any) => { r.name = 'boom' })
+    src.transaction((r: any) => { r.name = 'boom' })
     let thrown: any
     try { rep.applyBatch(copyOf(sentBatch(src))) } catch (e) { thrown = e }
     expect(thrown.constructor.name).toBe('AggregateError')
@@ -121,7 +121,7 @@ describe('R2 defect 2: a custom object that signals synchronously during subscri
     const { c, root, batches } = panelRig()
     const B = new Sync()
     B.n = 2
-    c.step(() => { root.a = B })
+    c.transaction(() => { root.a = B })
     expect(root.a).toBe(B)
     expect(knownN(c)).toBe(2)
     expect(c.batchId).toBe(1)
@@ -137,7 +137,7 @@ describe('R2 defect 2: a custom object that signals synchronously during subscri
     const A: Sync = root.a
     const B = new Sync()
     B.n = 2
-    expect(() => c.step(() => {
+    expect(() => c.transaction(() => {
       root.a = B
       A.set(7) // A is detached: its state moves while nobody listens
       throw new Error('refused')
@@ -151,7 +151,7 @@ describe('R2 defect 2: a custom object that signals synchronously during subscri
     expect(A.listeners.size).toBe(1)
     expect(B.listeners.size).toBe(0)
     // the container still works after the rollback
-    c.step(() => { A.set(3) })
+    c.transaction(() => { A.set(3) })
     expect(c.batchId).toBe(1)
     expect(knownN(c)).toBe(3)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: batches[0].patches[0].path, value: stateOf(3) }])
@@ -172,7 +172,7 @@ describe('R2 defect 2: a custom object that signals synchronously during subscri
     c.subscribe((b: any) => sent.push(b))
     const seen: any[] = []
     rep.subscribe((b: any) => seen.push(b))
-    c.step((r: any) => { r.rows.push(c.create(Row, { p: stateOf(5) } as any)) })
+    c.transaction((r: any) => { r.rows.push(c.create(Row, { p: stateOf(5) } as any)) })
     Sync.forced = { n: 8 }
     expect(() => rep.applyBatch(copyOf(sent[0]))).not.toThrow()
     expect((rep.getSnapshot(rep.root) as any).rows[0].p.state.n).toBe(8)
@@ -196,7 +196,7 @@ describe('fifth decision: one custom object, one field; share through a referenc
   it('the CUSTOM_ALREADY_ATTACHED message tells to share through a reference to a model holding the custom field', () => {
     const c: any = createContainer(Twin, { input: { a: stateOf(1) } as any })
     let thrown: any
-    try { c.step((r: any) => { r.b = r.a }) } catch (e) { thrown = e }
+    try { c.transaction((r: any) => { r.b = r.a }) } catch (e) { thrown = e }
     expect(thrown).toBeInstanceOf(CrafterError)
     expect(thrown.code).toBe('CUSTOM_ALREADY_ATTACHED')
     expect(thrown.message).toMatch(/reference/i)
@@ -206,13 +206,13 @@ describe('fifth decision: one custom object, one field; share through a referenc
   it('two fields referencing one model that holds the custom field: one object, one subscription, one signal', () => {
     const { c, root, batches } = dashRig()
     const gauge = root.gauges.at(0)
-    c.step((r: any) => { r.left = gauge; r.right = gauge })
+    c.transaction((r: any) => { r.left = gauge; r.right = gauge })
     expect(root.left.probe).toBe(root.right.probe)
     expect(Sync.all).toHaveLength(1)
     const probe: Sync = gauge.probe
     expect(probe.listeners.size).toBe(1)
     const before = batches.length
-    c.step(() => { probe.set(4) })
+    c.transaction(() => { probe.set(4) })
     expect(batches).toHaveLength(before + 1)
     expect(batches[before].patches).toHaveLength(1)
     expect(batches[before].patches[0].value).toEqual(stateOf(4))
@@ -222,12 +222,12 @@ describe('fifth decision: one custom object, one field; share through a referenc
 
   it('a replica rebuilds one object for the shared model, and follows its signals', () => {
     const { c, root, batches } = dashRig()
-    c.step((r: any) => { r.left = r.gauges.at(0); r.right = r.gauges.at(0) })
+    c.transaction((r: any) => { r.left = r.gauges.at(0); r.right = r.gauges.at(0) })
     const rep = replicaOf(Dash, c)
     expect(Sync.all).toHaveLength(2) // one on the source, one on the replica
     expect(rep.root.left.probe).toBe(rep.root.right.probe)
     expect(rep.root.left.probe.listeners.size).toBe(1)
-    c.step(() => { root.gauges.at(0).probe.set(6) })
+    c.transaction(() => { root.gauges.at(0).probe.set(6) })
     rep.applyBatch(copyOf(batches[batches.length - 1]))
     expect(Sync.all).toHaveLength(2)
     expect(rep.root.left.probe.n).toBe(6)

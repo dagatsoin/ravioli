@@ -45,8 +45,8 @@ const outcome = (fn: () => void): string => {
 function both(t: Twin, fn: (root: any, c: any) => void): string {
   const lastBefore = t.a.lastBatch
   const nGot = t.got.length
-  const ra = outcome(() => t.a.step((root: any) => fn(root, t.a)))
-  const rb = outcome(() => t.b.step((root: any) => fn(root, t.b)))
+  const ra = outcome(() => t.a.transaction((root: any) => fn(root, t.a)))
+  const rb = outcome(() => t.b.transaction((root: any) => fn(root, t.b)))
   expect(ra).toBe(rb)
   expect(t.a.batchId).toBe(t.b.batchId)
   if (t.got.length > nGot) {
@@ -159,10 +159,10 @@ describe('alwaysEmit: lastBatch is the batch a subscriber would get', () => {
     const t = twins(Board, BOARD_INPUT())
     let guardA = false
     let guardB = false
-    t.a.autorun(() => { if (t.a.root.name === 'y' && !guardA) { guardA = true; t.a.step((r: any) => { r.tags.push('queued') }) } })
-    t.b.autorun(() => { if (t.b.root.name === 'y' && !guardB) { guardB = true; t.b.step((r: any) => { r.tags.push('queued') }) } })
-    t.a.step((r: any) => { r.name = 'y' })
-    t.b.step((r: any) => { r.name = 'y' })
+    t.a.autorun(() => { if (t.a.root.name === 'y' && !guardA) { guardA = true; t.a.transaction((r: any) => { r.tags.push('queued') }) } })
+    t.b.autorun(() => { if (t.b.root.name === 'y' && !guardB) { guardB = true; t.b.transaction((r: any) => { r.tags.push('queued') }) } })
+    t.a.transaction((r: any) => { r.name = 'y' })
+    t.b.transaction((r: any) => { r.name = 'y' })
     expect(t.a.batchId).toBe(2)
     expect(t.got).toHaveLength(2)
     expect(t.a.lastBatch).toEqual(t.got[1])
@@ -172,7 +172,7 @@ describe('alwaysEmit: lastBatch is the batch a subscriber would get', () => {
     const t = twins(Board, BOARD_INPUT())
     const rep: any = createContainer(Board, { hydration: copyOf(t.a.getHydration()), origin: 'r', alwaysEmit: true } as any)
     expect(rep.lastBatch).toBeUndefined()
-    t.a.step((r: any) => { r.name = 'z' })
+    t.a.transaction((r: any) => { r.name = 'z' })
     rep.applyBatch(copyOf(t.a.lastBatch))
     expect(rep.batchId).toBe(1)
     expect(rep.lastBatch).toBeUndefined()
@@ -251,9 +251,9 @@ describe('alwaysEmit with a subscriber', () => {
       const a: any = createContainer(Board, { input: BOARD_INPUT(), origin: 'o', inverse, alwaysEmit: true } as any)
       const seen: any[] = []
       a.subscribe((x: any) => { seen.push(x); expect(a.lastBatch).toBe(x) })
-      a.step((r: any) => { r.name = 'one' })
-      a.step((r: any) => { r.todos.reverse() })
-      expect(outcome(() => a.step(() => { throw new Error('refused') }))).toBe('error:refused')
+      a.transaction((r: any) => { r.name = 'one' })
+      a.transaction((r: any) => { r.todos.reverse() })
+      expect(outcome(() => a.transaction(() => { throw new Error('refused') }))).toBe('error:refused')
       expect(seen).toHaveLength(2)
       expect(a.lastBatch).toBe(seen[1])
       expect(a.lastBatch).not.toBe(seen[0])
@@ -266,18 +266,18 @@ describe('alwaysEmit with a subscriber', () => {
     const s2: any[] = []
     a.subscribe((x: any) => s1.push(x))
     a.subscribe((x: any) => s2.push(x))
-    a.step((r: any) => { r.name = 'one' })
+    a.transaction((r: any) => { r.name = 'one' })
     expect(s1[0]).toBe(s2[0])
     expect(a.lastBatch).toBe(s1[0])
   })
 
   it('subscribing and unsubscribing changes nothing: lastBatch keeps following the steps', () => {
     const a: any = createContainer(Board, { input: BOARD_INPUT(), origin: 'o', alwaysEmit: true } as any)
-    a.step((r: any) => { r.name = 'one' })
+    a.transaction((r: any) => { r.name = 'one' })
     const off = a.subscribe(() => undefined)
-    a.step((r: any) => { r.name = 'two' })
+    a.transaction((r: any) => { r.name = 'two' })
     off()
-    a.step((r: any) => { r.name = 'three' })
+    a.transaction((r: any) => { r.name = 'three' })
     expect(a.lastBatch.id).toBe(3)
     expect(a.lastBatch.patches).toEqual([{ op: 'replace', path: '/name', value: 'three' }])
   })
@@ -287,33 +287,33 @@ describe('without the option: current behaviour unchanged', () => {
   it('lastBatch is always undefined, with or without a subscriber, and numbers go on', () => {
     const c: any = createContainer(Board, { input: BOARD_INPUT(), origin: 'o' })
     expect(c.lastBatch).toBeUndefined()
-    c.step((r: any) => { r.name = 'one' })
+    c.transaction((r: any) => { r.name = 'one' })
     expect(c.batchId).toBe(1)
     expect(c.lastBatch).toBeUndefined()
     const got: any[] = []
     const off = c.subscribe((x: any) => got.push(x))
-    c.step((r: any) => { r.name = 'two' })
+    c.transaction((r: any) => { r.name = 'two' })
     expect(got).toHaveLength(1)
     expect(c.lastBatch).toBeUndefined()
     off()
-    c.step((r: any) => { r.name = 'three' })
+    c.transaction((r: any) => { r.name = 'three' })
     expect(c.batchId).toBe(3)
     expect(c.lastBatch).toBeUndefined()
   })
 
   it('alwaysEmit: false is the same as no option', () => {
     const c: any = createContainer(Board, { input: BOARD_INPUT(), origin: 'o', alwaysEmit: false } as any)
-    c.step((r: any) => { r.name = 'one' })
+    c.transaction((r: any) => { r.name = 'one' })
     expect(c.batchId).toBe(1)
     expect(c.lastBatch).toBeUndefined()
   })
 
   it('a late subscriber still gets the right number and a complete batch, and lastBatch stays undefined', () => {
     const c: any = createContainer(Board, { input: BOARD_INPUT(), origin: 'o' })
-    c.step((r: any) => { r.name = 'one' })
+    c.transaction((r: any) => { r.name = 'one' })
     const got: any[] = []
     c.subscribe((x: any) => got.push(x))
-    c.step((r: any) => { r.name = 'two' })
+    c.transaction((r: any) => { r.name = 'two' })
     expect(got[0].id).toBe(2)
     expect(got[0].patches).toEqual([{ op: 'replace', path: '/name', value: 'two' }])
     expect(c.lastBatch).toBeUndefined()

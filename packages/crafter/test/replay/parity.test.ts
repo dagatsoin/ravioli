@@ -127,12 +127,12 @@ function applyOp(c: any, root: any, op: Op): void {
     case 'sock': root.sock = { tag: a % 3 }; break
     case 'pushPop': items.push(mk(c, a)); items.pop(); break
     case 'swapTwice': if (items.length > 1) { items.swap(0, items.length - 1); items.swap(0, items.length - 1) } break
-    case 'nestedOk': c.step(() => { root.name = LABELS[a % LABELS.length] }); break
+    case 'nestedOk': c.transaction(() => { root.name = LABELS[a % LABELS.length] }); break
     case 'nestedBad':
       try {
-        c.step(() => { items.push(mk(c, a)); throw new Error('inner') })
+        c.transaction(() => { items.push(mk(c, a)); throw new Error('inner') })
       } catch {
-        // swallowed: the root step is doomed anyway
+        // caught: the push is undone and the root goes on (choice 58); A, B and C must still agree
       }
       break
     case 'invalid': root.name = undefined; break
@@ -187,7 +187,7 @@ function makeRig(inverse: boolean): Rig {
 
 function runStep(rig: Rig, spec: StepSpec): string {
   try {
-    rig.c.step((root: any) => {
+    rig.c.transaction((root: any) => {
       spec.ops.forEach((op, i) => {
         if (spec.throwAfter === i) throw new Error('boom')
         applyOp(rig.c, root, op)
@@ -362,7 +362,7 @@ function runSeed(seed: number, stats: Stats, reorder = false): string | null {
   const last = B.c.batchId
   const got: any[] = []
   B.c.subscribe((x: any) => got.push(x))
-  B.c.step((root: any) => { root.name = `end${seed}` })
+  B.c.transaction((root: any) => { root.name = `end${seed}` })
   if (got.length !== 1 || got[0].id !== last + 1) return `seed ${seed}: the final late subscriber got ${JSON.stringify(got.map(x => x.id))}, expected [${last + 1}]`
   return null
 }

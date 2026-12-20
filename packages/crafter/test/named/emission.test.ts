@@ -31,7 +31,7 @@ function play(step: (rig: any) => void): { rig: any; patches: any[]; replica: an
   const replica = replicaOf(Tree, rig.c)
   const before = treeTable(replica.root)
   const wireBefore = wireOf(rig.c)
-  rig.c.step(() => step(rig))
+  rig.c.transaction(() => step(rig))
   expect(rig.batches).toHaveLength(1)
   const batch = rig.batches[0]
   // the batch replays on a JSON copy, the inverse gives the previous state back (strict applier)

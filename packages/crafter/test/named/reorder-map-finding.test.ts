@@ -33,7 +33,7 @@ describe('a Map of models: delete a, delete b, set(p, another instance), set(a),
     const replica = replicaOf(Box, rig.c)
     const wireBefore = wireOf(rig.c)
     const membersBefore = new Map<string, any>(Array.from(replica.root.byKey.entries()) as Array<[string, any]>)
-    rig.c.step(() => step(rig.root, rig.c))
+    rig.c.transaction(() => step(rig.root, rig.c))
     return { rig, replica, wireBefore, membersBefore }
   }
 
@@ -146,7 +146,7 @@ describe('a Map of models: one touched resident next to replaced cells', () => {
     const replica = replicaOf(Box, rig.c)
     const wireBefore = wireOf(rig.c)
     const before = new Map<string, any>(Array.from(replica.root.byKey.entries()) as Array<[string, any]>)
-    rig.c.step(() => step(rig.root, rig.c))
+    rig.c.transaction(() => step(rig.root, rig.c))
     expect(Array.from(rig.root.byKey.keys())).toEqual(expected)
     expect(rig.batches).toHaveLength(1)
     const batch = rig.batches[0]
@@ -306,7 +306,7 @@ describe('a Map of primitives and a Set: the same shape of step (controls)', () 
     const rig: any = rigOf(schema, input, { inverse: true })
     const replica = replicaOf(schema, rig.c)
     const wireBefore = wireOf(rig.c)
-    rig.c.step(() => step(rig.root))
+    rig.c.transaction(() => step(rig.root))
     const keys = (coll: any): string[] => Array.from(coll.keys())
     expect(keys(rig.root[field])).toEqual(expected)
     expect(rig.batches).toHaveLength(1)
@@ -380,7 +380,7 @@ describe('seeded walk over a Map of models (delete / set same instance / set new
       const taken = new Map<string, any>() // instances taken out during this step, by their original key
       const batchesBefore = rig.batches.length
       const ops: string[] = []
-      rig.c.step(() => {
+      rig.c.transaction(() => {
         const n = rng.range(1, 7)
         for (let i = 0; i < n; i++) {
           const kind = rng.weighted([['delete', 4], ['same', 4], ['new', 4], ['clear', 1]] as const)

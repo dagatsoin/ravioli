@@ -119,7 +119,7 @@ describe('a date field', () => {
   it('14. assigning a native Date stores a copy: one replace with the marker, the inverse with the previous time', () => {
     const { c, root, batches } = rig()
     const d = new Date(T1)
-    c.step(() => { root.due = d })
+    c.transaction(() => { root.due = d })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/due', value: marker(T1) }])
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/due', value: marker(T0) }])
@@ -132,7 +132,7 @@ describe('a date field', () => {
   it('15. assigning a CrafterDate holds that very object', () => {
     const { c, root } = rig()
     const x = new CrafterDate(T1)
-    c.step(() => { root.due = x })
+    c.transaction(() => { root.due = x })
     expect(root.due).toBe(x)
     expect(c.getSnapshot().due).toEqual(marker(T1))
   })
@@ -141,16 +141,16 @@ describe('a date field', () => {
     const { c, root, batches } = rig()
     const held = root.due
     const batchId = c.batchId
-    c.step(() => { root.due = new Date(T0) })
-    c.step(() => { root.due = new CrafterDate(T0) })
+    c.transaction(() => { root.due = new Date(T0) })
+    c.transaction(() => { root.due = new CrafterDate(T0) })
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(batchId)
     expect(root.due).toBe(held)
-    c.step(() => { root.due = new Date(T0); root.name = 'f' })
+    c.transaction(() => { root.due = new Date(T0); root.name = 'f' })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/name', value: 'f' }])
     expect(root.due).toBe(held)
-    c.step(() => { root.due = new CrafterDate(T0); root.name = 'g' })
+    c.transaction(() => { root.due = new CrafterDate(T0); root.name = 'g' })
     expect(batches).toHaveLength(2)
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/name', value: 'g' }])
     expect(root.due).toBe(held)
@@ -160,15 +160,15 @@ describe('a date field', () => {
     for (const bad of [new Date(NaN), T1, '2026-01-01', marker(T1), undefined]) {
       const { c, root, batches } = rig()
       const held = root.due
-      expectCode(() => c.step(() => { root.due = bad }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.due = bad }), 'INVALID_VALUE')
       expect(root.due).toBe(held)
       expect(batches).toHaveLength(0)
     }
     const { c, root, batches } = rig()
-    expectCode(() => c.step(() => { root.due = null }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.due = null }), 'INVALID_VALUE')
     expect(root.due.getTime()).toBe(T0)
-    c.step(() => { root.end = new Date(T1) })
-    c.step(() => { root.end = null })
+    c.transaction(() => { root.end = new Date(T1) })
+    c.transaction(() => { root.end = null })
     expect(root.end).toBeNull()
     expect(batches).toHaveLength(2)
     expect(batches[1].patches).toEqual([{ op: 'replace', path: '/end', value: null }])
@@ -176,7 +176,7 @@ describe('a date field', () => {
 
   it('18. one CrafterDate in two fields, and in two containers, is allowed', () => {
     const { c, root, batches } = rig()
-    c.step(() => { root.end = root.due })
+    c.transaction(() => { root.end = root.due })
     expect(root.end).toBe(root.due)
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/end', value: marker(T0) }])
@@ -184,17 +184,17 @@ describe('a date field', () => {
     expect(other.root.due).toBe(root.due)
     expect(other.c.getSnapshot().due).toEqual(marker(T0))
     const third = rig()
-    third.c.step(() => { third.root.end = root.due })
+    third.c.transaction(() => { third.root.end = root.due })
     expect(third.root.end).toBe(root.due)
   })
 
   it('19. a refused step gives the previous object back', () => {
     const { c, root, batches } = rig()
     const before = root.due
-    expect(() => c.step(() => { root.due = new CrafterDate(T1); throw new Error('refused') })).toThrow('refused')
+    expect(() => c.transaction(() => { root.due = new CrafterDate(T1); throw new Error('refused') })).toThrow('refused')
     expect(root.due).toBe(before)
     expect(root.due.getTime()).toBe(T0)
-    expectCode(() => c.step(() => { root.due = new CrafterDate(T1); root.name = 5 }), 'INVALID_VALUE')
+    expectCode(() => c.transaction(() => { root.due = new CrafterDate(T1); root.name = 5 }), 'INVALID_VALUE')
     expect(root.due).toBe(before)
     expect(batches).toHaveLength(0)
   })
@@ -204,12 +204,12 @@ describe('a date field', () => {
     const seen: number[] = []
     c.autorun(() => { seen.push(root.due.getTime()) })
     expect(seen).toEqual([T0])
-    c.step(() => { root.due = new Date(T0) })
-    c.step(() => { root.due = new CrafterDate(T0) })
+    c.transaction(() => { root.due = new Date(T0) })
+    c.transaction(() => { root.due = new CrafterDate(T0) })
     expect(seen).toEqual([T0])
-    c.step(() => { root.due = new Date(T1) })
+    c.transaction(() => { root.due = new Date(T1) })
     expect(seen).toEqual([T0, T1])
-    c.step(() => { root.due = new CrafterDate(T1) })
+    c.transaction(() => { root.due = new CrafterDate(T1) })
     expect(seen).toEqual([T0, T1])
   })
 
@@ -222,7 +222,7 @@ describe('a date field', () => {
     const cached = c.computed(() => root.due)
     expect(cached.get()).toBe(held)
     for (const back of [() => new CrafterDate(held.getTime()), () => new Date(T0)]) {
-      c.step(() => { root.due = new CrafterDate(T1); root.due = back() })
+      c.transaction(() => { root.due = new CrafterDate(T1); root.due = back() })
       expect(root.due).toBe(held)
       expect(cached.get()).toBe(held)
     }
@@ -236,7 +236,7 @@ describe('a date field', () => {
     const held = root.due
     const seen: number[] = []
     c.autorun(() => { seen.push(root.due.getTime()) })
-    c.step(() => {
+    c.transaction(() => {
       root.due = new CrafterDate(T0)
       root.due = new Date(T0)
       root.due = new CrafterDate(T0)
@@ -249,7 +249,7 @@ describe('a date field', () => {
   it('20d. in one step, a replacement by another time, then another, then back to the first one held, keeps the held object', () => {
     const { c, root, batches } = rig()
     const held = root.due
-    c.step(() => {
+    c.transaction(() => {
       root.due = new CrafterDate(T1)
       root.due = new Date(T1 + 5)
       root.due = new CrafterDate(T0)
@@ -261,7 +261,7 @@ describe('a date field', () => {
   it('20e. in one step, a replacement by another time and back, next to another change: only the other change is in the batch, and the field keeps its object', () => {
     const { c, root, batches } = rig()
     const held = root.due
-    c.step(() => {
+    c.transaction(() => {
       root.due = new CrafterDate(T1)
       root.name = 'f'
       root.due = new CrafterDate(T0)
@@ -275,7 +275,7 @@ describe('a date field', () => {
     const { c, root, batches } = rig()
     const held = root.due
     const last = new CrafterDate(T1)
-    c.step(() => {
+    c.transaction(() => {
       root.due = new CrafterDate(T0)
       root.due = last
     })
@@ -301,11 +301,11 @@ describe('what is not a date is not accepted as one', () => {
     for (const [, make] of fakes) {
       const { c, root, batches } = rig()
       const held = root.due
-      expectCode(() => c.step(() => { root.due = make() }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.due = make() }), 'INVALID_VALUE')
       expect(root.due).toBe(held)
       expect(root.due.getTime()).toBe(T0)
       expect(batches).toHaveLength(0)
-      expectCode(() => c.step(() => { root.end = make() }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.end = make() }), 'INVALID_VALUE')
       expect(root.end).toBeNull()
       expect(batches).toHaveLength(0)
     }
@@ -328,7 +328,7 @@ describe('what is not a date is not accepted as one', () => {
     for (const [, make] of fakes) {
       const { c, root, batches } = rig()
       const held = root.due
-      expectCode(() => c.step(() => { root.name = 'f'; root.due = make() }), 'INVALID_VALUE')
+      expectCode(() => c.transaction(() => { root.name = 'f'; root.due = make() }), 'INVALID_VALUE')
       expect(root.name).toBe('e')
       expect(root.due).toBe(held)
       expect(batches).toHaveLength(0)
@@ -338,10 +338,10 @@ describe('what is not a date is not accepted as one', () => {
   it('29. a real native Date of another time is still accepted, one of the same time keeps the object', () => {
     const { c, root, batches } = rig()
     const held = root.due
-    c.step(() => { root.due = new Date(T0) })
+    c.transaction(() => { root.due = new Date(T0) })
     expect(root.due).toBe(held)
     expect(batches).toHaveLength(0)
-    c.step(() => { root.due = new Date(T1) })
+    c.transaction(() => { root.due = new Date(T1) })
     expect(root.due.getTime()).toBe(T1)
     expect(batches).toHaveLength(1)
   })
@@ -353,13 +353,13 @@ describe('a date field: replicas and wire', () => {
     const replica = replicaOf(Ev, c)
     const before = replica.root.due
     expect(before.getTime()).toBe(T0)
-    c.step(() => { root.due = new Date(T1) })
+    c.transaction(() => { root.due = new Date(T1) })
     feed(replica, batches[0])
     expect(replica.root.due).not.toBe(before)
     expect(replica.root.due).toBeInstanceOf(CrafterDate)
     expect(replica.root.due.getTime()).toBe(T1)
     expect(before.getTime()).toBe(T0)
-    c.step(() => { root.end = new Date(T0) })
+    c.transaction(() => { root.end = new Date(T0) })
     feed(replica, batches[1])
     expect(replica.root.end.getTime()).toBe(T0)
     expect(replica.getSnapshot()).toEqual(c.getSnapshot())
@@ -371,12 +371,12 @@ describe('a date field: replicas and wire', () => {
   it('22. the batch replays on the wire before (reference applier), and its inverse gives it back', () => {
     const { c, root, batches } = rig()
     const w0 = wireOf(c)
-    c.step(() => { root.due = new Date(T1); root.end = new CrafterDate(T0); root.name = 'f' })
+    c.transaction(() => { root.due = new Date(T1); root.end = new CrafterDate(T0); root.name = 'f' })
     const w1 = wireOf(c)
     expect(batches).toHaveLength(1)
     expectBatchReplays(w0, w1, batches[0].patches)
     expect(fingerprint(applyPatches(w1, batches[0].inverse))).toBe(fingerprint(w0))
-    c.step(() => { root.end = null })
+    c.transaction(() => { root.end = null })
     expectBatchReplays(w1, wireOf(c), batches[1].patches)
   })
 
@@ -393,13 +393,13 @@ describe('a date field: replicas and wire', () => {
     const held = root.ev.due
     const sameTimes: any[] = [new Date(T0), new CrafterDate(T0), marker(T0)]
     for (const given of sameTimes) {
-      c.step(() => { root.ev = { name: 'e', due: given } })
+      c.transaction(() => { root.ev = { name: 'e', due: given } })
       expect(root.ev.due).toBe(held)
     }
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
 
-    c.step(() => { root.ev = { name: 'e', due: new Date(T1) } })
+    c.transaction(() => { root.ev = { name: 'e', due: new Date(T1) } })
     expect(root.ev.due).not.toBe(held)
     expect(root.ev.due).toBeInstanceOf(CrafterDate)
     expect(root.ev.due.getTime()).toBe(T1)
@@ -409,9 +409,9 @@ describe('a date field: replicas and wire', () => {
     expect(batches[0].inverse).toEqual([{ op: 'replace', path: '/ev/due', value: marker(T0) }])
 
     // an absent nullable date is null: an entry with a time for `end` sets it, the next one without it empties it
-    c.step(() => { root.ev = { name: 'e', due: marker(T1), end: marker(T0) } })
+    c.transaction(() => { root.ev = { name: 'e', due: marker(T1), end: marker(T0) } })
     expect(root.ev.end.getTime()).toBe(T0)
-    c.step(() => { root.ev = { name: 'e', due: marker(T1) } })
+    c.transaction(() => { root.ev = { name: 'e', due: marker(T1) } })
     expect(root.ev.end).toBeNull()
   })
 })

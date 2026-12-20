@@ -80,7 +80,7 @@ function play(field: string, reorder: (l: any) => void, rig: any = bagRig()): { 
   const wireBefore = wireOf(rig.c)
   const before = cells(rig.c, field).map(x => x.id)
   const replica = replicaOf(Bag, rig.c)
-  rig.c.step(() => reorder(rig.root[field]))
+  rig.c.transaction(() => reorder(rig.root[field]))
   expect(rig.batches).toHaveLength(1)
   const batch = rig.batches[0]
   const after = cells(rig.c, field).map(x => x.id)
@@ -117,7 +117,7 @@ describe('reverse(): a move of the same instances', () => {
     const rig = bagRig()
     const was = rig.root.items.toArray()
     const wasIds = ids(rig.root.items)
-    rig.c.step(() => { rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse() })
     expect(rig.root.items.toArray()).toEqual(was.slice().reverse())
     rig.root.items.toArray().forEach((x: any, i: number) => expect(x).toBe(was[was.length - 1 - i]))
     expect(ids(rig.root.items)).toEqual(wasIds.slice().reverse())
@@ -129,15 +129,15 @@ describe('reverse(): a move of the same instances', () => {
   it('returns undefined and works on an even and an odd length, and on one and zero elements', () => {
     const rig = bagRig({ items: [item(1, 'a'), item(2, 'b')] })
     let result: any = 'unset'
-    rig.c.step(() => { result = rig.root.items.reverse() })
+    rig.c.transaction(() => { result = rig.root.items.reverse() })
     expect(result).toBeUndefined()
     expect(labels(rig.root.items)).toEqual(['b', 'a'])
     const one = bagRig({ items: [item(1, 'a')] })
-    one.c.step(() => { one.root.items.reverse() })
+    one.c.transaction(() => { one.root.items.reverse() })
     expect(labels(one.root.items)).toEqual(['a'])
     expect(one.batches).toHaveLength(0)
     const none = bagRig({ items: [] })
-    none.c.step(() => { none.root.items.reverse() })
+    none.c.transaction(() => { none.root.items.reverse() })
     expect(none.root.items.length).toBe(0)
     expect(none.batches).toHaveLength(0)
   })
@@ -182,7 +182,7 @@ describe('reverse(): a move of the same instances', () => {
   it('reverse does not touch another list of the same model', () => {
     const rig = bagRig()
     const other = ids(rig.root.other)
-    rig.c.step(() => { rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse() })
     expect(ids(rig.root.other)).toEqual(other)
   })
 })
@@ -193,7 +193,7 @@ describe('sort(compare): a stable move of the same instances', () => {
     const was = rig.root.items.toArray()
     const wasIds = ids(rig.root.items)
     let result: any = 'unset'
-    rig.c.step(() => { result = rig.root.items.sort(byN) })
+    rig.c.transaction(() => { result = rig.root.items.sort(byN) })
     expect(result).toBeUndefined()
     expect(rig.root.items.toArray().map((x: any) => x.n)).toEqual([1, 2, 3, 4, 5])
     expect(labels(rig.root.items)).toEqual(['d', 'e', 'b', 'c', 'a'])
@@ -243,28 +243,28 @@ describe('sort(compare): a stable move of the same instances', () => {
     const rig = bagRig()
     const seen: any[] = []
     const members = rig.root.items.toArray()
-    rig.c.step(() => { rig.root.items.sort((a: any, b: any) => { seen.push(a, b); return a.n - b.n }) })
+    rig.c.transaction(() => { rig.root.items.sort((a: any, b: any) => { seen.push(a, b); return a.n - b.n }) })
     expect(seen.length).toBeGreaterThan(0)
     seen.forEach(x => expect(members).toContain(x))
     const seenNums: any[] = []
-    rig.c.step(() => { rig.root.nums.sort((a: number, b: number) => { seenNums.push(a, b); return a - b }) })
+    rig.c.transaction(() => { rig.root.nums.sort((a: number, b: number) => { seenNums.push(a, b); return a - b }) })
     seenNums.forEach(x => expect([10, 20, 30, 40]).toContain(x))
   })
 
   it('is stable on a list of models: equal elements keep their relative order, ascending and descending', () => {
     const rows = [item(2, 'a'), item(1, 'b'), item(2, 'c'), item(1, 'd'), item(3, 'e'), item(2, 'f')]
     const asc = bagRig({ items: rows })
-    asc.c.step(() => { asc.root.items.sort(byN) })
+    asc.c.transaction(() => { asc.root.items.sort(byN) })
     expect(labels(asc.root.items)).toEqual(['b', 'd', 'a', 'c', 'f', 'e'])
     const desc = bagRig({ items: rows })
-    desc.c.step(() => { desc.root.items.sort((a: any, b: any) => b.n - a.n) })
+    desc.c.transaction(() => { desc.root.items.sort((a: any, b: any) => b.n - a.n) })
     expect(labels(desc.root.items)).toEqual(['e', 'a', 'c', 'f', 'b', 'd'])
   })
 
   it('is stable on a long list (n mod 3 over 60 elements)', () => {
     const rows = Array.from({ length: 60 }, (_, i) => item(i % 3, `r${i}`))
     const rig = bagRig({ items: rows })
-    rig.c.step(() => { rig.root.items.sort(byN) })
+    rig.c.transaction(() => { rig.root.items.sort(byN) })
     const expected = rows.slice().sort(byN).map(r => r.label)
     expect(labels(rig.root.items)).toEqual(expected)
   })
@@ -272,7 +272,7 @@ describe('sort(compare): a stable move of the same instances', () => {
   it('is stable on a list of primitives: equal values keep the relative order of their cells', () => {
     const rig = bagRig({ words: ['b', 'a', 'b', 'a', 'c'] })
     const before = cells(rig.c, 'words')
-    rig.c.step(() => { rig.root.words.sort((x: string, y: string) => x.localeCompare(y)) })
+    rig.c.transaction(() => { rig.root.words.sort((x: string, y: string) => x.localeCompare(y)) })
     const [b0, a1, b2, a3, c4] = before
     expect(cells(rig.c, 'words')).toEqual([a1, a3, b0, b2, c4])
   })
@@ -280,7 +280,7 @@ describe('sort(compare): a stable move of the same instances', () => {
   it('a comparator that always says 0 changes nothing: no batch', () => {
     const rig = bagRig()
     const was = rig.root.items.toArray()
-    rig.c.step(() => { rig.root.items.sort(() => 0) })
+    rig.c.transaction(() => { rig.root.items.sort(() => 0) })
     expect(rig.root.items.toArray()).toEqual(was)
     rig.root.items.toArray().forEach((x: any, i: number) => expect(x).toBe(was[i]))
     expect(rig.batches).toHaveLength(0)
@@ -291,7 +291,7 @@ describe('sort(compare): a stable move of the same instances', () => {
     const was = rig.root.items.toArray()
     const replica = replicaOf(Bag, rig.c)
     const replicaWas = replica.root.items.toArray()
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       rig.root.items.sort(byN) // d e b c a
       rig.root.items.reverse() // a c b e d
       rig.root.items.pop() // d dies
@@ -313,7 +313,7 @@ describe('a reorder with no net effect is no change: no batch, no batch number, 
     const rig = bagRig({ items: [item(1, 'a'), item(2, 'b'), item(3, 'c')], nums: [1, 2, 3] })
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.items.toArray(); rig.root.nums.toArray() })
-    rig.c.step(() => { rig.root.items.sort(byN); rig.root.nums.sort(numAsc) })
+    rig.c.transaction(() => { rig.root.items.sort(byN); rig.root.nums.sort(numAsc) })
     expect(rig.batches).toHaveLength(0)
     expect(rig.c.batchId).toBe(0)
     expect(runs).toBe(1)
@@ -324,7 +324,7 @@ describe('a reorder with no net effect is no change: no batch, no batch number, 
     const was = rig.root.items.toArray()
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.items.toArray(); rig.root.nums.toArray() })
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       rig.root.items.reverse()
       rig.root.items.reverse()
       rig.root.nums.reverse()
@@ -340,7 +340,7 @@ describe('a reorder with no net effect is no change: no batch, no batch number, 
     const rig = bagRig()
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.items.toArray() })
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       rig.root.items.sort(byN)
       rig.root.items.sort((a: any, b: any) => b.n - a.n)
       rig.root.items.sort(byN)
@@ -356,7 +356,7 @@ describe('a reorder with no net effect is no change: no batch, no batch number, 
     const rig = bagRig({ items: [item(1, 'a'), item(2, 'b'), item(3, 'c')] })
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.items.toArray() })
-    rig.c.step(() => { rig.root.items.sort((a: any, b: any) => b.n - a.n); rig.root.items.sort(byN) })
+    rig.c.transaction(() => { rig.root.items.sort((a: any, b: any) => b.n - a.n); rig.root.items.sort(byN) })
     expect(rig.batches).toHaveLength(0)
     expect(runs).toBe(1)
   })
@@ -365,7 +365,7 @@ describe('a reorder with no net effect is no change: no batch, no batch number, 
     const rig = bagRig()
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.items.toArray() })
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       rig.root.items.reverse()
       rig.root.items.swap(0, 4)
       rig.root.items.swap(1, 3)
@@ -378,7 +378,7 @@ describe('a reorder with no net effect is no change: no batch, no batch number, 
     const rig = bagRig({ items: [item(1, 'a')], nums: [] })
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.items.toArray(); rig.root.nums.toArray() })
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.items.sort(byN); rig.root.nums.reverse(); rig.root.nums.sort(numAsc) })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.items.sort(byN); rig.root.nums.reverse(); rig.root.nums.sort(numAsc) })
     expect(rig.batches).toHaveLength(0)
     expect(rig.c.batchId).toBe(0)
     expect(runs).toBe(1)
@@ -387,7 +387,7 @@ describe('a reorder with no net effect is no change: no batch, no batch number, 
 
 describe('a refused step gives the order and the identities back', () => {
   const failing = (rig: any, body: () => void): void => {
-    expect(() => rig.c.step(() => { body(); throw new Error('refused') })).toThrow('refused')
+    expect(() => rig.c.transaction(() => { body(); throw new Error('refused') })).toThrow('refused')
   }
 
   it('reverse and sort on models: same order, same instances, same ids, no batch, no number', () => {
@@ -416,7 +416,7 @@ describe('a refused step gives the order and the identities back', () => {
   it('the next step starts from the restored state: the batch is the one of that step alone', () => {
     const rig = bagRig()
     failing(rig, () => { rig.root.items.reverse() })
-    rig.c.step(() => { rig.root.items.swap(0, 1) })
+    rig.c.transaction(() => { rig.root.items.swap(0, 1) })
     expect(rig.batches).toHaveLength(1)
     expect(rig.c.batchId).toBe(1)
     expect(labels(rig.root.items)).toEqual(['b', 'a', 'c', 'd', 'e'])
@@ -442,11 +442,11 @@ describe('wake-ups of a reorder', () => {
       const rig = bagRig()
       let runs = 0
       rig.c.autorun(() => { runs++; read(rig.root.items) })
-      rig.c.step(() => { rig.root.items.reverse() })
+      rig.c.transaction(() => { rig.root.items.reverse() })
       expect(runs).toBe(2)
-      rig.c.step(() => { rig.root.items.sort(byN) })
+      rig.c.transaction(() => { rig.root.items.sort(byN) })
       expect(runs).toBe(3)
-      rig.c.step(() => { rig.root.items.reverse(); rig.root.items.sort(byN); rig.root.items.reverse() })
+      rig.c.transaction(() => { rig.root.items.reverse(); rig.root.items.sort(byN); rig.root.items.reverse() })
       expect(runs).toBe(4) // three reorders, one wake
     }
   })
@@ -455,9 +455,9 @@ describe('wake-ups of a reorder', () => {
     const rig = bagRig()
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.nums.toArray() })
-    rig.c.step(() => { rig.root.nums.reverse() })
+    rig.c.transaction(() => { rig.root.nums.reverse() })
     expect(runs).toBe(2)
-    rig.c.step(() => { rig.root.nums.sort(numAsc) })
+    rig.c.transaction(() => { rig.root.nums.sort(numAsc) })
     expect(runs).toBe(3)
   })
 
@@ -465,8 +465,8 @@ describe('wake-ups of a reorder', () => {
     const rig = bagRig()
     let runs = 0
     rig.c.autorun(() => { runs++; void rig.root.items.length; void rig.root.nums.length })
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.nums.reverse() })
-    rig.c.step(() => { rig.root.items.sort(byN); rig.root.nums.sort(numAsc) })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.nums.reverse() })
+    rig.c.transaction(() => { rig.root.items.sort(byN); rig.root.nums.sort(numAsc) })
     expect(runs).toBe(1)
   })
 
@@ -474,7 +474,7 @@ describe('wake-ups of a reorder', () => {
     const rig = bagRig()
     const seen: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 }
     for (let i = 0; i < 5; i++) rig.c.autorun(() => { seen[i]++; rig.root.items.at(i) })
-    rig.c.step(() => { rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse() })
     expect(seen).toEqual({ 0: 2, 1: 2, 2: 1, 3: 2, 4: 2 })
   })
 
@@ -483,7 +483,7 @@ describe('wake-ups of a reorder', () => {
     const rig = bagRig({ items: [item(1, 'a'), item(3, 'b'), item(2, 'c'), item(4, 'd')] })
     const seen: number[] = [0, 0, 0, 0]
     for (let i = 0; i < 4; i++) rig.c.autorun(() => { seen[i]++; rig.root.items.at(i) })
-    rig.c.step(() => { rig.root.items.sort(byN) })
+    rig.c.transaction(() => { rig.root.items.sort(byN) })
     expect(seen).toEqual([1, 2, 2, 1])
   })
 
@@ -491,7 +491,7 @@ describe('wake-ups of a reorder', () => {
     const rig = bagRig({ nums: [1, 3, 2] })
     const seen: number[] = [0, 0, 0]
     for (let i = 0; i < 3; i++) rig.c.autorun(() => { seen[i]++; rig.root.nums.at(i) })
-    rig.c.step(() => { rig.root.nums.sort(numAsc) }) // 1 2 3: positions 1 and 2 change
+    rig.c.transaction(() => { rig.root.nums.sort(numAsc) }) // 1 2 3: positions 1 and 2 change
     expect(seen).toEqual([1, 2, 2])
   })
 
@@ -499,11 +499,11 @@ describe('wake-ups of a reorder', () => {
     const rig = bagRig()
     const titles: string[] = []
     rig.c.autorun(() => { titles.push(rig.root.items.at(2).label) })
-    rig.c.step(() => { rig.root.items.reverse() }) // the middle one stays
+    rig.c.transaction(() => { rig.root.items.reverse() }) // the middle one stays
     expect(titles).toEqual(['c'])
-    rig.c.step(() => { rig.root.items.swap(0, 4) })
+    rig.c.transaction(() => { rig.root.items.swap(0, 4) })
     expect(titles).toEqual(['c']) // position 2 untouched
-    rig.c.step(() => { rig.root.items.sort(byN) })
+    rig.c.transaction(() => { rig.root.items.sort(byN) })
     expect(titles.length).toBeGreaterThan(1)
   })
 
@@ -511,7 +511,7 @@ describe('wake-ups of a reorder', () => {
     const rig = bagRig()
     let runs = 0
     rig.c.autorun(() => { runs++; rig.root.other.toArray(); rig.root.words.toArray(); void rig.root.name })
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.nums.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.nums.reverse() })
     expect(runs).toBe(1)
   })
 
@@ -520,7 +520,7 @@ describe('wake-ups of a reorder', () => {
     const members = rig.root.items.toArray()
     let runs = 0
     rig.c.autorun(() => { runs++; members.forEach((x: any) => x.label) })
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.items.sort(byN) })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.items.sort(byN) })
     expect(runs).toBe(1)
   })
 
@@ -531,11 +531,11 @@ describe('wake-ups of a reorder', () => {
     let lengthRuns = 0
     replica.autorun(() => { runs++; replica.root.items.toArray().map((x: any) => idOf(x)) })
     replica.autorun(() => { lengthRuns++; void replica.root.items.length })
-    rig.c.step(() => { rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse() })
     feed(replica, rig.batches[0])
     expect(runs).toBe(2)
     expect(lengthRuns).toBe(1)
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.items.reverse() })
     expect(rig.batches).toHaveLength(1)
     expect(runs).toBe(2)
   })
@@ -545,10 +545,10 @@ describe('wake-ups of a reorder', () => {
     let runs = 0
     const first = rig.c.computed(() => { runs++; return rig.root.items.at(0).label })
     expect(first.get()).toBe('a')
-    rig.c.step(() => { rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse() })
     expect(first.get()).toBe('e')
     expect(runs).toBe(2)
-    rig.c.step(() => { rig.root.items.reverse(); rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse(); rig.root.items.reverse() })
     expect(first.get()).toBe('e')
     expect(runs).toBe(2)
   })
@@ -562,7 +562,7 @@ describe('the comparator fails', () => {
     const was = rig.root.items.toArray()
     const wasIds = ids(rig.root.items)
     let thrown: any
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       try {
         rig.root.items.sort(() => { throw boom })
       } catch (e) {
@@ -579,7 +579,7 @@ describe('the comparator fails', () => {
   it('it does not doom the step: the step goes on and commits what else it did', () => {
     const rig = bagRig()
     let thrown: any
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       try {
         rig.root.items.sort(() => { throw boom })
       } catch (e) {
@@ -602,7 +602,7 @@ describe('the comparator fails', () => {
       if (++calls === 3) throw boom
       return typeof a === 'number' ? a - b : a.n - b.n
     }
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       expect(() => rig.root.items.sort(third)).toThrow(boom)
       calls = 0
       expect(() => rig.root.nums.sort(third)).toThrow(boom)
@@ -615,7 +615,7 @@ describe('the comparator fails', () => {
   it('what the step reordered before the failure stays reordered (the failure undoes only itself)', () => {
     const rig = bagRig()
     const wasIds = ids(rig.root.items)
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       rig.root.items.reverse()
       expect(() => rig.root.items.sort(() => { throw boom })).toThrow(boom)
       expect(ids(rig.root.items)).toEqual(wasIds.slice().reverse())
@@ -627,10 +627,10 @@ describe('the comparator fails', () => {
   it('an error left uncaught refuses the step like any error of the step function, state intact', () => {
     const rig = bagRig()
     const wasIds = ids(rig.root.items)
-    expect(() => rig.c.step(() => { rig.root.items.sort(() => { throw boom }) })).toThrow(boom)
+    expect(() => rig.c.transaction(() => { rig.root.items.sort(() => { throw boom }) })).toThrow(boom)
     expect(ids(rig.root.items)).toEqual(wasIds)
     expect(rig.batches).toHaveLength(0)
-    rig.c.step(() => { rig.root.items.reverse() }) // the container is healthy afterwards
+    rig.c.transaction(() => { rig.root.items.reverse() }) // the container is healthy afterwards
     expect(rig.batches).toHaveLength(1)
   })
 })
@@ -659,18 +659,18 @@ describe('where they exist and where they do not', () => {
   it('on a replica they run like anywhere (no read-only replica), and the next server batch is then a BATCH_GAP', () => {
     const rig = bagRig()
     const replica = replicaOf(Bag, rig.c)
-    replica.step(() => { replica.root.items.reverse() })
+    replica.transaction(() => { replica.root.items.reverse() })
     expect(replica.batchId).toBe(1)
-    rig.c.step(() => { rig.root.items.reverse() })
+    rig.c.transaction(() => { rig.root.items.reverse() })
     expectCode(() => feed(replica, rig.batches[0]), 'BATCH_GAP')
   })
 
   it('on a dead list (its owner left the tree): DEAD_INSTANCE', () => {
     const rig = rigOf(Holder, { cells: [{ items: [item(1, 'a'), item(2, 'b')] }] })
     const inner = rig.root.cells.at(0).items
-    rig.c.step(() => { rig.root.cells.clear() })
-    expectCode(() => rig.c.step(() => { inner.reverse() }), 'DEAD_INSTANCE')
-    expectCode(() => rig.c.step(() => { inner.sort(byN) }), 'DEAD_INSTANCE')
+    rig.c.transaction(() => { rig.root.cells.clear() })
+    expectCode(() => rig.c.transaction(() => { inner.reverse() }), 'DEAD_INSTANCE')
+    expectCode(() => rig.c.transaction(() => { inner.sort(byN) }), 'DEAD_INSTANCE')
   })
 
   it('work on a list nested in a model that is itself moved in the same step', () => {
@@ -678,7 +678,7 @@ describe('where they exist and where they do not', () => {
     const first = rig.root.cells.at(0)
     const replica = replicaOf(Holder, rig.c)
     const wire = wireOf(rig.c)
-    rig.c.step(() => {
+    rig.c.transaction(() => {
       first.items.sort(byN)
       rig.root.cells.reverse()
     })
