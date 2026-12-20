@@ -26,7 +26,7 @@ function play(r: { c: any; batches: any[] }, body: () => void): any {
 }
 
 describe('H15 and section 6: the emission', () => {
-  it('H15 (pending Daniel) 38. one replace at the path of the field with the wire of the instance; the inverse is one replace with the wire of the old node; both replay on a JSON copy', () => {
+  it('H15 38. one replace at the path of the field with the wire of the instance; the inverse is one replace with the wire of the old node; both replay on a JSON copy', () => {
     const r = playerRig()
     const old = weaponWire('w')
     let s: any
@@ -39,7 +39,7 @@ describe('H15 and section 6: the emission', () => {
     expect(batch.inverse).toEqual([{ op: 'replace', path: '/weapon', value: old }])
   })
 
-  it('H15 (pending Daniel) 39. equal content: still one replace; lastBatch (alwaysEmit) is that batch; with no subscriber batchId advances', () => {
+  it('H15 39. equal content: still one replace; lastBatch (alwaysEmit) is that batch; with no subscriber batchId advances', () => {
     const r = playerRig()
     const batch = play(r, () => { r.root.weapon = r.c.create(Weapon, weaponInput()) })
     expect(batch.patches.map((p: any) => p.op)).toEqual(['replace'])
@@ -55,7 +55,7 @@ describe('H15 and section 6: the emission', () => {
     expect(quiet.c.lastBatch).toBeUndefined()
   })
 
-  it('H15 (pending Daniel) 40. the parent moved in the same step: the replace is at the final path of the field, after the moves', () => {
+  it('H15 40. the parent moved in the same step: the replace is at the final path of the field, after the moves', () => {
     const hero = (id: string): any => ({ $id: id, name: id, weapon: weaponWire(`${id}w`) })
     const state = { $id: 'party', front: { $list: [{ $id: 'h1', value: hero('h1') }] }, back: { $list: [] } }
     const r = rigFromWire(Party, state)
@@ -74,7 +74,7 @@ describe('H15 and section 6: the emission', () => {
     expect(Hero).toBeDefined()
   })
 
-  it('H15 (pending Daniel) 41. a child of the old node moved out: its move to the limbo, then the replace, then its move to its place; an existing node moved under the instance: the value of the replace lacks it and a move places it after', () => {
+  it('H15 41. a child of the old node moved out: its move to the limbo, then the replace, then its move to its place; an existing node moved under the instance: the value of the replace lacks it and a move places it after', () => {
     const out = playerRig({ spare: {} })
     const a = play(out, () => {
       const rune = out.root.weapon.runes.at(0)
@@ -106,7 +106,7 @@ describe('H15 and section 6: the emission', () => {
     expect(bOps.indexOf(last)).toBeGreaterThan(at)
   })
 
-  it('H15 (pending Daniel) 42. (pin) an instance that was moved in: remove then move, no replace; the field was null: add; the field becomes null: remove', () => {
+  it('H15 42. (pin) an instance that was moved in: remove then move, no replace; the field was null: add; the field becomes null: remove', () => {
     const moved = playerRig({ spare: { damage: 30 } })
     const a = play(moved, () => { moved.root.weapon = moved.root.spare })
     const aOps = a.patches.map((p: any) => p.op)
@@ -124,42 +124,57 @@ describe('H15 and section 6: the emission', () => {
 })
 
 describe('H16: a replica', () => {
-  const cases: Array<[string, WeaponSpec, number[]]> = [
-    ['equal content', {}, [2, 1, 1, 1, 1]],
-    ['one leaf', { damage: 11 }, [2, 2, 1, 1, 1]],
-    ['everything differs', { name: 'sword', damage: 99, color: 'blue', powers: [7, 8, 9] }, [2, 2, 2, 2, 2]],
+  // decision B: every reader through the field wakes, whatever the content; the holders wake by value
+  const cases: Array<[string, WeaponSpec, number[], number[]]> = [
+    ['equal content', {}, [2, 2, 2, 2, 2], [1, 1, 1]],
+    ['one leaf', { damage: 11 }, [2, 2, 2, 2, 2], [2, 1, 1]],
+    ['everything differs', { name: 'sword', damage: 99, color: 'blue', powers: [7, 8, 9] }, [2, 2, 2, 2, 2], [2, 2, 2]],
+  ]
+  const holdersOf = (c: any, root: any): any[] => [
+    rig.holder(c, () => root.weapon, w => w.damage), rig.holder(c, () => root.weapon.grip, g => g.color),
+    rig.holder(c, () => root.weapon.runes.at(0), r => r.power),
   ]
 
-  it('H16 43. the replace gives the wire of the source; the new instance has the id of the wire, the old one is dead; the readers wake as on the source, and those not woken are handed over', () => {
-    for (const [what, o, runs] of cases) {
+  it('H16 43. the replace gives the wire of the source; the new instance has the id of the wire, the old one is dead; the readers wake as on the source (all of those through the field, a holder by value), and the holders not woken are handed over', () => {
+    for (const [what, o, runs, held] of cases) {
       const src = playerRig()
       const rep = replicaOf(Player, src.c)
       const srcReaders = weaponReaders(src.c, src.root)
       const repReaders = weaponReaders(rep, rep.root)
+      const srcHolders = holdersOf(src.c, src.root)
+      const repHolders = holdersOf(rep, rep.root)
       const oldRep = rep.root.weapon
       const s = assignWeapon(src.c, src.root, o)
       feed(rep, src.batches[0])
       expect([what, runsOf(srcReaders)]).toEqual([what, runs])
       expect([what, runsOf(repReaders)]).toEqual([what, runs])
+      expect([what, runsOf(srcHolders)]).toEqual([what, held])
+      expect([what, runsOf(repHolders)]).toEqual([what, held])
       expect(idOf(rep.root.weapon)).toBe(idOf(s))
       expect(isAlive(oldRep)).toBe(false)
       expect(fingerprint(wireOf(rep))).toBe(fingerprint(wireOf(src.c)))
       src.c.transaction(() => { s.grip.color = 'pink'; s.runes.at(0).power = 77 })
       feed(rep, src.batches[1])
       expect(runsOf(repReaders)).toEqual(runsOf(srcReaders))
+      expect(runsOf(repHolders)).toEqual(runsOf(srcHolders))
       expect(repReaders.color.last).toBe('pink')
       expect(repReaders.power.last).toBe(77)
+      expect(repHolders[1].last).toBe('pink')
+      expect(repHolders[2].last).toBe(77)
+      expect(repHolders[1].runs).toBe(held[1] + 1) // handed over, or already the new node's reader: woken once by the write
     }
   })
 
-  it('H16 44. remove then add at the same field in one batch wakes the same readers as the replace', () => {
-    for (const [what, o, runs] of cases) {
+  it('H16 44. remove then add at the same field in one batch wakes the same readers as the replace, holders included', () => {
+    for (const [what, o, runs, held] of cases) {
       const src = playerRig()
       const rep = replicaOf(Player, src.c)
       const readers = weaponReaders(rep, rep.root)
+      const holders = holdersOf(rep, rep.root)
       const batch = { id: 1, origin: 'x', patches: [{ op: 'remove', path: '/weapon' }, { op: 'add', path: '/weapon', value: weaponWire('n', o) }] }
       rep.applyBatch(batch as any)
       expect([what, runsOf(readers)]).toEqual([what, runs])
+      expect([what, runsOf(holders)]).toEqual([what, held])
       expect(idOf(rep.root.weapon)).toBe('n')
     }
   })

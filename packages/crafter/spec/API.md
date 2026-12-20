@@ -1530,6 +1530,23 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
   shows changes, where today's core leaves it silent for ever. The way that needs no holder is to give the child the
   id or the key and let it read the place itself ("Passing an element to a child", above). **(the throw is the
   consequence of the two decisions together; listed for Daniel in choice 62)**
+- **H12b. The message of `DEAD_INSTANCE` tells what happened (Daniel, 2026-12-20).** Daniel's reason for the throw is
+  that code that still holds the old instance must be woken and get the error, to signal that it handles a stale
+  object: the message is what lets its author find out why. When the instance was killed by the replacement of its
+  occupant (a model field, a list position, a map value, a node moved in over it), the `message` of the error
+  contains, as plain substrings, in no fixed order or wording:
+  1. **the place**: the name of the field (`weapon`), or the field and the position or the key of the slot
+     (`todos` and `0`, `charms` and `c1`), whose occupant was replaced;
+  2. **the old instance**: its type name and its `$id` (`Weapon`, `w`);
+  3. **the new instance, when known** (the place holds a node at that moment): its type name and its `$id`
+     (`Weapon`, `o:1:0`); when the place is empty or holds a primitive the message says that the place is empty
+     now and gives no new id;
+  4. **the advice**: pass the id of the element (`idOf(node)`) to the code that needs it, not the object, and read it
+     back with `list.getById(id)` (choice 63), so that the reader reads the place itself.
+  A `DEAD_INSTANCE` that no replacement caused (a removal, a `destroy`, an instance created by a refused step) keeps
+  its type name and `$id`, says that the instance was removed (or never published), and still gives the advice; it
+  never invents a place or a new instance. The code stays `DEAD_INSTANCE` whatever the message. The message is not a
+  contract of its wording: a test checks that it contains the strings above.
 
 **Transactions.**
 
@@ -2030,7 +2047,7 @@ mints nothing.
 | `REQUIRED_SLOT_VACATED` | commit: the object of a field created with an object was moved away and the field not filled again |
 | `CROSS_CONTAINER_MOVE` | an object of another container (the container thrown away by a reset included) assigned or given to `observable()` |
 | `STEP_DOOMED` | a root update whose inner update or mutator failed, although the outer function returned |
-| `DEAD_INSTANCE` | any access to an object destroyed, or created by a refused update |
+| `DEAD_INSTANCE` | any access to an object destroyed, or created by a refused update. The message of an instance killed by a replacement follows H12b (the place, the old and the new instance, the advice `getById`; Daniel, 2026-12-20) |
 | `BAD_PATCH`, `BATCH_GAP` | `applyBatch` ("Replica"); a hydration that is not the wire form above |
 
 **Typing.** The type is inferred from the value, by construction (no phantom type):
@@ -2069,6 +2086,15 @@ type Observed<T> =
 - a pending field costs a few ns on the writes of that field only; the other fields of its class pay nothing;
 - a tracker created, tracked once and disposed: to measure against an autorun created and disposed; it must not
   cost more.
+
+**The rule "declared models pay nothing for `observable()`" (decisions of Daniel, 2026-12-20; source
+`~/dev/_perf-ravioli/MIXED-PROCESS-DESIGN.md`).**
+1. The rule reads: **an `observable()` costs declared models no more than one more declared model does.** It no longer
+   reads "the same speed as alone in the process", which does not hold even between two declared models.
+2. A transient slowdown of about 10 ms, once, when a kind of object appears or disappears (V8 re-optimisation), is
+   **accepted**.
+3. The engine is **not duplicated** for `observable()`; the reorganisation of the node state (the same cost whatever
+   the types) is in `ROADMAP.md` (commit `8d711b1`).
 
 **Not in this lot.** The React connector (`observer`, `<Observer>`, `useLocalObservable`: Q7, a package of its own);
 functions and getters turned into actions and computed properties; a top-level array, `Map`, `Set` or primitive
@@ -2409,7 +2435,7 @@ woken by the `reorder`.
 | code | raised when |
 |---|---|
 | `WRITE_OUTSIDE_STEP` | a write or `create` outside a step |
-| `DEAD_INSTANCE` | any access to a dead instance |
+| `DEAD_INSTANCE` | any access to a dead instance. When a replacement killed it, the message names the field (or field and position or key) whose occupant was replaced, the old and the new instance (type and `$id`, the new one when known) and advises passing the id and using `getById` (H12b; Daniel, 2026-12-20) |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
 | `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
 | `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice`, `replaceAt` of an instance the same list already holds (`set` of it is a move; `replaceAt` of the occupant of the position is not a change) |
@@ -4380,7 +4406,12 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
         included: an object that gained or lost a key in the step that removed it comes back, by the inverse, with
         the keys it had before that step.
 
-    **Cost.** A declared model pays nothing: rules 1 to 4 and 9 to 11 live in the inference and in the code of the
+    **Cost.** (Decisions of Daniel, 2026-12-20: "declared models pay nothing" means that an `observable()` costs
+    declared models no more than one more declared model does, not the speed of a process where they are alone; a
+    transient slowdown of about 10 ms, once, when a kind of object appears or disappears (V8 re-optimisation), is
+    accepted; the engine is not duplicated for `observable()`, and the reorganisation of the node state is in
+    `ROADMAP.md`, commit `8d711b1`; see the cost notes of the open shape, "Observable objects without schema".) A declared model pays
+    nothing in that sense: rules 1 to 4 and 9 to 11 live in the inference and in the code of the
     open objects; on a replica, rules 5 and 6 sit on the branch that refuses a value today (a pending type is met
     where a typed collection answers "invalid value"), plus one read of `keys` on a `move`, as there is one on an
     `add`; rule 7 is one write at the commit for each collection an open object dropped; rule 8 is one test of an
@@ -4678,6 +4709,12 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        that holds the element wakes only if a value it reads changes; an element that was removed is dead after the
        commit, and reading it throws `DEAD_INSTANCE`. (A first answer, by which the reader of a list position kept
        the descent, was replaced by this one the same day.)
+
+    5. *What the `DEAD_INSTANCE` message says* (Daniel, 2026-12-20). The throw exists so that code holding a stale
+       object is told; the message must say why. When a replacement killed the instance, the message contains the
+       field (or field and position or key) whose occupant was replaced, the old instance and the new one when
+       known (type name and `$id` of each), and the advice to pass the id and use `getById` (choice 63); the rule
+       is H12b, tested by tests 66 to 68.
 
     Daniel also decided, with these: the advice to pass the id of an element to a child, and the direct access by id
     (choice 63); `replaceAt` (choice 64).
@@ -4985,6 +5022,14 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       64. "replica: the holders of the replica wake as those of the source, and are handed over" (with 43, 44).
       65. "refused and abandoned: a holder is still a reader of the old node, which is alive; nothing was handed
           over" (with 26, 47, 50).
+      Added with the rule H12b (Daniel, 2026-12-20; `test/named/instance-assign-dead-message.test.ts`):
+      66. "a holder woken after a model field was replaced reads the old node: `DEAD_INSTANCE`, and the message
+          contains the field `weapon`, the type `Weapon`, the old `$id` and the new `$id`, and `getById`" (reaching
+          the error through `onError`, and by the rethrow to the caller of the step).
+      67. "the same for a list position (`set(i, instance)`) and for a map value (`set(k, instance)`): the message
+          names the field and the position or the key, and both ids".
+      68. "a removal that no replacement caused: the message gives the type and the `$id` and the advice, and names
+          neither a place nor a new instance".
 
     **Bench** (cases to add to the permanent bench before the code: the two measures the spike could not make, and
     its own cases; driver `bench/assign.js`, from `~/dev/_perf-ravioli/ivm/assign-bench.js`, public API only, one

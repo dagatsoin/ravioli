@@ -1,14 +1,16 @@
 /**
  * Assigning an instance: replacement and the descent guided by readers (spec/API.md section 5, rules H1 to H22; choice 62,
- * tests 1 to 26). `player.weapon = sword`, `sword` from `create`: the instance takes the place, the readers that went
- * through the place wake only if a value they read differs. Public API only; rig and models in `instance-assign-rig.ts`.
- * Each title starts with the rule it pins (H1, ...); "(pin)" is a rule that holds today as well; "(pending Daniel)" is one
- * of the four questions of choice 62. Written before the code: the tests of the descent are red until the walker exists.
+ * tests 1 to 26, as amended by decision B of Daniel, 2026-12-20). `player.weapon = sword`, `sword` from `create`: the instance
+ * takes the place; every reader that read the place wakes (decision B, even with equal values); a holder of the old node (a
+ * variable, a closure, a prop, refreshed by a parent reader: the `holder` helper of the rig) wakes only if a value it reads
+ * differs, and is handed over to the new node. Reading a dead instance always throws `DEAD_INSTANCE`. Public API only; rig and
+ * models in `instance-assign-rig.ts`. Each title starts with the rule it pins (H1, ...); "(pin)" is a rule that holds today as
+ * well. Written before the code: the tests of the hand-over are red until the walker is amended.
  */
 import { getSnapshot, idOf, isAlive } from '../../src'
 import { expectCode } from './fixtures'
 import {
-  assignWeapon, Gauge, Gear, Holder, kitRig, Mark, Player, playerRig, playerWire, rigFromWire, runsOf, Socket, Weapon,
+  assignWeapon, Gauge, Gear, Holder, holder, kitRig, Mark, Player, playerRig, playerWire, rigFromWire, runsOf, Socket, Weapon,
   weaponInput, weaponReaders, WeaponSpec, watch, weaponWire,
 } from './instance-assign-rig'
 import { Kit, kitWire, gearWire } from './instance-assign-rig'
@@ -71,11 +73,20 @@ describe('H1 and H2: the node, and the old node', () => {
     c.transaction(() => { sp.damage = 31 })
     expect(closure.runs).toBe(2) // its own reader stayed with it
     expect(deep.runs).toBe(3)
-    // the occupant that dies and the moved instance have equal values: the place is replaced like any other, nobody deep wakes
+    // the occupant that dies and the moved instance have equal values: the place is replaced like any other, so the reader of
+    // root.weapon.damage wakes (decision B); a holder of the old weapon is not woken and is handed over to the moved instance,
+    // whose own holders stay with it
     const eq = playerRig({ spare: {} })
+    const moved = eq.root.spare
     const w2 = watch(eq.c, () => eq.root.weapon.damage)
+    const hold = holder(eq.c, () => eq.root.weapon, w => w.damage)
+    const own = watch(eq.c, () => moved.damage)
     eq.c.transaction(() => { eq.root.weapon = eq.root.spare })
-    expect(w2.runs).toBe(1)
+    expect(w2.runs).toBe(2)
+    expect([hold.runs, own.runs]).toEqual([1, 1])
+    expect(hold.held()).toBe(moved)
+    eq.c.transaction(() => { moved.damage = 7 })
+    expect([hold.runs, hold.last, own.runs]).toEqual([2, 7, 2])
   })
 })
 
@@ -107,7 +118,7 @@ describe('H3: references to the old node', () => {
     expect(created).toBe(root.weapon)
   })
 
-  it('H3 (pending Daniel) 5b. a reference to the old node is refused or nullified, never redirected: the nullified field stays null after later steps', () => {
+  it('H3 5b. a reference to the old node is refused or nullified, never redirected: the nullified field stays null after later steps', () => {
     const { c, root } = playerRig({ fav: 'w' })
     const s = assignWeapon(c, root)
     c.transaction(() => { root.weapon.damage = 99 })
@@ -156,26 +167,31 @@ describe('H6: a place that holds a node, then another', () => {
 })
 
 describe('H5: which readers wake', () => {
-  it('H5 8. equal content: the reader of the field wakes once, no deeper reader wakes', () => {
+  it('H5 8. (pin) equal content: every reader that read the field wakes once, whatever it read through it (decision B)', () => {
     const { c, root } = playerRig()
     const r = weaponReaders(c, root)
     assignWeapon(c, root)
-    expect(runsOf(r)).toEqual([2, 1, 1, 1, 1])
+    expect(runsOf(r)).toEqual([2, 2, 2, 2, 2])
   })
 
-  it('H5 9. one leaf differs: its readers wake once, the other deep readers do not', () => {
+  it('H5 9. one leaf differs, on holders (one per node held: the weapon for damage and name, the grip for color, the rune at position 0 for power): its holder wakes once, the others do not', () => {
     const cases: Array<[WeaponSpec, number[]]> = [
-      [{ damage: 11 }, [2, 2, 1, 1, 1]],
-      [{ name: 'sword' }, [2, 1, 2, 1, 1]],
-      [{ color: 'blue' }, [2, 1, 1, 2, 1]],
-      [{ powers: [9, 2, 3] }, [2, 1, 1, 1, 2]],
-      [{ powers: [1, 9, 3] }, [2, 1, 1, 1, 1]], // the position 1 is read by nobody
+      [{ damage: 11 }, [2, 1, 1, 1]],
+      [{ name: 'sword' }, [1, 2, 1, 1]],
+      [{ color: 'blue' }, [1, 1, 2, 1]],
+      [{ powers: [9, 2, 3] }, [1, 1, 1, 2]],
+      [{ powers: [1, 9, 3] }, [1, 1, 1, 1]], // the position 1 is held by nobody
     ]
     for (const [o, runs] of cases) {
       const { c, root } = playerRig()
-      const r = weaponReaders(c, root)
+      const hs = [
+        holder(c, () => root.weapon, w => w.damage),
+        holder(c, () => root.weapon, w => w.name),
+        holder(c, () => root.weapon.grip, g => g.color),
+        holder(c, () => root.weapon.runes.at(0), r => r.power),
+      ]
       assignWeapon(c, root, o)
-      expect(runsOf(r)).toEqual(runs)
+      expect(hs.map(h => h.runs)).toEqual(runs)
     }
   })
 
@@ -205,13 +221,14 @@ describe('H5: which readers wake', () => {
     expect([test.runs, show.runs, both.runs]).toEqual([2, 2, 2])
   })
 
-  it('H8 12. a reader that was not woken is a reader of the new node: a later write of sword.damage wakes it; a reader that was woken reads the new value', () => {
+  it('H8 12. on holders: a holder that was not woken is a reader of the new node (a later write of sword.damage wakes it, and it reads 99 through the variable its parent refreshed); a holder that was woken reads the new value', () => {
     const { c, root } = playerRig()
-    const damage = watch(c, () => root.weapon.damage)
-    const name = watch(c, () => root.weapon.name)
+    const damage = holder(c, () => root.weapon, w => w.damage)
+    const name = holder(c, () => root.weapon, w => w.name)
     const s = assignWeapon(c, root, { name: 'sword' })
     expect([damage.runs, name.runs]).toEqual([1, 2])
     expect(name.last).toBe('sword')
+    expect(damage.held()).toBe(s)
     c.transaction(() => { s.damage = 99 })
     expect(damage.runs).toBe(2)
     expect(damage.last).toBe(99)
@@ -223,25 +240,33 @@ describe('H5: which readers wake', () => {
 })
 
 describe('H13: nothing happens before the root commit; the net values decide', () => {
-  it('H5 13. written before and after the assignment in one step: the net values decide', () => {
+  it('H5 13. written before and after the assignment in one step: the net values decide for a holder; the reader through the field wakes in the three cases', () => {
     const a = playerRig()
     const ra = watch(a.c, () => root(a).weapon.damage)
+    const ha = holder(a.c, () => root(a).weapon, w => w.damage)
     a.c.transaction(() => { const old = a.root.weapon; old.damage = 50; const s = a.c.create(Weapon, weaponInput()); a.root.weapon = s })
-    expect(ra.runs).toBe(1) // 10 before the step, 10 after
+    expect(ha.runs).toBe(1) // 10 before the step, 10 after
+    expect(ra.runs).toBe(2)
     const b = playerRig()
     const rb = watch(b.c, () => root(b).weapon.damage)
+    const hb = holder(b.c, () => root(b).weapon, w => w.damage)
     b.c.transaction(() => { const s = b.c.create(Weapon, weaponInput()); b.root.weapon = s; s.damage = 99 })
+    expect(hb.runs).toBe(2)
+    expect(hb.last).toBe(99)
     expect(rb.runs).toBe(2)
     expect(rb.last).toBe(99)
     const d = playerRig()
     const rd = watch(d.c, () => root(d).weapon.damage)
+    const hd = holder(d.c, () => root(d).weapon, w => w.damage)
     d.c.transaction(() => { const old = d.root.weapon; old.damage = 99; d.root.weapon = d.c.create(Weapon, weaponInput({ damage: 99 })) })
-    expect(rd.runs).toBe(2) // 10 before the step, 99 after
+    expect(hd.runs).toBe(2) // 10 before the step, 99 after
+    expect(rd.runs).toBe(2)
   })
 
   it('H13 14. two assignments in one step: the old node is compared with the last instance; the first one is dead', () => {
     const { c, root, batches } = playerRig()
     const damage = watch(c, () => root.weapon.damage)
+    const hold = holder(c, () => root.weapon, w => w.damage)
     const field = watch(c, () => root.weapon)
     let a: any
     let b: any
@@ -254,7 +279,8 @@ describe('H13: nothing happens before the root commit; the net values decide', (
     expect(root.weapon).toBe(b)
     expect(isAlive(a)).toBe(false)
     expect(idOf(b)).not.toBe(idOf(a))
-    expect(damage.runs).toBe(1)
+    expect(damage.runs).toBe(2) // the reader of the place wakes
+    expect(hold.runs).toBe(1) // a holder of the old weapon is compared with the last instance: 10 and 10
     expect(field.runs).toBe(2)
     expect(batches).toHaveLength(1)
   })
@@ -272,25 +298,62 @@ describe('H13: nothing happens before the root commit; the net values decide', (
     expect(isAlive(s)).toBe(false)
   })
 
-  it('H9 16. (pin) a reader that holds the old node by closure is released: not woken by the replacement, nor by a later write of the new node, and nothing throws; a computed over it throws DEAD_INSTANCE', () => {
+  it('H9 16a. a holder of the old node whose values are equal is not woken and nothing throws; a later write of the new node wakes it', () => {
     const { c, root } = playerRig()
-    const old = root.weapon
-    const closure = watch(c, () => old.damage)
-    const comp = c.computed(() => old.damage)
-    expect(comp.get()).toBe(10)
-    const s = assignWeapon(c, root, { damage: 11 })
-    expect(closure.runs).toBe(1)
+    const hold = holder(c, () => root.weapon, w => w.damage)
+    const s = assignWeapon(c, root, { damage: 10 })
+    expect(hold.runs).toBe(1)
     c.transaction(() => { s.damage = 12 })
-    expect(closure.runs).toBe(1)
-    expectCode(() => comp.get(), 'DEAD_INSTANCE')
+    expect([hold.runs, hold.last]).toEqual([2, 12])
   })
 
-  it('H6 17. a nullable field: a node to null and null to a node wake the readers through it; a node to a node of equal values does not', () => {
+  it('H12 16b. a reader that still holds the old node when it is woken (a closure that nobody refreshes) throws DEAD_INSTANCE as the error of an observer: at the replacement when damage differs, at the later write when it was equal; to onError, or rethrown to the caller of the step whose commit stands; it never wakes again', () => {
+    for (const equal of [false, true]) {
+      const errors: any[] = []
+      const { c, root, batches } = rigFromWire(Player, playerWire(), { onError: e => errors.push(e) })
+      const old = root.weapon
+      const closure = watch(c, () => old.damage)
+      const s = assignWeapon(c, root, { damage: equal ? 10 : 11 })
+      expect(root.weapon).toBe(s) // the commit stands
+      expect(batches).toHaveLength(1)
+      if (equal) {
+        expect([closure.runs, errors.length]).toEqual([1, 0]) // handed over, not woken
+        c.transaction(() => { s.damage = 12 })
+      }
+      expect([closure.runs, errors.length]).toEqual([2, 1])
+      expect(errors[0].code).toBe('DEAD_INSTANCE')
+      c.transaction(() => { s.damage = 13 })
+      expect([closure.runs, errors.length]).toEqual([2, 1]) // no source kept: it never wakes again
+    }
+    // without onError the error is rethrown to the caller of the step, once every observer has run; the commit stands
+    const { c, root, batches } = playerRig()
+    const old = root.weapon
+    const closure = watch(c, () => old.damage)
+    const other = watch(c, () => root.weapon.name)
+    expectCode(() => assignWeapon(c, root, { damage: 11, name: 'sword' }), 'DEAD_INSTANCE')
+    expect(isAlive(old)).toBe(false)
+    expect(root.weapon.damage).toBe(11)
+    expect(batches).toHaveLength(1)
+    expect([closure.runs, other.runs]).toEqual([2, 2]) // the others ran
+  })
+
+  it('H10 16c. (pin) a computed over the old node by closure throws DEAD_INSTANCE at its next get(), equal values or not', () => {
+    for (const damage of [10, 11]) {
+      const { c, root } = playerRig()
+      const old = root.weapon
+      const comp = c.computed(() => old.damage)
+      expect(comp.get()).toBe(10)
+      assignWeapon(c, root, { damage })
+      expectCode(() => comp.get(), 'DEAD_INSTANCE')
+    }
+  })
+
+  it('H6 17. a nullable field: a node to null, null to a node and a node to a node (equal values included, decision B) wake the readers through it', () => {
     const read = (r: any): unknown => (r.root.spare ? r.root.spare.damage : -1)
     const nn = playerRig({ spare: {} })
     const w1 = watch(nn.c, () => read(nn))
     nn.c.transaction(() => { nn.root.spare = nn.c.create(Weapon, weaponInput()) })
-    expect(w1.runs).toBe(1)
+    expect(w1.runs).toBe(2)
     const toNull = playerRig({ spare: {} })
     const w2 = watch(toNull.c, () => read(toNull))
     toNull.c.transaction(() => { toNull.root.spare = null })
@@ -301,12 +364,17 @@ describe('H13: nothing happens before the root commit; the net values decide', (
     expect([w3.runs, w3.last]).toEqual([2, 10])
   })
 
-  it('H2 18. a nested node: equal grip.color does not wake; the reader of root.weapon.grip itself wakes; a grip moved out of the old weapon in the same step is alive with its readers, and the reader through it wakes', () => {
+  it('H2 18. a nested node: the readers through root.weapon.grip.color and of root.weapon.grip wake (decision B); a holder of the old grip is paired with the new grip; a grip moved out of the old weapon in the same step is alive with its readers, and the reader through it wakes', () => {
     const { c, root } = playerRig()
     const color = watch(c, () => root.weapon.grip.color)
     const grip = watch(c, () => root.weapon.grip)
-    assignWeapon(c, root)
-    expect([color.runs, grip.runs]).toEqual([1, 2])
+    const gripHolder = holder(c, () => root.weapon.grip, g => g.color)
+    const s = assignWeapon(c, root)
+    expect([color.runs, grip.runs]).toEqual([2, 2])
+    expect(gripHolder.runs).toBe(1) // equal colour: not woken, handed over to the new grip
+    expect(gripHolder.held()).toBe(s.grip)
+    c.transaction(() => { s.grip.color = 'blue' })
+    expect([gripHolder.runs, gripHolder.last]).toEqual([2, 'blue'])
     const m = playerRig({ spare: { color: 'green' } })
     const g = m.root.weapon.grip
     const through = watch(m.c, () => m.root.weapon.grip.color)
@@ -325,7 +393,7 @@ describe('H13: nothing happens before the root commit; the net values decide', (
 })
 
 describe('H7: the kinds of leaves', () => {
-  it('H7 19. frozen by reference, frozen by content, opaque by reference, custom by state, date by time, reference by target', () => {
+  it('H7 19. (on a holder of the node; through the field every row wakes) frozen by reference, frozen by content, opaque by reference, custom by state, date by time, reference by target', () => {
     // [reader, input of the instance (over the held values), does it wake]
     const held = kitRig().root.gear
     void held
@@ -345,15 +413,17 @@ describe('H7: the kinds of leaves', () => {
     ]
     for (const [what, read, over, wakes] of rows) {
       const rig = kitRig()
-      const w = watch(rig.c, () => read(rig))
+      const through = watch(rig.c, () => read(rig))
+      const hold = holder(rig.c, () => rig.root.gear, g => read({ root: { gear: g } }))
       const base = { cfg: { a: 1 }, cfgC: { a: 1 }, gauge: { $custom: 'Gauge', state: { n: 0 } }, born: new Date(1000), lead: { $ref: 'm1' } }
       rig.c.transaction(() => { rig.root.gear = rig.c.create(Gear, { ...base, ...over(rig) }) })
-      expect([what, w.runs]).toEqual([what, wakes ? 2 : 1])
+      expect([what, hold.runs]).toEqual([what, wakes ? 2 : 1]) // a holder of the node: the rows of the descent
+      expect([what, through.runs]).toEqual([what, 2]) // through the field: every row wakes (decision B)
     }
     expect(Mark).toBeDefined()
   })
 
-  it('H7 20. a reference is not crossed: with the same target the reader of root.weapon.maker.name is not woken, with another target it is', () => {
+  it('H7 20. a reference is not crossed: with the same target the holder of the weapon reading maker.name is not woken, with another target it is; through the field it always wakes', () => {
     const Smith = model('Smith', { name: str })
     const Forged = model('Forged', { maker: reference(Smith), tag: str })
     const Forge = model('Forge', { smiths: list(Smith), weapon: Forged })
@@ -363,8 +433,10 @@ describe('H7: the kinds of leaves', () => {
     })
     for (const [target, wakes] of [['s1', false], ['s2', true]] as const) {
       const rig = rigFromWire(Forge, wire())
-      const maker = watch(rig.c, () => rig.root.weapon.maker.name)
+      const through = watch(rig.c, () => rig.root.weapon.maker.name)
+      const maker = holder(rig.c, () => rig.root.weapon, w => w.maker.name)
       rig.c.transaction(() => { rig.root.weapon = rig.c.create(Forged, { maker: { $ref: target }, tag: 't' }) })
+      expect(through.runs).toBe(2)
       expect(maker.runs).toBe(wakes ? 2 : 1)
       expect(maker.last).toBe(wakes ? 'Bob' : 'Ann')
       rig.c.transaction(() => { rig.root.smiths.at(0).name = 'Zed' }) // the target is still read by the reader that was not woken
@@ -385,20 +457,20 @@ describe('H7: the kinds of leaves', () => {
     expect(id.runs).toBe(3)
   })
 
-  it('H7 22. getSnapshot read in a reader (of the root, of the weapon): equal content does not wake, one leaf does', () => {
+  it('H7 22. (pin of choice 31) getSnapshot read in a reader (of the root, of the weapon) reads every slot: it wakes at every replacement, equal content included', () => {
     const { c, root } = playerRig()
     const ofRoot = watch(c, () => getSnapshot(root))
     const ofWeapon = watch(c, () => getSnapshot(root.weapon))
     const s = assignWeapon(c, root)
-    expect([ofRoot.runs, ofWeapon.runs]).toEqual([1, 1])
-    c.transaction(() => { s.grip.color = 'blue' }) // handed over
     expect([ofRoot.runs, ofWeapon.runs]).toEqual([2, 2])
+    c.transaction(() => { s.grip.color = 'blue' }) // the new node is the one they read
+    expect([ofRoot.runs, ofWeapon.runs]).toEqual([3, 3])
     expect((ofWeapon.last as any).grip.color).toBe('blue')
     assignWeapon(c, root, { color: 'blue', damage: 11 })
-    expect([ofRoot.runs, ofWeapon.runs]).toEqual([3, 3])
+    expect([ofRoot.runs, ofWeapon.runs]).toEqual([4, 4])
   })
 
-  it('H5 23. reaction: the expression runs again only when a value it read differs; an expression that returns the node calls effect(new, old); tracker: onInvalidate follows the rule of an autorun', () => {
+  it('H5 23. reaction: the expression over the place runs again at every replacement and effect is called only when the value differs; an expression that returns the node calls effect(new, old); tracker: onInvalidate follows the rule of an autorun, and a tracker that holds the node is told only when a value differs', () => {
     const reactionOf = (c: any, expr: () => unknown, effect: (v: any, p: any) => void): void => {
       let first = true
       let kept: unknown
@@ -419,24 +491,34 @@ describe('H7: the kinds of leaves', () => {
     const nodeEffects: any[] = []
     reactionOf(c, () => root.weapon, (v, p) => nodeEffects.push([v, p]))
     const s = assignWeapon(c, root)
-    expect(exprRuns).toBe(1)
+    expect(exprRuns).toBe(2) // the expression read the place: it runs again (decision B), the value is the same
     expect(effects).toEqual([])
     expect(nodeEffects).toHaveLength(1)
     expect(nodeEffects[0][0]).toBe(s)
     expect(nodeEffects[0][1]).toBe(old)
     assignWeapon(c, root, { damage: 12 })
-    expect(exprRuns).toBe(2)
+    expect(exprRuns).toBe(3)
     expect(effects).toEqual([[12, 10]])
     const t = playerRig()
     let told = 0
     const tr = t.c.tracker(() => { told++ })
     tr.track(() => t.root.weapon.damage)
     assignWeapon(t.c, t.root)
-    expect(told).toBe(0)
+    expect(told).toBe(1) // it read the place: told at the equal replacement (was 0)
     const tr2 = t.c.tracker(() => { told++ })
     tr2.track(() => t.root.weapon.damage)
     assignWeapon(t.c, t.root, { damage: 1 })
-    expect(told).toBe(2) // the first tracker was handed over (not told at the first replacement), and is told by this one
+    expect(told).toBe(2) // the first one is already invalid; this one is told by the replacement
+    // a tracker that holds the node: told only when a value differs, and nothing throws
+    const h = playerRig()
+    let heldTold = 0
+    const heldNode = h.root.weapon
+    const tr3 = h.c.tracker(() => { heldTold++ })
+    tr3.track(() => heldNode.damage)
+    assignWeapon(h.c, h.root)
+    expect(heldTold).toBe(0)
+    assignWeapon(h.c, h.root, { damage: 3 })
+    expect(heldTold).toBe(1)
   })
 })
 
@@ -503,15 +585,15 @@ describe('H14: a refused root transaction', () => {
     expect(readers.damage.runs).toBe(2)
   })
 
-  it('H12 (pending Daniel) a reader that reads through a node and keeps the node itself is not told when the values are equal; the way out is idOf', () => {
+  it('H12 (decision B) a reader that reads through a node and keeps the node itself is told even when the values are equal: what it kept is the new node, alive', () => {
     const { c, root } = playerRig()
     let kept: any
     const keeper = watch(c, () => { kept = root.weapon; return root.weapon.damage })
     const withId = watch(c, () => { void idOf(root.weapon); return root.weapon.damage })
-    assignWeapon(c, root)
-    expect(keeper.runs).toBe(1)
-    expect(isAlive(kept)).toBe(false) // what it kept is dead
-    expectCode(() => kept.damage, 'DEAD_INSTANCE')
+    const s = assignWeapon(c, root)
+    expect(keeper.runs).toBe(2)
+    expect(kept).toBe(s)
+    expect(isAlive(kept)).toBe(true)
     expect(withId.runs).toBe(2)
   })
 })

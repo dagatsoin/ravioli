@@ -629,33 +629,52 @@ describe('an observable object replaced in a field by another (spec/API.md secti
     })()
   }
 
-  it('the reader of o.weapon.damage wakes only if it differs; a read of an added key (present, absent) and keys(obj) are compared by key', () => {
-    const absent = fresh(5) // the old object has the key `extra`, the new one has not
-    const a = readers(absent)
-    replaceBy(absent, 1)
-    expect(a.map(w => w.runs)).toEqual([1, 2, 1, 2, 2]) // damage equal; extra gone; other absent both times; keys differ; the field itself
+  // holders of the object (decision B): a variable that a parent autorun, created first, refreshes from the place
+  const holders = (o: any): Array<{ runs: number }> => {
+    let held: any
+    autorun(() => { held = o.weapon })
+    const make = (read: () => unknown): { runs: number } => { const w = { runs: 0 }; autorun(() => { w.runs++; read() }); return w }
+    return [make(() => held.damage), make(() => held.extra), make(() => held.other), make(() => keys(held))]
+  }
 
-    const both = fresh(5)
-    const b = readers(both)
-    replaceBy(both, 1, 5)
-    expect(b.map(w => w.runs)).toEqual([1, 1, 1, 1, 2]) // the same value, the same sequence of keys
-
-    const value = fresh(5)
-    const v = readers(value)
-    replaceBy(value, 2, 6)
-    expect(v.map(w => w.runs)).toEqual([2, 2, 1, 1, 2]) // damage and extra differ, the keys do not
-
-    const added = fresh()
-    const d = readers(added)
-    replaceBy(added, 1, 7) // the key is absent before and present after
-    expect(d.map(w => w.runs)).toEqual([1, 2, 1, 2, 2])
+  it('the readers of o.weapon wake at every replacement, whatever it read through it and even with equal values (decision B)', () => {
+    for (const [extraBefore, damage, extraAfter] of [[5, 1, undefined], [5, 1, 5], [5, 2, 6], [undefined, 1, 7]] as const) {
+      const o = fresh(extraBefore)
+      const r = readers(o)
+      replaceBy(o, damage, extraAfter)
+      expect(r.map(w => w.runs)).toEqual([2, 2, 2, 2, 2])
+    }
   })
 
-  it('the readers not woken are readers of the new object', () => {
+  it('a holder of the object: damage wakes only if it differs; a read of an added key (present, absent) and keys(obj) are compared by key', () => {
+    const absent = fresh(5) // the old object has the key `extra`, the new one has not
+    const a = holders(absent)
+    replaceBy(absent, 1)
+    expect(a.map(w => w.runs)).toEqual([1, 2, 1, 2]) // damage equal; extra gone; other absent both times; keys differ
+
+    const both = fresh(5)
+    const b = holders(both)
+    replaceBy(both, 1, 5)
+    expect(b.map(w => w.runs)).toEqual([1, 1, 1, 1]) // the same value, the same sequence of keys
+
+    const value = fresh(5)
+    const v = holders(value)
+    replaceBy(value, 2, 6)
+    expect(v.map(w => w.runs)).toEqual([2, 2, 1, 1]) // damage and extra differ, the keys do not
+
+    const added = fresh()
+    const d = holders(added)
+    replaceBy(added, 1, 7) // the key is absent before and present after
+    expect(d.map(w => w.runs)).toEqual([1, 2, 1, 2])
+  })
+
+  it('after a replacement and a write, each reader ran once more for what it reads; the holders not woken are readers of the new object', () => {
     const o = fresh(5)
     const r = readers(o)
+    const h = holders(o)
     replaceBy(o, 1, 5)
     update(() => { o.weapon.damage = 9; o.weapon.extra = 8 })()
-    expect(r.map(w => w.runs)).toEqual([2, 2, 1, 1, 2])
+    expect(r.map(w => w.runs)).toEqual([3, 3, 2, 2, 2])
+    expect(h.map(w => w.runs)).toEqual([2, 2, 1, 1])
   })
 })

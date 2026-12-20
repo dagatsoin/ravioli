@@ -6,7 +6,7 @@
  */
 import { idOf, isAlive, refuse } from '../../src'
 import { copyOf, expectCode, wireOf } from './fixtures'
-import { assignWeapon, playerRig, runsOf, Weapon, weaponInput, weaponReaders, WeaponSpec, watch } from './instance-assign-rig'
+import { assignWeapon, holder, playerRig, runsOf, Weapon, weaponInput, weaponReaders, WeaponSpec, watch } from './instance-assign-rig'
 
 const boom = new Error('boom')
 
@@ -93,7 +93,7 @@ describe('H14 an assignment that is undone never happened', () => {
     expect(a.madeId).toBe(b.madeId)
     expect(a.weaponId).toBe(b.weaponId)
     expect(a.runs).toEqual(b.runs)
-    expect(a.runs).toEqual([2, 1, 2, 1, 1, 2]) // the name differs, the spare damage 3 against 4
+    expect(a.runs).toEqual([2, 2, 2, 2, 2, 2]) // every reader of the places wakes (decision B)
     expect(a.wire).toEqual(b.wire)
   })
 
@@ -101,6 +101,7 @@ describe('H14 an assignment that is undone never happened', () => {
     const { c, root } = playerRig()
     const old = root.weapon
     const readers = weaponReaders(c, root)
+    const hold = holder(c, () => root.weapon, w => w.damage)
     let before: any
     c.transaction(() => {
       before = c.create(Weapon, weaponInput())
@@ -108,11 +109,13 @@ describe('H14 an assignment that is undone never happened', () => {
       before.damage = 99 // a write to an instance that nothing holds
     })
     expect(runsOf(readers)).toEqual([1, 1, 1, 1, 1])
+    expect(hold.runs).toBe(1)
     expect(root.weapon).toBe(old)
     c.transaction(() => { old.damage = 77 })
     expect(readers.damage.runs).toBe(2)
     expect(readers.damage.last).toBe(77)
     expect(readers.name.runs).toBe(1)
+    expect([hold.runs, hold.last]).toEqual([2, 77]) // a holder is still a reader of the old node, which is alive
     expectCode(() => c.transaction(() => { before.damage = 1 }), 'DEAD_INSTANCE')
   })
 })
@@ -124,7 +127,7 @@ describe('H13 a kept nested transaction is its enclosing one', () => {
     c.transaction(() => { c.transaction(() => { root.weapon = c.create(Weapon, weaponInput()) }) })
     expect(batches).toHaveLength(1)
     expect(batches[0].patches.map((p: any) => p.op)).toEqual(['replace'])
-    expect(runsOf(readers)).toEqual([2, 1, 1, 1, 1])
+    expect(runsOf(readers)).toEqual([2, 2, 2, 2, 2])
     const old = root.weapon
     let s: any
     const result = c.transaction(() => {
@@ -136,15 +139,16 @@ describe('H13 a kept nested transaction is its enclosing one', () => {
     expect(root.weapon).toBe(old)
     expect(isAlive(old)).toBe(true)
     expect(isAlive(s)).toBe(false)
-    expect(runsOf(readers)).toEqual([2, 1, 1, 1, 1])
+    expect(runsOf(readers)).toEqual([2, 2, 2, 2, 2])
     c.transaction(() => { old.damage = 6 })
-    expect(readers.damage.runs).toBe(2)
+    expect(readers.damage.runs).toBe(3)
   })
 
   it('H13 52. assigned in the root, replaced again inside a kept nested transaction: the old node against the last instance', () => {
     const { c, root, batches } = playerRig()
     const damage = watch(c, () => root.weapon.damage)
     const field = watch(c, () => root.weapon)
+    const hold = holder(c, () => root.weapon, w => w.damage) // the old weapon against the last instance: 10 and 10
     let a: any
     let b: any
     c.transaction(() => {
@@ -154,7 +158,8 @@ describe('H13 a kept nested transaction is its enclosing one', () => {
     })
     expect(root.weapon).toBe(b)
     expect(isAlive(a)).toBe(false)
-    expect(damage.runs).toBe(1)
+    expect(damage.runs).toBe(2)
+    expect(hold.runs).toBe(1)
     expect(field.runs).toBe(2)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/weapon', value: wireOf(c).weapon }])
   })
@@ -162,6 +167,7 @@ describe('H13 a kept nested transaction is its enclosing one', () => {
   it('H13 53. a computed read inside the step, before and after the assignment, changes no wake-up (W2)', () => {
     const cases: Array<[WeaponSpec, number]> = [[{}, 1], [{ damage: 11 }, 2]]
     for (const [o, runs] of cases) {
+      const directRuns = 2 // the reader of root.weapon.damage runs twice in both cases (decision B)
       for (const reads of [false, true]) {
         const { c, root } = playerRig()
         const comp = c.computed(() => root.weapon.damage * 2)
@@ -172,7 +178,7 @@ describe('H13 a kept nested transaction is its enclosing one', () => {
           root.weapon = c.create(Weapon, weaponInput(o))
           if (reads) expect(comp.get()).toBe((o.damage ?? 10) * 2)
         })
-        expect([reads, viaComputed.runs, direct.runs]).toEqual([reads, runs, runs])
+        expect([reads, viaComputed.runs, direct.runs]).toEqual([reads, runs, directRuns])
       }
     }
     expect(assignWeapon).toBeDefined()

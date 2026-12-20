@@ -5,16 +5,18 @@
  * an iteration), and a random root transaction that holds replacements: created instances (equal, one leaf, every leaf
  * different), entries, moved instances, `set` and `shift` in the collections, a nested grip, and operations inside nested
  * transactions that are abandoned.
- *  - 54, the wake oracle: from the two states (captured before and after the transaction, with `isAlive` of the old occupants)
- *    a reader must have run once if and only if the table of H5 to H7 says so (`wake` below); a replica fed with the batches
- *    wakes the same readers.
+ *  - 54, the wake oracle (decision B of Daniel, 2026-12-20): from the two states (captured before and after the transaction)
+ *    a reader that read a place wakes when the occupant of the place changes identity, whatever it read through it and even
+ *    with equal values; a HOLDER (a variable refreshed by a parent reader of `weapon`, created before it) is handed over to
+ *    the new node and wakes only if a thing it reads differs, a place read on the held node waking it (H7 to H9; `descent`
+ *    below); a replica fed with the batches wakes the same readers.
  *  - 55, the hand-over oracle: after that transaction a second one writes random leaves and grows or shrinks the collections
  *    (no place changes occupant); a reader must run once if and only if what it reads at the end of its path differs
  *    (`valueKey`), whether or not the first transaction woke it.
  *  - control: the same oracles with every replacement switched off. It holds today: it validates the oracle itself, and
  *    what is red in the other two is the walker that does not exist yet.
- * The rule for a list matched by position after `shift()`, `insert` or `set` is the one of H6 and H7 (pending Daniel for the
- * case without assignment, question 4 of choice 62).
+ * The rule for a list position after `shift()`, `insert` or `set` is the one of H6 (decided, question 4 of choice 62): the reader
+ * of the position wakes when the occupant changes identity. The holders of the oracle sit on the field `weapon` only.
  *
  * Environment: CRAFTER_SEEDS (200), CRAFTER_SEED_START (1), CRAFTER_SEED (one seed).
  */
@@ -91,9 +93,16 @@ type Place = { p: 'weapon' } | { p: 'spare' } | { p: 'bench'; i: number } | { p:
 type End =
   | { e: 'self' } | { e: 'id' } | { e: 'name' } | { e: 'damage' } | { e: 'color' } | { e: 'grip' }
   | { e: 'rune'; j: number } | { e: 'runeSelf'; j: number } | { e: 'runesLen' } | { e: 'runesIter' }
-type Reader = { top: 'benchLen' | 'benchIter' | 'lockerEntries' } | { place: Place; end: End }
+/** `hold`: a holder of the node of `weapon`, read through a variable that a parent reader of the field refreshes. */
+type Reader = { top: 'benchLen' | 'benchIter' | 'lockerEntries' } | { place: Place; end: End } | { hold: End }
+
+const genEnd = (rng: Rng): End => rng.weighted<End>([
+  [{ e: 'self' }, 3], [{ e: 'id' }, 2], [{ e: 'name' }, 4], [{ e: 'damage' }, 4], [{ e: 'color' }, 4], [{ e: 'grip' }, 2],
+  [{ e: 'rune', j: rng.int(3) }, 5], [{ e: 'runeSelf', j: rng.int(3) }, 2], [{ e: 'runesLen' }, 2], [{ e: 'runesIter' }, 2],
+])
 
 function genReader(rng: Rng): Reader {
+  if (rng.bool(0.15)) return { hold: genEnd(rng) }
   if (rng.bool(0.12)) return { top: rng.pick(['benchLen', 'benchIter', 'lockerEntries'] as const) }
   const place: Place = rng.weighted<Place>([
     [{ p: 'weapon' }, 8], [{ p: 'spare' }, 4], [{ p: 'bench', i: rng.int(4) }, 6], [{ p: 'locker', k: rng.pick(KEYS) }, 5],
@@ -105,8 +114,12 @@ function genReader(rng: Rng): Reader {
   return { place, end }
 }
 
-/** What the autorun reads, on a live root. */
-function read(r: Reader, root: any): void {
+/** What the autorun reads, on a live root; a holder reads `held`, the variable its parent reader refreshed. */
+function read(r: Reader, root: any, held?: any): void {
+  if ('hold' in r) {
+    if (held) readEnd(r.hold, held)
+    return
+  }
   if ('top' in r) {
     if (r.top === 'benchLen') void root.bench.length
     else if (r.top === 'benchIter') void root.bench.toArray()
@@ -116,7 +129,10 @@ function read(r: Reader, root: any): void {
   const pl = r.place
   const node = pl.p === 'weapon' ? root.weapon : pl.p === 'spare' ? root.spare : pl.p === 'bench' ? root.bench.at(pl.i) : root.locker.get(pl.k)
   if (!node) return
-  const end = r.end
+  readEnd(r.end, node)
+}
+
+function readEnd(end: End, node: any): void {
   switch (end.e) {
     case 'self': return void node
     case 'id': return void idOf(node)
@@ -141,12 +157,32 @@ function wakeNode(b: { node: any } | null | undefined, a: { node: any } | null |
   if (!b && !a) return false
   if (!b || !a) return true // empty one time and not the other
   if (b.node === a.node) return itself ? false : through() // the same node: its things decide
-  if (itself) return true // two nodes, the node itself was read
-  if (isAlive(b.node)) return true // the old node moved elsewhere: as today
-  return through() // the place is replaced: the things read are compared, by name, position, key
+  // two nodes: the occupant of the place changed identity, so a reader that read the place wakes, whatever it read through it
+  // and even with equal values (decision B)
+  return true
+}
+
+/** A holder of the node `b` of a place that `a` took (a pair: `b` is dead, `a` is another node): the descent of H7 to H9. */
+function descent(end: End, b: CBlade, a: CBlade): boolean {
+  switch (end.e) {
+    case 'self': return false // it reads nothing of the node
+    case 'id': return true // H11: a holder that calls idOf is woken by the replacement
+    case 'name': return b.name !== a.name
+    case 'damage': return b.damage !== a.damage
+    case 'color': case 'grip': return true // a place read on the held node (its grip)
+    case 'rune': case 'runeSelf': return !!(b.runes[end.j] || a.runes[end.j]) // a position: the two slots hold other nodes
+    case 'runesLen': return b.runes.length !== a.runes.length
+    case 'runesIter': return b.runes.length > 0 || a.runes.length > 0
+  }
 }
 
 function wake(r: Reader, B: Cap, A: Cap): boolean {
+  if ('hold' in r) {
+    // a holder of the node of `weapon`: paired with the new node if the place changed identity (the old node is dead then),
+    // otherwise it reads the same node and its things decide
+    if (B.weapon.node === A.weapon.node) return wake({ place: { p: 'weapon' }, end: r.hold }, B, A)
+    return isAlive(B.weapon.node) ? false : descent(r.hold, B.weapon, A.weapon)
+  }
   if ('top' in r) {
     if (r.top === 'benchLen') return B.bench.length !== A.bench.length
     if (r.top === 'benchIter') {
@@ -177,6 +213,7 @@ function wake(r: Reader, B: Cap, A: Cap): boolean {
 // ---- the oracle of the hand-over (55): what the reader reads at the end of its path -------------------------------------
 
 function valueKey(r: Reader, cap: Cap): string {
+  if ('hold' in r) return valueKey({ place: { p: 'weapon' }, end: r.hold }, cap) // handed over: it follows the node of `weapon`
   if ('top' in r) {
     if (r.top === 'benchLen') return String(cap.bench.length)
     if (r.top === 'benchIter') return cap.bench.map(b => b.id).join()
@@ -349,6 +386,16 @@ function runSeed(seed: number, replace: boolean): Result {
   const readers = Array.from({ length: 24 }, () => genReader(rng))
   const counters = readers.map(r => {
     const mine = { runs: 0, twin: 0 }
+    if ('hold' in r) {
+      // the parent reader of the field is created first and writes the variable each time it runs
+      let heldP: any
+      let heldR: any
+      primary.autorun(() => { heldP = primary.root.weapon })
+      replica.autorun(() => { heldR = replica.root.weapon })
+      primary.autorun(() => { mine.runs++; read(r, primary.root, heldP) })
+      replica.autorun(() => { mine.twin++; read(r, replica.root, heldR) })
+      return mine
+    }
     primary.autorun(() => { mine.runs++; read(r, primary.root) })
     replica.autorun(() => { mine.twin++; read(r, replica.root) })
     return mine

@@ -56,7 +56,7 @@ export function weaponInput(o: WeaponSpec = {}): any {
 
 export interface Rig { c: any; root: any; batches: any[] }
 
-export function rigFromWire(schema: any, state: any, options: { inverse?: boolean; origin?: string; alwaysEmit?: boolean } = {}, subscribe = true): Rig {
+export function rigFromWire(schema: any, state: any, options: { inverse?: boolean; origin?: string; alwaysEmit?: boolean; onError?: (e: unknown) => void } = {}, subscribe = true): Rig {
   const c: any = createContainer(schema, { hydration: { batch: 0, state }, inverse: true, ...options } as any)
   const batches: any[] = []
   if (subscribe) c.subscribe((b: any) => batches.push(b))
@@ -79,6 +79,19 @@ export const watch = (c: any, read: () => unknown): { runs: number; last: unknow
   return w
 }
 
+/**
+ * A holder (choice 62, decision B): a reader whose node comes from a plain variable that a parent autorun, created before it,
+ * writes each time it runs (`parent: () => { held = fetch() }`, `reader: () => read(held)`). The parent read the place, so it wakes
+ * at every replacement and gives the new node; the holder wakes only if a value it reads differs (the descent). `get()` gives the
+ * node it holds now.
+ */
+export function holder<T = any>(c: any, fetch: () => T, read: (held: T) => unknown): { runs: number; last: unknown; held: () => T } {
+  let held!: T
+  c.autorun(() => { held = fetch() })
+  const w = watch(c, () => read(held))
+  return Object.assign(w, { held: () => held })
+}
+
 /** What a reader of `root.weapon` reads: itself, then through it (fields, a nested node, a position of a list of nodes). */
 export function weaponReaders(c: any, root: any): Record<string, { runs: number; last: unknown }> {
   return {
@@ -89,7 +102,7 @@ export function weaponReaders(c: any, root: any): Record<string, { runs: number;
     power: watch(c, () => root.weapon.runes.at(0).power),
   }
 }
-export const runsOf = (w: Record<string, { runs: number }>): number[] => Object.values(w).map(x => x.runs)
+export const runsOf = (w: Record<string, { runs: number }> | Array<{ runs: number }>): number[] => Object.values(w).map(x => x.runs)
 
 /** Replaces `root.weapon` by a created instance in one root transaction (key 1). Returns the instance. */
 export function assignWeapon(c: any, root: any, o: WeaponSpec = {}, field = 'weapon'): any {
