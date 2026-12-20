@@ -284,6 +284,17 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
     changing the rule: compare only what the step wrote, from the recorder's touched paths, which
     needs the recorder on every container.
 
+## After 2.0 (a later release, not 2.0)
+
+- **Benchmark the promise of a bound action.** In 2.0 a bound action (`shop.actions.buy()`)
+  returns a `Promise<void>` that resolves once its proposal is processed, without the outcome
+  (Daniel, 2026-12-20; `packages/crafter/spec/RAVIOLI-NEXT.md`, N20). One promise is made per call,
+  awaited or not. To measure in a later release, not before 2.0 (Daniel's correction, 2026-12-20):
+  the cost per call against a small step (1–5 µs), its allocation and GC share, for a game at 60
+  actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
+  sustained), and against a lazy thenable that makes the promise only when `then` is called. What
+  it must keep true: `await` works, and an error that rejects the promise is never swallowed.
+
 ## Long-running acceptors
 
 **Origin.** Jared's `conception` service holds each information system in a Ravioli container
