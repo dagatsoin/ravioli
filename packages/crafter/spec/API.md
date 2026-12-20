@@ -23,7 +23,8 @@ Everything is exported from `packages/crafter/src/index.ts`. All text, names and
 - **Entry**: plain data given where a node is expected (an Input, a user snapshot, a wire form, or a mix of them).
   An entry is content, not an identity: it is reconciled with the node in place, which stays the same instance
   (section 5, "Assigning an entry"; choice 55). An **instance** given at the same place is that very node: a move
-  (section 4).
+  (section 4). When it takes the place of a node that then dies, the place is **replaced**: the readers that read
+  through it wake only if a value they read differs (section 5, "Assigning an instance"; choice 62).
 
 ## 2. Schema constructors
 
@@ -278,6 +279,10 @@ A `reorder` (section 6, "Reordering inside a collection") follows the same rules
 by the same batch is `BAD_PATCH` (with the same exception under a node placed from the limbo), and so is an `order`
 that is not exactly the keys the collection holds at that point. Applied, it creates and kills nothing: every element
 keeps its instance, and observers wake by the net change of order, as for the `move` patches it stands for.
+A `replace` that carries the wire of a node (section 6, "Replacing a node"; choice 62) replaces the node of a model
+field by a new instance built from that wire: the node it brings counts as a node added by the batch for the rules
+above, and the readers of the replica wake by the rule of section 5, "Assigning an instance" (those that read the
+field itself, and the deeper ones whose value differs).
 
 A **replica** is a plain container, usually created from a hydration. There is no read-only mode (decision of Daniel,
 fifth set, 2026-12-17: the `replica: true` option and the `REPLICA_READ_ONLY` error are removed): any container may run
@@ -352,7 +357,8 @@ as on any container, and wake after `applyBatch`.
   - a required slot (non-nullable model field) left empty by a move: `REQUIRED_SLOT_VACATED`;
   - a published reference whose target is not published after the step (removed, or never attached):
     `DANGLING_REFERENCE`, unless the field is `nullify` (then it becomes `null`, an ordinary write of the step);
-  - **the order of the `nullify` writes** (normative; choice 61): the commit sets the `nullify` referrers of one
+  - **the order of the `nullify` writes** (normative; choice 61; **validated by Daniel, 2026-12-20**): the commit sets
+    the `nullify` referrers of one
     removed target to `null` in the order of the ids of the referrers, then of the names of their fields. Both are
     compared as strings by UTF-16 code units (the `<` of JavaScript: no locale, no number, so `p:k:10` comes before
     `p:k:9`). It is never the order in which the references were written: the referrers of a target are a set, and
@@ -378,7 +384,9 @@ as on any container, and wake after `applyBatch`.
   re-attached), and the old slot of `x` disappears, so the length drops by one. The final index of `x` is `i` if
   `x` was after `i`, and `i - 1` if it was before. `set(i, x)` with `x` already at `i` is not a change.
   An **entry** (plain data) given at the same places is not a move: it is reconciled with the node in place (section
-  5, "Assigning an entry"; choice 55).
+  5, "Assigning an entry"; choice 55). **An occupant that an instance replaces and that dies at the commit hands its
+  readers over to that instance** (section 5, "Assigning an instance"; choice 62): what this bullet says of the
+  instance, of its id and of the occupant is unchanged.
 - Writing a reference: `inst.ref = target` writes the id (no move). The target must be alive.
 
 ### Transactions and nesting (normative for the `transaction` lot; choice 58)
@@ -544,7 +552,7 @@ a net change is one step, with one number and one batch; the number never goes b
   same code and creates nothing (it would be a root transaction of its own); `observable(obj)` of an object that is
   already observable opens nothing and returns it, there as everywhere. A creation made from a computed while a
   transaction is open is a write made from a computed: not specified (section 5). **(the arbiter's reading of T27
-  and T28; choice 61)**
+  and T28; choice 61; validated by Daniel, 2026-12-20)**
 - **T28. `update(fn)` of `observable()` is `transaction` and nothing more** (Daniel, 2026-12-20: named `update`, not
   `action`, so that no term is shared with Ravioli's pure action; section 5, "Observable objects without schema"):
   the function it returns runs `fn` in `transaction` of its container and returns what `transaction` returns. A root
@@ -578,7 +586,9 @@ node field (model, list, map, set), an entry.
 Writing a wrong runtime type throws `INVALID_VALUE`. Writing `undefined` throws `INVALID_VALUE`. Writing `null` to a
 non-nullable field throws `INVALID_VALUE`. Writing the value a leaf already holds (`Object.is`) is not a change.
 Assigning an **instance** to a model field: the old node is detached (dies at commit unless re-attached) and the
-instance takes its place (a move when it sat elsewhere, section 4). Assigning an **entry** (plain data) to a node
+instance takes its place (a move when it sat elsewhere, section 4); the readers that read through the field wake only
+if a value they read differs, and the batch carries one `replace` ("Assigning an instance", below; choice 62).
+Assigning an **entry** (plain data) to a node
 field keeps the node in place and writes only what differs: "Assigning an entry" at the end of this section (choice
 55).
 
@@ -856,7 +866,9 @@ tracks every slot it reads through the instances. It re-runs after a commit, **a
 something it read has a different net value** (leaf: `Object.is`; the occupant of a list position: same instance
 or same primitive; list length; ordering of the elements it iterated; the id held by a reference field). A move of
 a node that the autorun read through a fixed path to its leaf does not wake it unless what it reads at the end of
-that path changed. **A computed read twice in one run**: the observer (autorun, reaction, tracker) keeps the
+that path changed. **A node replaced by another instance** (the occupant of a place dies, an instance takes the
+place) wakes the autorun only if it read the node itself or if a value it read through it differs: "Assigning an
+instance", below (choice 62). **A computed read twice in one run**: the observer (autorun, reaction, tracker) keeps the
 **last** value it read, as for any source (decided 2026-12-20, S1 of the Opus review of `0283ffa`): if the value
 changed between the two reads, a later commit that gives the first value back wakes it. **Autorun errors** (choice 34 completed, decision of Daniel, 2026-12-17): an autorun whose function
 throws **keeps the sources it read before the error** (it is woken again when one changes), and the error is never
@@ -902,8 +914,18 @@ lightweight read: a snapshot read in an observer is woken by any change under th
   `{ compare: 'reference' }` for the MobX default. A computed returning a fresh array or object each time (a
   `filter`, a `map`, a literal) wakes nobody in Crafter when the content is the same, and wakes every reader in
   MobX. Code ported from MobX that relies on a wake for an equal copy must say `{ compare: 'reference' }`.
-- **Compared by content** (the default; decided by Daniel, 2026-12-20, question 14; contract by the test author, to
-  be confirmed by the design arbiter; tests: `test/named/computed-content.test.ts`, `test/types/computed-content.ts`).
+- **When to choose `{ compare: 'reference' }`** (documentation note, validated by Daniel, 2026-12-20). For a computed
+  that returns a **very large array of plain objects that is almost always equal**, say `{ compare: 'reference' }`:
+  the walk of an equal content reads everything, and it can cost more than the recompute it follows. Measured
+  (`bench/results/glados/COMPUTED-CONTENT.md`; GLaDOS, i5-3210M, Node 22): the full walk costs about 230 ns per plain
+  object of 3 fields, so 12.5 ms for 50 000 plain objects against 1.8 ms for the recompute; an array of model nodes
+  (compared by identity) costs 0.96 ms at 50 000; there is no measurable cost when the first element or the length
+  differs (the walk stops at once). What the default buys is the wake-ups of the readers when the content is equal:
+  in the `visibleEnemies` scene the step is 25 % faster at 2 000 enemies. These figures predate the accessor check of
+  `02a307b` (a plain object with an accessor is a leaf); a new measure is running.
+- **Compared by content** (the default; decided by Daniel, 2026-12-20, question 14; contract by the test author,
+  confirmed unchanged by the design arbiter: choice 62, H18; tests: `test/named/computed-content.test.ts`,
+  `test/types/computed-content.ts`).
   `container.computed(fn)` and `container.computed(fn, { compare: 'content' })` are the same; `{ compare: 'reference'
   }` compares with `Object.is` only (the same name and meaning as `frozen(initial, { compare: 'content' })`: choice
   12, whose default is the other one). The second argument is optional; `compare` is `'reference' | 'content'`
@@ -1216,6 +1238,211 @@ shape of the Value (a model of primitives) type-checks as it is; an entry that h
 another on write. A typed way to pass an entry belongs to the typed layer (lot B2). `observable()` has the same
 limit where its type holds a `List` ("Observable objects without schema", "Typing", below).
 
+### Assigning an instance: replacement and the descent guided by readers (normative for the `instance assignment` lot; choice 62)
+
+Status: decision of Daniel of 2026-12-20 (the **hybrid**: `player.weapon = sword`, `sword` from `create`: `sword`
+takes the place, so the references to it stay valid; the observers of the field `weapon` are told of the replacement
+by one `replace` patch; the deeper readers, `weapon.damage`, wake only if their value really changed), contract by the
+design arbiter. A point marked **(arbiter's choice)** was decided by the arbiter, not by Daniel; the ones a user sees
+are asked to Daniel in choice 62. Until the code of this lot lands, the rest of the document describes today's core
+(an instance that replaces an occupant wakes every reader that went through the place, and the batch carries `remove`
+then `add`); this heading says what replaces it, and everything it does not mention is unchanged. Fixture of the
+examples: `Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
+`Weapon { name: str, damage: num, grip: Grip, runes: list(Rune), tags: list(str), stats: map(num) }`,
+`Grip { color: str }`, `Rune { power: num }`; `p` is the root, `old` the weapon it holds, `sword` a created instance.
+
+**Words.**
+
+- A **place** holds a node: a field of a model whose type is a model, a list, a map or a set (nullable or not); a
+  position of a list of models; a key of a map of models. Its **occupant** is the node it holds, if any.
+- A **thing** of a node is anything a reader can read of it: a field, a `length` or a `size`, a position, a key, the
+  presence of a key, the order (an iteration), `keys(obj)`, its id (`idOf`), its snapshot.
+- A place is **replaced** by a root transaction, or by a received batch, when it holds a node before and **another
+  node** after, **and the node of before is dead after the commit**. That one is the **old node**, the other the
+  **new node**; the two are a **pair**. This is judged on the net result, like everything a commit does (decision
+  W2): the writes that led there play no part. `p.weapon = sword`, `list.set(i, sword)`, `map.set(k, sword)`, an
+  entry that puts at the place an instance or a node born with an unknown `$id` (choice 55), `shift()` that brings
+  the next element to position 0, and the patches of a batch whatever their form are one case. **(arbiter's choice:**
+  a rule on the net result is the only one that a producer and its replica, which sees patches and no method, can
+  both follow.**)** It is not a replacement when the place was empty or becomes empty, nor when the node of before
+  is still alive after the commit (it moved: section 4, "Moves").
+- A reader **read through** a place when its last run read the place and at least one thing of the node the place
+  gave it: `() => p.weapon.damage`. It **read the node itself** when its run read the place and nothing of that
+  node: `() => p.weapon`, `() => (p.weapon ? 1 : 0)`, `() => show(p.weapon)` where `show` reads nothing tracked. All
+  such a reader can have used is which node is there. A **reader** is an autorun, the expression of a reaction, the
+  function of a `track`, the function of a computed.
+
+**The node after, the old node.**
+
+- **H1. The instance given is the node of the place**: the same object, alive, with the id it got when it was created
+  (`create`: the rank of its creation, section 6 "Ids"; the assignment mints nothing and uses no rank), whatever its
+  content. A JavaScript reference to it and a `reference` field that names it are valid after the commit. Equal
+  content does not make it the old node: it is another node with another id, and the step has a batch. To keep the
+  node in place, give plain data (choice 55).
+- **H2. The old node** is detached by the assignment, alive until the commit, and dead after it with its subtree
+  unless the transaction attached it again (it then moved, and nothing here applies). A descendant of the old node
+  that the transaction moved elsewhere is alive there, with its readers (section 4). **Nothing passes from the old
+  node to the new one but readers** (H8): not its id, not its referrers, not its `custom` objects (unsubscribed as at
+  any death; those of the new instance were subscribed when it was created), not its `opaque` values.
+  **(arbiter's choice)**
+- **H3. References to the old node** follow the commit checks, unchanged: a published plain reference to it refuses
+  the step (`DANGLING_REFERENCE`), a `nullify` reference becomes `null` (`replace <path> null`, a wake-up of its
+  readers). They are never redirected to the new node: a reference names an identity. **(arbiter's choice; question
+  for Daniel)**
+- **H4. The same instance, a move.** Assigning to a place the instance it holds is not a change (section 4). An
+  instance that sat elsewhere is moved (section 4): its old place is vacated, its own readers stay with it; when the
+  occupant it displaces dies, the place is replaced like any other, with the moved instance as the new node. A
+  `CYCLE`, a `CROSS_CONTAINER_MOVE`, an `ALREADY_IN_LIST` are what they were.
+
+**Which readers wake.**
+
+- **H5. The rule.** A replacement wakes a reader **if and only if it read the old node itself, or a value it read
+  through the old node differs from the same value of the new node**. The value of the old node is the one of before
+  the root transaction, the value of the new node the one of after it (the net rule: a write made to either node
+  inside the transaction counts only by what it leaves). A reader woken runs once, in the order of creation of the
+  observers, as at any commit.
+- **H6. A place, for a reader that read it.** With `B` the occupant before the commit and `A` the occupant after:
+  - the same node, or empty both times: this read wakes nobody;
+  - empty one time and not the other: the reader wakes;
+  - two nodes, and the reader read `B` itself: the reader wakes;
+  - two nodes, the reader read through the place, and `B` is alive after the commit (it moved): the reader wakes, as
+    today (no descent: `B` keeps its readers where it went). **(arbiter's choice)**
+  - two nodes, the reader read through the place, and `B` is dead (the place is replaced): this read wakes nobody.
+    Each thing of `B` the reader read is compared with the same thing of `A` (H7), and the reader wakes if and only
+    if one of them differs.
+- **H7. The same thing, and when it differs.** The things of the old node are matched with those of the new one: a
+  field by its name (the two nodes have the type of the place); in a list a position with the same position; in a
+  map a key with the same key; in a set a value with the same value; in an object of `observable()` a field or an
+  added key by its name. **A list under a replaced node is matched by position, never by element id** (the elements
+  of the new instance are other nodes with other ids; an element that is the same instance at the same position is
+  the same; no search is made for it at another position). **(arbiter's choice)**
+
+  | what the reader read | it differs when |
+  |---|---|
+  | a `str`, `num`, `bool` field, nullable or not | the values differ (`Object.is`; `-0` is `0`) |
+  | a `frozen` field | as the field says: another reference by default, another content with `compare: 'content'` |
+  | an `opaque` field | another reference |
+  | a `custom` field; a `date` field | another state (the texts, choice 53); another time |
+  | a `reference` field | another target id, or `null` on one side. **A reference is never crossed**: what the reader read of the target is not part of the descent |
+  | a field, a position or a key that is a place | by H6, with the occupant in the old node as `B` and the occupant at the same place of the new node as `A` |
+  | `length`, `size` | the numbers differ |
+  | `at(i)` of a list of primitives | the values differ, or one list has no position `i` |
+  | the order of a list (`toArray`, `for...of`, spread) | the lengths differ; or, list of primitives, a position holds another value; or, list of models, a position wakes the reader by H6 (an element the run read nothing of was read itself: another instance there wakes) |
+  | `get(k)`, `has(k)` of a map; `has(v)` of a set | the presence differs; or, present both times, the value differs (primitives) or the place wakes the reader by H6 (models) |
+  | the order of a map or of a set (`keys`, `values`, `entries`, `forEach`, iteration) | the sequences of keys (of values, for a set) differ: a count, a key, or the order; and what the order of that collection carries today besides (the values of primitives; models as places, by H6) |
+  | an absent key of an object of `observable()`; `keys(obj)` | the presence differs, or the value; the sequences of added keys differ |
+  | `idOf(node)` (H11) | always: two nodes of one commit never share an id |
+  | `getSnapshot(node)` | something under the node differs by this table (a snapshot read is the read of every thing under the node, section 5 "Snapshots read inside an observer"); it is not the comparison of two snapshot values |
+
+  The descent goes down a pair of places only when both hold a node and the old one is dead (H6); it never crosses a
+  reference; so it ends, whatever the references between the nodes (cycles of references included), at the depth of
+  the tree. **No user code runs in it**: no accessor, no `hydrate`, no factory, no comparator.
+- **H8. The readers are handed over.** A reader that the replacement does not wake is, from the commit on, a reader of
+  the same things of the new node: a later write of `sword.damage` wakes the reader that read `p.weapon.damage`,
+  exactly as if it had run again after the replacement. A reader that is woken runs again and reads what it reads.
+  Either way no reader is left on a thing of the old node, and nothing of the old node is retained because of a
+  reader.
+- **H9. Only the readers that read the replaced place take part.** A reader that read things of the old node without
+  reading the place (it holds the node by closure, or reached it through a `reference` field) is released as at any
+  death (section 4, "Death"): it is not woken by the replacement nor by a later write of the new node, and nothing
+  throws; a computed in that case throws `DEAD_INSTANCE` at its next `get()` (section 5, "Dead nodes"). Unchanged.
+  **(arbiter's choice:** handing such a reader over would wake it later on a node it does not hold.**)**
+- **H10. A computed never keeps a replaced node.** A computed is a reader like another for H5 to H8: its dependents
+  wake only if its value changed (the net-value rule), and it is handed over, so a later write of the new node
+  reaches them. Besides, the replacement invalidates the cache of every computed that read the place, through it or
+  not: its next `get()` runs `fn` again, so a computed never returns the old node nor a value read on it. This
+  invalidation is not a wake-up (the rule of a `custom` object replaced by one of the same state, "Custom" above).
+- **H11. `idOf(node)` read inside a reader is the read of a thing of that node: its id.** No write changes an id, so
+  this read wakes nobody, except at a replacement, where it always differs: a reader that calls `idOf(p.weapon)` is
+  woken by every replacement of `p.weapon`. Outside a reader `idOf` is unchanged. **(arbiter's choice)**
+- **H12. What a reader keeps is its own business.** A reader that reads through a node **and also keeps that node
+  outside its run** (a variable, the props of a child component, the result of a function that reads nothing) is not
+  told by a replacement that leaves the values it read equal: what it kept is then dead (`DEAD_INSTANCE` at the next
+  access). Such a reader says that it uses the very node by reading `idOf(node)` (in React: `key={idOf(w)}` on the
+  child that receives `w`), or it reads the place in a reader that reads nothing through it. This is the rule of a
+  `custom` object replaced by one of the same state (choice 40), for nodes. **(arbiter's choice; question for
+  Daniel)**
+
+**Transactions.**
+
+- **H13. Nothing happens before the root commit.** Inside a transaction the old node is detached and alive, the
+  instance is in place, no reader wakes and none is handed over (T18). The replacement is judged once, on the net
+  result of the root transaction: `p.weapon = a; p.weapon = b` pairs the old node with `b` (`a`, attached nowhere at
+  the end, is dead); `p.weapon = a` followed by `p.weapon = old` is no change at all; a write to `old.damage` before
+  the assignment and a write to `sword.damage` after it count by the net values only (H5). A computed read inside
+  the transaction changes no wake-up (W2).
+- **H14. An assignment that is undone never happened.** Inside a nested transaction that is abandoned, or a root
+  transaction that is refused (T8, T10, T25): the old node is at its place, the same object, with its id, its
+  referrers and its readers, which its later writes wake as before; the instance is what it was at the savepoint
+  (dead if it was created inside the abandoned transaction, T20; detached, alive and assignable again if the
+  enclosing transaction created it before); no `replace` is emitted for it, nobody wakes because of it, and the ids
+  minted afterwards are those of the same root transaction without the nested one (T19). A nested transaction that
+  is kept is its enclosing one (T7, T11).
+
+**Batch and replica.**
+
+- **H15. One `replace`.** A node born in the step that takes, in a **model field**, the place of a node that leaves
+  for good is emitted as one patch, `replace <path of the field> <wire of the new node>`, in place of today's
+  `remove` then `add`; the inverse is `replace <path> <wire of the old node>`. Section 6, "Replacing a node", says
+  when exactly, and how it is applied. In a list and in a map the patches are `remove` and `add`, as today; an
+  instance that was moved in is `remove` and `move`, as today. The wake-ups do not depend on the form (H5 is a rule
+  on the net result). Equal content is still a batch: one `replace`, one number.
+- **H16. `applyBatch`.** A replica that receives the `replace` builds the new node from the wire as it builds the
+  value of an `add` (the ids of the wire; a `custom` object built then hydrated with a copy; an `$opaque` marker by
+  the rule of section 3), puts it in the field, and the old node is dead at the end of the batch. It wakes its
+  readers by H5 to H12 on its own values, as the producer does for the same readers: the readers of the field
+  itself, the deep readers whose value differs, and nobody else; the others are handed over. A batch that says the
+  same replacement with other patches (`remove` then `add` at the same field, from an older producer) wakes the same
+  readers.
+
+**One rule, three walks** (what the "diff walker guided by readers" is, and is not).
+
+A block is replaced at once, the old and the new are walked side by side, and only what differs is touched: this is
+the frame of three mechanisms, which differ by what they walk and by what can prune the walk.
+
+| | computed compared by content | an entry reconciled (D7; choices 55, 60) | an instance assigned (this heading) |
+|---|---|---|---|
+| what is walked | two free JavaScript values (arrays, plain objects) | plain data against the nodes in place | two nodes of the same type |
+| matching | position in arrays, key in objects | `$id`, else the place; Myers for a list of scalars | field name, position, key |
+| which one stays | the previous object when all is equal | the node in place, which takes the content | the new instance, which takes the readers |
+| what comes out | equal or not | writes, hence patches and wake-ups per leaf | wake-ups per reader, one `replace` |
+| what prunes the walk | the first difference | nothing: every leaf of the entry may be a write | the readers: only what is read is compared |
+
+- **H17. The walk guided by readers is the one of the instance assignment, and of nothing else.** **(arbiter's
+  choice)** It needs two things the other two do not have: readers registered inside the old block, and a new block
+  whose state is already built.
+- **H18. The content comparison of a computed stays what it is** ("Compared by content", above: the contract written
+  by the test author is **confirmed by the design arbiter**, unchanged). It does not move onto the walk guided by
+  readers: the value of a computed is free data, not nodes, nothing inside it is observed (its readers read the
+  whole value: one channel), so nothing can guide the walk, and its guards (accessors, cycles, a `Proxy`) have no
+  counterpart on nodes. The identity of the returned objects is unchanged: equal content keeps the previous object;
+  when the content differs the new object is kept whole (no sharing of the equal parts). A node inside the value is
+  compared by identity, so a computed that returns a replaced node has another value (H10).
+- **H19. The reconciliation of an entry stays what it is** (choices 55 and 60, unchanged). Readers cannot prune it:
+  it has to write every leaf that differs, read or not, so it reads the whole entry. It stays the cheapest way to
+  replace a branch when the caller has plain data (no instance is built).
+- **H20. What the three share is the equality of a leaf**, and it is normative: wherever two leaves of the same kind
+  are compared, by any of the three, they are equal under the same rule (`-0` is `0`; instances by identity; a
+  `custom` by its state text, a date by its time, a `frozen` as its field says, an `opaque` by reference); **the same
+  reference stops the walk at once**, whatever is under it; and none of the three comparisons runs user code.
+
+**Cost** (acceptance of the core lot, not of the tests). `S` is the number of leaves under the old node, `C` the
+number of things under it that have at least one reader, `R` the number of readers registered on them.
+
+- **H21. The descent is proportional to what is read, not to the instance.** Beyond what the same assignment costs
+  with no reader (the creation of the instance, paid by `create`; the death of the old node, proportional to its
+  nodes; the `replace` patch, proportional to the wire and built only when a batch is built), a replacement costs
+  `O(C + R)` comparisons and hand-overs, plus the runs of the readers it wakes. It reads no slot that has no reader,
+  enters no node of the old subtree that has no reader under it, and allocates nothing for a reader it does not
+  wake.
+- **H22. Nothing is paid without a replacement**: no case of the permanent bench loses more than 5 % with
+  non-overlapping passes (the usual judge), the tracked reads included.
+- The cases to add to the permanent bench before the code, and their criteria, are in choice 62 ("Bench").
+
+**Not in this lot.** A wake-up by value for a place whose old occupant moved (H6: it wakes); one `replace` for a map
+key or a list position; a matching by id or by content of the lists under a replaced node; the sharing of the equal
+parts of a computed value; incremental views and operators (after 2.0). **(arbiter's choice)**
+
 ### Observable objects without schema (normative; choice 57)
 
 `observable(value)` makes a plain JavaScript object observable without a schema (decisions of Daniel, Q1 to Q7,
@@ -1367,7 +1594,8 @@ fields are its own enumerable string keys, in the order of `Object.keys`. Each f
   there with `CREATE_WHILE_WAKING`. The object is created before, or in the update that the observer calls. Inside
   the `fn` of `tracker.track` the creation is allowed (a tracked function is not a wake phase). Inside the `fn` of a
   `computed`: outside any transaction the creation would be a root transaction opened from a computed, and it throws
-  `TRANSACTION_IN_COMPUTED` (section 4, T27; when observers are waking too, that code or `CREATE_WHILE_WAKING`);
+  `TRANSACTION_IN_COMPUTED` (section 4, T27 with T28; choice 61; **validated by Daniel, 2026-12-20**; when observers
+  are waking too, that code or `CREATE_WHILE_WAKING`);
   while a transaction is open it is not specified, like every write made from there.
 
 **`update(fn)`** returns a function of the same signature that runs `fn`, with the `this` and the arguments of the
@@ -1758,8 +1986,11 @@ schema", "Map keys"; choice 57). A container with a schema never emits it and re
   takes the key away (the added keys of an object are emitted as the keys of a map are).
 - `remove` of a collection element deletes it; `remove` of a **model field** that holds a node leaves the field
   `null` (a transient state inside the batch; a later `add`/`move` refills it).
-- `replace` sets a leaf (model field of a leaf type, or the `value` of a primitive list/map element). It is never used on
-  a node. A reference or custom or opaque change is a `replace`. A reference set to `null` by `nullify` is
+- `replace` sets a leaf (model field of a leaf type, or the `value` of a primitive list/map element). It is used on
+  a node in one case only (choice 62, which amends choice 9): a **model field** whose node leaves for good and is
+  replaced by a node born in the same step, `replace <path of the field> <wire of the new node>` ("Replacing a node",
+  below). Never otherwise: not on a list element, not on a map value, not with `null`. A reference or custom or
+  opaque change is a `replace`. A reference set to `null` by `nullify` is
   `replace <path> null`.
 - `move` takes the node at `from` (or `/$limbo/n`) and puts it at `path` (or `/$limbo/n`), keeping its identity.
 - A set element: `add /<set>/<String(value)>` with `value` the primitive, `after`; `remove`.
@@ -1780,10 +2011,13 @@ schema", "Map keys"; choice 57). A container with a schema never emits it and re
 For one sealed batch, with the "tree before" and the "tree after" (published nodes only):
 
 1. **Detach**, from the deepest to the shallowest node of the tree before: a node that is moved gets
-   `move <old path> -> /$limbo/<n>`; a node that leaves the tree for good gets `remove <old path>`.
+   `move <old path> -> /$limbo/<n>`; a node that leaves the tree for good gets `remove <old path>`, **unless its
+   model field receives a node born in this step** ("Replacing a node", below; choice 62): it then gets nothing here.
 2. **Attach**, from the shallowest to the deepest node of the tree after: a node held in the limbo gets
    `move /$limbo/<n> -> <final path>`; a node born in this step and published gets `add <final path>` with its final
-   wire (nested ids included); in a list, map or set, left to right with `after: <left neighbour key>` (`null` at the head).
+   wire (nested ids included), **or `replace <final path>` with that same wire when it takes, in a model field, the
+   place of a node that left for good** (choice 62); in a list, map or set, left to right with
+   `after: <left neighbour key>` (`null` at the head).
 3. **Order**: one `reorder <final path>` for each list, map or set whose change of order takes the `reorder` form
    (next heading), with the keys of **all** its elements in the order of the tree after (residents and arrivals
    alike). At that point every collection sits at its final path and holds exactly its final elements. These patches
@@ -1807,6 +2041,65 @@ below do not change when the two orders are swapped), so the inverse carries a `
 for which `patches` carries one: at the path the collection has in the tree before, with the keys of all the elements
 it held before the step, in the order before. It comes, as in phase 3, after the patches that take away what the step
 had brought into the collection and bring back what it had taken out.
+
+### Replacing a node: `replace` on a model field (normative for the `instance assignment` lot; choice 62)
+
+Decision of Daniel (2026-12-20): the observers of a field whose node is replaced by an instance are told by **one**
+`replace` patch. Contract by the design arbiter; until the code of the lot lands the emitter writes `remove` then
+`add`. The rule for the readers is section 5, "Assigning an instance"; this heading is the patch.
+
+**When.** For one sealed batch, a model field is **replaced on the wire** when all of these hold:
+- its type is a model (nullable or not); a field of a list, map or set type is never concerned (its collection is
+  never replaced), nor an added key of an object of `observable()`, which is emitted as the key of a map;
+- in the tree before, it holds a published node that leaves the tree for good (dead after the commit);
+- in the tree after, the same field of the same parent node holds a published node **born in this step** (the parent
+  may have moved: the field is named by its final path).
+
+Then phase 1 emits no `remove` for the old node, and phase 2 emits `replace <final path of the field> <value>` at
+the point where it would have emitted the `add`, with the value that `add` would have carried: the final wire of the
+new node, nested ids included, without the existing nodes that wait in the limbo (phase 2 places them afterwards, one
+`move` each, as under an `add`). A node moved out of the old node gets its `move` to the limbo in phase 1, as
+always; nothing else is emitted for what lies under the old node, nor under the new one. In every other case the
+rule is the one of before: a node that was moved in (not born in the step) is `remove` then `move`; a field that was
+`null` gets an `add`; a field that becomes `null` gets a `remove`; an element of a list and a value of a map that
+are replaced get `remove` then `add` with `after`. **(arbiter's choice:** the path of a model field names the
+place, so one patch can say "another node here"; the path of a list element names the occupant by its id, and in a
+map the `add` carries the rank of the key.**)**
+
+The **inverse** is the same rule with before and after swapped: `replace <path of the field in the tree before>
+<wire of the old node as it was before the step>`. With `p.weapon = c.create(Weapon, ...)` in the first step of a
+container of origin `o` (the old weapon has the id `w`):
+
+```
+patches:  replace /weapon  { $id: "o:1:0", name: "sword", damage: 10, grip: { $id: "o:1:1", color: "red" }, ... }
+inverse:  replace /weapon  { $id: "w",     name: "axe",   damage: 10, grip: { $id: "g",     color: "red" }, ... }
+```
+
+The patch is emitted whatever the two contents: equal content is still another node, with another id.
+
+**Applying it** (`applyBatch`, and any applier on a JSON copy of the wire form). A `replace` whose value is the wire
+of a node applies when all of these hold:
+- `path` leads to a model field whose type is a model, and that field holds a node at that point of the batch (on an
+  empty field the operation is `add`);
+- `value` is a wire of the type of the field: a model wire with its `$id`, read with the schema as the value of an
+  `add` is;
+- no instance alive at that point of the batch holds an id that `value` carries, the node being replaced and its
+  descendants included (an id never leaves and comes back in one batch; an id that died in an earlier batch is
+  accepted, as for an `add`);
+- `path` is not at or under a node that the same batch added or brought by a `replace` (section 3; under a node
+  placed from the limbo it is legitimate). The node brought by a `replace` counts as a node added by the batch for
+  every later patch.
+
+Otherwise it is `BAD_PATCH` and the whole batch is refused, nothing changes. `replace <node field> null` stays
+`BAD_PATCH` (a node leaves a nullable field by `remove`), and so does a `replace` with a node wire on a leaf field,
+on a collection field, on a list element or on a map value. Applied: the node the field held is dead at the end of
+the batch with what it still holds (what an earlier patch moved out of it is not concerned), and the field holds a
+new instance built from `value`; a `$ref` inside `value` is resolved at the end of the batch. On a JSON copy, the
+member of the field is replaced by `value`. An applier that knows `replace` only for leaves must refuse the batch,
+never skip the patch. `remove` then `add` at the same field in one batch still applies, as before.
+
+**Observers.** The form of a batch changes nothing but the batch: producer and replica wake by the net rule of
+section 5 ("Assigning an instance", H5 to H12, H16), with one `replace` or with `remove` then `add`.
 
 ### Reordering inside a collection: `move` or `reorder` (normative; choice 52)
 
@@ -2025,7 +2318,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 8. **Validated by Daniel (2026-12-17).** **Hydration** is `{ batch, state }`; a replica is `createContainer(schema, { hydration, origin })` then
    `applyBatch` (no read-only flag: choice 20 is superseded).
 9. **Validated by Daniel (2026-12-17).** **Model field `remove`**: removing a node held by a model field sets the field to `null` in the applier; a node field
-   is refilled by `add` or `move`. `replace` is for leaves only.
+   is refilled by `add` or `move`. `replace` is for leaves only. **Amended by choice 62 (decision of Daniel,
+   2026-12-20, the hybrid assignment):** one exception, a model field whose node leaves for good and is replaced by a
+   node born in the same step is one `replace` carrying the wire of the new node (section 6, "Replacing a node").
 10. **`opaque(name, create)`** required the factory. **Removed by decision of Daniel (2026-12-17), see choice 39**: the
     factory is optional.
 11. **`custom` signal**: superseded by choice 48 (no `onChange`; `subscribe`). Outside a step the signal opens an implicit
@@ -2572,8 +2867,10 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     settles the rest.
     - **Instance against entry.** An instance is an identity, an entry is content. `x.f = instance` is the move of
       section 4, unchanged, a created instance included (the caller holds it, so it must be the node the field
-      holds). `x.f = plain data` is new: before this choice it was `INVALID_VALUE` on a model field and on a
-      collection field, so nothing that worked changes meaning.
+      holds). **Completed by choice 62 (the hybrid, Daniel, 2026-12-20):** the instance still takes the place, but
+      the readers that read through the place wake only if a value they read differs, and a model field emits one
+      `replace` (tests 6 and 7 below then expect `['replace']`). `x.f = plain data` is new: before this choice it
+      was `INVALID_VALUE` on a model field and on a collection field, so nothing that worked changes meaning.
     - **Matching.** With `$id`: the node of that id (the occupant: kept; held elsewhere in the container: moved in;
       held by no instance: born with that id; of another type: `INVALID_VALUE`). Without `$id`: the node in place
       (a field, a map key, a list position), or a new node with a minted id when the place is empty or when its
@@ -4025,7 +4322,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     functional question: each follows from a rule Daniel decided (T10, T25, T27, T28) or cannot be seen by a program
     that uses one copy of the package.
 
-    1. **The order of the `nullify` writes is fixed by the ids** (section 4, commit checks; T10, T25): referrers by
+    1. **Validated by Daniel (2026-12-20).** **The order of the `nullify` writes is fixed by the ids** (section 4,
+       commit checks; T10, T25): referrers by
        id, then by field name, as strings compared by code units. Before, the order was the one of the index of the
        referrers, a set kept in the order of the writes: an undo puts a referrer back at the end, so the batch of a
        later step depended on what had been undone. The core of `1ce82c9` kept a copy of the index per nested
@@ -4043,7 +4341,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        its writes committed, while the caller read a refusal. Set aside: `instanceof` kept (silent, and the two
        copies are a common packaging accident); an own property (a refusal would show two keys); a refusal test that
        may throw (a proxy returned by the function would leave a nested transaction open).
-    3. **`observable(value)` creating an object from a computed read outside any transaction throws
+    3. **Validated by Daniel (2026-12-20).** **`observable(value)` creating an object from a computed read outside
+       any transaction throws
        `TRANSACTION_IN_COMPUTED`** (T27 with T28; section 5, "Creation is a write of the container"; section 7). It
        is what the core does since `1ce82c9`, and what "a root transaction of its own" means under T27; it was "not
        specified" before. A creation from a computed while a transaction is open stays not specified, like every
@@ -4101,3 +4400,251 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     The guard tests of the review that change no contract (an object of an instance born in an abandoned
     transaction that signalled there, the bound of the log, the cases the 59 tests left out) are listed in
     `TRANSACTION-REVIEW-FABLE.md`.
+
+### Added with the hybrid assignment of Daniel, 2026-12-20: an instance takes the place, its readers wake by value (tests to write: `test/named/instance-assign.test.ts`, `test/named/instance-assign-collections.test.ts`, `test/named/instance-assign-patch.test.ts`, `test/named/instance-assign-transaction.test.ts`, `test/replay/instance-assign-replay.test.ts`)
+
+62. **Decided by Daniel (2026-12-20), contract by the design arbiter (Fable), 2026-12-20.** Daniel's decisions: the
+    **hybrid** (`player.weapon = sword`, `sword` from `create`: `sword` takes the place and the references to it stay
+    valid; the observers of the field are told by one `replace` patch; the deeper readers wake only if their value
+    really changed: the descent of the old Crafter into the children of a replaced node); and the diff walker guided
+    by readers is unfrozen (plan, 2026-12-20; figures and reserves: `~/dev/_perf-ravioli/IVM-SPIKE.md`, prototype
+    `ivm/descent.js`). The contract is section 5, "Assigning an instance" (rules H1 to H22), and section 6,
+    "Replacing a node"; sections 1, 3, 4, 5 and 6 point to them, and choices 9 and 55 are amended. In short:
+    - **The node.** The instance given is the node of the place, with the id of its creation; the old node dies at
+      the commit with its subtree; nothing passes from it to the new one but readers (H1, H2).
+    - **The readers.** A replacement wakes a reader if and only if it read the old node itself, or a value it read
+      through the old node differs from the same value of the new node (H5). The readers not woken are handed over
+      to the new node (H8). Things are matched by field name, position and key (H7); a reference is a leaf and is
+      never crossed; no user code runs.
+    - **The patch.** One `replace` carrying the wire of the new node, for a model field; its inverse carries the
+      wire of the old one (H15; section 6).
+    - **The walker.** Guided by readers for the instance assignment only; the content comparison of computed values
+      and the reconciliation of entries keep their contract and their walk, and share the equality of a leaf (H17
+      to H20).
+    - **Cost.** `O(C + R)` beyond the same assignment with no reader, independent of the size of the instance (H21).
+
+    **Choices of the arbiter** (each is marked in the text; the ones a user sees are the questions below):
+    - A replacement is judged on the **net result** of the root transaction, whatever the writes (an assignment, a
+      `set`, an entry, a `shift()`, a received batch): the only rule a replica can follow too, and the one of W2.
+    - **Read through, or read the node itself** (H6): a read of a place counts as a read of the node itself when the
+      run read nothing of that node. This is what tells the reader of `weapon` (woken) from the reader of
+      `weapon.damage` (woken by value), with nothing more than what each run recorded.
+    - **`idOf` is tracked inside a reader** (H11), so that a reader can say that it uses the very node.
+    - **Only the readers that read the place are handed over** (H9); a reader that holds the old node by closure is
+      released, as today.
+    - **A place whose old occupant moved elsewhere wakes its readers as today** (H6): a descent there would have to
+      copy registrations reader by reader, the old node keeping its own.
+    - **Lists under a replaced node are matched by position** (H7), maps by key, sets by value.
+    - **A computed that read the place is invalidated, and its dependents wake by value** (H10).
+    - **One `replace` for a model field only** (section 6); lists and maps keep `remove` then `add`.
+    - **Three walks, one equality** (H17 to H20): asked by the brief of the lot ("say clearly if one of them should
+      stay separate"). The content comparison of a computed has no reader inside its value and walks free data; the
+      reconciliation of an entry must write every difference, read or not. Neither can be pruned by readers, and
+      both are coded, reviewed and measured.
+    - The thresholds of "Bench", below.
+
+    **Set aside.** Waking every reader that went through the field (today's core, and MobX: contrary to the
+    decision). Keeping the old node and giving it the content (that is choice 55: the instance the caller holds would
+    not be in the tree). A dead node that forwards its reads to the node that replaced it (two objects for one node).
+    "Through" decided by the very next read of the run (a cost on every tracked read, and a variable defeats it).
+    Handing over every reader of the old node, closures included (they would wake later on a node they do not hold).
+    A descent made at the assignment instead of on the net result (it would depend on the order of the writes: W2).
+    One `replace` for a list position or a map key (the path of a list element names the occupant; the rank of a map
+    key is carried by `add`). A matching of the elements of a list under the instance by id or by Myers (the ids of a
+    created instance are new; a search costs more than the readers read).
+
+    **Questions for Daniel** (functional; each with the arbiter's recommendation):
+    1. A reader that reads through the weapon (`weapon.damage`) **and also keeps the weapon itself** (a variable, a
+       child component that receives it) is not told when the weapon is replaced by one whose values it read are
+       equal; what it kept is dead (H12). Recommended: accept it, with the documented way out `idOf(node)` (in React,
+       `key={idOf(w)}` on the child), which wakes at every replacement. The other choice is to wake every reader that
+       went through the field, which is today's behaviour and undoes the hybrid.
+    2. A `reference` field that names the old weapon: the step is refused (`DANGLING_REFERENCE`), or the reference
+       becomes `null` when it is `nullify`, as for any removal; it is not redirected to the new weapon (H3).
+       Recommended: yes, unchanged.
+    3. The single `replace` patch is for a model field (`player.weapon = sword`); in a list (`set(i, sword)`) and in
+       a map (`set(k, sword)`) the batch keeps `remove` then `add`, and the rule of the readers is the same
+       everywhere. A consumer of patches must accept a `replace` whose value is a node (choice 9, "`replace` is for
+       leaves only", is amended). Recommended: yes.
+    4. The same rule of the readers applies when a node is replaced without an assignment: after `todos.shift()`, a
+       reader of `todos.at(0).title` wakes only if the title at position 0 differs (today it always wakes).
+       Recommended: yes (one rule, and the one a replica can follow).
+
+    **Existing tests that change** (read on 2026-12-20, not run; the test author runs the suite on the new contract
+    and lists any other test that pinned a wake-up of a deep reader for equal values):
+    - `test/named/lifecycle.test.ts`, "replacing the content of a required field with a new node kills the old one":
+      the operations become `['replace']`. "an element replaced by a created instance of equal content..." is
+      unchanged (a list: `remove` then `add`).
+    - `test/named/reconcile.test.ts`, tests 6 and 7 of choice 55 (an entry with an unknown `$id`; a created instance
+      still replaces the occupant): the operations become `['replace']`; the rest of each test stands.
+    - `test/replay/tools/applier.ts` (the reference applier refuses `replace` on a node: it must apply it on a model
+      field by section 6, "Applying it") and `test/replay/tools/applier.test.ts` (new cases; `replace /opt null`
+      stays refused); `test/replay/tools/exec.ts`: the generator assigns created instances to model fields that hold
+      a node, with equal content, one leaf changed and all changed.
+    - `bench/bench.js`: the `branch replace` cases (a created instance assigned) are the cases this lot speeds up;
+      their names and code are unchanged.
+
+    **Tests to write** (test author, before the code; every test is red today unless marked pin). Local models:
+    `Rune` (`power: num`), `Grip` (`color: str`), `Weapon` (`name: str`, `damage: num`, `grip: Grip`, `runes:
+    list(Rune)`, `tags: list(str)`, `stats: map(num)`, `marks: set(str)`, `charms: map(Rune)`), `Player` (`name:
+    str`, `weapon: Weapon`, `spare: nullable(Weapon)`, `fav: reference(Weapon, { onDelete: 'nullify' })`), and
+    `Leafy` of `reconcile.test.ts` under a field for the kinds of leaves; `weaponInput(overrides)` builds an input;
+    each reader is an autorun with a counter. Default origin `o`, first step key 1.
+    - `test/named/instance-assign.test.ts`:
+      1. "the instance given is the node of the field: the same object, the id of its creation, alive; the old node
+         and its subtree are dead". `s = c.create(Weapon, ...)` first in the step: `root.weapon === s`, `idOf(s)` is
+         `o:1:0`, `old`, `old.grip`, `old.runes.at(0)` are `DEAD_INSTANCE`.
+      2. "equal content still replaces: another id, one batch, one batch number". Pin for the id and the batch.
+      3. "the same instance assigned again is not a change". No batch. Pin.
+      4. "an instance that sat elsewhere is moved in: its old place is vacated, its own readers stay with it, the
+         occupant dies". `root.weapon = root.spare`; a reader by closure of that instance's `damage` is not woken
+         by the move and wakes on a later write.
+      5. "references: a plain reference to the old node refuses the step, a nullify reference becomes null and
+         wakes its reader, a reference to the new node written in the same step is kept".
+      6. "nothing passes from the old node but readers: its custom objects are unsubscribed, those of the instance
+         were subscribed once, the opaque value is the one of the instance".
+      7. "the old node attached again in the same step moved: it is alive, and a reader through the field wakes
+         even with equal values". `root.weapon = s; root.spare = old`.
+      8. "equal content: the reader of the field wakes once, no deeper reader wakes". Readers of `root.weapon`,
+         `root.weapon.damage`, `.name`, `.grip.color`, `.runes.at(0).power`: runs `2, 1, 1, 1, 1`.
+      9. "one leaf differs: its readers wake once, the other deep readers do not".
+      10. "everything differs: every reader wakes once, in the order of creation of the observers".
+      11. "a reader that only tests the field (root.weapon ? 1 : 0) read the node itself: it wakes".
+      12. "a reader that was not woken is a reader of the new node: a later write of sword.damage wakes it; a
+          reader that was woken reads the new value".
+      13. "written before and after the assignment in one step: the net values decide". `old.damage = 50` then an
+          instance with the damage of before the step: not woken; `s.damage = 99` after the assignment: woken once.
+      14. "two assignments in one step: the old node is compared with the last instance; the first one is dead".
+      15. "assigned, then the old node put back: no batch, nobody woken, the instance is dead".
+      16. "a reader that holds the old node by closure is released: not woken by the replacement, nor by a later
+          write of the new node, and nothing throws"; "a computed over the old node by closure throws DEAD_INSTANCE
+          at its next get()". Pins.
+      17. "a nullable field: a node to null and null to a node wake the readers through it; a node to a node of
+          equal values does not". Field `spare`.
+      18. "a nested node: equal grip.color does not wake; the reader of root.weapon.grip itself wakes; a grip moved
+          out of the old weapon in the same step is alive with its readers, and the reader through it wakes".
+      19. "the kinds of leaves: frozen by reference (the same object: no; an equal copy: yes), frozen by content (an
+          equal copy: no), opaque by reference, custom by state, date by time, reference by target". One deep
+          reader per field, one assignment per row.
+      20. "a reference is not crossed: with the same target the reader of root.weapon.maker.name is not woken, with
+          another target it is". Local models `Smith` (`name: str`), `Forged` (`maker: reference(Smith)`), `Forge`
+          (`smiths: list(Smith)`, `weapon: Forged`).
+      21. "idOf read in a reader: woken at every replacement, even with equal content; no other write wakes it".
+      22. "getSnapshot read in a reader (of the root, of the weapon): equal content does not wake, one leaf does".
+      23. "reaction: the expression runs again only when a value it read differs; an expression that returns the
+          node calls effect(new, old)". "tracker: onInvalidate follows the rule of an autorun".
+      24. "a computed through the field: its reader is not woken when the values are equal, its next get() runs fn
+          once, and a later write of the new node wakes the reader".
+      25. "a computed never keeps a replaced node: computed(() => root.weapon).get() is the new instance and its
+          reader wakes; computed(() => ({ w: root.weapon, d: root.weapon.damage })) gives the new instance at its
+          next get() though its reader was not woken".
+      26. "a refused root transaction: the old node is the same object, alive, with its readers (a later write of
+          old.damage wakes them); the instance is dead; no batch; the same step again mints the same ids".
+    - `test/named/instance-assign-collections.test.ts`:
+      27. "a list of primitives under the instance: at(i) wakes when the value at i differs or the position is
+          gone, length when the lengths differ, the iteration when the sequence differs; equal arrays wake nobody".
+      28. "a list of models under the instance, by position: at(i).power wakes only where the value differs; a
+          reader of at(i) itself wakes; an iteration that reads a field of each element wakes only for a value or
+          a length; an iteration that reads the ids, or nothing of the elements, wakes".
+      29. "a longer and a shorter list: the readers of the positions beyond the shorter one wake, length wakes".
+      30. "a map under the instance, by key: get(k) wakes when the value differs or the key is gone, has(k) when
+          the presence differs, size when it differs, keys() when the sequence of keys differs (another order is a
+          difference); in a map of models get(k).power is read through".
+      31. "a set under the instance: has(v), size and the iteration, each for its own difference".
+      32. "handed over in the collections: after an equal replacement, a write of sword.runes.at(0).power, a push
+          to sword.tags, a set of sword.stats and an add to sword.marks each wake the readers of the same thing".
+      33. "list.set(i, instance): the reader of at(i).title wakes only if the title differs, the reader of at(i)
+          and the iteration of the ids wake; the patches are remove then add". `Board`.
+      34. "map.set(k, instance) of an existing key: the same, remove then add".
+      35. "shift(): the element that comes to position 0 takes the readers of the dead one: at(0).title wakes only
+          if the title differs; at(1).title, whose old occupant is alive, wakes".
+      36. "an entry that gives a field a node born with an unknown $id, and an entry in which an instance stands:
+          the occupant is replaced by the same rule (deep readers by value)".
+    - `test/named/observable-updates.test.ts` (added):
+      37. "an observable object replaced in a field by another: the reader of o.weapon.damage wakes only if it
+          differs; a read of an added key (present, absent) and keys(obj) are compared by key".
+    - `test/named/instance-assign-patch.test.ts` (rigs with `inverse: true`):
+      38. "one replace at the path of the field with the wire of the instance; the inverse is one replace with the
+          wire of the old node; both replay on a JSON copy". Exact patches, ids `o:1:0`, `o:1:1`, ...
+      39. "equal content: still one replace". "lastBatch (alwaysEmit) is that batch; with no subscriber batchId
+          advances".
+      40. "the parent moved in the same step: the replace is at the final path of the field, after the moves".
+      41. "a child of the old node moved out: its move to the limbo, then the replace, then its move to its place;
+          an existing node moved under the instance: the value of the replace lacks it and a move places it after".
+      42. "an instance that was moved in: remove then moves, no replace". "the field was null: add; the field
+          becomes null: remove". Pins.
+      43. "replica: the replace gives the wire of the source; the new instance has the id of the wire, the old one
+          is dead; the readers of the replica wake as on the source (0, 1 or all the deep ones, the reader of the
+          field once), and those not woken are handed over (a later batch that writes a leaf of the new node wakes
+          its reader)".
+      44. "replica: remove then add at the same field in one batch wakes the same readers as the replace".
+      45. "BAD_PATCH, nothing changes: a node wire on a null field, on a leaf field, on a collection field, on a
+          list element, on a map value; a value that is not a wire of the type (no $id, another kind); an id that
+          a live instance holds (the node replaced, one of its descendants, a node elsewhere); null on a node
+          field; a later patch at or under the node the replace brought".
+      46. "in the value of a replace: a $ref is resolved at the end of the batch, a custom object is built then
+          hydrated with a copy, an opaque marker follows the rule of an add".
+    - `test/named/instance-assign-transaction.test.ts`:
+      47. "assigned inside a nested transaction that is refused: the old node is in place, the same object, alive;
+          an instance created inside is dead, one created before is alive and can be assigned afterwards; nobody
+          wakes; no replace in the batch of the root".
+      48. "the same when the nested function throws and the enclosing one catches the error".
+      49. "the oracle (T10): a root transaction that holds an abandoned assignment gives the same batch, inverse,
+          ids and wake-ups as the same root transaction without it". Two rigs.
+      50. "after an abandon the deep readers are still readers of the old node (its later write wakes them) and are
+          not readers of the abandoned instance".
+      51. "a kept nested transaction: one replace at the root commit and the wake-ups of the rule; kept, then its
+          enclosing transaction abandoned: nothing".
+      52. "assigned in the root, replaced again inside a kept nested transaction: the old node against the last
+          instance".
+      53. "a computed read inside the step, before and after the assignment, changes no wake-up (W2)".
+    - `test/replay/instance-assign-replay.test.ts` (200 seeds, with the tools of `test/replay/tools`):
+      54. "the wake oracle": a random tree, random readers that each read one fixed path (ending at a leaf, at a
+          node, at `idOf`, at a length, a position, a key or an iteration), a random root transaction that holds
+          replacements (created instances, moved instances, `set`, `shift`, entries, some inside abandoned nested
+          transactions). A reader must have run if and only if the rule says so from the two states (H5 to H7,
+          with `isAlive` of the old occupants), and a replica fed with the batch wakes the same readers.
+      55. "the hand-over oracle": after that transaction, a second one writes random leaves and collections; a
+          reader must run if and only if what it reads at the end of its path differs.
+
+    **Bench** (cases to add to the permanent bench before the code: the two measures the spike could not make, and
+    its own cases; driver `bench/assign.js`, from `~/dev/_perf-ravioli/ivm/assign-bench.js`, public API only, one
+    variant and one configuration per process, 5 passes, median and range, under the lock of the judge). **The deep
+    readers are autoruns of the core that read one leaf through the root** (`() => root.weapon.g3.sub.f7`), never
+    channels kept beside the core as in the spike; one more autorun reads the field itself. Variants: `crafter`
+    (the build measured), `crafter-before` (the build before the lot: every reader through the field runs again),
+    `crafter-entry` (the plain input assigned, choice 55: a reference point, not the same semantics),
+    `mobx-replace`, `mobx-select`. Figures: µs per assignment, deep readers woken per assignment, wake-ups of the
+    reader of the field, patches per assignment, heap retained after `gc`.
+    - **A. The cases of the spike.** Small weapon (5 fields, 4 deep readers) and large weapon (410 leaves, 21
+      nodes, 300 deep readers); equal content, one leaf, all different; with and without a batch subscriber.
+    - **B. The real hand-over** (time and memory, against today's rebuild and against MobX). Large weapon, 300
+      readers: an assignment of equal content followed by a step that writes one leaf of the instance in place,
+      read by one reader (the pair is timed); the heap after `gc` at 1 000 and at 11 000 assignments; and 3 000
+      readers on the same 300 leaves (10 per leaf).
+    - **C. Few readers on a large instance** (`C` far below `S`). The large shape widened to `S` = 1 000 and
+      10 000 leaves (25 and 250 groups of 20 fields, each with a nested node of 20 fields), with `C` = 0, 10, 100
+      and 1 000 deep readers, one leaf each, spread evenly; equal content and one leaf. Two protocols: `create` (the
+      instance is created in the timed step: Daniel's case) and `moved in` (the instances are built beforehand in a
+      list of the root and the timed step assigns one: no creation in the timed part).
+
+    Criteria (acceptance of the core lot; `t(S, C)` is the median time of a case, `d(S, C) = t(S, C) - t(S, 0)`):
+    1. **Counts**, on every case: 0, 1 or all the deep readers woken per assignment; the reader of the field once;
+       one patch per assignment with a subscriber; in B, one reader woken per leaf write.
+    2. **A, against `crafter-before`**: equal content and one leaf on the large weapon take at most 0.6 times its
+       time (the spike's floor is 0.30: 157 against 527 µs, with readers beside the core); on the small weapon they
+       are not slower (lower, or overlapping ranges); all different takes at most 1.10 times its time on both sizes.
+       Against `mobx-replace`: faster on every case of A (today's core already is).
+    3. **B**: the pair takes no more than the pair of `crafter-before`; the heap at 11 000 assignments is within 1 %
+       (or 100 kB) of the heap at 1 000 (no reader retains anything of a dead node); the assignment with 3 000
+       readers on 300 leaves takes at most 1.5 times the one with 300 readers.
+    4. **C, independence from the size of the instance**: for `C` = 10, 100 and 1 000 and in both protocols,
+       `d(10 000, C)` is at most 1.5 times `d(1 000, C)`, or the ranges of the two overlap (a walk of the instance
+       would give 10 times); and in the `create` protocol `t(10 000, 10)` is within 3 % of `t(10 000, 0)`, or their
+       ranges overlap.
+    5. **Nothing elsewhere** (H22): the judge on every set of the permanent bench, no loss above 5 % with
+       non-overlapping passes.
+
+    These thresholds are the arbiter's; a measure that shows one of them wrong goes back to the arbiter with its
+    figures, it is not adjusted by the measure. Until the lot is measured, the figures of the spike stay the
+    baseline, and its 157 µs is a floor, not a promise.
