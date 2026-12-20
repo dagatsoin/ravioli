@@ -1,0 +1,28 @@
+/**
+ * Ravioli's own errors (spec/RAVIOLI-NEXT.md, "General form": Ravioli throws `CrafterError` too, with its own codes).
+ * PROVISIONAL: the contract does not list the codes yet; they are all named here, so a later decision changes this file only.
+ */
+import { CrafterError } from '@warfog/crafter'
+
+export const RavioliCode = Object.freeze({
+  /** a second acceptor, or a second control state, on one name */
+  duplicateDeclaration: 'DUPLICATE_DECLARATION',
+  /** a control state or an exclusion that can not be evaluated or can never hold (checked at `create`) */
+  invalidDeclaration: 'INVALID_DECLARATION',
+  /** a control state predicate that threw, or did not return a boolean */
+  controlStateFailed: 'CONTROL_STATE_FAILED',
+  /** an exclusion broken at creation or by a step */
+  exclusionViolated: 'EXCLUSION_VIOLATED',
+  /** a phantom property read at run time */
+  typingOnly: 'TYPING_ONLY',
+  /** an action called while observers wake: the intent queue is lot R3 */
+  actionWhileWaking: 'ACTION_WHILE_WAKING',
+})
+
+/** `cause`, when given, is the value that made this error (a predicate's thrown value: the same object, not a copy). */
+export function ravioliError(code: string, message: string, ...cause: [] | [unknown]): CrafterError {
+  // `CrafterError` types its codes as Crafter's own; Ravioli's are other strings (spec: "its own codes")
+  const error = new CrafterError(code as never, `[RAVIOLI] ${message}`)
+  if (cause.length > 0) Object.defineProperty(error, 'cause', { value: cause[0], writable: true, configurable: true })
+  return error
+}
