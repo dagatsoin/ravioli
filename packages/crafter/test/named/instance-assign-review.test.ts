@@ -50,13 +50,17 @@ describe('H8 and H4. a hand-over never lists a source twice: no wake-up is lost'
 })
 
 describe('H8 and H9. a holder of a rune moved inside the old list, in the step that replaces the weapon, is handed over and not released', () => {
+  // The pairing of the two lists under the pair follows the NET state of the old list: after `reverse()` r is at index 0, so its
+  // pair is the rune at index 0 of the new list. The holder (refreshed by a parent reader, as in G2d) follows r through `idx`,
+  // set to r's net position in the step; `watch(() => r.power)` would read a dead instance (DEAD_INSTANCE) after the commit.
   const run = (powers: number[], later: number | null) => {
     const { c, root } = playerRig()
     const old = root.weapon
-    const r = old.runes.at(2) // power 3
-    const reader = watch(c, () => r.power)
+    let idx = 2 // r, power 3, is at index 2
+    const reader = holder(c, () => root.weapon.runes.at(idx), r => r.power)
     c.transaction(() => {
       old.runes.reverse() // r is now at index 0
+      idx = 0
       root.weapon = c.create(Weapon, weaponInput({ powers }))
     })
     const afterCommit = reader.runs
