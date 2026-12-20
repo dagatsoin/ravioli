@@ -81,6 +81,41 @@ describe('S1: an observer that reads the same computed twice in one run keeps th
     expect(told).toBe(1)
   })
 
+  it('the second value is undefined: a later commit that gives the first value back tells', () => {
+    const { c, root } = rig()
+    const C = c.computed(() => (root.k === 1 ? undefined : root.k))
+    let told = 0
+    const t = c.tracker(() => { told++ })
+    const out = t.track(() => {
+      const first = C.get()
+      c.transaction(() => { root.k = 1 })
+      const second = C.get()
+      return [first, second]
+    })
+    expect(out).toEqual([0, undefined])
+    told = 0
+    c.transaction(() => { root.k = 0 })
+    expect(told).toBe(1)
+  })
+
+  it('the sources of the tracker are reset in the middle of the run (its run() is called inside fn): later invalidations are exact', () => {
+    const { c, root } = rig()
+    const C = c.computed(() => root.k)
+    let told = 0
+    const t = c.tracker(() => { told++ })
+    t.track(() => { void root.a })
+    t.track(() => {
+      c.transaction(() => { root.a = 2 })
+      C.get()
+      C.get()
+    })
+    told = 0
+    c.transaction(() => { root.a = 3 })
+    expect(told).toBe(0)
+    c.transaction(() => { root.k = 5 })
+    expect(told).toBe(1)
+  })
+
   it('control: a change to a third value tells as well', () => {
     const { c, root } = rig()
     const C = c.computed(() => root.k)
@@ -268,6 +303,77 @@ describe('S3: a channel marked dead by a step that is then rolled back is live a
   })
 })
 
+class RvSig {
+  static subs = 0
+  static failNext = false
+  n = 0
+  private listeners = new Set<(s: { n: number }) => void>()
+  hydrate(s: { n: number }): void { this.n = s.n }
+  subscribe(listener: (s: { n: number }) => void): () => void {
+    RvSig.subs++
+    this.listeners.add(listener)
+    return () => {
+      if (RvSig.failNext) { RvSig.failNext = false; throw new Error('boom') }
+      this.listeners.delete(listener)
+    }
+  }
+  set(n: number): void {
+    this.n = n
+    for (const l of [...this.listeners]) l({ n })
+  }
+}
+const RvSigRow = model('RvSigRow', { x: num, g: custom('RvSig', RvSig) })
+const RvSigRows = model('RvSigRows', { items: list(RvSigRow) })
+
+describe('a refused removal (onError rethrows in the kill loop, root rollback)', () => {
+  function sigRig(): { c: any; root: any; row: any } {
+    RvSig.subs = 0
+    RvSig.failNext = false
+    const c: any = createContainer(RvSigRows, {
+      input: { items: [{ x: 1, g: { $custom: 'RvSig', state: { n: 1 } } }] } as any,
+      onError: (e: unknown) => { throw e },
+    })
+    return { c, root: c.root, row: c.root.items.at(0) }
+  }
+
+  it('the custom object is subscribed once more only: a signal updates the field and wakes the readers', () => {
+    const { c, root, row } = sigRig()
+    const seen: number[] = []
+    c.autorun(() => { seen.push(row.g.n) })
+    expect(RvSig.subs).toBe(1)
+    RvSig.failNext = true
+    expect(() => c.transaction(() => { root.items.shift() })).toThrow('boom')
+    expect(root.items.at(0)).toBe(row)
+    expect(RvSig.subs).toBe(2)
+    row.g.set(7)
+    expect(row.g.n).toBe(7)
+    expect(seen[seen.length - 1]).toBe(7)
+    const woken = seen.length
+    row.g.set(8)
+    expect(seen.length).toBe(woken + 1)
+    expect(RvSig.subs).toBe(2)
+  })
+
+  it('the next step does not mark dead the channels of the nodes brought back', () => {
+    const { c, root, row } = sigRig()
+    const seen: number[] = []
+    c.autorun(() => { seen.push(row.x) })
+    const K = c.computed(() => row.x)
+    expect(K.get()).toBe(1)
+    RvSig.failNext = true
+    expect(() => c.transaction(() => { root.items.shift() })).toThrow('boom')
+    // an unrelated step, then a change of the row
+    c.transaction(() => { root.items.push({ x: 5, g: { $custom: 'RvSig', state: { n: 0 } } } as any) })
+    expect(isAlive(row)).toBe(true)
+    c.transaction(() => { row.x = 9 })
+    expect(seen[seen.length - 1]).toBe(9)
+    expect(K.get()).toBe(9)
+    c.transaction(() => { row.x = 10 })
+    expect(seen[seen.length - 1]).toBe(10)
+    expect(K.get()).toBe(10)
+  })
+})
+
 class RvGauge {
   n = 0
   /** set by the test: called by `hydrate` before the state is taken */
@@ -308,9 +414,7 @@ describe('M3: a hydrate that reads a computed during an abandon', () => {
     expect(K.get()).toBe(1)
   })
 
-  // KNOWN BUG, pre-existing (M3 of the review: `vtick` is bumped before the user code of the undo), not in the list of
-  // fixes decided on 2026-12-20: `it.failing` passes while it is open; change it to `it` when it is fixed.
-  ;(it as any).failing('an abandoned nested transaction: same', () => {
+  it('an abandoned nested transaction: same', () => {
     const { c, root, K } = panel()
     expect(K.get()).toBe(1)
     c.transaction(() => {
