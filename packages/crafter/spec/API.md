@@ -577,7 +577,7 @@ nested transaction: no case of the main bench loses more than 5 % with non-overl
 cases stay within 2 % or within the gap of two identical builds; a root transaction costs at most 25 ns more than a
 step of before the lot. Inside a nested transaction: a first write of a slot
 at most +60 ns with 8 model types and +35 ns with one; an update of 5 writes at most +300 ns; an empty nested
-transaction at most +100 ns; a refusal by return value at most 0.2 µs over the same transaction kept, plus 15 ns per
+transaction at most +90 ns; a refusal by return value at most 0.2 µs over the same transaction kept, plus 15 ns per
 cell, header or link the level touched and 60 ns per cell it created or removed. The nested cases are in the bench
 (`bench/nested.js`). Bytes allocated per step with no nested
 transaction: those of before the lot, plus, for each cell, each collection and each computed value the step creates,
@@ -4699,13 +4699,15 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          the rule of section 4). A creation and a death with no nested transaction allocate what they allocated
          before the lot, plus the 56 bytes of point 5 per created cell.
        - A refusal by return value costs at most 0.2 µs over the same transaction kept, plus 15 ns per cell, header
-         or link the level touched, plus 60 ns per cell it created or removed (was a flat 0.2 µs for every case:
-         an undo reads back what the level wrote; a cell that changes sides moves two indexes). An abandon moves
+         or link the level touched, plus 60 ns per cell it created or removed (was a flat 0.2 µs for every case,
+         which no undo can meet for a level of 500 cells: giving back 500 cells is at least 2 500 field writes and
+         4 000 words read, while keeping costs nothing per cell; the two figures come from the prototype of the
+         fix, and the code as measured misses them on a reversal and on a map). An abandon moves
          the indexes of a cell only when the cell changes sides, and does not keep a cell the level created. A
          reference retargeted away from a target with 10 000 referrers is reported, not judged, until the inverse
          index is fixed (outside this lot).
-       - An empty nested transaction: at most +100 ns (was 90: the fixes moved about 25 ns from every first write
-         of a slot to the open and the close of the level, which pays from the first write).
+       - An empty nested transaction stays at +90 ns at most (measured 85 to 88: met, at its limit; raising it
+         would only give room to the measured figure, so it is not raised).
        - A kept nested transaction that creates is compared with the same body at the root of the same build (was:
          run in line in the build of before the lot, which charged the level with what a creation costs more at
          any depth). 120 ns per cell, header or link stays.
@@ -4723,8 +4725,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          transaction closes (about 200 KB at most; none for a container that never nests).
        - The fixes these rulings ask of the core (the id of a dead node, the indexes of an abandon, the logs a level
          did not write) and of the bench, with their lines and proofs: section 4 of the second arbitration. The
-         transaction lot itself meets the criterion; the cost of the branch is accepted after these fixes and one
-         short measure (its section 6).
+         cost of the lot is not accepted as measured, under the criterion of point 5 or under this one; it is
+         accepted after these fixes and one short measure (its sections 6 and 9, which give the verdict under both
+         criteria, case by case).
 
     **Tests to add** (test author, before the code; numbered after the 59 of choice 58):
     - `test/named/transaction.test.ts`:
