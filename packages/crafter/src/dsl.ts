@@ -76,7 +76,7 @@ export function nullable<T extends AnyType>(
   return typed(lift(t, s => ({ ...s, nullable: true })))
 }
 
-export function late<T extends AnyType>(fn: () => T): T {
+export function lazy<T extends AnyType>(fn: () => T): T {
   return typed<T>(() => {
     const f = fieldOf(fn())
     return typeof f === 'function' ? f() : f

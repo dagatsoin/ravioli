@@ -99,11 +99,11 @@ function toRT(s: FieldSpec): RT {
   return { kind: 'nullable', inner: base }
 }
 
-/** What `shape()` keeps of a field: a copy of the spec (read once), or a thunk memoised to a `late` descriptor. */
+/** What `shape()` keeps of a field: a copy of the spec (read once), or a thunk memoised to a `lazy` descriptor. */
 function fieldRT(f: Field): RT {
   if (typeof f === 'function') {
     let r: RT | undefined
-    return { kind: 'late', fn: () => r ?? (r = toRT({ ...f() })) }
+    return { kind: 'lazy', fn: () => r ?? (r = toRT({ ...f() })) }
   }
   return toRT({ ...f })
 }

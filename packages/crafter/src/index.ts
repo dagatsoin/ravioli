@@ -49,7 +49,7 @@ class ContainerImpl {
   constructor(schema: RT, options: ContainerOptions<any>) {
     const core = (this.core = new Core(options))
     const t = schema
-    seal(t) // SCHEMA_ERROR for anything that is not a shape (null, undefined, a late type, a field...)
+    seal(t) // SCHEMA_ERROR for anything that is not a shape (null, undefined, a lazy type, a field...)
     if (options.hydration) {
       core.root = core.fromWire(t, options.hydration.state)
       core.resolveRefs(false)

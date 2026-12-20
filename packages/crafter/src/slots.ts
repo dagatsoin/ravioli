@@ -362,7 +362,7 @@ export const SlotOps = {
     this.putSlot(n, prop, d)
   },
 
-  /** The resolved type of a field, kept per type (a `late` type is not unwrapped at every write). */
+  /** The resolved type of a field, kept per type (a `lazy` type is not unwrapped at every write). */
   fieldOf(this: Core, n: ModelNode, prop: string): RT {
     const m = n.$open ? n.$t.fr : n.$fr
     const r = m[prop]

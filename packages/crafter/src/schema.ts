@@ -21,6 +21,6 @@ export interface RT {
 }
 
 export function resolve(t: any): RT {
-  while (t.kind === 'late') t = t.fn()
+  while (t.kind === 'lazy') t = t.fn()
   return t
 }
