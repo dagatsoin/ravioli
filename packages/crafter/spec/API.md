@@ -305,8 +305,10 @@ as on any container, and wake after `applyBatch`.
 >
 > **Naming decided** (Daniel, 2026-12-20). There is one function name, `transaction`. The root transaction (what this
 > section calls a step) and a nested transaction differ only by a comment at the call site, not by their name. `step`
-> stays the name of the clock unit: the step number, which never goes back (D5). The API below keeps `step(fn)` until
-> the nesting rule is confirmed by Daniel; no code of `transaction` or `refuse` before that. Ravioli's side of these
+> stays the name of the clock unit: the step number, which never goes back (D5). The nesting rule is validated
+> (2026-12-20): a refusal at any depth inside a nested transaction undoes that whole transaction, the enclosing work
+> goes on. Its contract and tests come first; the API below keeps `step(fn)` until its code, which comes after the
+> open shape of `observable()`. Ravioli's side of these
 > decisions (acceptors `{ condition, mutator }`, `refuse(reason)`, actions returning a proposal) is in
 > `RAVIOLI-NEXT.md`.
 

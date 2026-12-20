@@ -1,6 +1,7 @@
 # Ravioli 2.0 (`packages/ravioli-next`): API decisions
 
-Status: decisions of Daniel, 2026-12-20. No code yet: the nesting rule of transactions waits for his confirmation.
+Status: decisions of Daniel, 2026-12-20. The nesting rule is validated; its spec and tests come first, its code after
+the open shape of `observable()`.
 This file moves to `packages/ravioli-next/spec/` when that package is created (decision A1). Crafter's side of the
 same decisions is in `API.md`, section 4.
 
@@ -15,8 +16,13 @@ the step); it does not copy an API published for SAM.
 - The declaration of actions and their simple composition are kept as in 1.9.
 - An action is pure: from its input it computes a proposal and returns it. It does not read the model to decide a
   refusal and it does not write.
-- Pending with Daniel: nested actions. The proposal of an action is a tree; `transaction([...])` marks an atomic group
-  in it (all its mutations are accepted or none); a plain list keeps partial acceptance (decision D3).
+- Nesting (decided by Daniel, 2026-12-20): the proposal of an action is a tree. `transaction([...])` marks an atomic
+  group in it: a refusal at any depth inside the group undoes the whole group. A plain list keeps partial acceptance
+  (decision D3): each of its items is accepted or refused on its own. The detailed contract is written before the
+  tests; the code comes after the open shape of `observable()`.
+- To revisit later: composing the proposals of other actions inside an action by spreading them
+  (`[...payTax(0.1), ...buy()]`) is to be replaced by a `compose` as in 1.9, possibly under another name (proposal:
+  keep `compose`, the partial-acceptance counterpart of `transaction`).
 
 ## Acceptors
 
