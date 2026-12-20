@@ -294,6 +294,18 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
   sustained), and against a lazy thenable that makes the promise only when `then` is called. What
   it must keep true: `await` works, and an error that rejects the promise is never swallowed.
+- **A chain optimiser for projections** (Daniel's idea, 2026-12-20; after the projections milestone):
+  reorder the operators of a projection chain as a database planner does (for example filter before
+  sort, a filter moved ahead of a map that does not feed it), so the developer writes the chain in the
+  order that reads well and the engine runs it in the order that costs least. It relies on the
+  properties the projections contract already gives: operator functions are pure, read only their
+  item and the `with` context, and write nothing (`packages/ravioli-next/spec/VIEWS.md`). Before any
+  rule enters, the result of the reordered chain is checked equal to the written one by the
+  differential tests, and each rule is kept only on a measured gain.
+- **Projections milestone (Daniel, 2026-12-20), run in parallel with the Alpha 2.0 milestone** — contract
+  `packages/ravioli-next/spec/VIEWS.md` (`61a5f32`: operators consume patches only, decoupled from the
+  container, runtime modification of a chain, two stages server / client), plan revision at the top of
+  `IVM-2.0-PLAN.md` (27.5 to 38.5 days, the client connection lot L6 last and a condition of closure).
 - **Moved into 2.0 (Daniel, 2026-12-20): the generic incremental view framework** — plan in lots
   `~/dev/_perf-ravioli/IVM-2.0-PLAN.md` (P0 skeleton, L2 engine, L3 output with an end-to-end gate, L1 hook,
   L4 `view()` API, L5 safeguards); reconciliation stays the fallback and the oracle. The text below is the
