@@ -123,6 +123,7 @@ interface ProposalOutcome<M> {
   status: 'stepped' | 'unchanged' | 'rejected'
   accepted: ReadonlyArray<{ path: number[]; mutation: M }>
   rejected: ReadonlyArray<{ path: number[]; mutation: M; reason: Reason }>
+  failed: ReadonlyArray<{ path: number[]; mutation: M; error: unknown; message: string }>  // N21: errors, not refusals
 }
 ```
 
@@ -204,11 +205,22 @@ interface ProposalOutcome<M> {
   mutator that caught a refused write and returned normally (`TRANSACTION_DOOMED`, `API.md` T14), are caught by
   Ravioli at that nested transaction: only its writes are undone, and the rest of the step goes on — the other items
   of a plain list are examined as after a refusal (N9). Inside an `all(...)` group the group is atomic, so the whole
-  group is undone (N11), and the items after the group go on. The mutation is reported rejected with the code
-  `ACCEPTOR_ERROR`, the error in `meta`; the error is not rethrown to the caller of the action. **(arbiter's choice:**
-  the code `ACCEPTOR_ERROR`, the error in `meta`, not rethrown; where the error is also logged (`onError`, journal)
-  belongs to the contract of the representation.**)** This replaces the 1.9 rule "an acceptor which throws undoes the
-  whole proposal".
+  group is undone (N11), and the items after the group go on. The error is not rethrown to the caller of the action,
+  and it is **never swallowed** (Daniel's precision, 2026-12-20): the outcome says explicitly that the step went
+  through but that a part could not complete because of an error — which part, and the error itself:
+  - the mutation goes in `failed`, not in `rejected`: `{ path, mutation, error, message }`, where `error` is the
+    thrown value itself (the same object) and `message` its message (`String(error)` when it has none). An error and a
+    refusal with a reason are never mixed: `rejected` holds refusals only (`refuse(reason)`, a condition, an unknown
+    acceptor, a group sibling), `failed` errors only;
+  - inside a group undone by an error, the other mutations of the group go in `rejected` with `TRANSACTION_REFUSED`
+    and the path of the failed mutation as cause, as for a refusal (N25);
+  - `status` stays `stepped` when something else was accepted and the model changed (`unchanged` or `rejected`
+    otherwise, N24); a reader tells "stepped with a failure" by `failed.length > 0`;
+  - the outcome goes to the representation (`lastProposal`) and to the journal like every outcome (D9, D10, N27);
+    with no journal sink given, the development default writes a failure to `console.error` with the path and the
+    error.
+  **(arbiter's choice:** the member `failed`, its fields, the `status` rule and the development default.**)** This
+  replaces the 1.9 rule "an acceptor which throws undoes the whole proposal".
 - **N21b. A commit check that fails at the end of the root transaction** (`REQUIRED_SLOT_VACATED`,
   `DANGLING_REFERENCE`) has no sub-transaction to stop at: it undoes the **whole** proposal, the items already accepted
   included: the model is as before the proposal, the step number does not move, no observer wakes, and the error is
@@ -220,8 +232,8 @@ interface ProposalOutcome<M> {
 
 ### The outcome record
 
-- **N23. Every mutation of the proposal is in the record once**, in `accepted` or in `rejected`, with its path and
-  the mutation object of the proposal; both arrays are in the order of the proposal.
+- **N23. Every mutation of the proposal is in the record once**, in `accepted`, `rejected` or `failed` (N21), with its
+  path and the mutation object of the proposal; the three arrays are in the order of the proposal.
 - **N24. `status`.** `rejected` when `accepted` is empty (a proposal without any mutation included); `unchanged`
   when a mutation was accepted and the model has no net change; `stepped` when the model changed. `step` is the step
   number after the proposal: it is one more than before for `stepped`, and unchanged otherwise. `seq` grows by one
@@ -339,11 +351,15 @@ and the batches of the model. A test never reaches them otherwise.
   16. "the action returns undefined, whatever became of its proposal" (N20): accepted, refused, refused group.
   17. "one proposal is one step at most" (N6, N24): an observer of `gold` runs once for the first line of the table;
       the step number grows by one; a proposal refused whole moves neither; `pay 0` is `unchanged`.
-  18. "an error thrown by a mutator undoes that acceptor's writes only; the other items go on; the mutation is
-      rejected ACCEPTOR_ERROR with the error in meta; nothing is rethrown" (N21): `compose(payTax(0.1), boom)`: gold
-      90, the step taken, `boom` rejected.
+  18. "an error thrown by a mutator undoes that acceptor's writes only; the other items go on; the mutation is in
+      `failed` with its path, the thrown object itself and its message, never in `rejected`; nothing is rethrown; the
+      outcome is in the representation and the journal" (N21): `compose(payTax(0.1), boom)`: gold 90, `stepped`,
+      `failed` = `boom` at `[1]`, `rejected` empty.
   19. "an error thrown by a condition does the same" (N21); and inside `all(payTax(0.1), boom)` the whole group is
-      undone (gold 100) while an item after the group is still examined (N21, N11).
+      undone (gold 100) while an item after the group is still examined: `boom` in `failed`, `payTax` in `rejected`
+      `TRANSACTION_REFUSED` with the path of `boom` as cause (N21, N11, N25).
+  19b. "an error is never swallowed: with no journal sink, a failure is written to console.error with its path and
+      the error" (N21).
   20. "a refused write caught by a mutator that returns normally (TRANSACTION_DOOMED) is an acceptor error: that
       acceptor only is undone; caught and returned as refuse(reason), it is a refusal of that mutation" (N21, N22).
   21. "a commit check that fails at the end undoes the whole proposal and is rethrown" (N21b): a model with a required
@@ -369,7 +385,7 @@ and the batches of the model. A test never reaches them otherwise.
   32. "an observer of the model wakes once, on the net change; a proposal whose only group is refused wakes nobody"
       (N6).
 - `outcome.test.ts`:
-  33. "every mutation is in accepted or in rejected, once, in the order of the proposal, with its path and the
+  33. "every mutation is in accepted, rejected or failed, once, in the order of the proposal, with its path and the
       mutation object given" (N23, N4): the three lines of the table.
   34. "a refused group: the mutation that refused carries its reason, the others TRANSACTION_REFUSED with the path of
       the cause, before it and after it" (N25): 30 gold, `buyTaxedAtomic`.
@@ -389,13 +405,13 @@ and the batches of the model. A test never reaches them otherwise.
   `Proposal`; an action may return
   a plain list or a group; a condition returning `true | Refusal` compiles, one returning `boolean` or `false` does
   not; a mutator may return `void` or a refusal; `refuse('X')` and `refuse({ code: 'X' })` are accepted where a
-  reason goes, `refuse(5)` is not; the function of `instance.actions` returns `void`; `ProposalOutcome` has the five
-  members above.
+  reason goes, `refuse(5)` is not; the function of `instance.actions` returns `void`; `ProposalOutcome` has the six
+  members above (`failed` included).
 - `types/builder.ts`: the model type seen by a mutator is the one inferred from the schema (`m.gold` is `number`,
   `m.inventory` a `List<string>`); each call adds its name to the type of the factory; negative: an action of `x`
   read on an instance of `base` (F6), a mutation type that no acceptor declares in a typed action.
 
-That is 43 named tests (8, 14, 11, 4 and 6 by file) and two files of type tests.
+That is 44 named tests (8, 15, 11, 4 and 6 by file) and two files of type tests.
 
 ## Arbiter's choices, and questions for Daniel
 
