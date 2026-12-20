@@ -789,6 +789,9 @@ class CrafterDate implements CustomObject<number> {
   `NaN`, `toJSON()` is `null`, `toISOString()` throws a `RangeError`) and it is not a value of a field. `hydrate` on
   a date that has a time, or with what has no time, throws `INVALID_VALUE` and changes nothing: **once it has a
   time, a `CrafterDate` never changes**. (The present moment is `new CrafterDate(Date.now())`.)
+  **Validated by Daniel (2026-12-20):** `new CrafterDate()` is an empty date, never the present moment, so that a
+  replay stays deterministic. The time is an input: in Ravioli the action reads it (`Date.now()`) and passes it in
+  its proposal, and the acceptor writes it; nothing in Crafter reads the clock.
 - **No time zone (decided by Daniel, 2026-12-20).** The state is the number of milliseconds since
   1970-01-01T00:00:00Z (UTC), what a JavaScript `Date` holds. A date carries no time zone: a `Date` built from a
   text with an offset (`'2026-12-20T08:00:00+01:00'`) gives the instant in UTC (`Date.UTC(2026, 11, 20, 7)`), and
