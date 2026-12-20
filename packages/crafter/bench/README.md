@@ -103,3 +103,8 @@ the log) and of the `nullify` removal; `bench.js --bytes` gives the bytes alloca
 runs the whole series for several builds, alternated, under `flock ~/crafter.lock nice -n 10`; `nested-extra-run.sh` runs a few cases
 alone; `nested-agg.js <out folder>` prints the tables and the criteria of the review. A build without `transaction` (before the lot) runs
 the kept cases inline through `c.step`. Report and figures of PC2: `results/pc2/NESTED.md`.
+
+Measure of the nested-cost fixes (`results/pc2/NESTED-FIXES.md`): `nested-agg.js` judges the revised budgets of `NESTED-ARBITRATION.md`
+(empty 90 ns, refused at most 0.2 us over kept, units counted per header / cell / link, bytes +28 per created cell, +616 for a branch
+replacement); `nested-fixes-run.sh <folder> <nodes> <passes> <only|-> <build>...` runs the 47 timed cases of `bench.js` (or a few of them) for
+two builds at any node count, `nested-fixes-agg.js <out> <before> <after>` judges them (LOSS rule of `judge/judge-agg.js`).
