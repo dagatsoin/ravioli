@@ -14,7 +14,8 @@
  */
 import { createContainer, idOf, list, model, num, str } from '../../src'
 import { Why } from '../../src/descent'
-import { Board, rigOf, Todo, todo } from './fixtures'
+import { ModelNode } from '../../src/nodes'
+import { Board, rigOf, Todo, todo, Tree } from './fixtures'
 import { Grip, Weapon, assignWeapon, holder, playerRig, titleHolder, watch } from './instance-assign-rig'
 
 const VIEW_CALLS = ['live', 'val', 'prev', 'next', 'link'] as const
@@ -252,5 +253,86 @@ describe('lot P: a list of non-model items is never paired (control, no work eit
     expect(w.why).toBe(0)
     expect(w.descend).toBe(0)
     expect(w.endWalk).toBe(0)
+  })
+})
+
+describe('lot P: a dead node retains no node through its message info (API.md, choice 62: "retains no node by it"; AT9)', () => {
+  /** What the dead node keeps for its message: never a node, and nothing it holds is a node either. */
+  const retainsNoNode = (dead: any): void => {
+    const why = dead.$why
+    expect(why instanceof ModelNode).toBe(false)
+    if (why !== null && why !== undefined) {
+      for (const v of Object.values(why)) expect(v instanceof ModelNode).toBe(false)
+    }
+  }
+
+  it('a cold field replacement: the old node keeps no node', () => {
+    const { c, root } = playerRig()
+    const old = root.weapon
+    assignWeapon(c, root, { damage: 11 })
+    retainsNoNode(old)
+  })
+
+  it('N = 5 cold replacements of the same field: no chain, each dead node keeps no node, the first still names its replacer', () => {
+    const { c, root } = playerRig()
+    const olds: any[] = [root.weapon]
+    const ids: string[] = []
+    for (let i = 0; i < 5; i++) {
+      const s = assignWeapon(c, root, { damage: 20 + i })
+      ids.push(idOf(s))
+      olds.push(s)
+    }
+    for (const o of olds.slice(0, 5)) retainsNoNode(o)
+    const e = read(() => olds[0].damage)
+    expect(e.code).toBe('DEAD_INSTANCE')
+    for (const p of ['weapon', 'Weapon', ids[0], 'getById']) expect([p, String(e.message).includes(p)]).toEqual([p, true])
+  })
+
+  it('a cold splice(1, 1, x) and a cold replaceAt: the old element keeps no node', () => {
+    const { c, root } = rigOf(Board, { name: 'b', todos: [todo('a'), todo('b'), todo('c')], archive: [], tags: [] } as any, { inverse: true })
+    const o1 = root.todos.at(1)
+    c.transaction(() => { root.todos.splice(1, 1, c.create(Todo, todo('x'))) })
+    const o2 = root.todos.at(2)
+    c.transaction(() => { root.todos.replaceAt(2, c.create(Todo, todo('y'))) })
+    retainsNoNode(o1)
+    retainsNoNode(o2)
+  })
+
+  it('N = 5 cold splices at the same position: no chain, and the message of the first names the list, a position, the type and the next id', () => {
+    const { c, root } = rigOf(Board, { name: 'b', todos: [todo('a'), todo('b'), todo('c')], archive: [], tags: [] } as any, { inverse: true })
+    const olds: any[] = [root.todos.at(1)]
+    const ids: string[] = []
+    for (let i = 0; i < 5; i++) {
+      c.transaction(() => { root.todos.splice(1, 1, c.create(Todo, todo(`n${i}`))) })
+      olds.push(root.todos.at(1))
+      ids.push(idOf(root.todos.at(1)))
+    }
+    for (const o of olds.slice(0, 5)) retainsNoNode(o)
+    const e = read(() => olds[0].title)
+    expect(e.code).toBe('DEAD_INSTANCE')
+    for (const p of ['todos', 'Todo', ids[0], 'getById']) expect([p, String(e.message).includes(p)]).toEqual([p, true])
+  })
+
+  it('a nullable model field: the type name comes from the instance, the node is not kept', () => {
+    const { c, root } = rigOf(Board, { name: 'b', todos: [], archive: [], tags: [], pinned: todo('p') } as any, { inverse: true })
+    const old = root.pinned
+    let s: any
+    c.transaction(() => { s = c.create(Todo, todo('q')); root.pinned = s })
+    const id = idOf(s)
+    retainsNoNode(old)
+    const e = read(() => old.title)
+    for (const p of ['pinned', 'Todo', id, 'getById']) expect([p, String(e.message).includes(p)]).toEqual([p, true])
+  })
+
+  it('a lazy item type (list of lazy(Tree)): the type name is the instance one, the node is not kept', () => {
+    const { c, root } = rigOf(Tree, { name: 'r', kids: [{ name: 'a', kids: [] }, { name: 'b', kids: [] }] } as any, { inverse: true })
+    const old = root.kids.at(0)
+    let s: any
+    c.transaction(() => { s = c.create(Tree, { name: 'z', kids: [] }); root.kids.splice(0, 1, s) })
+    const id = idOf(s)
+    retainsNoNode(old)
+    const e = read(() => old.name)
+    expect(e.code).toBe('DEAD_INSTANCE')
+    for (const p of ['kids', 'Tree', id, 'getById']) expect([p, String(e.message).includes(p)]).toEqual([p, true])
   })
 })
