@@ -296,7 +296,8 @@ describe('5. a subscribe that signals a state with no text and returns no functi
         s.self = s
         listener(s)
       }
-      return undefined
+      // it returns no function only while it misbehaves (so that the container can be built with a good one)
+      return NoUn.bad ? undefined : () => { this.listeners.delete(listener) }
     }
     set(n: number): void {
       this.n = n
