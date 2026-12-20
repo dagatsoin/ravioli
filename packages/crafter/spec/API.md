@@ -1401,8 +1401,9 @@ by the assignment and dooms the root step like any mutator error (section 4), so
 - what is neither an instance nor plain data where a node is expected (a number, a string, a function, a class
   instance, a native `Map` or `Set`, a collection instance other than the one in place): `INVALID_VALUE`;
 - a required key that is missing: `SCHEMA_ERROR`; a value the field does not accept: `INVALID_VALUE`, whether the node
-  is kept or new (`create` itself is not changed here: it answers `SCHEMA_ERROR` to a primitive of the wrong type in
-  its input, which no test pins);
+  is kept or new, and the same at `create`: a value of the wrong type in its input is `INVALID_VALUE` (Daniel,
+  2026-12-20: `SCHEMA_ERROR` is kept for an invalid declaration and a missing default; tests
+  `test/named/create-wrong-type.test.ts`);
 - a node named twice in one entry (wherever the two names stand, and also a `$id` that no instance holds given
   twice), a `$id` of another type or not a non-empty string, a `$ref` without instance:
   `INVALID_VALUE`; a `$id` or an instance that is an ancestor of the place: `CYCLE`; an instance of another container:
