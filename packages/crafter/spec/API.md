@@ -685,7 +685,8 @@ transaction: those of before the lot, plus, for each cell, each collection and e
 the level number it carries (8 bytes at rest on 64-bit Node; arbitration, 5.2) and what one more class field
 allocates at creation under the build of the package (measured: 56 bytes of garbage, one property descriptor), and
 nothing else; a step that creates none allocates the same bytes as before. The list of the nested cases and their
-criteria, as amended after the two measures: choice 61, points 4, 5 and 6.
+criteria, as amended after the two measures: choice 61, points 4, 5 and 6; what "before the lot" means once other
+lots are interleaved with this one, as proposed to Daniel after the acceptance measure: point 7.
 
 ## 5. Instances
 
@@ -4902,6 +4903,38 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          cost of the lot is not accepted as measured, under the criterion of point 5 or under this one; it is
          accepted after these fixes and one short measure (its sections 6 and 9, which give the verdict under both
          criteria, case by case).
+    7. **Acceptance measure (design arbiter, Fable, 2026-12-21).** The lot was measured at `5e4bcf4` on PC2
+       (`~/dev/_perf-ravioli/bench/results/pc2/TRANSACTION-ACCEPT.md`) and what stayed missed was bisected
+       (`WALKER-TX-LOSSES.md`, same folder); the rulings are in `~/dev/_perf-ravioli/WALKER-TX-ACCEPTANCE.md`. None
+       of it is functional. No budget of points 5 and 6 changes. **The first ruling below accepts a figure that the
+       reading used until now refuses: by Daniel's rule it is a proposal, in force only once he has said yes; until
+       then the tip against `c0d72c8` judges.**
+       - **"Before the lot", once other lots are interleaved with this one (proposed).** Section 4 says that with no
+         nested transaction no case of the main bench loses more than 5 % against the build of before the lot. Was
+         read: the tip against `c0d72c8`. Proposed: **the lot answers for its own commits, each against its parent
+         in one series of 14 passes alone, the ratios multiplied; and the tip against `c0d72c8` is still reported at
+         every acceptance, with the lot that owns each share**, so that a loss cut into shares that each pass stays
+         in view. Reason: between `c0d72c8` and any tip sit the computed review fixes (`02a307b`, between two commits
+         of this lot), `getById` and `replaceAt` (`6882cbe`) and the walker (`513bbca` and its fixes); no commit is
+         "this lot and nothing else", and the walker is judged against its own parent by choice 62, so its cost
+         would be counted twice. It is the rule point 5 already applies to the bytes of the computed lots and point 6
+         to a kept transaction that creates. Under the old reading, at `5e4bcf4`: `list splice` 1.161 and `branch
+         replace identical` 1.079 at 2 000 nodes, both a LOSS, `types x1 create` 1.100. Under the proposed one, the
+         lot's own commits (`c0d72c8` to `714e414`, then `efe9d0d` against `02a307b`): `branch replace identical`
+         1.013 × 1.026 = 1.039, met; `types x1 create` 0.996 × 0.964 = 0.960, met; **`list splice` 1.020 × 1.042 =
+         1.063, not met**: the +4 % of `efe9d0d` on that case is to be profiled and fixed before the lot is accepted.
+       - **`refx10` is judged in the whole-list process, as every case of `bench/nested.js`.** Refused minus kept is
+         +1.33 µs at `5e4bcf4` for 0.245 allowed; over the builds it takes two values with no relation to what the
+         commits change (`1ce82c9` +1.37, `714e414` +0.42, `02a307b` +0.38, `efe9d0d` +1.48), and +0.19 µs when the
+         case runs alone in its process; `refx10000`, the same code, is +0.10 µs in the whole-list process. The
+         cause is a state of the process and is not found. The case is not moved to a process of its own (that would
+         only accept the figure, and an application is nearer the whole-list process), and the formula of point 6
+         does not change: `refx10` is a miss of it, and by Daniel's condition for this lot (2026-12-20) the figures
+         go back to him, with the question of accepting the lot with this one case recorded as a known exception.
+       - The cost of the lot is not accepted as measured. Every other criterion of points 5 and 6 is met at
+         `5e4bcf4`: an empty nested transaction, an update of 5 writes, the first and the later writes of a slot,
+         the bytes of the creating cases, every refusal against its kept twin (`refx10` apart), `refx10000` under
+         the flat 0.2 µs.
 
     **Tests to add** (test author, before the code; numbered after the 59 of choice 58):
     - `test/named/transaction.test.ts`:
@@ -5516,6 +5549,49 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     an array of `N` instances assigned. Criterion 6: `t(10 000)` is at most 15 times `t(1 000)` (a pairing with
     one walk per element gives 100 times); what the case may lose against `crafter-before` is criterion 5. The
     threshold is the arbiter's and has no measure behind it.
+
+    **Arbitration of the acceptance (design arbiter, Fable, 2026-12-21).** The matrix after the fixes of the first
+    arbitration (`f8db3da`, `~/dev/_perf-ravioli/bench/results/pc2/WALKER-FIXES.md`), item 8 (`5febb95`,
+    `bench/results/glados/ITEM8.md` beside it) and the diagnosis of what stayed missed at `5e4bcf4`
+    (`WALKER-TX-LOSSES.md`, with the first) came back here; the rulings, miss by miss, the fixes and what is still
+    not shown met are in `~/dev/_perf-ravioli/WALKER-TX-ACCEPTANCE.md`. **Points 1 and 2 accept a figure that the
+    wording above refuses: by Daniel's rule they are proposals, in force only once he has said yes; until then the
+    wording above judges.** Points 3 and 4 move no threshold. Every other threshold stands as written; the lot is
+    not accepted as measured (`types x1 create` loses 7 % against the build of before with no reader at all: a fix
+    of the code, not of a threshold).
+    1. **Criterion 6, the pairs of a long list (proposed).** Was: `t(10 000)` at most 15 times `t(1 000)`.
+       Proposed: **`t(10 000) / t(1 000)` is at most 1.05 times the same ratio of `crafter-before`, both read in
+       one series.** Reason: the criterion tells a pairing in `O(N)` from one walk per element, and 15 was written
+       with no measure; the build of before, which pairs nothing, gives 15.1 to 15.9 (two series) once the class
+       fields are plain, because an element costs more to create at 10 000 than at 1 000 in every build (2.1 µs against 3.2 to
+       3.3 on PC2). An absolute bound measures that, a bound against the build of before measures the pairing, and
+       one walk per element still fails it several times over. Under the old wording: missed (assigned 15.40 at `5e4bcf4`,
+       15.01 to 15.26 at `f8db3da`; the build of before 15.91; pushed 14.47, the build of before 15.47). Under the
+       proposed one: met (0.968 assigned, 0.935 pushed).
+    2. **Criterion 2, `holders` all different against `through`: the reference carries the same parent
+       (proposed; the threshold of 1.10 stands).** The `holders` variant runs one autorun the `through` variant does
+       not have, the parent that reads the places and passes the nodes on: with all content different the one side
+       runs every deep reader and the parent, the other the deep readers alone. On the small weapon that is five
+       runs against four, on the large one 301 against 300. The criterion bounds what the walk adds when it can
+       save no wake-up; one more reader's run is not the walk's, and the build of before pays it too. **For this
+       ratio the reference is `through` run with the same parent autorun** (an option of `bench/assign.js`); every
+       other ratio of criterion 2 keeps the plain `through`, the 0.6 included. Under the old wording: missed on the
+       small weapon (7.00 against 6.06 µs, 1.155), met on the large (0.923). Under the proposed one: **not measured
+       yet**; the profile gives 0.50 µs of the gap to the parent and 0.46 to the walk, which predicts about 1.07.
+       The criterion is met when a measure says so, not before.
+    3. **A figure at its threshold** (protocol). A ratio that the matrix of 10 passes puts within 0.02 of its
+       threshold is read again on 14 passes alone, as a LOSS is, and the median of that series is the verdict. A
+       threshold is not rounded and gets no margin: `through` against `crafter-before` on the small weapon is
+       1.098, 1.098 and 1.092 at `5e4bcf4` (1.117, 1.081 and 1.107 at `f8db3da` in the same series): met at the
+       line, to be read again in the final matrix, a miss if its median is above 1.10.
+    4. **Criterion 5 is read against `crafter-before`, the build before this lot** (`e9598d3`, the parent of the
+       walker, whose `src/` is that of `6882cbe`), as its text says, never against a build of before another lot: against
+       `c0d72c8`, `list splice` (1.161) and `branch replace identical` (1.079) carry the `transaction` lot and the
+       computed review fixes, which had already cost 1.109 and 1.067 at `6882cbe`. Against `6882cbe`, at `5e4bcf4`:
+       `list splice` 1.047 with ranges that overlap, `branch replace identical` 1.011, **`types x1 create` 1.071
+       with ranges apart, a LOSS.** The cause is read: a replacement with no reader at all still builds the record
+       of its pair, a walk and, in a list, the general pairing; H21 allows that record `O(1)` and the 5 % of
+       criterion 5 bounds it. The fix is in the code (the acceptance arbitration, lot P).
 
 ### Added with the decisions of Daniel of 2026-12-20 that came with decision B: direct access by id, `replaceAt` (new in 2.0; tests to write: `test/named/list-get-by-id.test.ts`, `test/named/list-replace-at.test.ts`, `test/types/list-get-by-id.ts`, `test/types/list-replace-at.ts`)
 
