@@ -5,7 +5,7 @@
  * anything that is not a node; not a tracked read. Public API only. Written before the code: the function is read through
  * the namespace, so the file compiles and every test is red on its assertion ("pathOf is not a function") until it exists.
  */
-import { createContainer, idOf, isAlive, list, map, model, nullable, observable, remove, resetShared, sharedContainer, str, update } from '../../src'
+import { createContainer, createObservableContainer, idOf, isAlive, list, map, model, nullable, observable, remove, resetShared, sharedContainer, str, update } from '../../src'
 import * as api from '../../src'
 import { Board, boardRig, expectCode, replicaOf, rigOf, todo, Todo, Tree } from './fixtures'
 
@@ -452,6 +452,67 @@ describe('choice 65: pathOf on observable(), a collection dropped in the transac
     const last = seen.pop()!
     for (const [l, item] of seen) deadAfter(l, item)
     expect(pathOf(last[0])).toBe(`/${idOf(o)}/k`)
+  })
+
+  /** A replica of two objects: `a.child` holds a node (with a collection of model items), `b.child` is null, its type fixed. */
+  const replicaPair = (): { r: any; a: any; b: any; x: any; coll: any; item: any } => {
+    const a: any = observable({ child: null })
+    const b: any = observable({ child: null })
+    update(() => { a.child = { n: 1, list: [{ k: 1 }] }; b.child = { n: 0, list: [{ k: 0 }] } })()
+    update(() => { b.child = null })()
+    const r: any = createObservableContainer({ hydration: JSON.parse(JSON.stringify(sharedContainer().getHydration())), origin: 'r' })
+    const ra: any = r.root.at(0)
+    const rb: any = r.root.at(1)
+    return { r, a: ra, b: rb, x: ra.child, coll: ra.child.list, item: ra.child.list.at(0) }
+  }
+
+  it('65.34 a replica batch that moves a node holding a collection, then fails (BAD_PATCH), is refused whole: all of it alive and in place', () => {
+    const { r, a, b, x, coll, item } = replicaPair()
+    const place = `/${idOf(a)}/child`
+    expect(pathOf(x)).toBe(place)
+    const batch = {
+      id: r.batchId + 1,
+      origin: 'p',
+      patches: [
+        { op: 'move', from: place, path: `/${idOf(b)}/child` },
+        { op: 'remove', path: `/${idOf(a)}/nope` },
+      ],
+    }
+    expectCode(() => r.applyBatch(batch), 'BAD_PATCH')
+    expect(a.child).toBe(x)
+    expect(b.child).toBeNull()
+    expect(isAlive(x)).toBe(true)
+    expect(pathOf(x)).toBe(place)
+    expect(x.n).toBe(1)
+    expect(isAlive(coll)).toBe(true)
+    expect(x.list).toBe(coll)
+    expect(pathOf(coll)).toBe(`${place}/list`)
+    expect(coll.length).toBe(1)
+    expect(isAlive(item)).toBe(true)
+    expect(item.k).toBe(1)
+    expect(pathOf(item)).toBe(`${place}/list/${idOf(item)}`)
+  })
+
+  it('65.35 the same batch without the bad patch (control): the node moves with its collection and its items, all alive', () => {
+    const { r, a, b, x, coll, item } = replicaPair()
+    r.applyBatch({ id: r.batchId + 1, origin: 'p', patches: [{ op: 'move', from: `/${idOf(a)}/child`, path: `/${idOf(b)}/child` }] })
+    expect(a.child).toBeNull()
+    expect(b.child).toBe(x)
+    expect(pathOf(x)).toBe(`/${idOf(b)}/child`)
+    expect(isAlive(coll)).toBe(true)
+    expect(pathOf(coll)).toBe(`/${idOf(b)}/child/list`)
+    expect(item.k).toBe(1)
+  })
+
+  it('65.36 a replica batch that moves a collection is refused (a collection is not a node): BAD_PATCH, nothing changes', () => {
+    const { r, a, b, x, coll, item } = replicaPair()
+    const place = `/${idOf(a)}/child/list`
+    const batch = { id: r.batchId + 1, origin: 'p', patches: [{ op: 'move', from: place, path: `/${idOf(b)}/child` }] }
+    expectCode(() => r.applyBatch(batch), 'BAD_PATCH')
+    expect(x.list).toBe(coll)
+    expect(isAlive(coll)).toBe(true)
+    expect(pathOf(coll)).toBe(place)
+    expect(item.k).toBe(1)
   })
 
   it('65.24 after the commit, the dropped collection is dead: DEAD_INSTANCE', () => {
