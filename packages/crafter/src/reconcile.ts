@@ -199,8 +199,18 @@ export const ReconcileOps = {
   /** The names of the items of one `push`, `unshift`, `insert` or `splice`: one set for the call. */
   itemsCtx(this: Core, T: RT, items: any[]): RCtx {
     const ctx = newCtx()
-    for (let i = 0; i < items.length; i++) this.rcNames(ctx, T, items[i])
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      // the same instance twice in a call is `ALREADY_IN_LIST`, met in order when its second place is prepared
+      if (isModel(it) && ctx.named !== null && ctx.named.has(it.$id)) continue
+      this.rcNames(ctx, T, it)
+    }
     return ctx
+  },
+
+  /** An instance item of a call that has names: the map that holds it is read before the item leaves it. */
+  rcSnap(this: Core, ctx: RCtx, x: ModelNode): void {
+    snapMap(ctx, x, null)
   },
 
   /** An entry for an insertion or a `set` of a collection of models: the node it stands for, content still to give. */

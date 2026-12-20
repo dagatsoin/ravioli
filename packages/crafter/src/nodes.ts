@@ -229,6 +229,8 @@ export class ListNode extends Coll {
       }
       if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
       if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
+      // an instance item leaves its place for this list: the map that holds it keeps the rank of its keys (spec section 5)
+      if (ent === undefined && ctx !== undefined) c.rcSnap(ctx, x)
       return { key: x.$id, v: x, ent }
     }
     const w = primVal(this.$item, x)
@@ -289,12 +291,12 @@ export class ListNode extends Coll {
     return { key, v: w }
   }
   private placePlain(c: Core, items: any[]): Entry[] {
-    const es = items.map(x => this.prepPlain(c, x, false))
-    for (const e of es) {
-      if (isModel(e.v)) {
-        if (e.v.$parent === this) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
-        c.attach(e.v, this, e.key, this.$owner)
-      }
+    // item by item, in order: the first fault met gives its code (an ancestor is CYCLE even if a bad item follows)
+    const es: Entry[] = []
+    for (let i = 0; i < items.length; i++) {
+      const e = this.prepPlain(c, items[i], false)
+      if (isModel(e.v)) c.attach(e.v, this, e.key, this.$owner)
+      es.push(e)
     }
     return es
   }
@@ -339,7 +341,21 @@ export class ListNode extends Coll {
     const ctx = this.namesOf(c, items)
     // the items that can name a node (instances, entries with a `$id`) are matched before the cells leave, as always; an
     // entry without `$id` is a new node, matched in its turn (its id is minted after the nodes of the items before it)
-    const es = items.map(x => (ctx !== undefined && isRec(x) && x.$id === undefined ? undefined : this.prep(c, x, false, ctx)))
+    // the first fault met gives its code: a fault of item i waits until the items before it are placed (an ancestor is CYCLE)
+    const es: Array<Entry | undefined> = []
+    let fault: unknown
+    let faulty = -1
+    for (let i = 0; i < items.length; i++) {
+      const x = items[i]
+      if (ctx !== undefined && isRec(x) && x.$id === undefined) { es.push(undefined); continue }
+      try {
+        es.push(this.prep(c, x, false, ctx))
+      } catch (err) {
+        fault = err
+        faulty = i
+        break
+      }
+    }
     let cell = s < len ? c.cellAt(this, s)! : null
     const afterCell = cell ? cell.prev : this.$tail
     const removed: any[] = []
@@ -347,6 +363,10 @@ export class ListNode extends Coll {
       const nxt: Cell | null = cell!.next
       removed.push(c.removeCell(this, cell!).v)
       cell = nxt
+    }
+    if (faulty >= 0) {
+      this.put(c, afterCell, items.slice(0, faulty), ctx, es)
+      throw fault
     }
     this.put(c, afterCell, items, ctx, es)
     return removed
