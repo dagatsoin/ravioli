@@ -10,8 +10,10 @@
  * - the thing differs: its readers are woken (through one source that they all list as a changed source);
  * - the thing is equal: its readers are handed over, their source becomes the same thing of the new node.
  * References are leaves, places are compared by occupant, no user code runs. The walk enters only the branches of the old
- * subtree that `Core.kill` marked (a node or a collection with channels, or with such under it): with no reader that holds
- * a node, nothing is walked and a replacement costs what it costs without this file.
+ * subtree that `Core.kill` marked (a node or a collection with channels, or with such under it). When nothing is marked
+ * (`hot === null`: nobody can observe a pair) nothing is walked or compared: a model field, and a list in the shape of
+ * `splice(i, 1, x)` / `replaceAt`, keep only the id of the new node in `$why` (no node is retained) and the message of
+ * `DEAD_INSTANCE` is built when it is thrown. Maps, open places and the other shapes of list still allocate, via `pairColl`.
  *
  * The pairs of a list are named by anchor and rank (choice 62, arbitration of the review of the walker): the anchor of a
  * cell that left or arrived is the last cell before it that stays, its rank the number of cells that left (or arrived)
@@ -22,6 +24,7 @@ import type { Node } from './nodes'
 import { sameLeaf } from './leaf'
 import { Autorun, Computed, Obs } from './observe'
 import type { Core } from './core'
+import type { RT } from './schema'
 
 /** What names the place of a pair and the new node, for the message of `DEAD_INSTANCE` (H12b), built when it is thrown. */
 export class Why {
@@ -59,17 +62,45 @@ export const DescentOps = {
     // (the owner of a collection that left its slot is a placeholder with no type, open.ts)
     if (n.$t === undefined) return `this collection is dead: it left its slot. ${ADVICE}`
     const head = `the ${typeOf(n)} instance "${n.$id}" is dead: `
-    const w: Why | null = n.$why
+    const w: Why | null = this.whyOf(n)
     if (w !== null) return `${head}${this.placeText(w)}. ${ADVICE}`
     // a node below a pair died with the node that held it
     let p: Node | null = n.$parent
     while (p !== null) {
       const a: ModelNode = p instanceof ModelNode ? p : p.$owner
-      const wa: Why | null = a.$why
+      const wa: Why | null = this.whyOf(a)
       if (wa !== null) return `${head}it was held by the ${typeOf(a)} instance "${a.$id}", which died: ${this.placeText(wa)}. ${ADVICE}`
       p = a.$parent
     }
     return `${head}it was removed (or it was never published). ${ADVICE}`
+  },
+
+  /** The `Why` of a dead node: kept as is when the pair was walked, built now when only the id of the new node was kept (nobody could observe the pair). */
+  whyOf(this: Core, n: ModelNode): Why | null {
+    const w = n.$why
+    if (w === null || w instanceof Why) return w
+    // `w` is the id of the new node (a string: no node is retained); the type name is that of the place
+    const p = n.$oldParent
+    if (p instanceof Coll) {
+      // only a list is paired cold (`pairCold`): its item type is one model type
+      if (p.$kind !== 'list') throw new Error('descent: a cold pair of a collection that is not a list')
+      return new Why(p, p.$prop, null, w, p.$item.name)
+    }
+    return new Why(null, n.$oldPkey as string, null, w, this.fieldOf(p as ModelNode, n.$oldPkey as string).name)
+  },
+
+  /**
+   * What a dead node keeps for its message when nobody can observe the pair: the id of the new node (no node is retained) when
+   * the place has one model type that names the new node; else (an open place, whose types may be pending) a `Why`.
+   */
+  coldWhy(this: Core, o: ModelNode, x: ModelNode): Why | string {
+    const p = o.$oldParent
+    let r: RT | null = null
+    if (p instanceof ModelNode) {
+      if (!p.$open) r = this.fieldOf(p, o.$oldPkey as string)
+    } else if (p instanceof Coll && !p.$owner.$open && p.$kind === 'list') r = p.$item
+    if (r !== null && r.kind === 'model' && typeof r.name === 'string' && r.name === sigOfNode(x).name) return x.$id
+    return p instanceof Coll ? new Why(p, p.$prop, null, x.$id, typeOf(x)) : new Why(null, o.$oldPkey as string, null, x.$id, typeOf(x))
   },
 
   /** What the pair says of its place and of the new node. A list names the position the new node has now. */
@@ -113,6 +144,14 @@ export const DescentOps = {
 
   /** `seal`: the commit stands. Settles every place that changed occupant, before the dead nodes let go of their channels. */
   settlePlaces(this: Core, changed: Set<Chan>): void {
+    // nobody can observe a pair when no dead node of the commit has a channel, nor holds one under it (`hot`, set by `kill`): the
+    // readers of a place are woken by the commit itself. Nothing is walked or compared; a model field and the
+    // `splice(i, 1, x)` / `replaceAt` shape allocate nothing (the old node keeps the id of the new one); maps, open places and
+    // the other shapes of list still allocate (`Why`, `pairColl`)
+    if (this.hot === null) {
+      this.settleCold(changed)
+      return
+    }
     const st: Walk = { changed, w: ++this.walkNo, woken: null, hand: null }
     const pairs = this.pairs
     const n = this.pairN
@@ -137,6 +176,66 @@ export const DescentOps = {
     }
     this.replN = 0
     this.endWalk(st, changed)
+  },
+
+  /** `settlePlaces` with nothing to observe: no `Walk`, no `endWalk`; the old node of a pair keeps the id of the new node (no `Why`) where the place has one model type, else a `Why`. */
+  settleCold(this: Core, changed: Set<Chan>): void {
+    const pairs = this.pairs
+    const n = this.pairN
+    for (let i = 0; i < n; i += 3) {
+      const o = pairs[i] as ModelNode
+      const x = pairs[i + 1] as ModelNode
+      if (!o.$live && x.$live) o.$why = this.coldWhy(o, x)
+    }
+    for (let i = 0; i < n; i++) pairs[i] = undefined
+    this.pairN = 0
+    const colls = this.replColls
+    const m = this.replN
+    for (let i = 0; i < m; i++) {
+      const c = colls[i]
+      colls[i] = undefined as any
+      this.pairCold(c, changed)
+    }
+    this.replN = 0
+  },
+
+  /**
+   * A list that lost an element, with nothing to observe. The shape of `splice(i, 1, x)` and `replaceAt` (one cell left, one
+   * arrived, the same anchor) is paired directly; a list with no cell that left or none that arrived has no pair; any other
+   * shape goes through `pairColl`.
+   */
+  pairCold(this: Core, c: Coll, changed: Set<Chan>): void {
+    if (!c.$owner.$live) return
+    if (c.$kind === 'list') {
+      const D = this.beforeView
+      const A = this.afterView
+      let left: Cell | null = null
+      let arrived: Cell | null = null
+      let simple = true
+      for (const t of c.$cells) {
+        const d = D.live(t)
+        const a = A.live(t)
+        if (d === a) continue
+        if (d) {
+          if (left !== null) simple = false
+          left = t
+        } else {
+          if (arrived !== null) simple = false
+          arrived = t
+        }
+      }
+      if (left === null || arrived === null) return
+      if (simple) {
+        const o = D.val(left)
+        const x = A.val(arrived)
+        if (!(o instanceof ModelNode) || !(x instanceof ModelNode)) return
+        if (D.prev(left) === A.prev(arrived) && !o.$live && x.$live && (x.$linkStep === this.stepNo ? x.$oldParent : x.$parent) !== c) {
+          o.$why = this.coldWhy(o, x)
+          return
+        }
+      }
+    }
+    this.pairColl(c, { changed, w: ++this.walkNo, woken: null, hand: null })
   },
 
   /** The readers of a place are woken by the commit: they are not walked for (H21). */

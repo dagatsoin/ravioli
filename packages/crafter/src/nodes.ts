@@ -59,8 +59,11 @@ export class ModelNode {
   $touched: any[] = []
   $tn = 0
   $vstep = -1
-  /** What names the place and the new node when a replacement killed this node (descent.ts, H12b). */
-  $why: Why | null = null
+  /**
+   * What names the place and the new node when a replacement killed this node (descent.ts, H12b): a `Why` when the pair was
+   * walked, else the id of the new node (the place is `$oldParent` / `$oldPkey`, the message is built when it is thrown).
+   */
+  $why: Why | string | null = null
   $chans: Map<string, Chan> | null = null
   $linkStep = -1
   $oldParent: Node | null = null
