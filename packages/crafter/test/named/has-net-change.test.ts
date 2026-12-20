@@ -4,7 +4,7 @@
  * "c.hasNetChange is not a function"). The numbers are those of the list of tests of choice 66.
  *
  * Not in this lot: the same member on an `observable()` container (a runtime and a type guard below pin its absence).
- * Test 13 needs `atom()` (lot C66b): it stays red after C66a, until the atoms exist.
+ * Test 13 needs `createAtom()` (lot C66b): it stays red after C66a, until the atoms exist.
  *
  * Rig: a `Kit` with a field of every kind that the net-change rules name, and the `Board` of the transaction tests.
  * Each row of 3, 4 and 5 is run with no subscriber, with a subscriber, with `alwaysEmit` and with `inverse: true`
@@ -623,15 +623,15 @@ describe('queued transactions, and atoms', () => {
   // 13 (needs the atoms of lot C66b)
   it('13. an atom changed is not a net change (NC6, AT6)', () => {
     const { c, root, batches } = kitRig('subscriber')
-    const atom = c.atom()
+    const atom = c.createAtom('a')
     const seen: boolean[] = []
     c.transaction(() => {
-      atom.changed()
+      atom.reportChanged()
       seen.push(c.hasNetChange())
       root.name = 'x'
       seen.push(c.hasNetChange())
       root.name = 'k'
-      atom.changed()
+      atom.reportChanged()
       seen.push(c.hasNetChange())
     })
     expect(seen).toEqual([false, true, false])
