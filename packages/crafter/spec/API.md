@@ -3741,3 +3741,178 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - commit checks at the close of each nested transaction: Daniel's functional answer 3, and a cost per close;
     - `STEP_DOOMED` kept: a nested transaction is not a step;
     - `step` kept as an alias: D12.
+
+### Added with the arbitration of the review of `c2f15bd`, 2026-12-20: the open shape of `observable()` on a replica (tests to add: `test/named/observable-open-shape.test.ts`, `test/named/observable-infer.test.ts`, `test/replay/tools/applier.test.ts`)
+
+59. **Decided by the design arbiter (Fable), 2026-12-20, after the two reviews of `c2f15bd`** (Opus, then Fable:
+    `OPEN-SHAPE-REVIEW-OPUS.md` and `OPEN-SHAPE-REVIEW-FABLE.md`, beside the plan). **The class of an observable
+    object holds only what every wire form of it shows; what a value fixes belongs to one object or to one
+    collection. So a source and its replicas have the same class for every object, and a replica knows the types of
+    its source or less, never more.** This choice corrects section 5, "Observable objects without schema", and
+    section 6, "Patches", where they say otherwise (each point names the sentence); those sections are rewritten with
+    it when its code lands.
+
+    **Why.** Choice 57 put the kind of the items of a collection and the pending state in the signature of a class,
+    and let a container built from a hydration read them from the values. The values do not show them: a field
+    created as `null` that holds `5` read as "a number" where the source has "created as `null`", and a list given
+    empty that holds `1` read as "a list of numbers". The replica then had another class than its source for the
+    same object, knew more than it, and refused batches the source could emit (a row `{ v: 'x' }` pushed beside a
+    row whose `v` holds `5`; an object moved into a list). The two sentences of choice 57 that collided are "its
+    items typed by the first one" and "knows less than its source, never more": the first now speaks of the
+    collection, not of the class.
+
+    **What this contract settles** (design; the functional points are the questions below):
+    1. **Classes.** The signature of an object is the names of its fields in order and, for each field, one of:
+       string, number, boolean, date; created as `null`; an object, with the signature of that object; a list; a
+       `Map`; a `Set`. Nothing else is in it: not the type a field created as `null` took, not the kind of the
+       items of a collection, not the kind of the keys of a `Map`, not whether a collection was given empty. `{ xs:
+       [] }` and `{ xs: [1] }` share their class, and so do `{ m: new Map() }` and `{ m: new Map([[1, 'a']]) }`.
+       (Replaces, in "Classes", "the kind of the items of a collection; a pending field and the items of an empty
+       collection are kinds of their own".)
+    2. **What belongs to the instance.** The type of a field created as `null` belongs to its object; the kind of
+       the items of a list, a `Map` or a `Set` (for objects: the class of the first one) and the kind of the keys
+       of a `Map` belong to that collection. A collection given with elements is typed by its first element when
+       it is created: it never was pending, and emptying it does not unfix it. Given empty, it is pending ("Pending
+       types"). In a list of objects the rows therefore have the same fields, the same kinds of leaves and the same
+       nested objects, and each collection inside a row is typed on its own: `[{ tags: [1] }, { tags: ['a'] }]` is
+       accepted, at creation and by `push`, and each `tags` then refuses the other kind. `[1, 'a']` and `[{ a: 1 },
+       { a: 'x' }]` stay `INVALID_VALUE`.
+    3. **Reading a wire form** (a hydration, the value of an `add`). The class is read by rule 1: a field that
+       `$nullable` names is "created as `null`" whatever it holds, and the value it holds types it for that object;
+       `$list`, `$map` and `$set` give the kind of collection to the class, and the collection is typed by its
+       first element, or pending when it is empty (`$keys: 'number'` gives the kind of the keys, empty or not).
+       Both sides read the same class from the same object: a place that takes an object on the source takes it on
+       the replica. The types of the instances are those of the source, or pending where no value shows them: this
+       is all that "knows less than its source" means.
+    4. **A field that waits for its object.** In the value of an `add`, never in a hydration, a field that is
+       `null` and that `$nullable` does not name is a field created with an object that was in the tree before the
+       batch: a `move` out of the limbo, later in the same batch, puts that object there (section 6). The class of
+       the added object holds the class of that object at this field, as on the source: the receiver reads it from
+       the object the `move` brings. A batch without that `move` is `BAD_PATCH`. (Completes, in "Reading it",
+       "`null`: only in a field that `$nullable` names".)
+    5. **A first value that arrives by a `move`** types what was pending, as an `add` or a `replace` does: a field
+       created as `null` takes the class of the object; a list or a `Map` whose items are pending takes it as the
+       class of its items; the kind of the keys of a `Map` is fixed by the same patch (rule 6). Fixed by what the
+       commit keeps, as everywhere.
+    6. **`keys: 'number'` is carried by the first patch of the batch that brings a key into the map**: an `add`, or
+       a `move` out of the limbo (`{ op: 'move'; from; path; after; keys?: 'number' }` in the `Patch` type). It is
+       there when the kind of the keys of that map was pending and becomes number; without it that first patch
+       fixes string keys. Anywhere else it is `BAD_PATCH`: on a later patch into the same map, on a map whose kind
+       is fixed, on a list, a set or a field, in a container with a schema. The reference applier reads it on a
+       `move` as on an `add`. (Replaces "that `add` only" in "Map keys", in "Batches", in "Replica" and in section
+       6, "Patches".)
+    7. **A collection that left its place is dead after the commit.** A `List`, a `Map` or a `Set` leaves when the
+       field that held it is set to `null`, when its added key is removed, or when its object dies. Inside the step
+       it is detached and still readable and writable, as a detached object is, and what is written to it is not
+       published. After the commit any access is `DEAD_INSTANCE`, `isAlive` is `false`, and its observers are
+       released. A refused step gives it back as it was.
+    8. **Moving the object of an added key away removes the key**, as it removes the key of a `Map`: the readers of
+       `keys(obj)` and of that key wake, the step is not refused (`REQUIRED_SLOT_VACATED` is for a field of the
+       layout created with an object), and the `move` of the object is the only patch: no `remove` of the key. The
+       inverse `move` brings the key back at its place, with `after`. Written again in the same step, the key goes
+       to the end. (Completes "A tree, not a graph".)
+    9. **A collection that comes or goes is one patch.** A list or a `Map` of objects put into a field created as
+       `null`, or into an added key, is one `add` whose wire form holds its objects: they have no `add` of their
+       own. Its way out is one `remove`: no `remove` for each object. An object that was in the tree before the
+       batch is not in that wire form: its `move` follows, as for any waiting node.
+    10. **The items given at creation are entries at every depth.** "Each other item is read as an entry of that
+        layout" holds for the objects nested in an item: `observable({ rows: [{ c: { v: null } }, { c: { v: 1 } }]
+        })` is accepted and gives what creating the first row and pushing the second gives; a key that a nested
+        object of the first item lacks is an added key of that nested object.
+    11. **The wire form in an inverse patch is the object before the step**, its added keys and their order
+        included: an object that gained or lost a key in the step that removed it comes back, by the inverse, with
+        the keys it had before that step.
+
+    **Cost.** A declared model pays nothing: rules 1 to 4 and 9 to 11 live in the inference and in the code of the
+    open objects; on a replica, rules 5 and 6 sit on the branch that refuses a value today (a pending type is met
+    where a typed collection answers "invalid value"), plus one read of `keys` on a `move`, as there is one on an
+    `add`; rule 7 is one write at the commit for each collection an open object dropped; rule 8 is one test of an
+    own flag of the node on the way out of a field. The judge proves it on the declared cases, and on a process
+    that runs declared models and observable objects together (a case to add: Ravioli runs both). For
+    `observable()`: nothing on a read or a write, fewer classes, the type of a collection given with elements is
+    set on the collection when it is built, and an object hydrated with a value in a `$nullable` field gets the
+    private layout its source has.
+
+    **Tests to change** (test author, before the code): `test/named/observable-infer.test.ts`, "the kinds are part
+    of the layout": `{ xs: [] }` and `{ xs: [1] }` now have one class (`{ x: 1 }` and `{ x: 'a' }` two, `{ v: null
+    }` twice one).
+
+    **Tests to add** (test author, before the code; all red until the code exists; each replica is hydrated from
+    the source and then applies its batches, and ends with hydrations equal as JSON):
+    1. "a row of another type is followed after a hydration": `{ rows: [{ v: null }] }`, `rows.at(0).v = 5`,
+       replica, then `rows.push({ v: 'x' })`; the same `push` is accepted locally by a container built from the
+       hydration.
+    2. "a list given empty and filled is still open to another kind in the next row": `{ rows: [{ xs: [] }] }`,
+       `xs.push(1)`, replica, then `rows.push({ xs: ['a'] })`.
+    3. "an object hydrated at the top level moves into a hydrated list of its layout": `a = { v: null }` typed by
+       `5`, `r = { rows: [{ v: null }] }`, replica, then `r.rows.push(a)`.
+    4. "each collection of a row is typed on its own": `{ rows: [{ tags: [1] }, { tags: ['a'] }] }` is accepted;
+       `rows.at(0).tags.push('b')` and `rows.at(1).tags.push(2)` are `INVALID_VALUE`; `[1, 'a']` and `[{ a: 1 }, {
+       a: 'x' }]` are `INVALID_VALUE`; a list given with elements, emptied, still refuses the other kind.
+    5. "a field created as null typed by a moved object is followed": `a = { slot: null }`, `b = { x: 1 }`,
+       replica, `a.slot = b`; after `a.slot = null`, the replica refuses a number there in a local update.
+    6. "an empty list typed by a moved object is followed": `{ a: [], b: [{ x: 1 }] }`, replica,
+       `a.push(b.at(0))`.
+    7. "the move that brings the first number key carries keys: 'number'": `{ m: new Map(), kid: null }`, `kid =
+       { x: 1 }`, replica, `m.set(1, kid)`: the `move` to `<path>/m/1` has `keys: 'number'`; on the replica
+       `get(1)` finds and `get('1')` does not; `$keys: 'number'` on both; with a string key the `move` has no
+       `keys`.
+    8. "a move and an add into a pending map in one batch: only the first patch carries keys".
+    9. "keys on a move is BAD_PATCH anywhere else": into a map already typed, into a list, in a container with a
+       schema; `test/replay/tools/applier.test.ts`: a `move` with `keys: 'number'` puts `$keys` on the empty map.
+    10. "an observable given inside a new value is followed": `c = { x: 1 }`, replica, `p = observable({ child: c
+        })`; then `q = { rows: [{ child: { x: 2 } }] }` and `q.rows.push(p)` are followed too. A forged `add` with
+        that `null` and no `move` is `BAD_PATCH`; the same `null` in a hydration is `BAD_PATCH`.
+    11. "a collection that left its field is dead": `{ xs: null }`, `xs = [1]`, `old = o.xs`, `xs = null`:
+        `isAlive(old)` is `false`, `old.length` and `old.push(2)` in an update are `DEAD_INSTANCE`, no batch; the
+        same after `xs = [5]` (which stays `[5]`), after `remove(o, 'k')` of a key holding a list, and on a replica
+        that applied the `remove`.
+    12. "inside the step the dropped collection is detached, and a refused step gives it back": `old = o.xs; o.xs =
+        null; old.push(2)` in one update: one `remove <path>/xs`, nothing else; the same update refused: `old` is
+        alive and holds what it held.
+    13. "moving the object of an added key away removes the key": `a.k = { y: 1 }`, `b = { slot: null }`, `b.slot
+        = a.k`: accepted, `keys(a)` lost `k`, its reader woke once, the patches are the two moves through the
+        limbo and no `remove`; the replica follows; the reference applier replays the batch and its inverse.
+    14. "a list of objects put into a field created as null, and into an added key, is one add": `o.v = [{ t: 'x'
+        }]`, `o.k = new Map([['a', { x: 1 }]])`: one `add` each, the replica follows, the reference applier
+        replays the batch and its inverse; back to `null` and `remove(o, 'k')`: one `remove` each.
+    15. "the items given at creation are entries at every depth": the example of rule 10; `[{ c: { v: 1 } }, { c:
+        { v: null } }]` is `INVALID_VALUE`; `[{ c: { a: 1 } }, { c: { a: 1, extra: 2 } }]` gives `keys(rows.at(1).c)`
+        `['a', 'extra']`.
+    16. "the inverse of a removal gives back the keys the object had before the step" (`inverse: true`): `o.k =
+        'x'`, then `remove(o, 'k'); destroy(o)` in one update: the inverse `add` holds `$added: [{ $key: 'k',
+        value: 'x' }]`; `o.j = 1; destroy(o)` in one update: the inverse `add` has no `j`.
+
+    **Questions for Daniel** (functional; the contract is written with the recommended answer):
+    - **The collections inside the rows of a list.** `[{ tags: [1] }, { tags: ['a'] }]` is accepted: each `tags`
+      is typed by its own first element, as a field created as `null` is typed per object. Recommended: yes (the
+      other answer needs a description of types in the saved state, the question "Types and hydration" of choice
+      57).
+    - **Moving the object of an added key elsewhere removes the key**, instead of refusing the update.
+      Recommended: yes (an added key behaves as the key of a `Map`).
+    - **A list, a `Map` or a `Set` taken out of its field is dead**: a reference kept to it throws on any use
+      after the update. Recommended: yes (the rule of an object taken out of the tree).
+    - **After a restart from a saved state**, the program has forgotten the type of its empty collections and of
+      its `null` fields, while the replicas that were connected before the restart still know them: such a replica
+      may refuse a later batch, and must load the state again. Recommended: accept it for now and say so in the
+      documentation (the cure is the memory of types in the saved state, "Not in this lot").
+
+    Variants set aside:
+    - the wire form carrying the layout of creation (which collections were given empty, the type of the items of
+      a collection emptied since): a language of types in the format, set aside by choice 57 and by Daniel's
+      pending answer on "Types and hydration";
+    - classes compared "pending slots ignored" on a replica: the relation is not transitive, a list would hold
+      objects of several classes, and a container restarted from a hydration would check its local writes against
+      more than its source did;
+    - exact classes on the source and weaker ones on a replica: two classes for one layout in a program that
+      starts from a hydration and then creates objects;
+    - a replica that compares no class at all: the same program, after a restart, would refuse local writes its
+      first run accepted;
+    - the kind of the keys read from the path segment: `1` and `'1'` have the same segment;
+    - an `add` in place of the `move` that brings the first key: the object would be removed and added in one
+      batch, which the applier refuses (choice 23);
+    - a placeholder that names the waiting object in the value of an `add`: a new member of the format for what the
+      batch already says;
+    - refusing the move out of an added key: the replica already removes the key when it applies that `move`, and
+      the empty state of an added key is its absence;
+    - a dropped collection that stays writable: its writes were published at a path that no longer holds it.
