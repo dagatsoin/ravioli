@@ -49,6 +49,33 @@ describe('H8 and H4. a hand-over never lists a source twice: no wake-up is lost'
   })
 })
 
+describe('H8 and H9. a holder of a rune moved inside the old list, in the step that replaces the weapon, is handed over and not released', () => {
+  const run = (powers: number[], later: number | null) => {
+    const { c, root } = playerRig()
+    const old = root.weapon
+    const r = old.runes.at(2) // power 3
+    const reader = watch(c, () => r.power)
+    c.transaction(() => {
+      old.runes.reverse() // r is now at index 0
+      root.weapon = c.create(Weapon, weaponInput({ powers }))
+    })
+    const afterCommit = reader.runs
+    if (later !== null) c.transaction(() => { root.weapon.runes.at(0).power = later })
+    return { reader, afterCommit }
+  }
+
+  it('H9 G4a. the pair of r has the same power: not woken at the commit, woken once by a later write of the new rune', () => {
+    const { reader, afterCommit } = run([3, 2, 1], 42)
+    expect(afterCommit).toBe(1)
+    expect([reader.runs, reader.last]).toEqual([2, 42])
+  })
+
+  it('H9 G4b. the pair of r has another power: woken once at the commit, with the new value', () => {
+    const { reader, afterCommit } = run([9, 2, 1], null)
+    expect([afterCommit, reader.last]).toEqual([2, 9])
+  })
+})
+
 describe('H8 and H10. a computed that holds the node, recomputed inside the replacing step, still sees later writes to the new node', () => {
   it('H10 G3a. variant of test 53: the computed holder is recomputed in the step; nobody wakes at the commit (equal values); a write of the new node wakes its reader', () => {
     const { c, root } = playerRig()

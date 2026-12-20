@@ -227,9 +227,9 @@ function valueKey(r: Reader, cap: Cap): string {
     case 'self': case 'id': return b.id
     case 'name': return at + b.name
     case 'damage': return at + String(b.damage)
-    case 'color': return at + b.grip.color
+    case 'color': return `${at}${b.grip.id}|${b.grip.color}`
     case 'grip': return at + b.grip.id
-    case 'rune': return at + (b.runes[end.j] ? String(b.runes[end.j].power) : 'no position')
+    case 'rune': return at + (b.runes[end.j] ? `${b.runes[end.j].id}|${b.runes[end.j].power}` : 'no position')
     case 'runeSelf': return at + (b.runes[end.j] ? b.runes[end.j].id : 'no position')
     case 'runesLen': return at + String(b.runes.length)
     case 'runesIter': return at + b.runes.map(x => x.id).join()
