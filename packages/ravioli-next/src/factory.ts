@@ -194,15 +194,17 @@ interface StepReport {
   soft: unknown[]
   /** what the reactions of the step called: the next step (NAP) */
   nap: Entry[]
-  /** Set when Crafter was waking the observers of a write that was not a step: nothing was examined; these entries wait (S8). */
+  /** Set when Crafter was waking the observers of a write that was not a step (a step or a discard was queued): nothing was examined or recorded; these entries wait (S8). */
   parked?: Entry[]
 }
 
 /**
- * What the function Ravioli gave to Crafter throws when Crafter, waking observers, queued it (T26) and runs it once the wake phase
+ * What the function Ravioli gave to Crafter (a step, or the record of a discard) throws when Crafter, waking observers, queued it (T26) and runs it once the wake phase
  * is over: Crafter undoes that empty transaction and hands the token to the container's `onError`, which resumes the queue.
  */
 const PARK: object = Object.freeze({ parked: true })
+/** What `discardCall` answers when its record was queued by Crafter: the entry waits like a proposal (S8). */
+const PARKED: unique symbol = Symbol('parked')
 
 class Engine {
   readonly container: Container<any>
@@ -234,10 +236,9 @@ class Engine {
       else if (this.collected !== null) this.collected.push(e)
       else this.report(e)
     }
-    this.state = new RunState<ProposalOutcome<any>>(onError)
     const { journal, onError: _own, ...crafter } = options
-    const model: Container<any> = (crafterContainer as any)(def.schema, { input, ...crafter, onError })
-    this.container = this.state.facade(model)
+    this.container = (crafterContainer as any)(def.schema, { input, ...crafter, onError })
+    this.state = new RunState<ProposalOutcome<any>>(this.container)
     const initial = this.evaluate([], [])
     const broken = findViolation(initial, def.exclusions)
     if (broken !== undefined) throw violation(broken, 'in the initial state, at creation')
@@ -260,9 +261,9 @@ class Engine {
     return (...args: any[]) => this.quiet(() => this.call(name, decl, args))
   }
 
-  /** Runs `fn` reading nothing that an observer could depend on: neither the model's container nor the step state's carrier. */
+  /** Runs `fn` reading nothing that an observer could depend on (the step state is read through atoms of the container). */
   private quiet<R>(fn: () => R): R {
-    return this.container.untracked(() => this.state.untracked(fn))
+    return this.container.untracked(fn)
   }
 
   // ---- the lock and the queue (lot R3) ------------------------------------------------------------------------------------
@@ -310,16 +311,37 @@ class Engine {
     return errors
   }
 
-  /** A call that is not presented, at its turn: numbered, published as `lastProposal`, journaled. Returns the errors it met. */
-  private discardCall(action: string, reason: Reason): unknown[] {
+  /**
+   * A call that is not presented, at its turn: numbered, published as `lastProposal`, journaled, as one act. Returns the errors it met,
+   * or `PARKED` when Crafter was waking observers (T26): it queued the record's transaction, nothing is numbered or journaled, and the
+   * entry waits in Ravioli's queue like a proposal (S8). A call from the function of a computed throws `TRANSACTION_IN_COMPUTED` (S1.1).
+   */
+  private discardCall(action: string, reason: Reason): unknown[] | typeof PARKED {
     const errors: unknown[] = []
-    const record = discardRecord(++this.seq, this.currentStep, action, reason)
     const previous = this.collected
     this.collected = errors
+    let entered = false
+    let cancelled = false
+    let record: ProposalOutcome<any> | undefined
+    let saved: Saved<ProposalOutcome<any>> | undefined
+    const seqBefore = this.seq
     try {
-      const saved = this.state.set(record, record.step, undefined)
-      try { this.state.wake(saved) } catch (e) { errors.push(e) }
-      this.journalRecord(record, errors)
+      try {
+        // only atoms change: the transaction has no batch and no number; the observers of `lastProposal` wake at its commit
+        this.container.transaction(() => {
+          if (cancelled) throw PARK
+          entered = true
+          record = discardRecord(++this.seq, this.currentStep, action, reason)
+          saved = this.state.set(record, record.step, undefined)
+        })
+      } catch (e) {
+        if (!entered) throw e // raised before the function ran (T27 and the like): thrown by the call, nothing is recorded
+        if (saved !== undefined) this.state.restore(saved)
+        if (entered) { this.seq = seqBefore; record = undefined }
+        errors.push(e)
+      }
+      if (!entered) { cancelled = true; return PARKED }
+      if (record !== undefined) this.journalRecord(record, errors)
     } finally { this.collected = previous }
     return errors
   }
@@ -453,7 +475,9 @@ class Engine {
       if (report.nap.length === 0) break
       if (napSteps >= CASCADE_LIMIT) {
         for (const entry of report.nap) {
-          soft.push(...this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` }))
+          const made = this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` })
+          if (made === PARKED) throw new Error('[RAVIOLI] internal error: a discard at the cascade cut was parked, nobody wakes there')
+          soft.push(...made)
           entry.settle?.resolve()
         }
         soft.push(ravioliError(RavioliCode.reactionsDidNotSettle, `the reactions did not settle after ${CASCADE_LIMIT} steps`))
@@ -545,10 +569,15 @@ class Engine {
     const proposals: unknown[] = []
     const real: Entry[] = []
     const soft: unknown[] = []
-    for (const entry of batch) {
+    for (let i = 0; i < batch.length; i++) {
+      const entry = batch[i]
       const reason = this.whyNot(entry)
-      if (reason !== undefined) soft.push(...this.discardCall(entry.name, reason))
-      else { real.push(entry); proposals.push(entry.proposal) }
+      if (reason !== undefined) {
+        const made = this.discardCall(entry.name, reason)
+        // Crafter queued the record: this entry and what follows it have no record yet and wait, after the proposals gathered so far
+        if (made === PARKED) return { fatal: [], secondary: [], soft, nap: [], parked: [...real, ...batch.slice(i)] }
+        soft.push(...made)
+      } else { real.push(entry); proposals.push(entry.proposal) }
     }
     if (proposals.length === 0) return { fatal: [], secondary: [], soft, nap: [] }
     // what several calls propose together is a plain list: partial acceptance, each item keeps its own path (N5b, row 47)
@@ -701,14 +730,12 @@ class Engine {
       return { fatal: [], secondary: [], soft: [], nap: [], parked: [] }
     }
     const published = outcome as unknown as ProposalOutcome<any>
-    // after the commit and the wake of the model: the records made under the lock, then the step's own outcome (S18); the carrier
-    // wakes what read the step state; the reactions. An error of an observer, of the journal or of a reaction does not undo the
+    // after the commit and the wake of the model: the records made under the lock, then the step's own outcome (S18); the reactions. An error of an observer, of the journal or of a reaction does not undo the
     // step: it is kept and handed on at the end.
     const attempt = (fn: () => void): void => {
       try { fn() } catch (e) { collected.push(e) }
     }
     collected.push(...this.flushDeferred())
-    attempt(() => this.state.wake(saved!))
     attempt(() => {
       if (this.options.journal !== undefined) this.options.journal(published)
       else for (const f of failed) (globalThis as any).console.error(`[RAVIOLI] acceptor error at path [${f.path.join(', ')}]:`, f.error)
