@@ -1023,3 +1023,32 @@ describe('guard tests of the review of the transaction lot (no change of contrac
     })
   })
 })
+
+describe('choice 61, point 5: a commit that writes no patch may set the nullify referrers in any order', () => {
+  /** Three mentors with no reference, created in one transaction; the references to `bob` are written in `order`; no subscriber. */
+  const silentRig = (order: number[]): any => {
+    const c: any = createContainer(Team, { input: copyOf(PEOPLE), origin: 'p', inverse: true })
+    const root = c.root
+    c.transaction(() => { for (let i = 0; i < 3; i++) root.mentors.push(c.create(Mentor, {})) }, { key: 'k' })
+    const target = root.people.at(1)
+    for (const i of order) c.transaction(() => { root.mentors.at(i).lo = target })
+    return { c, root }
+  }
+
+  it('the state does not depend on the order of the writes: two rigs with no subscriber, then a subscriber and a next step, give equal batches and hydrations', () => {
+    const a = silentRig([0, 1, 2])
+    const b = silentRig([2, 0, 1])
+    a.c.transaction(() => { a.root.people.splice(1, 1) }) // the target dies, nobody listens
+    b.c.transaction(() => { b.root.people.splice(1, 1) })
+    expect(a.root.mentors.toArray().every((m: any) => m.lo === null)).toBe(true)
+    expect(b.root.mentors.toArray().every((m: any) => m.lo === null)).toBe(true)
+    const batchesA: any[] = []
+    const batchesB: any[] = []
+    a.c.subscribe((x: any) => batchesA.push(x))
+    b.c.subscribe((x: any) => batchesB.push(x))
+    for (const r of [a, b]) r.c.transaction(() => { r.root.people.at(0).name = 'anne' })
+    expect(batchesA).toHaveLength(1)
+    expect(batchesA).toEqual(batchesB)
+    expect(wireOf(a.c)).toEqual(wireOf(b.c))
+  })
+})
