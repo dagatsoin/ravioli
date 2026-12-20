@@ -289,7 +289,7 @@ as on any container, and wake after `applyBatch`.
 > **Note on the word "transaction"** (Daniel, 2026-12-19; the API below still uses `step(fn)`, its renaming is pending).
 > In databases, a transaction is an atomic unit of work: everything is committed or everything is rolled back; that is
 > the established meaning. MobX uses the word in a weak sense, without rollback (it only batches notifications), and
-> points to `action` instead. Nesting follows the model of SQL savepoints: a nested transaction that fails rolls back
+> points to its `action` instead (which Crafter calls `update`, below). Nesting follows the model of SQL savepoints: a nested transaction that fails rolls back
 > to its savepoint (its mark in the undo log) and the enclosing work goes on. Crafter therefore keeps `transaction` for
 > the atomic unit; a nested transaction reports its refusal by its return value, not by an exception. MobX's
 > `transaction` is not exposed. MobX names are taken where their meaning is right, not blindly.
@@ -300,8 +300,10 @@ as on any container, and wake after `applyBatch`.
 > serve the acceptors and the mutations of the model, never SAM actions: an acceptor is an atomic nested block, and
 > partial acceptance (D3) is the sum of the acceptors' verdicts. In Ravioli an action has no write access to the state
 > and receives neither verdict nor reason (the reason is published in the representation). In Crafter's simple
-> MobX-like mode (`observable()`, outside SAM), `action()` writes directly to the state, as in MobX: it is not a SAM
-> action, and the shared name is a known source of confusion.
+> MobX-like mode (`observable()`, outside SAM), the function that reads the state, decides, writes and may refuse is
+> named **`update`** (Daniel, 2026-12-20): it plays the role of MobX's `action`, writes directly to the state, and
+> may return `refuse(reason)`, which undoes its writes (only its own when it is nested). The word `action` was shared
+> with Ravioli's pure action and a known source of confusion; no term is now shared between Crafter and Ravioli.
 >
 > **Naming decided** (Daniel, 2026-12-20). There is one function name, `transaction`. The root transaction (what this
 > section calls a step) and a nested transaction differ only by a comment at the call site, not by their name. `step`
@@ -512,23 +514,23 @@ a net change is one step, with one number and one batch; the number never goes b
 - **T26. While observers are waking**, `transaction` is queued as today: it runs after the wake phase as a root
   transaction and returns `undefined` to its caller. A queued transaction that throws goes to `onError`; one that
   returns a refusal is undone and says nothing (a refusal is not an error). **(arbiter's choice)**
-- **T27. From the function of a computed.** `transaction` called while the function of a computed is running, when
-  a transaction is already open (the computed was read inside one), throws `TRANSACTION_IN_COMPUTED`: nothing is
-  opened, nothing is written, and the enclosing transaction is not doomed. Outside any transaction it stays what
-  section 5 says of a write from that function: not specified. **(arbiter's choice;** the one case the proof of T17
-  does not cover.**)**
-- **T28. `action(fn)` of `observable()` is `transaction` and nothing more** (section 5, "Observable objects without
-  schema"): the function it returns runs `fn` in `transaction` of its container and returns what `transaction`
-  returns. A root action is a root transaction; an action called inside an action, or inside `transaction` of the
-  same container, is a nested transaction. So: an inner action that throws is undone alone, and the outer action that
-  catches the error goes on and commits its own writes; an action whose function returns `refuse(reason)` is undone
-  and returns the refusal, with no batch and nothing thrown at the root; a refused write dooms the action it was made
-  in (T14). `observable(value)` called inside an action belongs to that transaction: abandoned, it created nothing
-  (the object is dead, the root list is as before, its rank is free). Outside any transaction it is a root
-  transaction of its own, as today. This `action` writes the state directly: it is not a SAM action (note "Who
-  refuses").
+- **T27. From the function of a computed** (decided by Daniel, 2026-12-20, at least in the first version).
+  `transaction` or `update` called while the function of a computed is running throws `TRANSACTION_IN_COMPUTED`,
+  whether or not a transaction is already open (the computed read inside one, or read outside any): nothing is
+  opened, nothing is written, and an enclosing transaction is not doomed.
+- **T28. `update(fn)` of `observable()` is `transaction` and nothing more** (Daniel, 2026-12-20: named `update`, not
+  `action`, so that no term is shared with Ravioli's pure action; section 5, "Observable objects without schema"):
+  the function it returns runs `fn` in `transaction` of its container and returns what `transaction` returns. A root
+  update is a root transaction; an update called inside an update, or inside `transaction` of the same container, is
+  a nested transaction. So: an inner update that throws is undone alone, and the outer update that catches the error
+  goes on and commits its own writes; **an update may return `refuse(reason)`: it is then undone and returns the
+  refusal, with no batch and nothing thrown at the root; nested, only its own writes are undone and the outer update
+  goes on**; a refused write dooms the update it was made in (T14). `observable(value)` called inside an update
+  belongs to that transaction: abandoned, it created nothing (the object is dead, the root list is as before, its
+  rank is free). Outside any transaction it is a root transaction of its own, as today. This `update` writes the
+  state directly: it is not a SAM action (note "Who refuses"); it plays the role of MobX's `action`.
 - **T29. Not in this lot.** A module-level `transaction(fn)` bound to the shared container
-  (`sharedContainer().transaction(fn)` and `action(fn)()` say it; Ravioli builds the groups of a proposal with `all(...)`
+  (`sharedContainer().transaction(fn)` and `update(fn)()` say it; Ravioli builds the groups of a proposal with `all(...)`
   and joins parts with `compose(...)`, decided by Daniel 2026-12-20: `RAVIOLI-NEXT.md`); MobX's `transaction`, which batches without rollback; `applyBatch` called
   inside a transaction and a transaction of one container opened inside a transaction of another (not specified);
   a commit check at the close of a nested transaction; a limit of depth. **(arbiter's choice)**
@@ -536,7 +538,7 @@ a net change is one step, with one number and one batch; the number never goes b
 **Cost** (acceptance of the core lot, not of the tests; `ATOMIC-ZONES-ARBITRATION.md` sections 3.5 and 6.3). With no
 nested transaction: no case of the main bench loses more than 5 % with non-overlapping passes, and the write-dense
 cases stay within 2 % or within the gap of two identical builds. Inside a nested transaction: a first write of a slot
-at most +60 ns with 8 model types and +35 ns with one; an action of 5 writes at most +300 ns; a refusal by return
+at most +60 ns with 8 model types and +35 ns with one; an update of 5 writes at most +300 ns; a refusal by return
 value about 0.1 µs. The nested cases are added to the bench before the code.
 
 ## 5. Instances
@@ -1103,15 +1105,23 @@ limit where its type holds a `List` ("Observable objects without schema", "Typin
 `observable(value)` makes a plain JavaScript object observable without a schema (decisions of Daniel, Q1 to Q7,
 2026-12-17 and 2026-12-19). The layout is deduced from the value, the TypeScript type is inferred, the ids come from
 the deterministic generator, and every object lives in **one container shared by the whole process**, so that one
-action writes several objects in one step, one batch and one wake-up. The names are those of MobX where their meaning
-is right (`action`, `autorun`, `reaction`, `computed`, `untracked`); they are built on `step`, which stays the name in
-the core. What this heading does not say is the rule of the rest of the document: an observable object is a model
-instance (this section), its container is a container (section 3), an action is a step (section 4).
+update writes several objects in one step, one batch and one wake-up. The names are those of MobX where their meaning
+is right (`autorun`, `reaction`, `computed`, `untracked`); they are built on `transaction`. What this heading does not
+say is the rule of the rest of the document: an observable object is a model instance (this section), its container
+is a container (section 3), an update is a transaction (section 4).
+
+> **`update`, not `action`** (Daniel, 2026-12-20). In this mode the function that reads the state, decides, writes
+> and may refuse is named **`update`**. It plays the role of MobX's `action`, but the word `action` is kept for
+> Ravioli, where it is the pure SAM action that computes a proposal and writes nothing. So no term is shared between
+> Crafter and Ravioli. An update may return `refuse(reason)`: it is then undone, and when it is nested only its own
+> writes are undone, the outer update goes on (rules T1 to T29: an update is a transaction, T28). Elsewhere in this
+> document, "action" in the sense of this mode now reads "update"; where the word `action` remains in a record of
+> decisions older than this note (choices 57 and the tests it names), it means `update`.
 
 ```ts
 // bound to the shared container
 observable<T extends object>(value: T): Observed<T>
-action<F extends (...args: any[]) => any>(fn: F): F
+update<F extends (...args: any[]) => any>(fn: F): F
 autorun(fn: () => void): () => void
 reaction<T>(expression: () => T, effect: (value: T, previous: T) => void): () => void
 computed<R>(fn: () => R): Computed<R>
@@ -1137,7 +1147,7 @@ interface ObservableContainer {
   readonly batchId: number
   readonly lastBatch: Batch | undefined
   observable: typeof observable            // the seven functions above, bound to this container
-  action: typeof action
+  update: typeof update
   autorun: typeof autorun
   reaction: typeof reaction
   computed: typeof computed
@@ -1158,7 +1168,7 @@ interface RootList extends Iterable<object> {   // read-only, observed as a list
 ```
 
 `untracked` and `tracker` are also members of every `Container` of section 3 (same contract, bound to that container:
-lot E7 and decision Q7); `action` and `reaction` exist on observable containers only.
+lot E7 and decision Q7); `update` and `reaction` exist on observable containers only.
 
 **The shared container.** It is created at the first use of one of the functions above, with the default options
 (origin `o`). `sharedContainer()` returns it: the same object until it is reset.
@@ -1166,25 +1176,25 @@ lot E7 and decision Q7); `action` and `reaction` exist on observable containers 
   and returned (batch 0, or the batch of `options.hydration`). It is meant for the start of a program (to give an
   origin, a hydration, `inverse`) and for tests (`beforeEach`). The container thrown away is not destroyed: its
   objects stay readable and its observers stay attached to it, but the module-level functions no longer reach it, so
-  a write to one of its objects is `WRITE_OUTSIDE_STEP` even inside an `action` (the step that `action` opens is a
-  step of the new container). Calling `resetShared` inside an action or while observers are waking is not specified.
+  a write to one of its objects is `WRITE_OUTSIDE_STEP` even inside an `update` (the transaction that `update` opens is
+  one of the new container). Calling `resetShared` inside an update or while observers are waking is not specified.
 - `createObservableContainer(options)` builds an independent container of the same kind: a replica, a private store
-  (the representation of Ravioli, D9), a test double. Its objects are made by `c.observable`, written in `c.action`
+  (the representation of Ravioli, D9), a test double. Its objects are made by `c.observable`, written in `c.update`
   or `c.step`, observed by `c.autorun`, `c.reaction`, `c.computed` and `c.tracker`.
-- **A function is bound to one container.** A module-level function concerns the shared container: `action` opens a
+- **A function is bound to one container.** A module-level function concerns the shared container: `update` opens a
   step there and nowhere else, and an observer made by `autorun`, `reaction`, `computed` or `tracker` records the
   reads of objects of its own container only (a read of an object of another container registers nothing). The
   module-level functions find the shared container when they are called, so they follow a reset. `keys`, `remove`,
   `destroy`, `getSnapshot`, `idOf` and `isAlive` take the object and work in whatever container holds it.
 - A container made by `createContainer` is another container: an observable object assigned into one of its models
-  (or the reverse) is `CROSS_CONTAINER_MOVE`, and `action` opens no step in it.
+  (or the reverse) is `CROSS_CONTAINER_MOVE`, and `update` opens no step in it.
 - **The root** is a list: the top-level objects (those `observable()` returned), in creation order. It is read
   through `root`, observed as any list is, and written by nothing but `observable()`, `destroy()` and the moves
   below. An object leaves the root when it is destroyed or when it is assigned into another object (a move: it then
   lives under that object, with the same id).
 - **An object is held until it is destroyed.** The container holds every top-level object: none is freed because the
   program dropped its last reference (a state that replicas follow cannot depend on the garbage collector). A
-  program that creates objects without bound destroys them. `destroy(obj)` is a write (inside an action;
+  program that creates objects without bound destroys them. `destroy(obj)` is a write (inside an update;
   `WRITE_OUTSIDE_STEP` otherwise) that takes a top-level object out of the root, as `splice` takes an element out of
   a list: detached, alive until the commit, dead after it with its subtree (`DEAD_INSTANCE` on any access; its
   observers are released and never wake). On an object that is not at the top level it is `INVALID_VALUE` (a nested
@@ -1230,52 +1240,55 @@ fields are its own enumerable string keys, in the order of `Object.keys`. Each f
   `Map`.
 
 **Creation is a write of the container.**
-- Inside an action, `observable(value)` belongs to the step of that action: its ids are minted by that step (section
-  6, "Ids"), the object is appended to the root, and it is part of the batch of the action. If the action is refused
+- Inside an update, `observable(value)` belongs to the step of that update: its ids are minted by that step (section
+  6, "Ids"), the object is appended to the root, and it is part of the batch of the update. If the update is refused
   nothing was created (the object is dead, no id was used).
-- Outside an action it is **a step of its own**, which Q4 does not refuse (as MobX strict mode lets observables be
+- Outside an update it is **a step of its own**, which Q4 does not refuse (as MobX strict mode lets observables be
   created anywhere): one root step with the default key, hence one batch that carries one `add`, and one batch
-  number. A program that wants one batch for several creations makes them inside one action.
+  number. A program that wants one batch for several creations makes them inside one update.
 - While observers are waking (inside an autorun, a reaction, a batch listener, an `onInvalidate`) no step can run at
   once (section 4: it would be queued), and `observable()` has to return its object: outside a step it is refused
-  there with `CREATE_WHILE_WAKING`. The object is created before, or in the action that the observer calls. Inside
+  there with `CREATE_WHILE_WAKING`. The object is created before, or in the update that the observer calls. Inside
   the `fn` of `tracker.track` the creation is allowed (a tracked function is not a wake phase). Inside the `fn` of a
   `computed` it is not specified, like every write made from there.
 
-**`action(fn)`** returns a function of the same signature that runs `fn`, with the `this` and the arguments of the
-call, inside `step` of the shared container, and returns what `fn` returns. It is `step` and nothing more:
-- one root action is one step: one batch (none when the net change is empty), one wake-up; an action called inside
-  an action runs inline in the same step;
+**`update(fn)`** returns a function of the same signature that runs `fn`, with the `this` and the arguments of the
+call, inside `step` of the shared container, and returns what `fn` returns. It is `step` and nothing more (today; it
+becomes `transaction` and nothing more, T28):
+- one root update is one step: one batch (none when the net change is empty), one wake-up; an update called inside
+  an update runs inline in the same step;
 - an error thrown by `fn` rolls everything back, on every object, and is rethrown as it is; a write that is refused
-  (`INVALID_VALUE`, ...) dooms the root action, earlier writes included; an inner action that fails dooms the root
-  action even when the outer function catches the error (`STEP_DOOMED`);
-- an action called while observers are waking is queued until the wake phase ends, runs as a root step of its own
-  and returns `undefined` to its caller (section 4). MobX runs it at once: code that reads the result of an action
-  called from an autorun or from the effect of a reaction does not port as it is;
-- the step ends when `fn` returns: a write made after an `await` is outside the action (`WRITE_OUTSIDE_STEP`);
-- a step key is given through `container.step(fn, { key })`; `action` takes none. There is no `runInAction`
-  (`action(fn)()`) and no MobX `transaction`.
+  (`INVALID_VALUE`, ...) dooms the root update, earlier writes included; an inner update that fails dooms the root
+  update even when the outer function catches the error (`STEP_DOOMED`);
+- **an update may refuse** (Daniel, 2026-12-20; T28): when `fn` returns `refuse(reason)`, the update is undone and
+  returns that refusal; nested, only its own writes are undone and the outer update goes on;
+- an update called while observers are waking is queued until the wake phase ends, runs as a root step of its own
+  and returns `undefined` to its caller (section 4). MobX runs its `action` at once: code that reads the result of an
+  update called from an autorun or from the effect of a reaction does not port as it is;
+- the step ends when `fn` returns: a write made after an `await` is outside the update (`WRITE_OUTSIDE_STEP`);
+- a step key is given through `container.step(fn, { key })`; `update` takes none. There is no `runInAction`
+  (`update(fn)()`) and no MobX `transaction`.
 
-**A write outside an action** (Q4) is refused: `WRITE_OUTSIDE_STEP`, the state unchanged, no batch, nobody woken.
+**A write outside an update** (Q4) is refused: `WRITE_OUTSIDE_STEP`, the state unchanged, no batch, nobody woken.
 This holds for a field, a list, a `Map`, a `Set`, an added key, `remove` and `destroy`. The one operation that opens
 its own step is `observable()`, above. (The implicit step of a `custom` signal, section 5, cannot happen here: the
 only `custom` an observable object holds is a date, which never signals.)
 
-> **Where `transaction` will come** (section 4, note; the relation of `step`, `transaction` and `action` waits for
+> **Where `transaction` will come** (section 4, note; the relation of `step`, `transaction` and `update` waited for
 > Daniel). This contract is written with today's `step`. Three places will move with that decision, and no other:
-> (1) the unit `action` opens: `container.step` today, the root `transaction` then (`container.step` itself is to be
-> renamed); (2) the nested action: inline today, and its failure dooms the root (`STEP_DOOMED`); as a nested
+> (1) the unit `update` opens: `container.step` today, the root `transaction` then (`container.step` itself is to be
+> renamed); (2) the nested update: inline today, and its failure dooms the root (`STEP_DOOMED`); as a nested
 > transaction it would be a savepoint, undone alone; (3) the form of a refusal: an exception today; a transaction
-> reports it by its return value, and `action` would keep rethrowing what `fn` throws. The tests that pin (2) are
-> named in choice 57. Note (Daniel, 2026-12-19): this `action` is the MobX-like one of `observable()`, which writes
+> reports it by its return value, and `update` would keep rethrowing what `fn` throws. The tests that pin (2) are
+> named in choice 57. Note (Daniel, 2026-12-19): this `update` is the MobX-like one of `observable()`, which writes
 > the state directly; it is not a SAM action (section 4, "Who refuses").
 >
-> **Decided (2026-12-20; section 4, "Transactions and nesting", rule T28; choice 58).** (1) `action` opens
+> **Decided (2026-12-20; section 4, "Transactions and nesting", rule T28; choice 58).** (1) `update` opens
 > `container.transaction`, and `ObservableContainer.step` becomes `ObservableContainer.transaction`; (2) a nested
-> action is a nested transaction: when it fails it is undone alone, and the outer action that catches the error goes
-> on and commits; (3) an action whose function returns `refuse(reason)` is undone and returns that refusal, and an
-> error thrown by `fn` is still rethrown as it is. Until the code of that lot lands, the lines above
-> ("It is `step` and nothing more") describe today's behaviour.
+> update is a nested transaction: when it fails it is undone alone, and the outer update that catches the error goes
+> on and commits; (3) an update whose function returns `refuse(reason)` is undone and returns that refusal, only its
+> own writes when it is nested, and an error thrown by `fn` is still rethrown as it is. Until the code of that lot
+> lands, the lines above ("It is `step` and nothing more") describe today's behaviour.
 
 **`autorun` and `computed`** are `container.autorun` and `container.computed` of section 5 ("Autorun", "Computed"),
 on the shared container, with every rule of that section (at most once per commit, only on a net change, never
@@ -1286,9 +1299,9 @@ during a step, errors, rollback of the caches). `fn` receives no argument.
 - After a commit that changes what `expression` read, `expression` runs again; if its result differs from the kept
   one (`Object.is`), the result is kept and `effect(value, previous)` is called. A source that changed without
   changing the result calls nothing.
-- `effect` runs untracked: what it reads never wakes the reaction. It runs in the wake phase, so an action it calls
+- `effect` runs untracked: what it reads never wakes the reaction. It runs in the wake phase, so an update it calls
   is queued (above).
-- Created inside an action, it first evaluates `expression` after the commit, and never if the action is refused
+- Created inside an update, it first evaluates `expression` after the commit, and never if the update is refused
   (the rule of an autorun). An error of `expression` or of `effect` follows "Autorun errors"; the sources read
   before the error are kept.
 - There is no option (`fireImmediately`, `equals`, `delay`) in this lot.
@@ -1298,7 +1311,7 @@ not registered for the observer that is running (an autorun, the `expression` of
 It nests (the outer `untracked` stays untracked when an inner one ends), and an error thrown by `fn` restores the
 recording before it propagates. A computed read inside is evaluated as usual and keeps its own sources: only the
 registration of the running observer is switched off. `untracked` opens no step (a write inside it, outside an
-action, is still `WRITE_OUTSIDE_STEP`), and inside an action it changes nothing (reads made in a step are not
+update, is still `WRITE_OUTSIDE_STEP`), and inside an update it changes nothing (reads made in a step are not
 recorded anyway).
 
 **`tracker(onInvalidate)`** is an observer driven from outside: the piece a UI connector is built on (Q7: `observer`
@@ -1314,7 +1327,7 @@ when the tracked function runs, and Crafter only tells that its result is out of
 - **At most once per commit, and once per `track`**: once it has told, the tracker is silent until the next
   `track`, whatever changes (what it read is already known to be out of date, and it holds no source meanwhile).
   A refused step, a net-empty change and a write to something it did not read tell nothing.
-- `onInvalidate` may call `track` at once (the tracker then behaves as an autorun) or only schedule it. An action
+- `onInvalidate` may call `track` at once (the tracker then behaves as an autorun) or only schedule it. An update
   it calls is queued, as from any observer. An error it throws follows "Autorun errors".
 - `dispose()` releases the sources: `onInvalidate` is never called again. It is safe before the first `track` and
   safe twice. `track` on a disposed tracker runs `fn` without recording and returns its result. A connector that
@@ -1323,7 +1336,7 @@ when the tracked function runs, and Crafter only tells that its result is out of
   its own tracker only, and the outer observer resumes afterwards. `untracked` inside `fn` works as everywhere.
 - Creating a tracker registers nothing anywhere: it costs one small object, and a tracker that was never tracked,
   or that has told, holds nothing and is held by nothing.
-- Not specified in this lot: `track` called inside a step (a render does not happen inside an action), and a write
+- Not specified in this lot: `track` called inside a step (a render does not happen inside an update), and a write
   made by `fn` to something `fn` reads. A tracker belongs to one container; a component that reads objects of several
   containers needs one tracker for each, or a tracker that spans containers: to settle with the connector.
 
@@ -1351,7 +1364,7 @@ without any hint:
 
 **Added keys (Q6).** A key that the layout does not have may be added after creation; Daniel leaves that freedom to
 the users of `observable()`, and its cost falls on the objects that use it.
-- **Adding.** Inside an action, a write to an absent key adds it. The value is anything the table above accepts
+- **Adding.** Inside an update, a write to an absent key adds it. The value is anything the table above accepts
   except `null` and `undefined`: **an added key always has a value**, so it always has a kind, the one of that
   value, for as long as the key exists; a value of another kind is then `INVALID_VALUE`, and so is `null` (the empty
   state of an added key is its absence: `remove` it).
@@ -1363,7 +1376,7 @@ the users of `observable()`, and its cost falls on the objects that use it.
   key to another object wakes nobody.
 - **`keys(obj)`** returns a new array: the fields of the layout in their order, then the added keys in insertion
   order. It registers the reader on the set and on the order of the added keys of that object (not on any value).
-- **`remove(obj, key)`** removes an added key: a write, inside an action. It returns `true` when the key was there
+- **`remove(obj, key)`** removes an added key: a write, inside an update. It returns `true` when the key was there
   and `false` when it was absent (no change, no batch). The kind of the key goes with it at once: added again, in
   the same step or later, the key goes to the end and takes the kind of its new value. A field of the layout cannot
   be removed: `INVALID_VALUE` (a field created as `null` is emptied with `null`).
@@ -1446,7 +1459,7 @@ nothing: a map without `$keys` has string keys, or no kind yet.
 - A key removed and added again in one step is judged on the net result, like a map key (nothing when value and
   place are the same; else a `replace`, a move), **unless its kind changed**: then it is `remove` then `add`, never
   a `replace`, so that a replica forgets the kind as the source did.
-- A key added then removed in one action, an object created then destroyed in one action, a value that comes and
+- A key added then removed in one update, an object created then destroyed in one update, a value that comes and
   goes: no net change, no batch, no number.
 - The inverse is the same rule swapped (an `add` of a key against a `remove`, with `after` so that the order of
   the added keys comes back). It gives back values, ids and positions; **it does not unfix a type**: after an
@@ -1464,8 +1477,8 @@ still pending. A replica may write locally, as any container (section 3).
 
 **Ids.** The form and the rules are those of section 6 ("Ids"): `<origin>:<key>:<rank>`, the key of the root step
 (`batchId + 1` by default) and the rank in creation order: the object first, then what is nested in it, in the
-order of the layout, as for an entry. Outside an action each `observable()` is its own step, so two creations in
-a row have two keys; inside an action they share the key of the action and its ranks. A refused action leaves no
+order of the layout, as for an entry. Outside an update each `observable()` is its own step, so two creations in
+a row have two keys; inside an update they share the key of the update and its ranks. A refused update leaves no
 trace, and the same creations replayed in a fresh container of the same origin give the same ids. A hydration
 mints nothing.
 
@@ -1473,13 +1486,13 @@ mints nothing.
 
 | code | raised when |
 |---|---|
-| `WRITE_OUTSIDE_STEP` | a write outside an action: a field, a collection, an added key, `remove`, `destroy` |
+| `WRITE_OUTSIDE_STEP` | a write outside an update: a field, a collection, an added key, `remove`, `destroy` |
 | `INVALID_VALUE` | a value `observable()` cannot hold; a value of another kind than the one fixed; `null` in a field created with a value or in an added key; `undefined`; a reserved name or a symbol as an added key; `remove` of a field of the layout; `destroy` of a nested object; `keys`, `remove` or `destroy` of what is not an observable object; an entry that lacks a field of the layout |
 | `CREATE_WHILE_WAKING` | `observable()` outside a step while observers are waking |
 | `REQUIRED_SLOT_VACATED` | commit: the object of a field created with an object was moved away and the field not filled again |
 | `CROSS_CONTAINER_MOVE` | an object of another container (the container thrown away by a reset included) assigned or given to `observable()` |
-| `STEP_DOOMED` | a root action whose inner action or mutator failed, although the outer function returned |
-| `DEAD_INSTANCE` | any access to an object destroyed, or created by a refused action |
+| `STEP_DOOMED` | a root update whose inner update or mutator failed, although the outer function returned |
+| `DEAD_INSTANCE` | any access to an object destroyed, or created by a refused update |
 | `BAD_PATCH`, `BATCH_GAP` | `applyBatch` ("Replica"); a hydration that is not the wire form above |
 
 **Typing.** The type is inferred from the value, by construction (no phantom type):
@@ -1504,7 +1517,7 @@ type Observed<T> =
 - The write type is the read type (a mapped type cannot give two): a plain object type-checks where an object is
   expected, a plain array where a `List` is expected needs a cast, a native `Date` where a `CrafterDate` is
   expected too (the runtime accepts all three).
-- `action` keeps the signature of its function; `reaction` gives `effect` the type of `expression`; `computed`,
+- `update` keeps the signature of its function; `reaction` gives `effect` the type of `expression`; `computed`,
   `untracked` and `track` return the type of their function; `autorun`, `reaction` return `() => void`.
 
 **Cost.** The decision is that stable shapes pay nothing. To prove on the judge, before the code is accepted:
@@ -1513,7 +1526,7 @@ type Observed<T> =
   A/A pass; read and write of an added key: the estimate is 30 to 100 ns. If the fields lose, the layout goes back
   to the arbitration before anything is built on it;
 - objects of K layouts in the shared container against the TYPES figures of the same K (x1 0.9 µs, x8 1.4 µs; read
-  27 and 75 ns): no loss; an `action` around one write costs a root-field step within noise; a write among 10 000
+  27 and 75 ns): no loss; an `update` around one write costs a root-field step within noise; a write among 10 000
   live objects costs what a write among 10 costs;
 - a pending field costs a few ns on the writes of that field only; the other fields of its class pay nothing;
 - a tracker created, tracked once and disposed: to measure against an autorun created and disposed; it must not
@@ -1799,7 +1812,7 @@ woken by the `reorder`.
 | `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
 | `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned. **Replaced by `TRANSACTION_DOOMED` with the `transaction` lot** (section 4, "Transactions and nesting", T14 to T16; choice 58) |
 | `TRANSACTION_DOOMED` | (`transaction` lot) a transaction, root or nested, in which a write or `create` failed, and whose function caught the error and returned a value that is not a refusal: the transaction is undone and the call throws this code. Also a root transaction doomed by a `hydrate` that threw while a nested transaction was being undone |
-| `TRANSACTION_IN_COMPUTED` | (`transaction` lot) `transaction` called from the function of a computed that is read inside a transaction: nothing is opened, nothing is doomed (T27) |
+| `TRANSACTION_IN_COMPUTED` | (`transaction` lot) `transaction` or `update` called from the function of a computed, inside a transaction or not: nothing is opened, nothing is written, nothing is doomed (T27, decided by Daniel) |
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
 | `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included; a key of a number map that is not the canonical text of a finite number; a `$keys` that disagrees with the schema), or a batch that ends with a dangling reference |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
@@ -3019,13 +3032,20 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       but on a dead instance;
     - other kinds of keys (booleans, dates, objects): refused by the decision.
 
-### Added with decisions Q1 to Q7 of Daniel, 2026-12-17 and 2026-12-19: `observable()` and the MobX-like interface (tests: `test/named/observable-infer.test.ts`, `test/named/observable-actions.test.ts`, `test/named/observable-open-shape.test.ts`, `test/named/tracker.test.ts`, `test/types/observable-open.ts`)
+### Added with decisions Q1 to Q7 of Daniel, 2026-12-17 and 2026-12-19: `observable()` and the MobX-like interface (tests: `test/named/observable-infer.test.ts`, `test/named/observable-updates.test.ts`, `test/named/observable-open-shape.test.ts`, `test/named/tracker.test.ts`, `test/types/observable-open.ts`)
 
 57. **Decided by Daniel, contract by the design arbiter (Fable), 2026-12-19.** **`observable(value)` makes a plain
-    object observable without a schema, in one container shared by the process; `action`, `autorun`, `reaction`,
-    `computed` and `untracked` are built on `step`; a write outside an action is refused; the shape is open (pending
+    object observable without a schema, in one container shared by the process; `update`, `autorun`, `reaction`,
+    `computed` and `untracked` are built on `step`; a write outside an update is refused; the shape is open (pending
     types, added keys); `tracker` is the observer a UI connector drives** (section 5, "Observable objects without
     schema"; section 3, `Container`; section 6, "Wire form" and "Patches"; section 7).
+
+    **Renamed by Daniel, 2026-12-20: `action` becomes `update`** in this mode, so that no term is shared between
+    Crafter (simple mode, outside SAM) and Ravioli, where `action` stays the pure SAM action. It plays the role of
+    MobX's `action`; it may return `refuse(reason)`, which undoes its writes, only its own when it is nested (T28,
+    choice 58). The record below was written with the old name and is kept as it was decided: read "update" for
+    "action" wherever it speaks of this mode, `observable-actions.test.ts` is now `observable-updates.test.ts` and the
+    titles of its tests say "update". The wording "action" in the listed tests titles below is the old one.
 
     **What Daniel decided** (plan, "Reprise samedi"): Q1 `observable()` lives in Crafter, a plain object, layout
     deduced on the fly, type inferred, ids of the deterministic generator; Q2 one container for every `observable()`;
@@ -3107,7 +3127,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - `test/named/observable-rig.ts`: no code to change; the header says that `rig.batches` also receives the batch
       of each creation, that `resetShared` returns the container and takes the options of section 5.
     - `test/named/observable-infer.test.ts`: nothing changes.
-    - `test/named/observable-actions.test.ts`, 14 tests:
+    - `test/named/observable-updates.test.ts` (was `observable-actions.test.ts`), 14 tests:
       1. "two writes in one action make one batch, numbered 1": title "... one batch, numbered after the creation";
          `rig.batches` has length 2, the batch of the action is `rig.batches[1]` and its `id` is 2, `batchId` is 2.
       2. "actions nested in an action run inline in the same step: one batch": length 2.
@@ -3207,7 +3227,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          observable({ child: c })`: `p.child` is `c`, the root is `[p]`.
       8. "the value is copied: changing it afterwards changes nothing". The object and a nested array given are
          changed after the call; the observable and its snapshot are not, and no batch is made.
-    - `test/named/observable-actions.test.ts`:
+    - `test/named/observable-updates.test.ts`:
       9. "creation outside an action is one batch: an add under the root, after the previous top-level object".
          Two creations: `rig.batches[0].patches` is `[{ op: 'add', path: '/' + idOf(a), value: { $id: idOf(a), v:
          1 }, after: null }]`, its inverse `[{ op: 'remove', path: '/' + idOf(a) }]`; the second `add` has `after:
@@ -3352,7 +3372,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - **Types and hydration.** A container built from a hydration has forgotten the type of a `null` field and of
       an empty collection. Recommended: accept it for now (carrying it needs a description of types in the wire
       form, for a freedom Daniel calls bad practice).
-    - Already with Daniel: the relation of `step`, `transaction` and `action` (section 4, note).
+    - Already with Daniel: the relation of `step`, `transaction` and `update` (section 4, note).
 
     Variants set aside:
     - creation without a batch (the tests' assumption): a replica could not follow a creation, the hydration would
@@ -3377,7 +3397,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - `onInvalidate` at every commit until the next `track`: a second call tells nothing new, and a tracker that
       has told would keep its sources for nothing;
     - `runInAction`, MobX's `transaction`, `autorun` receiving `{ isFirstRun, dispose }` (the old Crafter): not
-      asked; `action(fn)()` and the disposer returned cover them;
+      asked; `update(fn)()` and the disposer returned cover them;
     - a cap on the number of classes: the megamorphic figures are the reference of the bench, and the rule "keys
       not known in advance are a `Map`" is the remedy.
 
@@ -3392,8 +3412,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     the root and the nested one differing by a comment only; `step` is the clock unit; SQL savepoints, the enclosing
     work goes on; a nested transaction reports its refusal by its return value; MobX's `transaction` is not exposed;
     every nested transaction is atomic by default (functional 1); one step, end-of-step checks at the root only
-    (functional 3); `refuse()` serves the acceptors and the mutators of the model, never a SAM action; the `action()`
-    of `observable()` writes directly and is not a SAM action. Decided inside the work, under the standing
+    (functional 3); `refuse()` serves the acceptors and the mutators of the model, never a SAM action; the `update()`
+    of `observable()` (named `action()` until 2026-12-20) writes directly, may refuse, and is not a SAM action. Decided inside the work, under the standing
     instruction (plan, atomic zones, decisions 1, 4, 6, 7, 8): undo logs with one mark per level, ranks given back
     after an abandon, a `hydrate` that throws during an abandon goes to `onError` and dooms the root, user code runs
     last, rule B1 for computed values.
@@ -3401,7 +3421,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     **What this contract settles** (each is an arbiter's choice):
     1. **`transaction` returns what its function returns; a refusal is that value made by `refuse(reason)`, read with
        `isRefusal`** (T2 to T6). No `{ ok, value }` wrapper: a kept transaction allocates nothing for its result,
-       every value `step` returned is unchanged, and `action` stays "`transaction` and nothing more". A refusal goes
+       every value `step` returned is unchanged, and `update` stays "`transaction` and nothing more". A refusal goes
        up when it is returned, which is how a group of Ravioli is refused whole.
     2. **An exception is not a refusal** (T13): the transaction is undone and the error is rethrown as it is; caught
        by the enclosing function, the enclosing work goes on. This is the only change of behaviour for code that
@@ -3410,7 +3430,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        followed by a normal return, that transaction is undone and throws; followed by a returned refusal, it is a
        plain refusal (the level is undone either way, so nothing unsafe is kept).
     4. **Codes** (T16, T27): `TRANSACTION_DOOMED` replaces `STEP_DOOMED`; `WRITE_OUTSIDE_STEP` keeps its name; one new
-       code, `TRANSACTION_IN_COMPUTED`.
+       code, `TRANSACTION_IN_COMPUTED` (widened by Daniel, 2026-12-20: raised outside any transaction too, T27).
     5. **A queued transaction that refuses is silent** (T26); **no module-level `transaction`** in this lot (T29).
     6. **Sequencing.** The tests to add are written now, in new files, and are red until the code. The tests to
        change (below) are changed by the test author in the lot of the rename, right before the core author starts:
@@ -3501,7 +3521,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       29. "a queued transaction that returns a refusal is undone and silent". Called from an autorun: it returns
           `undefined`, `onError` is not called, the state is unchanged, no batch; one that throws goes to `onError`.
       30. "transaction called from the function of a computed read inside a transaction: TRANSACTION_IN_COMPUTED".
-          `get()` throws that code; the enclosing transaction commits its own writes (it is not doomed).
+          `get()` throws that code; the enclosing transaction commits its own writes (it is not doomed). Since
+          Daniel's decision of 2026-12-20 (T27) the same holds for a computed read outside any transaction: see
+          `test/named/observable-updates.test.ts` for `update`.
     - `test/named/transaction-observers.test.ts`:
       31. "nothing wakes at the close of a nested transaction, kept or abandoned; one wake-up after the root commit".
           A counter of autorun runs and of batches read inside the root after each nested call does not move.
@@ -3546,30 +3568,31 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       48. "a date written in an abandoned transaction: the field holds its previous CrafterDate object, and no
           hydrate is called".
     - `test/named/transaction-observable.test.ts` (the rig of `test/named/observable-rig.ts`):
-      49. "an inner action that throws is undone alone; the outer action that catches the error goes on and
+      (Written with `action`; since the decision of 2026-12-20 read `update` for `action` in the titles below.)
+      49. "an inner update that throws is undone alone; the outer update that catches the error goes on and
           commits". `a = observable({ v: 1 })`; inner: `a.v = 2`, throw; outer: `a.v = 5`, then the inner call in a
-          `try`: no throw outside, `a.v` is 5, `rig.batches` has length 2 (the creation, the action).
-      50. "an action whose function returns refuse(reason) is undone and returns the refusal". At the root: no batch,
+          `try`: no throw outside, `a.v` is 5, `rig.batches` has length 2 (the creation, the update).
+      50. "an update whose function returns refuse(reason) is undone and returns the refusal". At the root: no batch,
           nothing thrown, `isRefusal` of the result.
-      51. "an inner action that returns a refusal is undone alone; the outer one reads the refusal and goes on".
-      52. "an invalid write caught in an inner action dooms that action only: TRANSACTION_DOOMED to the outer one".
-      53. "observable() inside an abandoned inner action creates nothing". The object is dead, `root.length` is as
-          before, and the next `observable()` of the same root action has the id the dead one had.
-      54. "destroy() in an abandoned inner action: the object is back in the root at its place, alive".
-      55. "a key added, removed or given another kind in an abandoned inner action is as before". `keys(o)`, the
+      51. "an inner update that returns a refusal is undone alone; the outer one reads the refusal and goes on".
+      52. "an invalid write caught in an inner update dooms that update only: TRANSACTION_DOOMED to the outer one".
+      53. "observable() inside an abandoned inner update creates nothing". The object is dead, `root.length` is as
+          before, and the next `observable()` of the same root update has the id the dead one had.
+      54. "destroy() in an abandoned inner update: the object is back in the root at its place, alive".
+      55. "a key added, removed or given another kind in an abandoned inner update is as before". `keys(o)`, the
           values and the kinds (a value of the old kind is accepted, of the other kind refused); a reader of
           `keys(o)` is not woken by the root commit.
-      56. "a pending type fixed in an abandoned inner action is pending again". `o = observable({ v: null })`; inner:
-          `o.v = 5`, refusal; then `o.v = 'x'` is accepted in the same root action.
-      57. "a Map created empty whose first key is set in an abandoned inner action keeps a pending kind of keys".
+      56. "a pending type fixed in an abandoned inner update is pending again". `o = observable({ v: null })`; inner:
+          `o.v = 5`, refusal; then `o.v = 'x'` is accepted in the same root update.
+      57. "a Map created empty whose first key is set in an abandoned inner update keeps a pending kind of keys".
           After `set(1, 'a')` abandoned, `set('b', 'x')` is accepted; the batch carries no `keys: 'number'`.
-      58. "a reaction created in an abandoned inner action never evaluates its expression".
-      59. "container.transaction on an observable container is what action opens". `c.transaction(() => { o.n = 2 },
+      58. "a reaction created in an abandoned inner update never evaluates its expression".
+      59. "container.transaction on an observable container is what update opens". `c.transaction(() => { o.n = 2 },
           { key: 'k' })` makes one batch; `c.step` is `undefined`.
     - `test/types/transaction.ts`: `c.transaction(() => 5)` is `number`; with a branch that returns `refuse('no')`
       it is `number | Refusal<string>`, and `isRefusal` narrows it to `Refusal<string>` and to `number`; `refuse()`
       is `Refusal<undefined>`; `refuse({ code: 'X' }).reason.code` is `string`; `{ key: 'k' }` and `{ key: 1 }` are
-      accepted, `{ key: true }` is not; `action(() => refuse('x'))` returns `() => Refusal<string>`;
+      accepted, `{ key: true }` is not; `update(() => refuse('x'))` returns `() => Refusal<string>`;
       `ObservableContainer` has `transaction`; negative: `c.step(() => 1)`, `isRefusal()`, a write to
       `refusal.reason`.
     - `test/replay/tools/ops.ts`, `exec.ts`, `generator.test.ts`, and a new `test/replay/transaction-replay.test.ts`:
@@ -3604,7 +3627,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     | `test/named/computed.test.ts` | "a refused step that reads the computed in a nested step that fails: same result, cache given back" | title "a computed read in a nested transaction that fails and is caught: the value of the restored state"; the root call does not throw; `runs()` is 2 right after it; `comp.get()` is `'b/2'`; `runs()` is then 2 or 3 (T17) |
     | `test/named/snapshot-observed.test.ts` | "a failed nested step dooms the root step: refused as a whole, the autorun does not run" | title "a failed nested transaction caught by the root: the autorun runs once, on the net change"; no throw; `seen` has length 2; `seen[1].name` is `'kept'`; `seen[1].tags` is `['x', 'y']` |
     | `test/named/observers.test.ts` | "created in a nested step of a doomed root step: it never runs either" | title "created in a nested transaction that fails and is caught: it never runs, although the root is accepted"; the root call does not throw; `runs` is 0 after the later change of `name` |
-    | `test/named/observable-actions.test.ts` | "an inner action that fails dooms the root action even if the outer function catches the error" | title "an inner action that fails is undone alone when the outer function catches the error"; no throw; `a.v` is 5; `rig.batches` has length 2 |
+    | `test/named/observable-updates.test.ts` | "an inner update that fails dooms the root update even if the outer function catches the error" | title "an inner update that fails is undone alone when the outer function catches the error"; no throw; `a.v` is 5; `rig.batches` has length 2 |
     | `test/named/observable-open-shape.test.ts` | "a doomed root action (an inner action failed, the outer caught it) adds no key" | title "an inner action that failed and was caught adds no key"; no throw; `o.k` is `undefined`; `rig.batches` has length 1 |
     | `test/named/custom-state-text.test.ts` | "RED: a later signal of that object, valid or not, has no effect on the container (no STEP_DOOMED on an unrelated step)" | the title names `TRANSACTION_DOOMED`; assertions unchanged |
     | `test/named/computed-sources-in-step.test.ts` | the four tests of "the sources change in a nested step" | rename only (their nested transactions are kept) |
@@ -3617,14 +3640,14 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     the rename everywhere. The bench (`bench/`) follows the rename in the same lot.
 
     **Code** (core authors, after the tests and after the open shape):
-    - the bench cases of the arbitration (section 3.5) first: an action of 5 writes in a nested transaction, kept,
+    - the bench cases of the arbitration (section 3.5) first: an update of 5 writes in a nested transaction, kept,
       refused by return and failed by exception, at 1 and 8 model types; a level of 100 first writes; an empty
       nested transaction; the same for list operations;
     - `src/core.ts`: the levels (logs per kind of slot with one mark per level, no flag on the model nodes, a flag
       on cells and collection headers), `open`, `keep`, `abandon`, doom per level, the ranks and the births above the
       mark, the autoruns above the mark; `src/slots.ts`, `src/colls.ts`: logging inside a level, the fix-up of the
       key index at an abandon, the `custom` hand-over shared with the rollback; `src/observe.ts`: the level log of
-      computed values (T17), `TRANSACTION_IN_COMPUTED`; `src/observable.ts`: `action` on `transaction`, the pending
+      computed values (T17), `TRANSACTION_IN_COMPUTED`; `src/observable.ts`: `update` (was `action`) on `transaction`, the pending
       types and added keys in the logs; `src/schema.ts`, `src/index.ts`: `refuse`, `isRefusal`, `Refusal`, the
       codes, the rename;
     - the spec: sections 1, 3, 4, 5, 6 and 7 are rewritten with `transaction` in the same lot (today's `step` text
@@ -3634,7 +3657,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     **Questions for Daniel** (functional; the contract is written with the recommended answer):
     - **The form of the result.** `transaction(fn)` returns what `fn` returns, and a refused transaction returns
       the refusal itself, tested with `isRefusal(result)`, where the plan proposed `{ ok: true, value }` or
-      `{ ok: false, reason }`. Recommended: yes (nothing to unwrap when a transaction never refuses, and `action`
+      `{ ok: false, reason }`. Recommended: yes (nothing to unwrap when a transaction never refuses, and `update`
       keeps returning the value of its function).
     - **A refusal must be returned.** `refuse(reason)` only makes the value: the transaction is refused when its
       function returns it (`return refuse(reason)`); called and not returned, it does nothing. Recommended: accept
@@ -3644,14 +3667,15 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       error caught inside a sub-step drops that sub-step only").
     - **The names of the codes.** `TRANSACTION_DOOMED` replaces `STEP_DOOMED`; `WRITE_OUTSIDE_STEP` keeps its name.
       Recommended: yes.
-    - **A transaction opened from the function of a computed**, read inside a transaction, is an error
-      (`TRANSACTION_IN_COMPUTED`). Recommended: yes (already asked).
-    - **No module-level `transaction(fn)`** beside `action` for `observable()`: `sharedContainer().transaction(fn)`
-      and `action(fn)()` say it. Recommended: yes for this lot.
+    - **A transaction or an update opened from the function of a computed** is an error
+      (`TRANSACTION_IN_COMPUTED`), inside a transaction or not. **Answered by Daniel, 2026-12-20: yes**, at least in
+      the first version (T27).
+    - **No module-level `transaction(fn)`** beside `update` for `observable()`: `sharedContainer().transaction(fn)`
+      and `update(fn)()` say it. Recommended: yes for this lot.
 
     Variants set aside:
     - a verdict object `{ ok, value }` or `{ ok, reason }` for every transaction: one allocation per transaction,
-      root included, every result of today's `step` to unwrap, and `action` could no longer be `transaction`;
+      root included, every result of today's `step` to unwrap, and `update` could no longer be `transaction`;
     - a refusal by exception (`refuse()` that throws): 5.5 to 7 µs against 0.1 µs, and Daniel's decision;
     - an exception turned into a returned refusal: it would hide programming errors in a value nobody has to read;
     - a failed write that still dooms the root: it contradicts "only its own changes are undone";

@@ -1,10 +1,10 @@
 /**
  * observable(): the shape is deduced from the value on the fly (Daniel, Q1 of 2026-12-17).
- * Public API assumed (see observable-rig.ts): `import { observable, action, ... } from '../../src'`.
+ * Public API assumed (see observable-rig.ts): `import { observable, update, ... } from '../../src'`.
  * Written before the code: every test is red until `observable()` exists.
  * Objects are typed `any` here on purpose: the inferred TypeScript type is the job of test/types/observable-*.ts.
  */
-import { action, CrafterDate, getSnapshot, idOf, isAlive, keys, observable, sharedContainer } from '../../src'
+import { CrafterDate, getSnapshot, idOf, isAlive, keys, observable, sharedContainer, update } from '../../src'
 import { expectCode } from './fixtures'
 import { freshShared } from './observable-rig'
 
@@ -18,23 +18,23 @@ describe('primitives and nested objects', () => {
     expect(getSnapshot(o)).toEqual({ n: 1, s: 'a', b: true })
   })
 
-  it('a write inside an action is kept', () => {
+  it('a write inside an update is kept', () => {
     const o: any = observable({ n: 1, s: 'a', b: true })
-    action(() => { o.n = 2; o.s = 'z'; o.b = false })()
+    update(() => { o.n = 2; o.s = 'z'; o.b = false })()
     expect([o.n, o.s, o.b]).toEqual([2, 'z', false])
   })
 
   it('a value of another type is refused with INVALID_VALUE, the state unchanged', () => {
     const o: any = observable({ n: 1, s: 'a' })
-    expectCode(() => action(() => { o.n = 'x' })(), 'INVALID_VALUE')
-    expectCode(() => action(() => { o.s = 5 })(), 'INVALID_VALUE')
-    expectCode(() => action(() => { o.s = undefined })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.n = 'x' })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.s = 5 })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.s = undefined })(), 'INVALID_VALUE')
     expect(getSnapshot(o)).toEqual({ n: 1, s: 'a' })
   })
 
   it('null in a field created with a value is refused (only a field created as null is nullable)', () => {
     const o: any = observable({ n: 1 })
-    expectCode(() => action(() => { o.n = null })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.n = null })(), 'INVALID_VALUE')
     expect(o.n).toBe(1)
   })
 
@@ -45,7 +45,7 @@ describe('primitives and nested objects', () => {
     expect(typeof idOf(o)).toBe('string')
     expect(typeof idOf(o.child)).toBe('string')
     expect(idOf(o.child)).not.toBe(idOf(o))
-    action(() => { o.child.x = 2; o.child.deep.y = 'b' })()
+    update(() => { o.child.x = 2; o.child.deep.y = 'b' })()
     expect(getSnapshot(o)).toEqual({ child: { x: 2, deep: { y: 'b' } } })
   })
 
@@ -62,14 +62,14 @@ describe('lists, maps and sets', () => {
     expect(o.xs.at(1)).toBe(2)
     expect(o.xs.toArray()).toEqual([1, 2, 3])
     expect([...o.xs]).toEqual([1, 2, 3])
-    action(() => { o.xs.push(4) })()
+    update(() => { o.xs.push(4) })()
     expect(o.xs.toArray()).toEqual([1, 2, 3, 4])
     expect(getSnapshot(o)).toEqual({ xs: [1, 2, 3, 4] })
   })
 
   it('a list item of another type than the first item is refused with INVALID_VALUE', () => {
     const o: any = observable({ xs: [1, 2] })
-    expectCode(() => action(() => { o.xs.push('a') })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.xs.push('a') })(), 'INVALID_VALUE')
     expect(o.xs.toArray()).toEqual([1, 2])
   })
 
@@ -77,7 +77,7 @@ describe('lists, maps and sets', () => {
     const o: any = observable({ todos: [{ title: 'a', done: false }, { title: 'b', done: true }] })
     expect(o.todos.length).toBe(2)
     expect(o.todos.at(1).title).toBe('b')
-    action(() => { o.todos.at(0).done = true })()
+    update(() => { o.todos.at(0).done = true })()
     expect(getSnapshot(o)).toEqual({ todos: [{ title: 'a', done: true }, { title: 'b', done: true }] })
     expect(idOf(o.todos.at(0))).not.toBe(idOf(o.todos.at(1)))
   })
@@ -87,20 +87,20 @@ describe('lists, maps and sets', () => {
     expect(o.m.size).toBe(2)
     expect(o.m.get('b')).toBe(2)
     expect(o.m.has('c')).toBe(false)
-    action(() => { o.m.set('c', 3); o.m.delete('a') })()
+    update(() => { o.m.set('c', 3); o.m.delete('a') })()
     expect([...o.m.keys()]).toEqual(['b', 'c'])
     expect(getSnapshot(o)).toEqual({ m: { b: 2, c: 3 } })
-    expectCode(() => action(() => { o.m.set('d', 'x') })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.m.set('d', 'x') })(), 'INVALID_VALUE')
   })
 
   it('a Set: has, size, add, delete, snapshot as an array', () => {
     const o: any = observable({ s: new Set(['x', 'y']) })
     expect(o.s.size).toBe(2)
     expect(o.s.has('x')).toBe(true)
-    action(() => { o.s.add('z'); o.s.delete('x') })()
+    update(() => { o.s.add('z'); o.s.delete('x') })()
     expect([...o.s]).toEqual(['y', 'z'])
     expect(getSnapshot(o)).toEqual({ s: ['y', 'z'] })
-    expectCode(() => action(() => { o.s.add(5) })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.s.add(5) })(), 'INVALID_VALUE')
   })
 })
 
@@ -125,7 +125,7 @@ describe('the same layout shares one node class (no class per call)', () => {
     const a: any = observable({ x: 1 })
     const b: any = observable({ x: 2 })
     const before = Object.getPrototypeOf(a)
-    action(() => { a.extra = 'e' })()
+    update(() => { a.extra = 'e' })()
     expect(Object.getPrototypeOf(a)).toBe(before)
     expect(Object.getPrototypeOf(b)).toBe(before)
     expect(Object.getPrototypeOf(observable({ x: 3 }))).toBe(before)
@@ -151,7 +151,7 @@ describe('dates', () => {
     expect(o.d.getTime()).toBe(T0)
     expect(getSnapshot(o)).toEqual({ d: { $custom: 'Date', state: T0 } })
     const native = new Date(T1)
-    action(() => { o.d = native })()
+    update(() => { o.d = native })()
     expect(rig.batches).toHaveLength(2)
     expect(rig.batches[1].patches).toEqual([{ op: 'replace', path: '/' + idOf(o) + '/d', value: { $custom: 'Date', state: T1 } }])
     native.setTime(T0)
@@ -199,7 +199,7 @@ describe('what observable() cannot hold, and what it is given', () => {
   it('a key given as undefined is absent; a getter is read once', () => {
     const o: any = observable({ a: 1, b: undefined })
     expect(keys(o)).toEqual(['a'])
-    action(() => { o.b = 2 })()
+    update(() => { o.b = 2 })()
     expect(keys(o)).toEqual(['a', 'b'])
     expect(o.b).toBe(2)
     let n = 0

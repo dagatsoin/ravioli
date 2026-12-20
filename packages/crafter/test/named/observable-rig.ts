@@ -12,8 +12,8 @@
  * Everything else (idOf, getSnapshot, CrafterError) is the existing public API.
  *
  * Contract of spec/API.md section 5, "Observable objects without schema" (choice 57), which settles the above:
- *   - `rig.batches` also receives the batch of each creation: `observable()` outside an action is a step of its own,
- *     one `add` under the root, one batch and one batch number. So with `c` creations outside an action before an
+ *   - `rig.batches` also receives the batch of each creation: `observable()` outside an update is a step of its own,
+ *     one `add` under the root, one batch and one batch number. So with `c` creations outside an update before an
  *     assertion, a length of `rig.batches` grows by `c`, `rig.batches[i]` becomes `rig.batches[i + c]` and a
  *     `batchId` grows by `c`.
  *   - `resetShared(options)` returns the new container; it takes `origin`, `hydration`, `inverse`, `alwaysEmit`,

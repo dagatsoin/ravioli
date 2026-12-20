@@ -6,7 +6,7 @@
  * Public API assumed (see observable-rig.ts). Written before the code: red until `tracker` exists.
  */
 import {
-  action, autorun, computed, createContainer, createObservableContainer, keys, model, num, observable, resetShared, tracker,
+  update, autorun, computed, createContainer, createObservableContainer, keys, model, num, observable, resetShared, tracker,
   untracked,
 } from '../../src'
 import { copyOf, expectCode, replicaOf, rigOf } from './fixtures'
@@ -15,7 +15,7 @@ import { freshShared } from './observable-rig'
 let rig: ReturnType<typeof freshShared>
 beforeEach(() => { rig = freshShared() })
 
-const write = (fn: () => void): void => action(fn)()
+const write = (fn: () => void): void => update(fn)()
 
 describe('track and onInvalidate', () => {
   it('track runs fn at once and returns its result; nothing is told before a source changes', () => {
@@ -82,7 +82,7 @@ describe('track and onInvalidate', () => {
     expect(toldP).toBe(1)
   })
 
-  it('a refused action, a net-empty change and a write to what was not read tell nothing', () => {
+  it('a refused update, a net-empty change and a write to what was not read tell nothing', () => {
     const o: any = observable({ n: 1, other: 1 })
     let told = 0
     const t = tracker(() => { told++ })
@@ -205,9 +205,9 @@ describe('nesting, untracked, computed, keys', () => {
 })
 
 describe('onInvalidate', () => {
-  it('onInvalidate may track again at once; an action it calls is queued', () => {
+  it('onInvalidate may track again at once; an update it calls is queued', () => {
     const o: any = observable({ n: 1, echo: 0 })
-    const copy = action(() => { o.echo = o.n })
+    const copy = update(() => { o.echo = o.n })
     const seen: number[] = []
     const echoDuring: number[] = []
     const t: any = tracker(() => {

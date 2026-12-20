@@ -1,12 +1,12 @@
 /**
  * Type tests of observable() (Q1, Q5, Q6 of Daniel): the TypeScript type is inferred from the value; an added key must
  * be declared optional in the type parameter (`observable<{ a: number; k?: string }>(...)`), as with MobX.
- * Public API assumed: `observable, action, autorun, reaction, computed, untracked, keys` from `../../src`.
+ * Public API assumed: `observable, update, autorun, reaction, computed, untracked, keys` from `../../src`.
  * Red until they exist. Every `@ts-expect-error` has a positive control of the same form just above it.
  */
 import {
-  action, autorun, computed, CrafterDate, createObservableContainer, destroy, keys, observable, ObservableContainer, Observed,
-  reaction, remove, resetShared, sharedContainer, tracker, Tracker, untracked,
+  autorun, computed, CrafterDate, createObservableContainer, destroy, keys, observable, ObservableContainer, Observed,
+  reaction, remove, resetShared, sharedContainer, tracker, Tracker, untracked, update,
 } from '../../src'
 import { Equal, Expect } from './helpers'
 
@@ -23,59 +23,59 @@ export type ListToArray = Expect<Equal<ReturnType<typeof o.xs.toArray>, number[]
 export type MapGet = Expect<Equal<ReturnType<typeof o.m.get>, number | undefined>>
 export type SetHas = Expect<Equal<ReturnType<typeof o.set.has>, boolean>>
 
-action(() => { o.n = 2 }) // control
-action(() => { o.child.x = 2 }) // control
-action(() => { o.xs.push(3) }) // control
-action(() => { o.m.set('b', 2) }) // control
-action(() => { o.set.add('y') }) // control
+update(() => { o.n = 2 }) // control
+update(() => { o.child.x = 2 }) // control
+update(() => { o.xs.push(3) }) // control
+update(() => { o.m.set('b', 2) }) // control
+update(() => { o.set.add('y') }) // control
 // @ts-expect-error: a number field takes no string
-action(() => { o.n = 'x' })
+update(() => { o.n = 'x' })
 // @ts-expect-error: a nested number field takes no string
-action(() => { o.child.x = 'x' })
+update(() => { o.child.x = 'x' })
 // @ts-expect-error: a list of numbers takes no string
-action(() => { o.xs.push('x') })
+update(() => { o.xs.push('x') })
 // @ts-expect-error: a Map of numbers takes no string
-action(() => { o.m.set('b', 'x') })
+update(() => { o.m.set('b', 'x') })
 // @ts-expect-error: a Set of strings takes no number
-action(() => { o.set.add(1) })
+update(() => { o.set.add(1) })
 
 // ---- a key absent from the inferred type does not compile ------------------------------------------------------
 void o.n // control
 // @ts-expect-error: `nope` is not a key of the inferred type
 void o.nope
 // @ts-expect-error: a key cannot be added to the inferred type
-action(() => { o.nope = 1 })
+update(() => { o.nope = 1 })
 
 // ---- the optional declaration admits an added key ----------------------------------------------------------------
 const d = observable<{ a: number; k?: string }>({ a: 1 })
 export type AIsNumber = Expect<Equal<typeof d.a, number>>
 export type KIsOptionalString = Expect<Equal<typeof d.k, string | undefined>>
-action(() => { d.k = 'x' }) // control
-action(() => { remove(d, 'k') }) // control
+update(() => { d.k = 'x' }) // control
+update(() => { remove(d, 'k') }) // control
 // @ts-expect-error: the declared type of k is string
-action(() => { d.k = 1 })
+update(() => { d.k = 1 })
 // @ts-expect-error: a key not in the declared type
-action(() => { d.other = 'x' })
+update(() => { d.other = 'x' })
 // @ts-expect-error: a required key is not removable
-action(() => { remove(d, 'a') })
+update(() => { remove(d, 'a') })
 
 // ---- the declared form of a pending field -------------------------------------------------------------------------
 const p = observable<{ v: number | null; xs: number[]; m: Map<string, string> }>({ v: null, xs: [], m: new Map() })
 export type PendingNullable = Expect<Equal<typeof p.v, number | null>>
 export type PendingListItem = Expect<Equal<ReturnType<typeof p.xs.toArray>, number[]>>
-action(() => { p.v = 5; p.v = null; p.xs.push(1); p.m.set('a', 'x') }) // control
+update(() => { p.v = 5; p.v = null; p.xs.push(1); p.m.set('a', 'x') }) // control
 // @ts-expect-error: v is number | null, not a string
-action(() => { p.v = 'x' })
+update(() => { p.v = 'x' })
 // @ts-expect-error: the declared items are numbers
-action(() => { p.xs.push('x') })
+update(() => { p.xs.push('x') })
 // @ts-expect-error: the declared values are strings
-action(() => { p.m.set('a', 1) })
+update(() => { p.m.set('a', 1) })
 
 // ---- the inferred type of a value that inference cannot see stays what the value says ----------------------------
 const q = observable({ v: null })
 export type NullFieldIsNull = Expect<Equal<typeof q.v, null>>
 // @ts-expect-error: without a declaration, a field created as null is typed null (declare `number | null`)
-action(() => { q.v = 5 })
+update(() => { q.v = 5 })
 
 // ---- keys(obj) --------------------------------------------------------------------------------------------------
 export const ks: string[] = keys(o) // control
@@ -84,7 +84,7 @@ export type KeysAreStrings = Expect<Equal<ReturnType<typeof keys>, string[]>>
 keys(3)
 
 // ---- the MobX names ----------------------------------------------------------------------------------------------
-const add = action((k: number, label: string) => k + label.length)
+const add = update((k: number, label: string) => k + label.length)
 export type ActionKeepsSignature = Expect<Equal<typeof add, (k: number, label: string) => number>>
 // @ts-expect-error: the wrapped function keeps its parameter types
 add('x', 'y')
@@ -121,16 +121,16 @@ tracker((x: number) => { void x })
 tracker()
 
 export type RemoveReturnsBoolean = Expect<Equal<ReturnType<typeof remove>, boolean>>
-action(() => { remove(d, 'k') }) // control: an optional key
+update(() => { remove(d, 'k') }) // control: an optional key
 // @ts-expect-error: remove takes the optional keys only (a is required)
-action(() => { remove(d, 'a') })
+update(() => { remove(d, 'a') })
 // @ts-expect-error: remove takes a key the type declares (nope is not one)
-action(() => { remove(d, 'nope') })
+update(() => { remove(d, 'nope') })
 
 export type DestroyReturnsVoid = Expect<Equal<ReturnType<typeof destroy>, void>>
-action(() => { destroy(o) }) // control
+update(() => { destroy(o) }) // control
 // @ts-expect-error: destroy takes an object
-action(() => { destroy(5) })
+update(() => { destroy(5) })
 
 export type SharedIsObservableContainer = Expect<Equal<ReturnType<typeof sharedContainer>, ObservableContainer>>
 export type ResetReturnsContainer = Expect<Equal<ReturnType<typeof resetShared>, ObservableContainer>>
