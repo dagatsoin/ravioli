@@ -114,7 +114,7 @@ describe('the model is a Crafter schema', () => {
     expect(inventoryOf(instance)).toEqual(['a', 'b']) // a Crafter list
     expect(goldOf(instance)).toBe(99)
     let code: string | undefined
-    try { shop.create({ gold: 'x', capacity: 3, inventory: [] }) } catch (e: any) { code = e.code }
+    try { shop.create({ gold: 'x', capacity: 3, inventory: [] } as any) } catch (e: any) { code = e.code }
     expect(code).toBe('INVALID_VALUE')
   })
 })
