@@ -1491,6 +1491,11 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
   of the new instance are other nodes with other ids; an element that is the same instance at the same position is
   the same; no search is made for it at another position). **(arbiter's choice)** These are the two lists of a
   pair, two different lists; the pairs of one list across a commit are named by the neighbours ("Words").
+  **The old list is taken as it was before the root transaction, the new one as it is after it (H5), for its
+  elements as for everything else of the old node**: a write made under the old node inside the transaction (a
+  `reverse`, a `pop`, a `push`) plays no part in the pairing. After `old.runes.reverse()` then `p.weapon = sword` in
+  one transaction, the rune that sat at position 2 before it is paired with `sword.runes.at(2)`. **(arbiter's
+  choice;** choice 62, "Arbitration of the review of the walker", point 4**)**
 
   | what the reader read on the node it holds | it differs when |
   |---|---|
@@ -5203,6 +5208,29 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        `forEach` and the iteration differ also by the values. For the core author: in the descent, the `order`
        channel of a map is compared by keys and by their order, its `vals` channel by values; a holder of a map
        of primitives that read `keys()` is not woken by a value, and is handed over.
+    4. **The two lists of a pair: the old one in its state before the root transaction** (question of the core
+       author, same day; H7). The uncommitted `descendColl` paired the elements by their position in the state the
+       transaction left the old list in (`old.runes.reverse()` then `p.weapon = s`: the rune of position 2 with
+       `s.runes.at(0)`), on a reading of H13. H13 sends to H5, which says it: the old node counts by what it was
+       before the root transaction, the new one by what it is after it. **Confirmed for the elements of a list:**
+       - a replica cannot do otherwise: nothing is emitted for what lies under the old node (section 6, "Replacing
+         a node"), so the batch carries no trace of the `reverse`, and the replica, which pairs on its own values
+         (H16), has the old list in its state before only. The other rule gives a holder handed to one rune on the
+         producer and to another on the replica;
+       - a holder of the rune got it from the published state, where it sat at position 2, and the parent that
+         reads that place (`p.weapon.runes.at(2)`) finds `s.runes.at(2)` there after the commit: the hand-over and
+         the parent agree. The order the transaction gave to a list that dies with it was seen by no reader, no
+         patch and no snapshot;
+       - it is what the same descent does for the fields, for `at(i)` and for the order of the old list (the state
+         before), and it costs less: the cells of the old list are read once, in one state.
+
+       The limit of point 1 (an anchor that moved) is about one list across a commit and is not concerned. For the
+       core author: pair with the cells of the old list in the state before (the ones the channels already use).
+       For the test author: G4a and G4b of `instance-assign-review.test.ts` (`44e9f53`) pin the other rule and are
+       to be rewritten: the `reverse()` stays in the step, the parent reads `root.weapon.runes.at(2)` and no index
+       is changed inside the step; powers
+       `[1, 2, 3]`: not woken at the commit, woken once by a later write of `root.weapon.runes.at(2).power`;
+       powers `[1, 2, 9]`: woken once at the commit, with `9`.
 
     **Tests to add with this arbitration** (test author; numbers after 68; `instance-assign-holders.test.ts`
     unless a file is named; `Board` with `todos: list(Todo)` holding `[a, b, c]`; the holders are trackers that
