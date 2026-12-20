@@ -145,9 +145,19 @@ describe('computed: the value is what counts', () => {
     expect(seen).toHaveLength(2)
   })
 
-  it('the value is compared with Object.is: a computed that builds a new object each time wakes its readers each time', () => {
+  it('by default the value is compared by content: an equal new object wakes nobody (decision of 2026-12-20)', () => {
     const { c, root } = boardRig()
-    const comp = c.computed(() => ({ n: root.name }))
+    const comp = c.computed(() => ({ n: root.name.length }))
+    let runs = 0
+    c.autorun(() => { runs++; comp.get() })
+    c.step(() => { root.name = 'x' }) // length 1 ('b' before): same content, a new object each run
+    c.step(() => { root.name = 'y' })
+    expect(runs).toBe(1)
+  })
+
+  it('with { compare: "reference" } the value is compared with Object.is: a computed that builds a new object each time wakes its readers each time', () => {
+    const { c, root } = boardRig()
+    const comp = c.computed(() => ({ n: root.name }), { compare: 'reference' })
     let runs = 0
     c.autorun(() => { runs++; comp.get() })
     c.step(() => { root.name = 'x' })

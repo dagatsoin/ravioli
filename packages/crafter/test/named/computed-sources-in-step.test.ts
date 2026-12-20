@@ -949,7 +949,8 @@ describe('computed sources in a step: wake-up on the sources at the start of the
 
     it(`${d('T10', read)}T10 ${how}: a computed that builds a new object, its source changed and restored: nobody is woken`, () => {
       const r = rig()
-      const k = r.c.computed(() => ({ v: r.root.y * 2 }))
+      // by reference: the default (content) would wake nobody for an equal copy whatever the net rule says
+      const k = r.c.computed(() => ({ v: r.root.y * 2 }), { compare: 'reference' })
       let runs = 0
       r.c.autorun(() => { runs++; k.get() })
       r.c.step(() => {

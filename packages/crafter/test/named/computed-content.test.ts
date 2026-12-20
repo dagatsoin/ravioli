@@ -1,9 +1,12 @@
 /**
- * Computed values compared by content: `computed(fn, { compare: 'content' })` (spec/API.md section 5, "Compared by
- * content"; decided by Daniel, 2026-12-20, question 14). By reference (`Object.is`) stays the default.
- * Written before the code: red because the option does not exist (the second argument is ignored today, so every
- * test that needs the content comparison fails on its assertion, not on a syntax error).
- * Controls (the default and the explicit `'reference'`) pass today and must keep passing.
+ * Computed values compare by content BY DEFAULT: `computed(fn)` is `computed(fn, { compare: 'content' })`; the
+ * comparison by reference (`Object.is`) is the option `{ compare: 'reference' }` (spec/API.md section 5, "Compared
+ * by content" and "Difference with MobX"; decided by Daniel, 2026-12-20, question 14, reversed the same day).
+ * Three rules: the same reference stops at once (no walk), instances inside the result are compared by identity,
+ * `-0` equals `0`.
+ * Written before the code: the tests of the default (no option) are red until the default changes, on their
+ * assertion, not on a syntax error. The tests that pass `CONTENT` explicitly and the controls of the option
+ * `{ compare: 'reference' }` pass today and must keep passing.
  */
 import { createContainer, createObservableContainer, list, model, num, observable, resetShared, str, update } from '../../src'
 import * as api from '../../src'
@@ -23,6 +26,7 @@ const World = model('World', {
 })
 
 const CONTENT = { compare: 'content' } as const
+const REFERENCE = { compare: 'reference' } as const
 
 function worldRig(enemies = 4): { c: any; root: any } {
   const input = {
@@ -62,20 +66,143 @@ describe('computed content: the option', () => {
   })
 })
 
-describe('computed content: the default stays by reference (controls)', () => {
+describe('computed content: the default is by content', () => {
+  it('no option: an equal copy is no change; the reader is not woken and get() keeps the first object', () => {
+    const { c, root } = worldRig()
+    const { comp, seen } = watched(c, root, () => ({ k: 1, l: [1, 2] }))
+    const first = comp.get()
+    c.step(() => { root.tick = 1 })
+    expect(seen).toHaveLength(1)
+    expect(comp.get()).toBe(first)
+  })
+
+  it('options {} and { compare: undefined } are the default too', () => {
+    const { c, root } = worldRig()
+    const empty = watched(c, root, () => [1, 2], {})
+    const undef = watched(c, root, () => [1, 2], { compare: undefined })
+    c.step(() => { root.tick = 1 })
+    expect(empty.seen).toHaveLength(1)
+    expect(undef.seen).toHaveLength(1)
+  })
+
+  it('no option: another content wakes the reader once', () => {
+    const { c, root } = worldRig()
+    const { seen } = watched(c, root, t => ({ t }))
+    c.step(() => { root.tick = 1 })
+    expect(seen).toHaveLength(2)
+    expect(seen[1]).toEqual({ t: 1 })
+  })
+
+  it('the module computed has the same default', () => {
+    resetShared({ origin: 'd' })
+    const o: any = observable({ n: 0 })
+    const comp = moduleComputed(() => { o.n; return { k: [1, 2] } })
+    const seen: unknown[] = []
+    api.autorun(() => { seen.push(comp.get()) })
+    update(() => { o.n = 1 })()
+    expect(seen).toHaveLength(1)
+  })
+})
+
+describe('computed content: the option { compare: "reference" } (the MobX default)', () => {
   it('an equal copy is a change: the reader is woken and holds the new object', () => {
     const { c, root } = worldRig()
-    const { seen } = watched(c, root, () => ({ k: 1 }))
+    const { seen } = watched(c, root, () => ({ k: 1 }), REFERENCE)
     c.step(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
     expect(seen[1]).not.toBe(seen[0])
   })
 
-  it('compare: "reference" says the same', () => {
+  it('the same reference is no change (even mutated in place)', () => {
     const { c, root } = worldRig()
-    const { seen } = watched(c, root, () => [1, 2], { compare: 'reference' })
+    const shared = [1, 2]
+    const { seen } = watched(c, root, () => shared, REFERENCE)
+    c.step(() => { root.tick = 1 })
+    expect(seen).toHaveLength(1)
+  })
+
+  it('-0 differs from 0 (Object.is)', () => {
+    const { c, root } = worldRig()
+    const { seen } = watched(c, root, t => (t === 0 ? 0 : -0), REFERENCE)
     c.step(() => { root.tick = 1 })
     expect(seen).toHaveLength(2)
+    expect(Object.is(seen[1], -0)).toBe(true)
+  })
+
+  it('a reader of a computed by reference is woken on an equal copy', () => {
+    const { c, root } = worldRig()
+    const b = c.computed(() => { root.tick; return { k: 1 } }, REFERENCE)
+    const seen: unknown[] = []
+    c.autorun(() => { seen.push(b.get()) })
+    c.step(() => { root.tick = 1 })
+    expect(seen).toHaveLength(2)
+  })
+
+  it('the module computed takes the option on the shared container', () => {
+    resetShared({ origin: 'r' })
+    const o: any = observable({ n: 0 })
+    const comp = moduleComputed(() => { o.n; return { k: [1, 2] } }, REFERENCE)
+    const seen: unknown[] = []
+    api.autorun(() => { seen.push(comp.get()) })
+    update(() => { o.n = 1 })()
+    expect(seen).toHaveLength(2)
+  })
+})
+
+describe('computed content: the three rules of the default', () => {
+  it('the same reference stops at once: nothing of the value is walked (a getter counts the reads)', () => {
+    const { c, root } = worldRig()
+    let reads = 0
+    const big = {
+      get a() { reads++; return 1 },
+      get b() { reads++; return [1, 2, 3] },
+    }
+    const comp = c.computed(() => { root.tick; return big })
+    const seen: unknown[] = []
+    c.autorun(() => { seen.push(comp.get()) })
+    c.step(() => { root.tick = 1 })
+    c.step(() => { root.tick = 2 })
+    expect(seen).toHaveLength(1)
+    expect(comp.get()).toBe(big)
+    expect(reads).toBe(0)
+  })
+
+  it('a same object nested inside a new array is not walked either (the walk stops at the same reference at any depth)', () => {
+    const { c, root } = worldRig()
+    let reads = 0
+    const inner = { get a() { reads++; return 1 } }
+    const comp = c.computed(() => { root.tick; return [inner, { t: 1 }] })
+    const seen: unknown[] = []
+    c.autorun(() => { seen.push(comp.get()) })
+    c.step(() => { root.tick = 1 })
+    expect(seen).toHaveLength(1) // equal content
+    expect(reads).toBe(0) // the same inner object stops the walk at once
+  })
+
+  it('instances inside the result are compared by identity, not by content', () => {
+    const { c, root } = worldRig()
+    const same = watched(c, root, () => [root.enemies.at(0), root.enemies.at(1)])
+    const other = watched(c, root, t => [root.enemies.at(t)])
+    c.step(() => { root.tick = 1 })
+    expect(same.seen).toHaveLength(1) // the very same nodes
+    expect(other.seen).toHaveLength(2) // another node: identity decides
+  })
+
+  it('two instances with equal fields are two contents (identity, never the fields)', () => {
+    const { c, root } = worldRig()
+    c.step(() => { root.enemies.at(0).x = 5; root.enemies.at(1).x = 5 }) // same x and y: equal fields
+    const { seen } = watched(c, root, t => [root.enemies.at(t)])
+    c.step(() => { root.tick = 1 })
+    expect(seen).toHaveLength(2)
+  })
+
+  it('-0 equals 0 inside the result, at the top and in a nested value', () => {
+    const { c, root } = worldRig()
+    const top = watched(c, root, t => (t === 0 ? 0 : -0))
+    const nested = watched(c, root, t => ({ a: [t === 0 ? 0 : -0] }))
+    c.step(() => { root.tick = 1 })
+    expect(top.seen).toHaveLength(1)
+    expect(nested.seen).toHaveLength(1)
   })
 })
 
@@ -257,7 +384,7 @@ describe('computed content: diamonds, per computed', () => {
   it('the option belongs to one computed: a reader by reference compares by reference what it returns', () => {
     const { c, root } = worldRig()
     const inner = c.computed(() => { root.tick; return { k: 1 } }, CONTENT)
-    const { seen } = watched(c, root, () => ({ wrapped: inner.get() }))
+    const { seen } = watched(c, root, () => ({ wrapped: inner.get() }), REFERENCE)
     c.step(() => { root.tick = 1 })
     expect(seen).toHaveLength(2) // the wrapper is a new object each run, by reference
     expect(seen[1]).toEqual({ wrapped: { k: 1 } })
@@ -343,8 +470,8 @@ describe('computed content: observable() and its computed', () => {
     update(() => { o.n = 1 })()
     expect(comp.get()).toBe(first)
     expect(seen).toHaveLength(1)
-    // the default by reference wakes on an equal copy
-    const byRef = api.computed(() => { o.n; return { k: [1, 2] } })
+    // by reference (the option) wakes on an equal copy
+    const byRef = moduleComputed(() => { o.n; return { k: [1, 2] } }, REFERENCE)
     const seen2: unknown[] = []
     api.autorun(() => { seen2.push(byRef.get()) })
     update(() => { o.n = 2 })()

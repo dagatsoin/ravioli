@@ -1,7 +1,8 @@
 /**
  * Type tests of `computed(fn, options?)` with `{ compare: 'reference' | 'content' }` (spec/API.md section 5,
- * "Compared by content"). Checked by `tsc --noEmit -p test/types`. Every `@ts-expect-error` has a positive control
- * just above it. Red until the option lands (today `computed` takes one argument).
+ * "Compared by content"; content is the default, `'reference'` the option). Checked by `tsc --noEmit -p
+ * test/types`. Every `@ts-expect-error` has a positive control just above it. Red until the option lands (today
+ * `computed` takes one argument).
  */
 import { computed, Container, ObservableContainer } from '../../src'
 import { Equal, Expect } from './helpers'
