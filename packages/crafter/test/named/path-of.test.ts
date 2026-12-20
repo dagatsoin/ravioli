@@ -5,7 +5,7 @@
  * anything that is not a node; not a tracked read. Public API only. Written before the code: the function is read through
  * the namespace, so the file compiles and every test is red on its assertion ("pathOf is not a function") until it exists.
  */
-import { createContainer, idOf, isAlive, list, map, model, nullable, observable, resetShared, sharedContainer, str, update } from '../../src'
+import { createContainer, idOf, isAlive, list, map, model, nullable, observable, remove, resetShared, sharedContainer, str, update } from '../../src'
 import * as api from '../../src'
 import { Board, boardRig, expectCode, replicaOf, rigOf, todo, Todo, Tree } from './fixtures'
 
@@ -251,5 +251,60 @@ describe('choice 65: pathOf on observable()', () => {
     const o: any = observable({ n: 1 })
     update(() => { api.destroy(o) })()
     expectCode(() => pathOf(o), 'DEAD_INSTANCE')
+  })
+})
+
+describe('choice 65: pathOf on observable(), a collection dropped in the transaction', () => {
+  beforeEach(() => { resetShared({ origin: 'p' }) })
+
+  const withItems = (): any => {
+    const o: any = observable({ items: null })
+    update(() => { o.items = [1] })()
+    return o
+  }
+
+  it('65.21 a collection set to null in the transaction answers undefined before the commit, never its old path', () => {
+    const o = withItems()
+    const l = o.items
+    expect(pathOf(l)).toBe(`/${idOf(o)}/items`)
+    update(() => {
+      o.items = null
+      expect(pathOf(l)).toBeUndefined()
+    })()
+  })
+
+  it('65.22 null then a new collection in the same transaction: the old one has no place, the new one has the slot', () => {
+    const o = withItems()
+    const old = o.items
+    update(() => {
+      o.items = null
+      o.items = [2]
+      expect(pathOf(old)).toBeUndefined()
+      expect(pathOf(o.items)).toBe(`/${idOf(o)}/items`)
+    })()
+    expect(pathOf(o.items)).toBe(`/${idOf(o)}/items`)
+  })
+
+  it('65.23 an added key holding a collection, removed in the transaction: its collection answers undefined', () => {
+    const o: any = observable({ a: 1 })
+    update(() => { o.k = [1] })()
+    const l = o.k
+    expect(pathOf(l)).toBe(`/${idOf(o)}/k`)
+    update(() => {
+      expect(remove(o, 'k')).toBe(true)
+      expect(pathOf(l)).toBeUndefined()
+    })()
+  })
+
+  it('65.24 after the commit, the dropped collection is dead: DEAD_INSTANCE', () => {
+    const o = withItems()
+    const l = o.items
+    update(() => { o.items = null })()
+    expectCode(() => pathOf(l), 'DEAD_INSTANCE')
+    const p: any = observable({ a: 1 })
+    update(() => { p.k = [1] })()
+    const m = p.k
+    update(() => { remove(p, 'k') })()
+    expectCode(() => pathOf(m), 'DEAD_INSTANCE')
   })
 })
