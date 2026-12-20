@@ -506,6 +506,8 @@ Status: **arbiter's choices**, 2026-12-20 (arbitration of the review of lot R3; 
 `_perf-ravioli/R3-ARBITRATION.md`), on D2 (Daniel, 2026-12-19: Ravioli keeps its own queue for every proposal,
 processes them one at a time and in order, and is the only writer) and on parity rows 33 to 35 and 45 to 59. The
 points a developer sees are asked to Daniel at the end of this section; until he answers, the recommendation applies.
+Amended the same day after the review of the fix `fe09b75` (S2, S4, S5c, S8, S12b, questions 10 and 11; reasons,
+fix list and tests in section 12 of `R3-ARBITRATION.md`).
 Not in this lot: awaited reactions and the undo of a step (R4), jumps, `restore` and `reset` (R5), and what a write
 made outside a step (a batch applied to a replica, a transaction opened directly on `instance.container`) does to the
 step number, the control states and `lastProposal`.
@@ -522,24 +524,39 @@ step number, the control states and `lastProposal`.
      promise rejects, N20b), and nothing is queued;
   5. the proposal takes its turn (S6 to S8). For an `isAsync` action, when its promise resolves.
 - **S2. Asked again at its turn.** A proposal that had to wait (behind the step in progress, in the queue, or for
-  the promise of an `isAsync` action) is checked when its turn comes: `isAllowed` is asked again, and a no discards
-  it with `UNAUTHORIZED`. An `isCancelable` action, asynchronous or not, keeps the step number of its call: if a step
-  was taken since, it is discarded with `STALE_PROPOSAL` and `meta: { proposalStepId }`. A proposal refused or
-  without net change is no step, so it makes nothing stale; neither does the wait itself.
+  the promise of an `isAsync` action), or that a step overtook between its call and its turn (its action function
+  called an action that stepped), is checked when its turn comes: `isAllowed` is asked again, and a no discards it
+  with `UNAUTHORIZED`. An `isCancelable` action, asynchronous or not, keeps the step number of its call, **read
+  before its action function runs** (as 1.9): if a step was taken since, whoever proposed it, it is discarded with
+  `STALE_PROPOSAL` and `meta: { proposalStepId }`. A proposal refused or without net change is no step, so it makes
+  nothing stale; neither does the wait itself.
+  **So a cancelable action whose function calls an action that steps is discarded by that step**, the same whether
+  the inner call comes before or after an `await`, and whether the action was called when nothing ran or by an
+  observer. Ravioli can not tell, after an `await`, that a call comes from the action itself: "any step since the
+  call" is the one rule that does not depend on the moment of the inner call (question 10). An inner call that takes
+  no step (refused, not allowed, without net change) discards nothing.
 - **S3.** An action declared by the name of an acceptor has no gate; the rest applies.
 
 ### The lock
 
-- **S4. The step is locked while its root transaction is open, and only then**: while the conditions, the mutators
-  and the control state predicates of the proposal run, with what they call. Nothing else is under the lock: not the
-  action function, not `isAllowed`, not the journal, not the observers and the batch subscribers (they run after the
-  commit: S7), not the reactions (S10).
+- **S4. The step is locked while the root function of its transaction runs, and only then**: while the conditions,
+  the mutators and the control state predicates of the proposal run, with what they call. The lock is lifted when
+  that function returns: the commit, and the observers it wakes, come after it. Nothing else is under the lock: not
+  the action function, not `isAllowed`, not the journal, not the observers and the batch subscribers (they run after
+  the commit: S7), not the reactions (S10).
 - **S5. A call made under the lock is discarded**: it is not presented, not queued, it opens no transaction; its
   promise resolves with `undefined` and nothing is thrown. The step in progress is whole.
 - **S5b. An action called from an action function, or from `isAllowed`, is an ordinary call**: S1 applies to it at
   that moment. When nothing runs it is presented at once, its chain included, before the proposal of the action that
   called it exists. So an asynchronous action may call `actions.setLoading(true)` before its first `await` as after
   it. (Ravioli does not check that an action is pure.)
+- **S5c. A step is never a nested transaction of another's.** An action called while a transaction that Ravioli did
+  not open is open on the container of the instance (inside the function of a transaction opened directly on
+  `instance.container`; from a factory or a `hydrate` that `applyBatch` runs) is a call made under the lock:
+  discarded with `STEP_LOCKED` (S5). **Known red `[C67]`**: Crafter gives no read that tells a transaction is open,
+  so today the proposal is examined as a nested transaction of that one, and its outcome and its reactions come
+  before a commit that may not happen. The read is asked of the Crafter lane with the two of `[C67]` (a computed is
+  running, a wake phase is running).
 
 ### The queue (D2)
 
@@ -555,6 +572,14 @@ step number, the control states and `lastProposal`.
   returns. Crafter's own deferral (`API.md` T26) tells Ravioli when the wake phase is over, and nothing more: no step
   of Ravioli runs as a transaction queued by Crafter (it would leave the order of S7 and its errors would miss the
   promise). There is no `ACTION_WHILE_WAKING` error.
+  **S8 says when the call has its turn, not what the instance may do.** On an instance fed by the batches of another
+  (`applyBatch`), a call made in that wake does what the same call does on that instance when nothing runs. Until
+  question 11 is answered that is a local step, as any container may take (`API.md`, section 3, "Replica"): it moves
+  the batch number of the container, so `applyBatch` refuses the next batch of the source with `BATCH_GAP` and
+  changes nothing, a later batch may be accepted on a state that has diverged, and the instance no longer follows
+  its source. Ravioli 2.0 has no way to take a local step back yet (R4, R5). A rule for the wake alone (an error, a
+  discard) is refused: the same call made from a timer would still step. Sending the call to the source is
+  transport, and not in 2.0.
 - **S9. The queue never stalls.** The promise of a waiting call resolves once its own chain is done. Nothing that a
   function of the developer throws (a journal, an `onError`, a reaction) stops the queue or leaves a promise
   unsettled.
@@ -574,6 +599,25 @@ step number, the control states and `lastProposal`.
   no reaction is declared. At creation (`runOnInit`), `outcome` is `undefined` and `previousControlStates` is empty.
 - **S12. Options, as 1.9**: `when`, `do`, `runOnInit` (true by default), `once`, `debugName`. A `once` reaction is
   spent when its `when` says yes, before `do` runs: nothing it starts runs it again.
+- **S12b. The model a reaction receives is read-only for it** (Daniel, 2026-12-20; SAM: a reaction proposes, through
+  actions, and never writes). A direct write made in `when` or in `do` (a field, a collection, a key, `remove`,
+  `destroy`, `create`) throws Crafter's `WRITE_OUTSIDE_STEP` (`API.md`, section 4: "Writes outside a step throw").
+  Nothing is written and no batch leaves; the step, its number, the control states, `lastProposal` and the journal
+  are as they were. Ravioli adds no check and no code of its own: a reaction runs with no transaction open on the
+  container, after the commit of its step (S10) however that step got its turn (at once, from the queue, as the
+  continuation of an `isAsync` action, after a wake phase of Crafter: S8), and at creation. The error is an error of
+  the reaction (S15, S16) unless the reaction catches it. An action function and `isAllowed` run at the call (S1),
+  so the same holds for them, also when a reaction calls them: the write throws, the call throws it (S1.4) and
+  nothing is queued. What a reaction proposes through `actions` goes on as S10 says.
+  Not covered, and not closed in this lot:
+  - a reaction of a step examined inside a transaction that Ravioli did not open: the write is accepted there. It is
+    the known red of S5c, and goes with it;
+  - a transaction that a reaction opens itself on `instance.container`, and the change signal of a `custom` object
+    (a method of the object, called by the reaction: outside a transaction Crafter opens a root transaction for it).
+    Both write the model outside a step: they are the writes "made outside a step" that this lot does not rule (head
+    of this section; D2: Ravioli is the only writer). Refusing them needs a member of Crafter (a container whose
+    root transactions are opened by its owner only), asked of the Crafter lane with R5;
+  - what lies inside an `opaque` value: Crafter does not follow it.
 - **S13. Cascade limit.** After the step of a call, the reactions may propose 50 steps in a row. The 51st is not
   presented: each call it was made of is discarded with `REACTIONS_DID_NOT_SETTLE`, and the chain has an error of the
   same code (S15). The steps taken stand. The proposals that wait in the queue are not counted.
@@ -638,6 +682,19 @@ step number, the control states and `lastProposal`.
 9. **`addStepReaction(fn)`**, the short form the R2 code accepts beside the 1.9 object, runs at the steps and not
    at creation, while the object form runs at creation by default. Recommended: remove the short form (one form, one
    default); kept as it is until the answer.
+10. **An `isCancelable` action is discarded by any step taken since its call, a step of an action it called itself
+    included** (S2): a cancelable `save` that calls `actions.setSaving(true)` is always discarded `STALE_PROPOSAL`;
+    the flag is set by the caller, or by a plain action that then calls `save`. Recommended: yes, as 1.9: after an
+    `await` Ravioli can not know that a call comes from the action itself, so any rule that spares its own calls
+    holds before the first `await` and not after it. (Later, if wanted: a way for the action to mark its own calls.)
+11. **An instance fed by the batches of another (a replica): what does an action called on it do?** Today it takes a
+    local step, as Crafter allows (prediction, decision of 2026-12-17), and the instance then stops following its
+    source (`BATCH_GAP` at the next batch: S8), since 2.0 can not take a local step back yet. Recommended: in 2.0 an
+    instance declared as a follower takes no local step: the call is discarded with a reason, a `discarded` record
+    as for a call that is not allowed, whoever calls it; prediction comes back as an option once a local step can be
+    taken back (R4, R5). Because a follower that stops following at its first action is never what is wanted, and
+    the developer reads why in `lastProposal`. **Not applied until the answer** (how an instance is declared a
+    follower is a public name, with R5): the local step is taken, and S8 says what follows.
 
 ## Set aside
 
