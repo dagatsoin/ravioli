@@ -734,7 +734,9 @@ position, the length is unchanged, and the call returns the old occupant (detach
   a `filter` or a `find` written over them) wake, **even when the new element has the same content** (decision B);
   the readers of another position and of `length` do not; the reader of `getById(id of the old element)` wakes;
   a reader that holds the old element wakes only if a value it read differs, and is handed over to the new one
-  otherwise (H8, H9); in a list of primitives the readers wake by value, as for `splice`.
+  otherwise (H8, H9), also when the same transaction inserts or removes elements elsewhere in the list (the pair
+  is judged on the net result and named by the neighbours, not by the index: "Assigning an instance", "Words"); in
+  a list of primitives the readers wake by value, as for `splice`.
 - **Transactions.** Inside a transaction nothing wakes before the root commit. In a nested transaction that is
   abandoned, or a refused one, the call never happened: the old occupant is at its position, the same object, with
   its id and its readers; an item created inside is dead; no patch, no wake-up (T8, T10, T19, T20).
@@ -1381,6 +1383,38 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
   nor when the node of after only slid or moved inside its collection: after `todos.shift()` the first todo is
   removed, it is not replaced by the second. **(arbiter's choice,** on Daniel's "an element that was removed is
   dead": a removal makes no pair.**)**
+- **In a list, a pair is named by the neighbours, not by the index (arbiter's choice, 2026-12-20; choice 62,
+  "Arbitration of the review of the walker").** The index names the place for a reader that read it (H6:
+  `todos.at(2)` reads index 2, whatever the transaction did before it). A reader that holds an element holds no
+  index, and inside one transaction an index is shifted by writes that have nothing to do with the element (an
+  `unshift`, a `shift`). So, for a list that is the same list before and after the commit:
+  - an element **stays** when the list holds it before and after the commit, wherever it sits (it may have moved
+    inside the list); any other element **left** (the list holds it before only) or **arrived** (after only:
+    created, born from an entry, or moved in from elsewhere);
+  - the **anchor** of an element that left or arrived is the nearest element before it, in the same state of the
+    list, that stays (the head of the list when there is none); its **rank** is the number of elements between its
+    anchor and it (in the state before they all left, in the state after they all arrived);
+  - an element that left and is dead after the commit, and an element that arrived, are a **pair** when they have
+    the same anchor and the same rank, the first in the state before, the second in the state after. An element
+    that left and has no such counterpart was removed: it makes no pair.
+
+  When nothing was inserted, removed or moved before them, the same anchor and rank are the same index:
+  `set(i, x)`, `replaceAt(i, x)`, `splice(i, n, ...items)` (its first `min(n, items.length)` elements), a list
+  cleared then filled, an array of instances assigned give the pairs an index would give. The two differ only when
+  the transaction also shifts or reorders the list:
+  - `[a, b, c]`, then `unshift(t)` and `replaceAt(3, s)` in one transaction, gives `[t, a, b, s]`: `c` and `s`
+    (anchor `b`, rank 0, both) are a pair, as the call says, though index 2 now holds `b`;
+  - `[a, b, c]`, with `b` and `c` removed, `t` inserted at the head and `s` after `a`, gives `[t, a, s]`: the pair
+    is `b` and `s` (anchor `a`, rank 0); `c` (anchor `a`, rank 1) was removed, though `s` sits at the index it had;
+  - `[a, b, c]`, then `shift()`, `shift()` and `push(x)`, gives `[c, x]`: no pair. `a` and `b` (head, ranks 0 and
+    1) were removed and `x` (anchor `c`) was added, though `x` sits at the index `b` had;
+  - a limit: an anchor is an element that stays, moved or not. `[a, b, c]` reversed, then `replaceAt(1, s)`, gives
+    `[c, s, a]`: `b` has the anchor `a` and `s` the anchor `c`, so there is no pair and `b` was removed (a matching
+    through the moves is not in this lot).
+
+  This rule is for one list across a commit. The two lists of a pair (the same field of the old node and of the new
+  one) are two different lists, matched position by position (H7). A map has no such question: the key names the
+  place.
 - Both are judged on the net result, like everything a commit does (decision W2): the writes that led there play no
   part. **(arbiter's choice:** a rule on the net result is the only one that a producer and its replica, which sees
   patches and no method, can both follow.**)**
@@ -1439,7 +1473,12 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
     reasoning Daniel gave for the list.**)**
 
   `length`, `size`, `has(k)`, `keys()` and `getById(id)` read no occupant of a position or of a key: they wake by
-  their own value, as before. `getSnapshot(node)` reads every slot under the node, hence every place under it
+  their own value, as before, **with one change, for `has(k)` of a map**: in the core before this lot its reader
+  shared the subscription of `get(k)`, so it also woke when the value at a key that stays was replaced (a primitive
+  or a node); it now reads the presence of the key and nothing else, and wakes only when the key arrives or leaves,
+  as in MobX (a change of behaviour, with its line for the changelog of 2.0: choice 62, "Arbitration of the review
+  of the walker", point 2). `keys()` of a map reads the sequence of its keys and none of its values (unchanged).
+  `getSnapshot(node)` reads every slot under the node, hence every place under it
   (choice 31, unchanged): its reader wakes at every change of occupant under the node, equal content or not. A
   reader that wants to be woken by a value only, through a place, reads a computed
   (`computed(() => p.weapon.damage)`, H10); a writer that wants to change values without changing the node gives
@@ -1450,7 +1489,8 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
   map a key with the same key; in a set a value with the same value; in an object of `observable()` a field or an
   added key by its name. **A list under a replaced node is matched by position, never by element id** (the elements
   of the new instance are other nodes with other ids; an element that is the same instance at the same position is
-  the same; no search is made for it at another position). **(arbiter's choice)**
+  the same; no search is made for it at another position). **(arbiter's choice)** These are the two lists of a
+  pair, two different lists; the pairs of one list across a commit are named by the neighbours ("Words").
 
   | what the reader read on the node it holds | it differs when |
   |---|---|
@@ -1464,7 +1504,8 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
   | `at(i)` of a list of primitives | the values differ, or one list has no position `i` |
   | the order of a list (`toArray`, `for...of`, spread) | the lengths differ; or, list of primitives, a position holds another value; or, list of models, a position holds another node (the line of the places: always, unless both lists are empty) |
   | `get(k)`, `has(k)` of a map; `has(v)` of a set | the presence differs; or, for `get(k)` present both times, the value differs (primitives) or the two keys do not hold the same node (models: the line of the places) |
-  | the order of a map or of a set (`keys`, `values`, `entries`, `forEach`, iteration) | the sequences of keys (of values, for a set) differ: a count, a key, or the order; and what the order of that collection carries today besides (the values of primitives; models as places: another node) |
+  | `keys()` of a map | the sequences of keys differ: a count, a key, or the order. **The values are not read** (H6): two maps with the same keys in the same order do not differ for it, whatever they hold, primitives or nodes, as at a commit, where a value written at a key that stays does not wake the reader of `keys()` |
+  | a map read with its values (`values`, `entries`, `forEach`, iteration); the iteration of a set | the sequences of keys (of values, for a set) differ: a count, a key, or the order; or a key holds another value (primitives) or another node (models: the line of the places) |
   | an absent key of an object of `observable()`; `keys(obj)` | the presence differs, or the value; the sequences of added keys differ |
   | `idOf(node)` (H11) | always: two nodes of one commit never share an id |
   | `getSnapshot(node)` | something under the node differs by this table, the places included: a snapshot read is the read of every slot under the node, one by one (section 5, "Snapshots read inside an observer"; choice 31), not the comparison of two snapshot values. So it differs as soon as the node holds a place that is not empty |
@@ -1485,7 +1526,8 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
   wakes if and only if one of those things differs (H7), and is handed over otherwise (H8). What is not a pair is
   unchanged:
   - **a node that dies and that no node replaces** (a removal: the place becomes empty, `pop`, `shift`, `delete`,
-    a position beyond the end of the new list under a pair) releases the readers that hold it, as at any death
+    an element that left a list and has no counterpart at its anchor and rank ("Words"), a position beyond the end
+    of the new list under a pair) releases the readers that hold it, as at any death
     (section 4, "Death"): they never wake again, and nothing throws until somebody reads the node, which is
     `DEAD_INSTANCE`. After `todos.shift()` the reader that holds the first todo is not handed over to the second;
   - **a node that moved** keeps its readers where it went (section 4), and so does the element that slid;
@@ -1536,7 +1578,12 @@ replaces it, and everything it does not mention is unchanged. Fixture of the exa
   occupant (a model field, a list position, a map value, a node moved in over it), the `message` of the error
   contains, as plain substrings, in no fixed order or wording:
   1. **the place**: the name of the field (`weapon`), or the field and the position or the key of the slot
-     (`todos` and `0`, `charms` and `c1`), whose occupant was replaced;
+     (`todos` and `0`, `charms` and `c1`), whose occupant was replaced. In a list the pair is named by the
+     neighbours ("Words"), so **the position is the one of the new instance**, where the reader will find it: the
+     same index as the old one had unless the transaction shifted the list. The message may be built when it is
+     thrown (H21: the commit only records the pair): the position is then the one the new instance has at that
+     moment, and when it is no longer an element of that list the message names the field and the two instances,
+     says that the new one has left since, and gives no position;
   2. **the old instance**: its type name and its `$id` (`Weapon`, `w`);
   3. **the new instance, when known** (the place holds a node at that moment): its type name and its `$id`
      (`Weapon`, `o:1:0`); when the place is empty or holds a primitive the message says that the place is empty
@@ -1632,6 +1679,14 @@ among them).
   It reads no slot that has no reader, enters no node of the old subtree that has no reader under it, and allocates
   nothing for a reader it does not wake. **With no reader that holds a node, a replacement costs what it costs in
   today's core.**
+
+  **Finding the pairs of a list** ("Words": anchor and rank) costs `O(L + A)`, with `L` the elements that left the
+  list in the commit and `A` those that arrived, **whatever the length of the list**: one pass over each run of
+  elements that left or arrived, never one walk per element (a list cleared then filled with `N` created instances
+  is `O(N)`, not `O(N²)`), and nothing for a list that lost no node or gained none. For the message of H12b the
+  commit keeps, per pair, what names the place and the new instance (the list, the id and the type name of the new
+  instance), `O(1)`, readers or not, and retains no node by it; it computes no index and builds no text: the
+  message is built when it is thrown.
 - **What decision B does to the measured gain.** The gain of the spike (`IVM-SPIKE.md`, section 2: large weapon,
   300 deep readers, 157 µs against 527, and 0, 1 or 300 readers woken instead of 300) was the gain of not running
   the readers again. Its readers were channels beside the core that stood for readers through the field
@@ -1647,7 +1702,9 @@ among them).
 - The cases to add to the permanent bench before the code, and their criteria, are in choice 62 ("Bench").
 
 **Not in this lot.** A wake-up by value for a reader that read a place (decision B: it wakes; a computed gives it,
-H10); a hand-over of the readers that hold a removed element to the element that slid into its position; one
+H10); a hand-over of the readers that hold a removed element to the element that slid into its position, or to an
+element that only lands on the index it had ("Words": a pair of a list is named by the neighbours); a pairing of the
+elements of a list through its moves (a reverse or a sort, then a replacement, in one transaction); one
 `replace` for a map key or a list position (decision of Daniel); a matching by id or by content of the lists under a
 replaced node; the sharing of the equal parts of a computed value; incremental views and operators (after 2.0).
 
@@ -4776,6 +4833,13 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     4. **The gain of the walker is small after decision B** (section 5, "Cost"): every reader through a place runs
        again as today, and in React a child that receives a node as a prop is rendered again by its parent. Whether
        the walk for the holders is still worth its code is a question for the plan, not for this contract.
+    5. **In a list, an element is replaced by the new element that takes its place between the same neighbours,
+       not by whatever lands on the index it had** (arbiter's choice, "Arbitration of the review of the walker",
+       point 1). It shows only in a transaction that replaces an element and also shifts or reorders the same list, and only
+       for code that holds the old element: which stale holder gets `DEAD_INSTANCE`, and whether its message says
+       "replaced by" or "removed".
+    6. **A reader of `map.has(k)` no longer wakes when the value at `k` changes while the key stays** (point 2 of
+       the same arbitration): fewer runs, as in MobX; a line of the changelog of 2.0.
 
     **Existing tests that change** (read on 2026-12-20, not run; with decision B the tests of today's core that pin
     the wake-up of a reader through a place for equal values stay as they are):
@@ -5088,6 +5152,83 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     baseline: for readers through the field, the 527 µs of `crafter-instance` (large weapon; 11.8 µs on the small
     one), which the lot must not exceed; for readers that hold their node, the 157 µs of `crafter-descent`, a floor
     and not a promise.
+
+    **Arbitration of the review of the walker (design arbiter, Fable, 2026-12-20).** The Opus review of the walker
+    before its commit (`~/dev/_perf-ravioli/WALKER-REVIEW-OPUS.md`) sent three points of contract to the arbiter;
+    its other findings are for the core author and change nothing here.
+    1. **The pairs of a list: by anchor and rank, not by index** (blocking 4 of the review; section 5, "Words",
+       H9, H12b, H21). The first text of this choice said "position", and the code pairs by the neighbours. The
+       two differ only when one transaction replaces an element and also shifts or reorders the same list (`[a, b, c]` to
+       `[t, a, s]`: `c` and `s` by index, `b` and `s` by the neighbours). **The contract is amended to the
+       neighbours**:
+       - a reader that holds an element holds no index. The index pairs by accident (`shift()`, `shift()`,
+         `push(x)` on `[a, b, c]`: `b` "replaced by" `x`, which was appended after `c`) and misses the replacement
+         the code wrote (`unshift(t)` then `replaceAt(3, s)`: `c` "removed"); the hand-over, the `DEAD_INSTANCE` of
+         a stale holder and the message of H12b would then tell something the transaction did not do. It is the
+         reading of Daniel's "an element that was removed is dead" carried one step on: a removed element is
+         handed neither to the element that slid into its position nor to one that only lands on its index;
+       - it is the language of the batch: `remove`, and `add` with `after`, name the left neighbour and never an
+         index; a replica, which applies them, has the neighbours at hand as the producer does, and finds the same
+         pairs;
+       - it costs `O(L + A)` whatever the length of the list (H21). The index of an element is not known without
+         reading the list, or without keeping its position index up to date at every write, which H21 and H22
+         exclude for a list that nobody reads by position;
+       - nothing changes for a reader of a position: H6 is by index, as decided (decision B). The two lists of a
+         pair stay matched by position (H7), a map by key;
+       - no test of `5e6b3bc` separates the two rules (33, 35, 67 and the test 13 of `replaceAt` shift nothing;
+         the holders of the replay sit on the field `weapon`).
+
+       Known limit, accepted: an anchor that moved (a reverse or a sort, then a replacement, in one transaction)
+       gives no pair, and the holder is released as at a removal. Set aside: the index over the touched hull (the
+       fix the review proposed: the reasons above); a matching through the moves (a search, as for the lists under
+       a pair).
+
+       **For the core author.** Keep anchor and rank as `descent.ts` pairs them (an element that arrived counts
+       as a new node when it is a live node that was not in this list; every element that left or arrived counts
+       in a rank). Compute them in one forward pass per state over each run of elements that left or arrived,
+       keyed by the anchor cell and the rank: no walk back per element, no text key (blocking 1). Record per pair,
+       for the old node, the list and the new instance (its id and its type name are enough, and retain nothing),
+       and build the message when it is thrown, with the position the new instance has then (H12b): no `posOf`
+       and no text at the commit (should-fix 4).
+    2. **`has(k)` of a map reads the presence only** (answer 2 of the review). It is what H6, the table of H7 and
+       test 62 ask, and the code does it with a channel of its own. But H6 said "as before", which was wrong:
+       before this lot the reader of `has(k)` shared the channel of `get(k)` and also woke when the value at `k`
+       changed. H6 now says so. **Line for the changelog of 2.0:** "`map.has(key)` read inside an observer
+       subscribes to the presence of the key only: the observer no longer runs when the value at an existing key
+       is replaced (it did, for nothing). Read `map.get(key)` to follow the value." `has(v)` of a set is
+       unchanged.
+    3. **`keys()` of a map reads the keys only** (should-fix 6 of the review). The row of H7 that gave to the order
+       of a map "the values of primitives" is split in two: `keys()` differs by the sequence of keys alone (as at
+       a commit, where a value written at a key that stays does not wake its reader); `values`, `entries`,
+       `forEach` and the iteration differ also by the values. For the core author: in the descent, the `order`
+       channel of a map is compared by keys and by their order, its `vals` channel by values; a holder of a map
+       of primitives that read `keys()` is not woken by a value, and is handed over.
+
+    **Tests to add with this arbitration** (test author; numbers after 68; `instance-assign-holders.test.ts`
+    unless a file is named; `Board` with `todos: list(Todo)` holding `[a, b, c]`; the holders are trackers that
+    hold an element and read its title, never refreshed, so that nothing throws):
+    69. "a pair of a list is named by the neighbours: `unshift(t)` then `replaceAt(3, s)` in one transaction pairs
+        `c` with `s`": equal titles, the holder of `c` is not told, then a write of `s.title` tells it; another
+        title, it is told at the commit; the readers of `at(0)`, `at(1)` and `at(2)` wake (H6, by index).
+    70. "`b` and `c` removed, `t` inserted at the head and `s` after `a`: the holder of `b` is paired with `s`, the
+        holder of `c` is released (a write of `s.title` does not tell it)".
+    71. "`shift()`, `shift()`, `push(x)`: no pair: the holders of `a` and `b` are released, though `x` sits at the
+        index `b` had".
+    72. "the limit: `reverse()` then `replaceAt(1, s)` makes no pair: the holder of `b` is released". Pin.
+    73. `instance-assign-dead-message.test.ts`: "the message follows the pair: after 69, reading `c` names
+        `todos`, the position `3` and the ids of `c` and of `s`; after 70, reading `b` names the position `2` and
+        the id of `s`, reading `c` says removed and names no new instance; after 71, reading `b` says removed".
+    74. "replica: fed with the batches of 69 and of 70, the holders of the replica are paired as on the source".
+    75. `instance-assign-collections.test.ts`: "`has(k)` of a map of primitives: a `set(k, other)` on a present
+        key does not wake its reader, a `delete(k)` and the `set` of an absent key do"; "a holder of a map of
+        primitives that read `keys()` is not woken when only a value differs, and is handed over; it is woken
+        when a key or the order differs".
+
+    **Bench, added** (the same driver and protocol as above). **D. The pairs of a long list**, no reader: a list
+    of `N` elements, `N` = 1 000 and 10 000; `clear()` then `N` created instances pushed in one transaction, and
+    an array of `N` instances assigned. Criterion 6: `t(10 000)` is at most 15 times `t(1 000)` (a pairing with
+    one walk per element gives 100 times); what the case may lose against `crafter-before` is criterion 5. The
+    threshold is the arbiter's and has no measure behind it.
 
 ### Added with the decisions of Daniel of 2026-12-20 that came with decision B: direct access by id, `replaceAt` (new in 2.0; tests to write: `test/named/list-get-by-id.test.ts`, `test/named/list-replace-at.test.ts`, `test/types/list-get-by-id.ts`, `test/types/list-replace-at.ts`)
 
