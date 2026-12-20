@@ -48,6 +48,7 @@ export interface ObservableContainer {
   reaction: typeof reaction
   computed: typeof computed
   untracked: typeof untracked
+  tracker: typeof tracker
   step<R>(fn: () => R, options?: { key?: string | number }): R
   getSnapshot(): unknown[]
   getHydration(): Hydration
@@ -133,7 +134,7 @@ class ObsContainer {
       throw e
     }
     if (core.depth > 0) return this.add(nm)
-    if (core.waking) throw new CrafterError('CREATE_WHILE_WAKING', 'observable() while observers are waking: create it before, or in an action')
+    if (core.waking && core.tracking === 0) throw new CrafterError('CREATE_WHILE_WAKING', 'observable() while observers are waking: create it before, or in an action')
     return core.step(() => this.add(nm))
   }
 
@@ -171,16 +172,8 @@ class ObsContainer {
   }
   autorun(fn: () => void): () => void { return this.core.autorun(fn) }
   computed<R>(fn: () => R): Computed<R> { return this.core.computed(fn) as ComputedImpl }
-  untracked<R>(fn: () => R): R {
-    const core = this.core
-    const prev = core.current
-    core.current = null
-    try {
-      return fn()
-    } finally {
-      core.current = prev
-    }
-  }
+  untracked<R>(fn: () => R): R { return this.core.untracked(fn) }
+  tracker(onInvalidate: () => void): Tracker { return this.core.tracker(onInvalidate) }
   reaction<T>(expression: () => T, effect: (value: T, previous: T) => void): () => void {
     let first = true
     let kept: T
@@ -241,7 +234,7 @@ export function remove<T extends object>(obj: T, key: OptionalKeyOf<T>): boolean
   return false
 }
 export interface Tracker { track<R>(fn: () => R): R; dispose(): void }
-export function tracker(_onInvalidate: () => void): Tracker { throw new Error('tracker: next lot') }
+export function tracker(onInvalidate: () => void): Tracker { return sh().tracker(onInvalidate) }
 export function destroy(obj: object): void {
   const n = modelOrFail(obj, 'destroy()')
   const owner: ObsContainer | null = n.$c.obs

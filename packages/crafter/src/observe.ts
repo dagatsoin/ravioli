@@ -181,13 +181,13 @@ export class Computed implements Obs {
 export class Autorun implements Obs {
   sources = new Map<Chan | Computed, any>()
   disposed = false
-  constructor(private c: Core, private fn: () => void, readonly seq: number) {}
+  constructor(protected c: Core, private fn: () => void, readonly seq: number) {}
 
-  private register(s: Chan | Computed): void {
+  protected register(s: Chan | Computed): void {
     if (s instanceof Chan) this.c.addObs(s, this)
     else s.addDependent(this)
   }
-  private deregister(s: Chan | Computed): void {
+  protected deregister(s: Chan | Computed): void {
     if (s instanceof Chan) this.c.delObs(s, this)
     else s.removeDependent(this)
   }
@@ -234,5 +234,48 @@ export class Autorun implements Obs {
     this.disposed = true
     this.unsubscribe()
     this.c.sweepIfIdle()
+  }
+}
+
+/**
+ * An observer driven from outside (choice 57): `track(fn)` records what `fn` reads; after a commit that changes it,
+ * `onInvalidate` is called once and the tracker holds nothing until the next `track`. It is woken as an autorun is
+ * (same candidates, same order), but never runs `fn` again.
+ */
+export class TrackerObs extends Autorun {
+  constructor(c: Core, private readonly onInvalidate: () => void) {
+    super(c, () => {}, ++c.autorunSeq)
+  }
+
+  /** Called by the wake phase: the sources are out of date. */
+  run(): void {
+    this.unsubscribe()
+    this.onInvalidate()
+  }
+
+  track<R>(fn: () => R): R {
+    const c = this.c
+    if (this.disposed) {
+      const prev = c.current
+      c.current = null
+      try {
+        return fn()
+      } finally {
+        c.current = prev
+      }
+    }
+    const old = this.sources
+    this.sources = new Map()
+    const prev = c.current
+    c.current = this
+    c.tracking++
+    try {
+      return fn()
+    } finally {
+      c.tracking--
+      c.current = prev
+      for (const s of old.keys()) if (!this.sources.has(s)) this.deregister(s)
+      for (const s of this.sources.keys()) if (!old.has(s)) this.register(s)
+    }
   }
 }

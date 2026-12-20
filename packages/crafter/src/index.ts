@@ -40,6 +40,8 @@ export interface Container<M extends AnyType> {
   applyBatch(batch: Batch): void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R): Computed<R>
+  untracked<R>(fn: () => R): R
+  tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void }
 }
 
 class ContainerImpl {
@@ -86,6 +88,8 @@ class ContainerImpl {
   applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
   autorun(fn: () => void): () => void { return this.core.autorun(fn) }
   computed(fn: () => any): ComputedImpl { return this.core.computed(fn) }
+  untracked<R>(fn: () => R): R { return this.core.untracked(fn) }
+  tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void } { return this.core.tracker(onInvalidate) }
 }
 
 /** A shape declared with `shape()` is untyped: its container is loosely typed (typing is the DSL's job). */

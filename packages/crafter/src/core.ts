@@ -10,7 +10,7 @@
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
 import { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, Node, SetNode } from './nodes'
-import { Autorun, Computed, Obs } from './observe'
+import { Autorun, Computed, Obs, TrackerObs } from './observe'
 import { CRec, RRec } from './leaf'
 import { EmitOps } from './emit'
 import { ChangedOps } from './changed'
@@ -160,6 +160,8 @@ export class Core {
   waking = false
   draining = false
   current: Obs | null = null
+  /** Number of `track` calls in progress (an `observable()` made inside one is not refused while waking). */
+  tracking = 0
   /**
    * The notebook of the step: each slot keeps its own old state at its first write (`$old`, `o*` fields of the cells,
    * collection header, `$oldParent`, `Chan.ostamp`); these arrays list what was touched, so a rollback costs
@@ -687,6 +689,21 @@ export class Core {
 
   computed(fn: () => any): Computed {
     return new Computed(this, fn)
+  }
+
+  /** Runs `fn` with the recording of reads switched off. */
+  untracked<R>(fn: () => R): R {
+    const prev = this.current
+    this.current = null
+    try {
+      return fn()
+    } finally {
+      this.current = prev
+    }
+  }
+
+  tracker(onInvalidate: () => void): TrackerObs {
+    return new TrackerObs(this, onInvalidate)
   }
 }
 
