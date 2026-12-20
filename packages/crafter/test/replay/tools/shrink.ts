@@ -54,7 +54,7 @@ export function shrinkCase(original: Case, fails: (c: Case) => boolean): Case {
     // nested operations
     for (let j = 0; j < current.steps[i].ops.length; j++) {
       const op = current.steps[i].ops[j]
-      if (op.k !== 'nested' || !op.ops) continue
+      if ((op.k !== 'nested' && op.k !== 'nestedTx') || !op.ops) continue
       const replaceOp = (o: Op): Case => {
         const list = current.steps[i].ops.map((x, k) => (k === j ? o : x))
         return at({ ...current.steps[i], ops: list })

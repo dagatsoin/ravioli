@@ -23,10 +23,27 @@
  *  - ids are unique within a root step (deterministic ids, spec section 6 "Ids": a refused step leaves no trace and a later
  *    step may mint the same ids again; a clash with a live id is caught by the duplicate-id scan); references
  *    resolve; dead instances throw.
+ *
+ * With the case flag `transactions` (generator option `transactions`, spec/API.md section 4, "Transactions and nesting",
+ * choice 58) the executor runs `transaction` instead of `step` and the nested operations carry their end:
+ *  - `nestedTx` ends by `keep`, `refuse` (returns `refuse(reason)`), `throw` or `doom` (an invalid write caught inside, then a
+ *    normal return); the enclosing function catches the error it lets out, or not; nests to depth 3; `badWrite` is an
+ *    invalid write caught inside the transaction that is open (it dooms that one);
+ *  - a reference copy of the state is taken at each open and compared with the state read inside the root right after the
+ *    nested call, whenever the nested transaction was abandoned (T8, T9); what it returns or throws is checked (T2, T5,
+ *    T13 to T15); instances it created are dead at once and their ids are given back (T19, T20); the autoruns it created
+ *    never run (T18); computed values read after an abandon are exact (T17);
+ *  - a root transaction is refused if and only if its function threw (that very error: also an error left uncaught by a
+ *    nested transaction), the root itself is doomed (TRANSACTION_DOOMED), or its net result breaks a commit check;
+ *  - oracle T10: `runCase` runs the case a second time with the abandoned nested operations taken out of the accepted
+ *    steps and compares, step by step, the state, the ids, the batch with its inverse and the number of runs of every
+ *    autorun (never the number of runs of a computed value).
+ * Not generated, for want of a contract: an `autorunDispose` inside a nested transaction (what an abandon does to it is not
+ * specified).
  */
 import { applyPatches, fingerprint, fullPrint, toUserSnapshot } from './applier'
 import { EntryEnv, normModelLive, placesOf, planEntry } from './entries'
-import { Case, Op } from './ops'
+import { Case, Op, TxEnd } from './ops'
 import { Rng } from './rng'
 import {
   buildSchema, Counter, FROZEN_POOL, genInput, ItemSpec, modelOf, ModelSpec, newOpaque, Prim, SchemaSpec,
@@ -280,16 +297,68 @@ export interface ReplayStats {
   /** entries assigned by the operation `assignEntry` (choice 55), and the ones that were exactly the content of their place */
   entries: number
   uneditedEntries: number
+  /** nested transactions abandoned (`transactions` only), by what ended them: refuse, throw, doomed, escape (an error of an inner level) */
+  abandoned: Record<string, number>
+  /** nested transactions kept (`transactions` only) */
+  kept: number
 }
 
-export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {}, reorders: 0, entries: 0, uneditedEntries: 0 })
+export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {}, reorders: 0, entries: 0, uneditedEntries: 0, abandoned: {}, kept: 0 })
+
+/** What a run saw, step by step: the oracle T10 compares two of them. */
+export interface RunTrace {
+  steps: Array<{ accepted: boolean; state: string; ids: string; batch: string; runs: number[] }>
+  /** per step, the paths of the nested operations that were abandoned */
+  abandoned: Array<Set<string>>
+}
+
+const newTrace = (): RunTrace => ({ steps: [], abandoned: [] })
+
+/** The case without the nested operations that were abandoned in its accepted steps (the refused steps are left as they are). */
+function withoutAbandoned(c: Case, trace: RunTrace): Case {
+  const steps = c.steps.map((s, si) => {
+    const gone = trace.abandoned[si]
+    if (!trace.steps[si].accepted || gone === undefined || gone.size === 0) return s
+    const strip = (ops: Op[], prefix: string): Op[] =>
+      ops.flatMap((o, i) => {
+        const path = `${prefix}/${i}`
+        if (gone.has(path)) return []
+        return o.ops ? [{ ...o, ops: strip(o.ops, path) }] : [o]
+      })
+    return { ...s, ops: strip(s.ops, String(si)) }
+  })
+  return { ...c, steps }
+}
 
 export function runCase(c: Case, api: any, stats?: ReplayStats): string | null {
+  const first = newTrace()
+  let failure: string | null
   try {
-    return run(c, api, stats)
+    failure = run(c, api, stats, first)
   } catch (e: any) {
     return `unexpected exception outside the checks: ${e && e.stack ? e.stack : e}`
   }
+  if (failure !== null || c.transactions !== true) return failure
+  // oracle T10: the same case without its abandoned nested transactions gives the same everything
+  const second = newTrace()
+  const twin = withoutAbandoned(c, first)
+  try {
+    const other = run(twin, api, undefined, second)
+    if (other !== null) return `the case without its abandoned nested operations (oracle T10) fails: ${other}`
+  } catch (e: any) {
+    return `unexpected exception outside the checks, in the case without its abandoned nested operations: ${e && e.stack ? e.stack : e}`
+  }
+  if (first.steps.length !== second.steps.length) return `oracle T10: ${first.steps.length} steps, then ${second.steps.length} without the abandoned operations`
+  for (let i = 0; i < first.steps.length; i++) {
+    const a = first.steps[i]
+    const b = second.steps[i]
+    if (a.accepted !== b.accepted) return `oracle T10, step ${i}: accepted ${a.accepted}, then ${b.accepted} without the abandoned operations`
+    if (a.state !== b.state) return `oracle T10, step ${i}: the state differs without the abandoned operations`
+    if (a.ids !== b.ids) return `oracle T10, step ${i}: the ids differ without the abandoned operations\nwith:    ${a.ids}\nwithout: ${b.ids}`
+    if (a.batch !== b.batch) return `oracle T10, step ${i}: the batch or its inverse differs without the abandoned operations\nwith:    ${a.batch}\nwithout: ${b.batch}`
+    if (JSON.stringify(a.runs) !== JSON.stringify(b.runs)) return `oracle T10, step ${i}: the wake-ups differ without the abandoned operations (${JSON.stringify(a.runs)} against ${JSON.stringify(b.runs)})`
+  }
+  return null
 }
 
 /** The refusal that the commit must raise, read from the live state at the end of the step function (null: none). */
@@ -309,7 +378,7 @@ function predictCommit(schema: SchemaSpec, root: any): string[] | null {
   return codes.length > 0 ? codes : null
 }
 
-function run(c: Case, api: any, stats?: ReplayStats): string | null {
+function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string | null {
   const schema = c.schema
   const { types, root: rootType } = buildSchema(schema, api)
   const input = genInput(schema, schema.models[0].name, new Rng(c.init), 0, () => undefined)
@@ -326,8 +395,24 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
   const minted = new Set<string>()
   let expectRefuse = false
 
+  // case flag `transactions`: the nesting rule of choice 58 (see the header)
+  const tx = c.transactions === true
+  const open = <R>(host: any, fn: () => R): R => (tx ? host.transaction(fn) : host.step(fn))
+  interface Level {
+    /** a write failed and was caught inside it: it cannot be kept (T14) */
+    doomed: boolean
+    /** the instances created in it, and in the levels it kept (their ids go back to the pool when it is abandoned) */
+    born: Array<{ inst: any; id: string }>
+  }
+  let levels: Level[] = [{ doomed: false, born: [] }] // levels[0] is the root transaction
+  /** autoruns created in an abandoned nested transaction: they must never run */
+  const ghosts: AutorunRecord[] = []
+  let abandons = 0 // abandoned nested transactions of the current root step
+  let abandonedNow = new Set<string>() // their paths
+  let rootEscape: any = null // the error that left the function of the current root transaction
+
   // any container may run a local step (decision of Daniel, fifth set): an empty one changes nothing
-  replica.step(() => undefined)
+  open(replica, () => undefined)
   if (replica.batchId !== primary.batchId) return 'an empty local step on a replica moved its batch number'
 
   const planOf = (host: any, rec: AutorunRecord): string =>
@@ -424,6 +509,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
     const id = api.idOf(x)
     if (minted.has(id)) failures.push(`id ${id} was minted twice in one root step (the creation rank must be unique)`)
     minted.add(id)
+    levels[levels.length - 1].born.push({ inst: x, id })
     return x
   }
   const makeItem = (col: Collected, it: ItemSpec, rng: Rng, n: number): any =>
@@ -443,18 +529,18 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
     if (keys.join('|') !== expected.join('|')) failures.push(`${what}: expected keys [${expected}], got [${keys}]`)
   }
 
-  const runOp = (op: Op): void => {
+  const runOp = (op: Op, path: string): void => {
     const col = collect(schema, primary.root)
     const rng = rngOf(op)
     try {
-      runOpInner(op, col, rng)
+      runOpInner(op, col, rng, path)
     } catch (e) {
       if (e instanceof Skip) return
       throw e
     }
   }
 
-  const runOpInner = (op: Op, col: Collected, rng: Rng): void => {
+  const runOpInner = (op: Op, col: Collected, rng: Rng, path: string): void => {
     switch (op.k) {
       case 'setPrim': {
         const fields = col.models.flatMap(m => m.spec.fields.filter(f => f.spec.k === 'str' || f.spec.k === 'num' || f.spec.k === 'bool').map(f => ({ m, f })))
@@ -901,10 +987,25 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
         }
         break
       }
+      case 'nestedTx': {
+        if (!tx) failures.push('nestedTx: the case does not carry the flag `transactions`')
+        else runTx(op, path, op.end || 'keep', op.catches !== false)
+        break
+      }
+      case 'badWrite': {
+        if (!tx) failures.push('badWrite: the case does not carry the flag `transactions`')
+        else badWrite(op)
+        break
+      }
       case 'nested': {
+        if (tx) {
+          // the nested step of the first pieces, under the nesting rule: a nested transaction that ends by throwing or by keeping
+          runTx(op, path, op.throws ? 'throw' : 'keep', true)
+          break
+        }
         let threw = false
         try {
-          primary.step(() => runOps(op.ops || [], op.throws ? (op.ops || []).length : null))
+          primary.step(() => runOps(op.ops || [], op.throws ? (op.ops || []).length : null, path))
         } catch (e: any) {
           threw = true
           // only the error that the replay threw itself may come out of an inner step: anything else is a core fault
@@ -921,6 +1022,8 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
         break
       }
       case 'autorunDispose': {
+        // what an abandon does to a disposal made inside a nested transaction is not specified: not exercised there
+        if (levels.length > 1) break
         const a = pickBy(autoruns.filter(x => !x.disposed), op.a)
         if (a) {
           a.dispose()
@@ -953,12 +1056,118 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
     }
   }
 
-  const runOps = (ops: Op[], throwAfter: number | null): void => {
+  const runOps = (ops: Op[], throwAfter: number | null, prefix: string): void => {
     for (let i = 0; i < ops.length; i++) {
       if (throwAfter === i) throw new Error('boom')
-      runOp(ops[i])
+      runOp(ops[i], `${prefix}/${i}`)
     }
     if (throwAfter !== null && throwAfter >= ops.length) throw new Error('boom')
+  }
+
+  // ----- nested transactions (case flag `transactions`) ------------------------------------------
+  /** An invalid write, caught on the spot: it dooms the transaction that is open (T14). False when the schema has no primitive field. */
+  const badWrite = (op: Op): boolean => {
+    const col = collect(schema, primary.root)
+    const fields = col.models.flatMap(m => m.spec.fields.filter(f => f.spec.k === 'str' || f.spec.k === 'num' || f.spec.k === 'bool').map(f => ({ m, f })))
+    const t = pickBy(fields, op.a)
+    if (!t) return false
+    try {
+      t.m.inst[t.f.name] = t.f.spec.k === 'str' ? 5 : 'wrong'
+      failures.push(`badWrite: an invalid value was accepted by field ${t.f.name}`)
+    } catch (e: any) {
+      if (!(e instanceof api.CrafterError) || e.code !== 'INVALID_VALUE') failures.push(`badWrite: expected INVALID_VALUE, got ${e && e.code ? e.code : e && e.message}`)
+    }
+    levels[levels.length - 1].doomed = true
+    return true
+  }
+
+  /** Runs a nested transaction with its end, and checks what the nesting rule says of it (T2 to T9, T13 to T15, T17 to T20). */
+  const runTx = (op: Op, path: string, end: TxEnd, catches: boolean): void => {
+    const mark = autoruns.length
+    const ref = snapshotState()
+    const level: Level = { doomed: false, born: [] }
+    const fault = new Error('boom')
+    const value = { kept: path }
+    let refusal: any = null
+    let childEscape: any = null
+    let result: any
+    let thrown: any
+    let threw = false
+    levels.push(level)
+    try {
+      result = primary.transaction(() => {
+        try {
+          runOps(op.ops || [], null, path)
+        } catch (e) {
+          childEscape = e // an error that an inner transaction left uncaught
+          throw e
+        }
+        if (end === 'doom') badWrite(op)
+        if (end === 'throw') throw fault
+        if (end === 'refuse') {
+          refusal = api.refuse({ code: 'R', path })
+          return refusal
+        }
+        return value
+      })
+    } catch (e) {
+      threw = true
+      thrown = e
+    }
+    levels.pop()
+    // what the call must give: the error of an inner level as it is; the error of the function as it is; the refusal itself;
+    // TRANSACTION_DOOMED for a doomed function that returned normally; the very value otherwise
+    let outcome: 'escape' | 'throw' | 'refuse' | 'doomed' | 'value'
+    if (childEscape !== null) outcome = 'escape'
+    else if (end === 'throw') outcome = 'throw'
+    else if (end === 'refuse') outcome = 'refuse'
+    else outcome = level.doomed ? 'doomed' : 'value'
+    const named = `nested transaction ${path} (${end}, ${outcome})`
+    switch (outcome) {
+      case 'escape': check(threw && Object.is(thrown, childEscape), `${named}: the error of an inner level was not rethrown as it is (T13)`); break
+      case 'throw': check(threw && Object.is(thrown, fault), `${named}: the error of the function was not rethrown as it is (T13)`); break
+      case 'refuse': check(!threw && Object.is(result, refusal) && api.isRefusal(result), `${named}: the refusal was not returned as it is, or something was thrown (T5)`); break
+      case 'doomed': check(threw && thrown instanceof api.CrafterError && thrown.code === 'TRANSACTION_DOOMED', `${named}: a doomed function that returned normally must throw TRANSACTION_DOOMED, got ${threw ? thrown && thrown.code : 'a return'} (T14)`); break
+      default: check(!threw && Object.is(result, value), `${named}: the value of the function was not returned as it is (T2)`)
+    }
+    if (outcome !== 'value') {
+      abandons++
+      abandonedNow.add(path)
+      if (stats) stats.abandoned[outcome] = (stats.abandoned[outcome] || 0) + 1
+      // T8, T9: the state read inside the root is the one of the savepoint
+      const now = snapshotState()
+      check(now.print === ref.print, `${named}: the state after the abandon is not the one of its savepoint (T8)`)
+      check(now.idPrint === ref.idPrint, `${named}: a custom object after the abandon is not the one of its savepoint (T21)`)
+      // T19, T20: what it created is dead at once, and its ranks are given back
+      for (const b of level.born) {
+        check(!api.isAlive(b.inst), `${named}: an instance created in it is still alive (T20)`)
+        try {
+          api.idOf(b.inst)
+          failures.push(`${named}: idOf of an instance created in it did not throw (T20)`)
+        } catch (e: any) {
+          if (!(e instanceof api.CrafterError) || e.code !== 'DEAD_INSTANCE') failures.push(`${named}: idOf of a dead instance threw ${e && e.code}, expected DEAD_INSTANCE`)
+        }
+        minted.delete(b.id)
+      }
+      // T18: the autoruns created in it are disposed, never run, and their disposer is harmless
+      for (const g of autoruns.splice(mark)) {
+        g.dispose()
+        g.disposed = true
+        ghosts.push(g)
+      }
+      // T17 (B1): a computed value read after an abandon is exact
+      for (const a of autoruns) {
+        if (a.comp === null || a.disposed) continue
+        a.inStepReads++
+        const got = a.comp.get()
+        const want = readPlan(schema, api, primary.root, a.cints)
+        check(got === want, `${named}: a computed read after the abandon returned ${got}, expected ${want} (T17)`)
+      }
+    } else {
+      levels[levels.length - 1].born.push(...level.born) // keeping merges into the enclosing level (T7)
+      if (stats) stats.kept++
+    }
+    if (threw && !catches) throw thrown // the enclosing function does not catch what the call let out
   }
 
   // ----- the steps -------------------------------------------------------------------------------
@@ -1011,11 +1220,21 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
     batches.length = 0
     minted.clear() // decision (A): ids are minted again after a refusal; only a repeat inside one root step is a fault
     expectRefuse = false
+    levels = [{ doomed: false, born: [] }]
+    rootEscape = null
+    abandons = 0
+    abandonedNow = new Set<string>()
+    if (trace) trace.abandoned.push(abandonedNow)
     let error: any = null
     let predicted: string[] | null = null // the commit refusals that the final state of the step function calls for
     try {
-      primary.step(() => {
-        runOps(step.ops, step.throwAfter)
+      open(primary, () => {
+        try {
+          runOps(step.ops, step.throwAfter, String(si))
+        } catch (e) {
+          rootEscape = e // what the function of the root lets out: the root rethrows it as it is (T13)
+          throw e
+        }
         predicted = predictCommit(schema, primary.root)
         for (let i = 0; i < aliveBefore; i++) if (autoruns[i].runs !== runsBefore[i]) failures.push(`autorun ${i} ran during a step`)
       })
@@ -1027,13 +1246,25 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
     //  - the function threw (throwAfter): `step` rethrows that very error, whatever happened before
     //  - a nested step failed and the function returned: STEP_DOOMED
     //  - the net result breaks a commit check: one of the predicted codes
+    // With `transactions`: the function threw, or an error was left uncaught by a nested transaction (the function threw,
+    // that very error is rethrown); the root itself is doomed (TRANSACTION_DOOMED; when a commit check fails too, either code);
+    // the net result breaks a commit check. A nested failure that the function caught calls for nothing.
     const calledFor = predicted as string[] | null // assigned in the closure above
     let wanted: string
-    if (step.throwAfter !== null) wanted = 'the error thrown by the step function'
+    if (tx) {
+      if (rootEscape !== null) wanted = 'the error that left the function'
+      else if (levels[0].doomed) wanted = ['TRANSACTION_DOOMED', ...(calledFor || [])].join(' or ')
+      else if (calledFor !== null) wanted = calledFor.join(' or ')
+      else wanted = ''
+    } else if (step.throwAfter !== null) wanted = 'the error thrown by the step function'
     else if (expectRefuse) wanted = 'STEP_DOOMED'
     else if (calledFor !== null) wanted = calledFor.join(' or ')
     else wanted = ''
-    const got = accepted ? '' : error instanceof api.CrafterError ? error.code : error instanceof Error && error.message === 'boom' ? 'the error thrown by the step function' : `an unexpected error: ${error && error.stack ? error.stack : error}`
+    const got = accepted
+      ? ''
+      : tx && rootEscape !== null
+        ? (Object.is(error, rootEscape) ? wanted : `another error (${error && error.code ? error.code : error && error.message}) than the one that left the function`)
+        : error instanceof api.CrafterError ? error.code : error instanceof Error && error.message === 'boom' ? 'the error thrown by the step function' : `an unexpected error: ${error && error.stack ? error.stack : error}`
     if (failures.length > 0) return `${at}: ${failures.join('; ')}`
     if (wanted === '' && !accepted) return `${at}: the step was refused with ${got} although nothing in its final state calls for a refusal`
     if (wanted !== '' && accepted) return `${at}: the step was accepted although it must be refused with ${wanted}`
@@ -1047,6 +1278,18 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
     const after = snapshotState()
     if (after.problems.length > 0) return `${at}: after the step: ${after.problems.join('; ')}`
     const fresh = autoruns.filter(a => a.fresh)
+    // an autorun created in an abandoned nested transaction never runs, whatever commits later (T18)
+    for (const g of ghosts) if (g.runs !== 0) return `${at}: an autorun created in an abandoned nested transaction ran`
+    const record = (ok: boolean): void => {
+      if (!trace) return
+      trace.steps.push({
+        accepted: ok,
+        state: after.print + after.idPrint,
+        ids: JSON.stringify(Array.from(after.ids.values())),
+        batch: JSON.stringify(batches.map(b => ({ id: b.id, origin: b.origin, patches: b.patches, inverse: b.inverse }))),
+        runs: autoruns.map(a => a.runs),
+      })
+    }
 
     if (!accepted) {
       const isBoom = error instanceof Error && error.message === 'boom'
@@ -1068,7 +1311,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
       }
       // computed values: cache and sources given back, nothing recomputed by the rollback or by the next read
       for (const [a, was] of compBefore) {
-        if (a.evals - was.evals > a.inStepReads) return `${at}: a computed was evaluated although nobody read it in the refused step`
+        if (a.evals - was.evals > a.inStepReads + abandons) return `${at}: a computed was evaluated although nobody read it in the refused step`
         const evalsNow = a.evals
         const value = (a.comp as { get(): string }).get()
         if (value !== was.value) return `${at}: after a refused step a computed returns ${value}, not the value of before (${was.value})`
@@ -1077,6 +1320,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
       if (unchangedReplicaWire() !== fingerprint(before.wire)) return `${at}: replica diverged on a refused step`
       const t = checkTwins(at, twinLastBefore, twinRunsBefore, false)
       if (t !== null) return t
+      record(false)
       continue
     }
 
@@ -1178,7 +1422,8 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
 
     // computed values: right value, at most one run at the commit, lazy
     for (const [a, was] of compBefore) {
-      if (a.evals - was.evals > a.inStepReads + 1) return `${at}: a computed ran ${a.evals - was.evals} times for ${a.inStepReads} read(s) in the step and one commit`
+      // an abandoned nested transaction may cost one more run of a computed (T17): never fewer
+      if (a.evals - was.evals > a.inStepReads + 1 + abandons) return `${at}: a computed ran ${a.evals - was.evals} times for ${a.inStepReads} read(s) in the step and one commit`
       const evalsNow = a.evals
       const value = (a.comp as { get(): string }).get()
       const want = readPlan(schema, api, primary.root, a.cints)
@@ -1213,6 +1458,7 @@ function run(c: Case, api: any, stats?: ReplayStats): string | null {
         if (now === lastBefore[i]) return `${at}: autorun ${i} ran although what it reads did not change (${now})`
       }
     }
+    record(true)
   }
   return null
 }

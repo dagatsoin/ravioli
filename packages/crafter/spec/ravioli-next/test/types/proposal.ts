@@ -1,0 +1,65 @@
+/**
+ * Type tests of the proposal (spec/RAVIOLI-NEXT.md, "Types" and the list of tests). Checked by `tsc --noEmit` once the
+ * package exists. Every `@ts-expect-error` has a positive control just above it. Red until then (rig.ts imports '../src').
+ */
+import { Equal, Expect } from '../../../../test/types/helpers'
+import {
+  Acceptor, all, compose, createContainer, Group, Mutation, num, list, model, Player, Proposal, ProposalOutcome, Reason, refuse, Refusal, str,
+} from '../rig'
+
+declare const a: Mutation
+declare const b: Mutation
+declare const c: Mutation
+
+// all(...) is a Group of the mutations; compose(...) is a plain list
+export const group: Group<Mutation> = all(a, [b], all(c))
+export const plain: Proposal<Mutation> = compose(a, [b], all(c))
+export const emptyGroup: Group<Mutation> = all()
+export const emptyList: Proposal<Mutation> = compose()
+
+// an action may return a plain list or a group
+export const shop = createContainer(Player).addActions({
+  listed: (n: number) => compose(a, [b]),
+  grouped: (n: number) => all(a, b),
+  bare: (n: number): Mutation[] => [a, b],
+})
+
+// the function of instance.actions returns void
+declare const instance: ReturnType<typeof shop.create>
+export type ActionsReturnVoid = [
+  Expect<Equal<ReturnType<typeof instance.actions.listed>, void>>,
+  Expect<Equal<ReturnType<typeof instance.actions.grouped>, void>>,
+]
+
+// a condition returns `true | Refusal`; a mutator returns void or a refusal
+type M = { gold: number }
+export const accepted: Acceptor<M, { amount: number }> = {
+  condition: (m, p) => m.gold >= p.amount || refuse('GOLD_SHORT'),
+  mutator: (m, p) => { m.gold -= p.amount },
+}
+export const refusingMutator: Acceptor<M, { amount: number }> = {
+  condition: () => true,
+  mutator: (m, p) => { if (m.gold < p.amount) return refuse({ code: 'X' }) },
+}
+// @ts-expect-error a condition that returns a boolean does not compile
+export const booleanCondition: Acceptor<M, { amount: number }> = { condition: (m, p) => m.gold >= p.amount, mutator: () => undefined }
+// @ts-expect-error nor does one that returns false
+export const falseCondition: Acceptor<M, { amount: number }> = { condition: () => false, mutator: () => undefined }
+
+// refuse('X') and refuse({ code: 'X' }) go where a reason goes; refuse(5) does not
+export const stringReason: Refusal<string | Reason> = refuse('X')
+export const objectReason: Refusal<string | Reason> = refuse({ code: 'X' })
+// @ts-expect-error a number is not a reason
+export const numberReason: Refusal<string | Reason> = refuse(5)
+
+// the outcome has the five members
+export type OutcomeShape = [
+  Expect<Equal<keyof ProposalOutcome<Mutation>, 'seq' | 'step' | 'status' | 'accepted' | 'rejected' | 'failed'>>,
+  Expect<Equal<ProposalOutcome<Mutation>['failed'][number]['error'], unknown>>,
+  Expect<Equal<ProposalOutcome<Mutation>['failed'][number]['message'], string>>,
+  Expect<Equal<ProposalOutcome<Mutation>['failed'][number]['path'], number[]>>,
+  Expect<Equal<ProposalOutcome<Mutation>['seq'], number>>,
+  Expect<Equal<ProposalOutcome<Mutation>['step'], number>>,
+  Expect<Equal<ProposalOutcome<Mutation>['status'], 'stepped' | 'unchanged' | 'rejected'>>,
+]
+export const modelUnused = model('Unused', { n: num, s: str, l: list(str) })

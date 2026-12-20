@@ -17,9 +17,20 @@ export type OpKind =
   | 'listReverse' | 'listSort'
   // only drawn when the generator option `reconcile` is on (off by default)
   | 'assignEntry'
+  // only drawn when the generator option `transactions` is on (off by default): a nested transaction with its end,
+  // and an invalid write caught inside the open transaction (which dooms it)
+  | 'nestedTx' | 'badWrite'
+
+/** How a nested transaction of the option `transactions` ends (spec/API.md section 4, rules T4 to T15). */
+export type TxEnd = 'keep' | 'refuse' | 'throw' | 'doom'
 
 /** Generator options. Everything is off by default: the default stream of a seed never changes. */
 export interface GenOptions {
+  /** also draw nested transactions (`nestedTx`, depth 3 at most) that end by `keep`, `refuse`, `throw` or `doom`, whose
+   * error the enclosing function catches or not, and invalid writes caught inside (`badWrite`): the nesting rule of
+   * choice 58. The executor then runs `transaction` instead of `step`, and the case is run a second time with the
+   * abandoned nested operations taken out (oracle T10). */
+  transactions?: boolean
   /** also draw `reverse()` and `sort(compare)` on lists */
   reorder?: boolean
   /** also draw "assign an entry" on a node place (choice 55, spec/API.md section 5): `a` picks the place, `b` the share of
@@ -36,6 +47,9 @@ export interface Op {
   /** nested only: the inner operations and whether the inner step throws at its end */
   ops?: Op[]
   throws?: boolean
+  /** nestedTx only: how it ends, and whether the enclosing function catches the error it lets out (`throw`, `doom`) */
+  end?: TxEnd
+  catches?: boolean
 }
 
 export interface Step {
@@ -52,6 +66,8 @@ export interface Case {
   /** seed of the initial Input */
   init: number
   steps: Step[]
+  /** drawn with the option `transactions`: the executor runs `transaction`, with the nesting rule of choice 58 */
+  transactions?: boolean
 }
 
 const WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [
@@ -70,16 +86,31 @@ const BOTH_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [...REORDER_WEIGH
 const BIG = 1000000
 
 /** The table of weights: the options only add entries at the end, so the stream of a case without options is untouched. */
-const weightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
+const baseWeightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
   options.reorder === true ? (options.reconcile === true ? BOTH_WEIGHTS : REORDER_WEIGHTS) : options.reconcile === true ? RECONCILE_WEIGHTS : WEIGHTS
 
-export function genOp(rng: Rng, allowNested = true, options: GenOptions = {}): Op {
+const TX_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [['nestedTx', 14], ['badWrite', 3]]
+const TX_ENDS: ReadonlyArray<readonly [TxEnd, number]> = [['keep', 4], ['refuse', 4], ['throw', 3], ['doom', 2]]
+
+const weightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
+  options.transactions === true ? [...baseWeightsFor(options), ...TX_WEIGHTS] : baseWeightsFor(options)
+
+/** Deepest level of a nested transaction (the root transaction is level 0). */
+export const MAX_TX_DEPTH = 3
+
+export function genOp(rng: Rng, allowNested = true, options: GenOptions = {}, depth = 0): Op {
   let k = rng.weighted(weightsFor(options))
   if (k === 'nested' && !allowNested) k = 'setPrim'
+  if (k === 'nestedTx' && depth >= MAX_TX_DEPTH) k = 'setPrim'
   const op: Op = { k, a: rng.int(BIG), b: rng.int(BIG), c: rng.int(BIG), d: rng.int(BIG) }
   if (k === 'nested') {
-    op.ops = Array.from({ length: rng.range(1, 4) }, () => genOp(rng, false, options))
+    op.ops = Array.from({ length: rng.range(1, 4) }, () => genOp(rng, false, options, depth + 1))
     op.throws = rng.bool(0.3)
+  }
+  if (k === 'nestedTx') {
+    op.ops = Array.from({ length: rng.range(1, 4) }, () => genOp(rng, false, options, depth + 1))
+    op.end = rng.weighted(TX_ENDS)
+    op.catches = rng.bool(0.7)
   }
   return op
 }
@@ -100,5 +131,5 @@ export function genCase(seed: number, stepCount: number, options: GenOptions = {
   const schema = genSchema(rng)
   const init = rng.int(BIG)
   const steps = Array.from({ length: stepCount }, () => genStep(rng, options))
-  return { seed, schema, init, steps }
+  return options.transactions === true ? { seed, schema, init, steps, transactions: true } : { seed, schema, init, steps }
 }
