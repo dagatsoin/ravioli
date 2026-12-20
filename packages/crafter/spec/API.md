@@ -312,27 +312,45 @@ writers), to `rootStep` or to `wake`: the cost rules are in choice 66.
 
 **`container.hasNetChange(): boolean`**, a read of the notebook of the open root transaction.
 
-- **NC1. Inside a transaction** (root or nested; a queued one when it runs): `true` when the root transaction, as it
-  stands at the call, has a net change: the patches of the emission rule (section 6), were they built at the call
-  between the state before the root transaction and the state at the call, would not be empty. The writes of the
-  nested transactions still open count; those of an abandoned one do not (T8).
+- **NC1. Inside a transaction** (root or nested; a queued one when it runs): **the answer is the one the commit
+  would give, were the root function to return at the call** (the nested transactions still open being kept). It is
+  `true` when the patches of the emission rule (section 6), were they built between the state before the root
+  transaction and **the state that commit would leave**, would not be empty. That state is the state at the call
+  with the one write a commit adds (section 4, "Commit checks"): a `nullify` reference, held by a node in the tree,
+  that points at the call at a node out of the tree (removed, or never attached) counts as `null`. The writes of the
+  nested transactions still open count; those of an abandoned one do not (T8). The commit checks are not run by the
+  call: where that commit would be refused (`REQUIRED_SLOT_VACATED`, `DANGLING_REFERENCE`, a doomed transaction),
+  the answer is the one of the state so defined, a plain reference counting as it stands, and NC4 promises nothing.
+  (Amended on 2026-12-20, arbitration of the review of lot C66a, choice 66: the first text compared with the state
+  at the call as it stands, and so broke NC4.)
 - **NC2. Net, not written.** `false` after a field written back to the value it held, an element added then
   removed, a move taken back, a date set to the same time, a reference set to the same target, a `frozen` field with
   `compare: 'content'` given an equal JSON, a `custom` object of the same state, an entry that reconciles to no
-  difference (choice 55), a node created and never attached. `true` for what the wire does not show: an `opaque`
-  field given another object, a node replaced by an equal copy (a new id).
+  difference (choice 55), a node created and never attached, **and a `nullify` reference that was `null` and is
+  given a node born in the transaction that is out of the tree at the call** (never attached, or attached then
+  removed, alone or with a node above it: the commit will write the `null` back, NC1). `true` for what the wire does
+  not show: an `opaque` field given another object, a node replaced by an equal copy (a new id).
 - **NC3. Outside any transaction: `false`**, never an error (nothing is open, so nothing changed). After a root
   transaction that was refused or that failed: `false`.
-- **NC4. It agrees with the commit.** Read as the last act of the root function: `true` means that the commit, if it
-  succeeds, is a step (`batchId` one more, one batch for a subscriber); `false` means that it has no batch and
-  consumes no number (T24). With or without subscriber, `alwaysEmit`, `inverse`. (The writes the commit makes
-  itself, the `nullify` of a reference, only follow the removal of a node, which is a net change already.)
+- **NC4. It is the commit's answer** (the promise a caller builds on; where a reading of NC1 seems to differ, NC4
+  holds). Read as the last act of the root function: `true` means that the commit, if it succeeds, is a step
+  (`batchId` one more, one batch for a subscriber); `false` means that it has no batch, consumes no number (T24) and
+  wakes no reader of the model (the observers of an atom that changed wake: AT6). With or without subscriber,
+  `alwaysEmit`, `inverse`. The only write a commit makes itself is the
+  `nullify` of a reference whose target is out of the tree. When the target was in the tree before the transaction,
+  its removal is a net change already, and the answer is `true` before and after that write. When the target was
+  born in the transaction, the `null` can undo the only difference there is: this is why NC1 counts such a
+  reference as `null`. Nothing else a commit does moves the answer (the list is in choice 66).
 - **NC5. A read without effect.** Not a tracked read (an observer or a computed that calls it gains no source); it
   mints no id, writes nothing, dooms nothing, builds no batch and leaves `lastBatch` alone; the batch, the inverse,
   the ids and the observers woken are those of the same transaction without the call. It may be called any number
-  of times.
+  of times. **It judges no reference**: after a call that counted a `nullify` reference as `null`, the field still
+  reads its node, the node is alive, and a transaction that goes on and attaches the node commits with the
+  reference kept.
 - **NC6. An atom is not a net change** (AT6).
-- Not in this lot: the same member on an `observable()` container.
+- Not in this lot: the same member on an `observable()` container; the answer inside the root step of `applyBatch`
+  (read from a `hydrate` or a factory that it calls: a replica takes the number of the batch it receives, whatever
+  the net change).
 
 **`container.atom(): Atom`**, a source with no value: `observed()` is its read, `changed()` its write. It makes a
 state kept outside the container observable by the observers of the container, in the wake phase of the step.
@@ -5727,8 +5745,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - **`hasNetChange()` is the kernel's own answer, asked earlier.** The commit already computes "has this step a
       net change" from the notebook when nobody subscribes (`hasNet`, the count mode of the emission: "exactly when
       `emit` would return at least one patch"). The entry calls it between the state before the root transaction and
-      the state at the call. Hence NC4 (it cannot disagree with the commit) and the cost: nothing when it is not
-      called, the slots the transaction touched when it is.
+      the state at the call, **then discounts the one write the commit has still to make** (the amendment below:
+      `hasNet` alone can disagree with the commit). Hence NC4 and the cost: nothing when it is not called, the slots
+      the transaction touched when it is.
     - **`false` outside a transaction**, not an error: as lot E6 (the view of the fields written) shows nothing
       outside a step. A caller never needs a `try`.
     - **An atom, not a hook at the commit and not a second container.** A hook called by `seal` before the observers
@@ -5755,6 +5774,93 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       `hasNetChange` as the E6 view (E6 lists which fields were written, for the rules per field of lot F1: another
       need, still its own lot).
 
+    **Amendment of 2026-12-20: `hasNetChange` answers what the commit will do** (design arbiter, Fable, on the
+    escalation of the Opus review that blocked lot C66a; tests written at `e9063b0` on the first text, to complete:
+    the list below). NC1, NC2, NC4 and NC5 are reworded in section 3. Read on the code, not run.
+
+    - **The case.** `who: reference(Todo, { onDelete: 'nullify' })`, `null` before. One root transaction creates
+      `t`, pushes it into a list, writes `who = t`, pops `t`, then calls `hasNetChange()`. `hasNet` at the call sees
+      `who` go from `null` to a record of `t`: `true` (`emit.ts:171-185`). At the commit, `prepare` judges the
+      references (`core.ts:1049`) before it asks `hasNet` (`core.ts:1068`): `t` is alive and out of the tree, so
+      `scanDying` (`slots.ts:96-110`) writes `who = null`; the only difference is gone, there is no step and
+      `batchId` stays. The first text of NC4 said that a `nullify` only follows the removal of a node, "a net change
+      already": true for a target that was in the tree before the transaction, false for a target born in it
+      (section 4, "Commit checks", says it: "removed, or never attached").
+    - **Decision: NC4 holds, and NC1 is reworded to it.** A caller asks in order to know, before the commit, whether
+      a step is coming (Ravioli: the outcome `stepped` and its number `batchId + 1`, the control states recomputed,
+      the exclusions checked). The first NC1 read to the letter announces a step that never exists. The case is not
+      left as a known divergence, because Ravioli reaches it with no `create`: one proposal whose mutations add an
+      element (`todos.push({ ... })`), select it (`who = todos.at(-1)`) and remove it. The name says it too: what
+      the commit will not publish is not a net change.
+    - **Where the two answers differ, exactly.** `D` and `A` are the two views at the call.
+      - `false` at the call is no step at the commit. A commit writes a `null` only in a `nullify` field of a node
+        in the tree after, whose target `m` is alive and out of the tree. If `m` was in the tree before, `m` or a
+        node above it is in `linkTouched`, in the tree in `D` and not in `A`: `hasNet` is `true`. If `m` was born
+        in the transaction, the field was written in it: its holder is either in the tree before and after, with a
+        field that differs from its value before (`true`), or born and attached (its `add`: `true`).
+      - `true` at the call is no step at the commit exactly when every difference at the call is a **slot to
+        discount**: a field (1) that is a `nullify` reference, (2) of a node in the tree in `D` and in `A`, (3)
+        `null` in `D`, (4) whose record in `A` has a target that is not in the tree in `A`. The link pass and the
+        collection pass of `hasNet` do not read the references, so a `null` written by the commit can only take a
+        leaf difference away, and only where the value before was `null`.
+    - **How the call answers** (normative: the answer, and rules R1 to R3; the path is the one read here, the core
+      author may take another that meets them).
+      - **R1. It writes nothing.** No `judgeRefs`, no `scanDying`, no `setRef`, no `$dstep` mark (a node marked at
+        the call would be skipped by the judgement of the commit), no value put in a slot and put back.
+      - **R2. The write path and the commit are untouched.** Guard G1 stands as written: every engine file is
+        byte-identical; the member and what it needs are in `index.ts` (or in a file that no engine file imports).
+      - **R3. `hasNet`, `pub` and `emit` receive the two views of the kernel only**, never a third view object that
+        would wrap the after view: the views are one call target per process on purpose (`core.ts:67-70`), and a
+        third one changes what the hot paths see for the rest of the process, which no guard measures.
+      - The path: (1) depth 0: `false`. (2) `hasNet(D, A)` is `false`: `false`. (3) It is `true` and `linkTouched`
+        is empty: `true` (no node is out of the tree). (4) Count the slots to discount among the touched slots of
+        `modelsTouched` (a test of the value after first; `pub` is walked for a candidate only); none: `true`. (5)
+        Else `emit(D, A).length > count`: each slot to discount is exactly one `replace` of `emit`
+        (`emit.ts:445-458`), and the `null` of the commit takes no other patch away (it adds a `replace null` only
+        beside the removal of a target, a patch already). `emit` was read for a declared model in the middle of a
+        transaction: it writes in its locals only (`fieldOf` keeps a resolved type, a cache), and a required field
+        still empty at the call is wired `null` without an error (`leaf.ts:171-180`). A cold copy of the passes of
+        `hasNet` that skips the slots is the other path.
+      - Cost: step 4 runs only after a `true` with a link touched, over the touched slots; step 5 only when a slot
+        to discount exists, over what the transaction touched, never over the model. A transaction
+        that touches no link stops at step 3 (`root field + hasNetChange` of G4).
+      - Set aside: running the judgement of the commit early (it writes); a line in `hasNet` that reads such a
+        reference as `null` (exact, but an engine file, on the commit of every step with no subscriber, for a
+        condition that is never true at a commit); a view that wraps the after view (R3); the case documented as a
+        divergence (reachable, above).
+    - **The commit, act by act: can the answer at the call differ from the commit's?**
+      - A returned refusal, a throw, a doomed transaction (`rootStep`): there is no commit. NC3.
+      - A required field left empty, `REQUIRED_SLOT_VACATED` (`core.ts:1029-1038`): a check, it writes nothing.
+        The answer at the call is `true` (the node that left the field moved or left the tree, or its holder is
+        born and attached); the commit is refused, NC4 promises nothing, `false` after. **No.** Test 9.
+      - A plain reference (no `nullify`; `nullable(reference(T))` too) whose target is out of the tree,
+        `DANGLING_REFERENCE` (`slots.ts:106-108`): a check, it writes nothing. `true` at the call in every form
+        (the target removed; a node born and out of the tree, which the field did not hold before). **No.** Tests
+        9b, 9c.
+      - A `nullify` reference whose target was in the tree before and leaves it (alone or with a node above it):
+        `true` at the call and at the commit, the removal is a patch. **No.** Test 8.
+      - A `nullify` reference whose target was born in the transaction and is out of the tree: the commit writes
+        `null`. The field was `null` before and its holder is in the tree before and after: **yes, the case**; the
+        call discounts it. Tests 8b, 8c, 8e, 8f, 8g. The field held another node before: `replace null`, a change
+        at the call and at the commit (**no**; the patch differs, `null` for a `$ref`, not the answer; test 8d).
+        The holder is born and attached: its `add` is the change (**no**; test 8h). The holder is out of the tree
+        after: it is not judged (`slots.ts:105`), and if it was in the tree before, its removal is the change
+        (**no**; test 8h).
+      - There is no other `onDelete`: `'nullify'` is its one value (`dsl.ts:111-117`, `shape.ts:80`); no `cascade`,
+        and "refuse" is the plain reference above. The order of the `nullify` writes (choice 61) shows in the
+        patches only.
+      - `computeChanged` and the stamps (`core.ts:1050-1058`): for the observers. One write: a date back to its
+        time takes back the object it held (`changed.ts:21-24`), the same leaf for the emission. **No.**
+      - `emit` with a subscriber or `alwaysEmit`, `hasNet` without (`core.ts:1060-1072`): the answer itself. That
+        the two agree is the invariant of `hasNet` (`emit.ts:125-128`); test 7 holds it in the four variants.
+      - `settleOpen` (`core.ts:1073`, `open.ts:846-863`): after the answer, and for open objects only, which only
+        an `observable()` container holds (`infer.ts:85`, `open.ts:232`): not in this lot. To read again, with the
+        `emit` that `hasNet` calls for them (`emit.ts:131`), before the member comes to `observable()`.
+      - The deaths and `seal` (`core.ts:1074-1080`, `1170-1198`): after the answer. **No.**
+      - A nested transaction still open at the call: kept at the commit, the same state. **No.**
+      - `applyBatch` (`received`): no `nullify` (a dangling reference refuses the batch), and the number is the one
+        of the batch received: not in this lot (section 3).
+
     **Tests to write** (test author, before the code; all red today: the members do not exist; none stops the
     suite from compiling, by a read through `any`). Rigs: the `Board` of the transaction tests, each case with no
     subscriber, with a subscriber, with `alwaysEmit`, and with `inverse: true` where a batch is read.
@@ -5779,10 +5885,53 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          `true` gives `batchId + 1` and one batch to the subscriber; `false` gives the same `batchId`, no batch,
          nobody woken.
       8. "a reference with nullify: the removal of its target is true before the commit writes the null" (NC4).
+         The target was in the tree before the transaction.
+
+         **Added by the amendment of 2026-12-20** (8b to 8h and 9c; red on the body `hasNet` alone, which answers
+         `true` in 8b, 8e, 8f and 8g). Rig: the `Team` of test 8 (`lead` is `nullify`, `null` at the start), with a
+         second `nullify` field and a model that holds a model for 8b (iv) and 8f. Each test in the four variants
+         (no subscriber, a subscriber, `alwaysEmit`, `inverse: true`). The rows of 8b, 8c and 8d are rows of test 7
+         too.
+      - 8b. "a nullify reference, null before, given a node born in the transaction that is out of the tree at
+        the call: false, and the commit is no step" (NC1, NC2, NC4). One row per way of being out of the tree:
+        (i) created, pushed into a list, `lead = t`, popped (the case of the review); (ii) created, `lead = t`,
+        never attached; (iii) no `create`: `people.push({ name })`, `lead = people.at(-1)`, `people.pop()`; (iv)
+        `t` is under a node born in the transaction, which is attached then removed. For each: the call returns
+        `false`; right after it `root.lead` is still the node and `isAlive` of the node is `true`; after the
+        commit `root.lead` is `null`, `batchId` and `lastBatch` are those of before, no batch, and an autorun that
+        reads `lead` and the list did not run again.
+      - 8c. "the same with another change: true, and the batch carries the other change only". Each row of 8b
+        with one field written besides: `true`; `batchId + 1`; where a batch is read, its patches (and its
+        inverse) are those of the same transaction without the reference written, and `lead` is `null`.
+      - 8d. "the field held another node before: true". `lead` is `bob` before; the transaction gives it a node
+        born and out of the tree: `true`; `batchId + 1`; the batch is `replace /lead null` (inverse: the `$ref` of
+        `bob`).
+      - 8e. "the call judges nothing" (NC5). After the `false` of 8b (i) and (ii), the transaction goes on and
+        attaches the node: the next call is `true`; after the commit `root.lead` is the node, alive, and the batch,
+        the inverse and the ids are those of the same transaction without the calls. And the other way: after a
+        `true` (the node attached, `lead` given), the node is removed: `false`, no step.
+      - 8f. "several slots": two `nullify` fields of one node, and two holders, all `null` before and all given
+        nodes born and out of the tree: `false`, no step; the same with one of them that held a node before:
+        `true`, `batchId + 1`, one patch (the count of step 5 is exact, not "at least one").
+      - 8g. "nested" (T8, T11), four rows, all `false` and no step: (a) the node created, the reference written
+        and the node removed inside a nested transaction that is kept, read inside it after the removal and after
+        it; (b) the same, read in a nested transaction still open; (c) the node created and the reference written
+        in a nested transaction that is abandoned: `root.lead` reads `null` at once, nothing is left to discount;
+        (d) the node created and `lead` given in the root transaction, the node attached in a nested transaction
+        that is abandoned: the node is out of the tree again.
+      - 8h. "the holder is born, or leaves: its own change answers". A holder created in the transaction with its
+        `nullify` field on a node born and out of the tree, then pushed: `true`, `batchId + 1`, the wire of the
+        `add` has the field `null`. A holder that was in the tree, given such a node, then removed: `true`,
+        `batchId + 1`.
       9. "a transaction that then misses a commit check (`REQUIRED_SLOT_VACATED`, `DANGLING_REFERENCE`): true
          inside, false after" (NC3).
+      - 9c. "a plain reference given a node born and out of the tree: true inside, DANGLING_REFERENCE, false
+        after" (the discount of NC1 is for `nullify` only): `Mentor.who` of a mentor in the tree, and a field
+        `nullable(reference(Person))` that was `null`.
       10. "no effect" (NC5): the batch, the inverse, the ids minted, `lastBatch` and the observers woken of a
           transaction that calls it after every write are those of the same transaction without the calls.
+          (Amendment of 2026-12-20: the transaction of this test also gives a `nullify` reference a node born
+          and out of the tree, calls, then attaches the node, so that the second pass of the call is run.)
       11. "not a tracked read" (NC5): an autorun created in the transaction and a computed read in it, whose
           functions call it, are not run again by a later write of what the transaction touched.
       12. "a transaction queued while observers wake: it answers for that transaction when it runs".
@@ -5825,15 +5974,28 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       `observed(): void` and `changed(): void`; neither member exists on `ObservableContainer` in this lot.
     - `test/replay/tools/exec.ts`: (C66a) every generated root transaction reads `hasNetChange()` at a random
       point and as its last act; postcondition: when the commit succeeds, the last read is `true` exactly when
-      `batchId` moved; every existing oracle is unchanged by the reads. (C66b) the generator gains "change atom k"
-      (three atoms) at any level, one autorun per atom and one that reads an atom and a field; oracle T10: the
-      observers woken are those of the same root transaction without its abandoned levels, nobody for a refused
-      root transaction.
+      `batchId` moved; every existing oracle is unchanged by the reads. **Not written at `e9063b0`; with the
+      amendment of 2026-12-20 it is the proof of NC4 and must be able to fail on the case**: (1) the postcondition
+      is checked both ways (`true` and `batchId` unmoved is a failure, as `false` and `batchId` moved), and with a
+      subscriber the batch received says the same; a read made in a nested transaction, kept or abandoned, is a
+      random point like another. (2) The generator reaches the family: `refSet` also takes as target a node
+      created in the same root transaction, attached or not, on a `nullify` field that is `null` as on one that
+      holds a node, and such a target is removed later in the transaction (`deleteTarget`) or never attached. (3)
+      The run counts the root transactions that commit with a last read `false` while a `nullify` reference of a
+      node in the tree pointed, at that read, at a node out of the tree; the replay test fails when the count is
+      0 over its seeds (the postcondition is not vacuous). (4) The reads change nothing: the same seeds with and
+      without the reads give the same batches, ids, states and wake-ups (the read at a random point is followed
+      by the rest of the transaction, which is where a judgement run early would show). (C66b) the generator gains
+      "change atom k" (three atoms) at any level, one autorun per atom and one that reads an atom and a field;
+      oracle T10: the observers woken are those of the same root transaction without its abandoned levels, nobody
+      for a refused root transaction.
 
     **Cost and bench** (acceptance of the core lot; the rule of Daniel on declared models, 2026-12-20: an addition
     costs declared models no more than one more declared model does, and nothing on the write path).
     - **G1. The same code where it is hot** (the form of the profiler's Z1). C66a: every engine file is
-      byte-identical to the parent's when compiled (the member is in `index.ts` and calls the existing `hasNet`).
+      byte-identical to the parent's when compiled (the member is in `index.ts` and calls the existing `hasNet`
+      and, for the slots to discount of the amendment of 2026-12-20, the existing `pub` and `emit`, with the two
+      views of the kernel: rules R2 and R3).
       C66b: `slots.js`, `colls.js`, `nodes.js`, `leaf.js`,
       `reconcile.js`, `build.js`, `open.js`, `descent.js`, `apply.js`, `snapshot.js`, `observe.js` and
       `changed.js` byte-identical; in `core.js`, `rootStep`, `wake`, `transaction`, `nested`, `track` and `seal`
