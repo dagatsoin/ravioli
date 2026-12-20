@@ -47,11 +47,24 @@ export class ModelNode {
   $rs: Map<string, RefSlot> | null = null
   /** Number of the step in which the commit already scanned this node as dying. */
   $dstep = -1
+  /** Open shape (observable()): `$t` is a private layout of this node (pending types fixed, added keys); `$ot` is the layout at the start of the step. */
+  $open = false
+  $ot: RT | null = null
+  $lstep = -1
 
   $check(): void {
     if (!this.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
   }
 }
+
+/**
+ * Base of the classes of `observable()`: the Proxy of the added keys sits behind the whole chain (object, class, this
+ * base, Proxy), see open.ts. Never the base of a declared model.
+ */
+export class ObsNode extends ModelNode {}
+ObsNode.prototype.$check = ModelNode.prototype.$check
+/** The signature a node was built from (its class's type): a private layout points at it. */
+export const sigOfNode = (x: ModelNode): RT => (x.$open ? x.$t.base : x.$t)
 
 /** A reference field of a model node: an entry of the inverse index (target -> referring slots). */
 export class RefSlot {
@@ -227,7 +240,7 @@ export class ListNode extends Coll {
         ent = c.entryFor(this, x, null, ctx)
         x = ent.node
       }
-      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
+      if (!isModel(x) || sigOfNode(x) !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
       if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
       // an instance item leaves its place for this list: the map that holds it keeps the rank of its keys (spec section 5)
       if (ent === undefined && ctx !== undefined) c.rcSnap(ctx, x)
@@ -280,7 +293,7 @@ export class ListNode extends Coll {
   private prepPlain(c: Core, x: any, sameListOk: boolean): Entry {
     if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a list does not hold null or undefined')
     if (this.$item.kind === 'model') {
-      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
+      if (!isModel(x) || sigOfNode(x) !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
       if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
       return { key: x.$id, v: x }
     }
@@ -536,7 +549,7 @@ export class MapNode extends Coll {
         ent = c.entryFor(this, x, cur ? cur.v : null)
         x = ent.node
       }
-      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this map')
+      if (!isModel(x) || sigOfNode(x) !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this map')
       if (cur && !replacesOccupant(cur.v, x)) {
         if (ent) c.fillEntry(ent)
         return this

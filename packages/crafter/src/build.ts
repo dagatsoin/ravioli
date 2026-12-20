@@ -3,7 +3,7 @@
  * assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, SetNode } from './nodes'
+import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, ObsNode, SetNode } from './nodes'
 import { canonNum, deepFreeze, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import type { Core } from './core'
@@ -21,8 +21,9 @@ export const BuildOps = {
   classOf(this: Core, t: RT): any {
     let cls = Classes.get(t)
     if (cls) return cls
-    cls = class extends ModelNode {}
-    cls.prototype.$fr = {}
+    cls = t.open === true ? class extends ObsNode {} : class extends ModelNode {}
+    // defined, not assigned: an assignment would walk the chain to the Proxy of an observable class
+    Object.defineProperty(cls.prototype, '$fr', { value: {}, writable: true, configurable: true })
     for (const prop of t.keys as string[]) {
       Object.defineProperty(cls.prototype, prop, {
         get(this: ModelNode) {

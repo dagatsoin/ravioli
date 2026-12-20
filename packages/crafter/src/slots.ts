@@ -3,7 +3,7 @@
  * attachment of nodes. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Coll, isModel, isPrimRT, ModelNode, Node, RefSlot } from './nodes'
+import { Coll, isModel, isPrimRT, ModelNode, Node, RefSlot, sigOfNode } from './nodes'
 import { CRec, deepFreeze, isRec, jsonOk, jsonText, leafType, primVal, refNullable, replacesOccupant, RRec, sameLeaf } from './leaf'
 import { dateOf } from './date'
 import type { Core } from './core'
@@ -363,14 +363,14 @@ export const SlotOps = {
 
   /** The resolved type of a field, kept per type (a `late` type is not unwrapped at every write). */
   fieldOf(this: Core, n: ModelNode, prop: string): RT {
-    const m = n.$fr
+    const m = n.$open ? n.$t.fr : n.$fr
     const r = m[prop]
     // a resolved type is an object; what Object.prototype offers under a field's name (toString, valueOf...) is not
     return typeof r === 'object' && r !== null ? r : (m[prop] = resolve(n.$t.props[prop]))
   },
 
   sameModelType(this: Core, r: RT, v: ModelNode): boolean {
-    return v.$t === r
+    return sigOfNode(v) === r
   },
 
   /** Checks and detaches `node` from its current slot so that it can be attached to (target, key). */

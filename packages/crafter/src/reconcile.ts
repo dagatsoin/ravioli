@@ -9,7 +9,7 @@
  * a node that does not change is read and compared, never written, journaled or allocated for.
  */
 import { resolve, RT } from './schema'
-import { Cell, Coll, isModel, MapNode, ModelNode } from './nodes'
+import { Cell, Coll, isModel, MapNode, ModelNode, sigOfNode } from './nodes'
 import { canonNum, CRec, deepFreeze, isRec, jsonOk, leafType, primVal, refNullable, replacesOccupant, RRec } from './leaf'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import type { Core } from './core'
@@ -299,7 +299,7 @@ export const ReconcileOps = {
   rcMatch(this: Core, ctx: RCtx, t: RT, e: any, occ: ModelNode | null): ModelNode {
     if (isModel(e)) {
       e.$check()
-      if (e.$t !== t) this.fail('INVALID_VALUE', 'wrong instance type')
+      if (sigOfNode(e) !== t) this.fail('INVALID_VALUE', 'wrong instance type')
       ctx.fresh = false
       ctx.content = false
       if (!replacesOccupant(occ, e)) return occ!
@@ -313,7 +313,7 @@ export const ReconcileOps = {
       if (typeof id !== 'string' || id === '') this.fail('INVALID_VALUE', 'a $id is a non-empty string')
       let x: ModelNode | null | undefined = occ !== null && occ.$id === id ? occ : this.ids.get(id)
       if (x) {
-        if (x.$t !== t) this.fail('INVALID_VALUE', `the $id "${id}" is not the id of a ${t.name}`)
+        if (sigOfNode(x) !== t) this.fail('INVALID_VALUE', `the $id "${id}" is not the id of a ${t.name}`)
         snapMap(ctx, x, occ)
         ctx.fresh = false
         return x

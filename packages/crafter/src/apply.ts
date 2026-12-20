@@ -2,7 +2,7 @@
  * Replica: applying a received batch. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node } from './nodes'
+import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, sigOfNode } from './nodes'
 import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateFromForm } from './date'
 import { ROOT_PROP, rtOfWire } from './infer'
@@ -127,7 +127,7 @@ export const ApplyOps = {
         const rr = modelRT(parent, seg)
         if (!rr) return bad(`only a node can be placed in field "${seg}"`)
         if (parent.$v[seg] !== null) bad(`field "${seg}" is not empty`)
-        if (!(item instanceof ModelNode) || item.$t !== rr) bad('wrong node type for this field')
+        if (!(item instanceof ModelNode) || sigOfNode(item) !== rr) bad('wrong node type for this field')
         this.attach(item, parent, seg, parent)
         this.putSlot(parent, seg, item)
         return
@@ -142,7 +142,7 @@ export const ApplyOps = {
         if (!afterCell) bad(`"after" element "${after}" is not in the collection`)
       }
       if (parent.$item.kind === 'model') {
-        if (!(item instanceof ModelNode) || (item.$t !== parent.$item && parent.$item.dyn !== true)) bad('wrong node type for this collection')
+        if (!(item instanceof ModelNode) || (sigOfNode(item) !== parent.$item && parent.$item.dyn !== true)) bad('wrong node type for this collection')
         if (parent.$kind === 'list' && item.$id !== seg) bad(`id mismatch: path says "${seg}", node says "${item.$id}"`)
         this.attach(item, parent, seg, parent.$owner)
       } else {
