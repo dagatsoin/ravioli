@@ -135,7 +135,18 @@ describe('the same layout shares one node class (no class per call)', () => {
     const proto = (v: unknown): object => Object.getPrototypeOf(observable(v as any))
     expect(proto({ x: 1 })).not.toBe(proto({ x: 'a' }))
     expect(proto({ v: null })).toBe(proto({ v: null }))
-    expect(proto({ xs: [] })).not.toBe(proto({ xs: [1] }))
+  })
+
+  it('the class holds what every wire form shows: a collection is its kind, not its items or its keys (choice 59)', () => {
+    const proto = (v: unknown): object => Object.getPrototypeOf(observable(v as any))
+    expect(proto({ xs: [] })).toBe(proto({ xs: [1] }))
+    expect(proto({ xs: [1] })).toBe(proto({ xs: ['a'] }))
+    expect(proto({ m: new Map() })).toBe(proto({ m: new Map([[1, 'a']]) }))
+    expect(proto({ s: new Set() })).toBe(proto({ s: new Set(['a']) }))
+    expect(proto({ xs: [] })).not.toBe(proto({ s: new Set() })) // the kind of collection is in it
+    expect(proto({ v: null })).toBe(proto({ v: null }))
+    expect(proto({ v: null })).not.toBe(proto({ v: 1 })) // created as null is in it
+    expect(proto({ x: 1 })).not.toBe(proto({ x: 'a' }))
   })
 })
 
@@ -214,6 +225,39 @@ describe('what observable() cannot hold, and what it is given', () => {
     expect(keys(o.todos.at(1))).toEqual(['t', 'extra'])
     expect(Object.keys(o.todos.at(1))).not.toContain('extra')
     expect(o.todos.at(1).extra).toBe(1)
+  })
+
+  it('each collection of a row is typed on its own, by its first element (pending Daniel)', () => {
+    const o: any = observable({ rows: [{ tags: [1] }, { tags: ['a'] }] })
+    expect(o.rows.length).toBe(2)
+    expect(Object.getPrototypeOf(o.rows.at(0))).toBe(Object.getPrototypeOf(o.rows.at(1)))
+    expectCode(() => update(() => { o.rows.at(0).tags.push('b') })(), 'INVALID_VALUE')
+    expectCode(() => update(() => { o.rows.at(1).tags.push(2) })(), 'INVALID_VALUE')
+    update(() => { o.rows.at(0).tags.push(2); o.rows.at(1).tags.push('b') })()
+    expect(getSnapshot(o)).toEqual({ rows: [{ tags: [1, 2] }, { tags: ['a', 'b'] }] })
+    update(() => { o.rows.push({ tags: [true] }) })() // accepted by push as well
+    expect(o.rows.at(2).tags.toArray()).toEqual([true])
+    expectCode(() => observable({ v: [1, 'a'] } as any), 'INVALID_VALUE')
+    expectCode(() => observable({ v: [{ a: 1 }, { a: 'x' }] } as any), 'INVALID_VALUE')
+    // a list given with elements, emptied, still refuses the other kind
+    const p: any = observable({ xs: [1] })
+    update(() => { p.xs.clear() })()
+    expectCode(() => update(() => { p.xs.push('a') })(), 'INVALID_VALUE')
+    update(() => { p.xs.push(2) })()
+    expect(p.xs.toArray()).toEqual([2])
+  })
+
+  it('the items given at creation are entries at every depth', () => {
+    const o: any = observable({ rows: [{ c: { v: null } }, { c: { v: 1 } }] })
+    const same: any = observable({ rows: [{ c: { v: null } }] })
+    update(() => { same.rows.push({ c: { v: 1 } }) })()
+    expect(getSnapshot(o)).toEqual(getSnapshot(same))
+    expect(o.rows.at(1).c.v).toBe(1)
+    expect(Object.getPrototypeOf(o.rows.at(1).c)).toBe(Object.getPrototypeOf(o.rows.at(0).c))
+    expectCode(() => observable({ rows: [{ c: { v: 1 } }, { c: { v: null } }] } as any), 'INVALID_VALUE')
+    const k: any = observable({ rows: [{ c: { a: 1 } }, { c: { a: 1, extra: 2 } }] })
+    expect(keys(k.rows.at(1).c)).toEqual(['a', 'extra'])
+    expect(k.rows.at(1).c.extra).toBe(2)
   })
 
   it('an observable given inside the value is moved under the new object', () => {

@@ -645,6 +645,23 @@ describe('applier: the added keys of an object and the `keys` of an add (spec/AP
     expect(() => applyPatches(s0, [{ op: 'add', path: '/o/m/01', value: 'b', after: null, keys: 'number' }])).toThrow(PatchError) // not canonical
   })
 
+  it("move with keys: 'number' (choice 59) puts $keys on the empty map, and fails where an add with keys would", () => {
+    const withKid = (m: any): any => state(obj('o', { m, kid: { $id: 'kid', x: 1 }, $nullable: [] }))
+    const move = (path: string, after: string | null, keys: any = 'number'): any[] => [
+      { op: 'move', from: '/o/kid', path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path, after, keys },
+    ]
+    const s0 = withKid({ $map: [] })
+    const s1 = applyPatches(s0, move('/o/m/1', null) as any)
+    expect(s1.$list[0].value.m).toEqual({ $map: [{ $key: '1', value: { $id: 'kid', x: 1 } }], $keys: 'number' })
+    // the same refusals as for an add
+    const typed = withKid({ $map: [{ $key: '1', value: { $id: 'z', x: 0 } }], $keys: 'number' })
+    expect(() => applyPatches(typed, move('/o/m/2', '1') as any)).toThrow(PatchError) // has an element and a kind
+    expect(() => applyPatches(withKid({ $map: [] }), move('/o/m/01', null) as any)).toThrow(PatchError) // not canonical
+    expect(() => applyPatches(withKid({ $map: [] }), move('/o/other', null) as any)).toThrow(PatchError) // not into a map
+    expect(() => applyPatches(withKid({ $list: [] }), move('/o/m/1', null) as any)).toThrow(PatchError) // a list
+  })
+
   it('toUserSnapshot drops $nullable and gives the added keys as members after the fields', () => {
     const s = state(obj('o', { v: null, $nullable: ['v'], $added: [{ $key: 'k', value: 'x' }, { $key: 'xs', value: { $list: [{ $id: 'c', value: 1 }] } }] }))
     const snap = toUserSnapshot(s)

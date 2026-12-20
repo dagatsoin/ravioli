@@ -17,10 +17,11 @@
  * The error for a value of another type is INVALID_VALUE (spec/API.md section 7, "wrong runtime type").
  */
 import {
-  update, autorun, computed, createObservableContainer, getSnapshot, idOf, keys, observable, remove, sharedContainer,
+  update, autorun, computed, createObservableContainer, destroy, getSnapshot, idOf, isAlive, keys, observable, remove,
+  sharedContainer,
 } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
-import { expectCode } from './fixtures'
+import { Board, boardRig, expectCode, feed, replicaOf } from './fixtures'
 import { copyOf, freshShared, patchAtKey, replicaOfShared } from './observable-rig'
 
 let rig: ReturnType<typeof freshShared>
@@ -841,6 +842,408 @@ describe('a hydration that is not the wire form of an observable container', () 
     expectCode(() => createObservableContainer({ hydration: bad(cell => { cell.a = null }) }), 'BAD_PATCH')
     // an $added cell whose key is a field
     expectCode(() => createObservableContainer({ hydration: bad(cell => { cell.$added = [{ $key: 'a', value: 5 }] }) }), 'BAD_PATCH')
+  })
+})
+
+// ---- choice 59: the class holds what every wire form shows; what a value fixes belongs to the instance ---------------
+// Each replica is hydrated from the source, then applies its batches, and ends with hydrations equal as JSON.
+
+describe('choice 59: the open shape of observable() on a replica', () => {
+  /** Applies to `replica` every batch of the rig from index `from`. */
+  const follow = (replica: any, from: number): void => {
+    for (let i = from; i < rig.batches.length; i++) replica.applyBatch(copyOf(rig.batches[i]))
+  }
+  const sameHydration = (replica: any): void => {
+    expect(JSON.stringify(replica.getHydration())).toBe(JSON.stringify(rig.c.getHydration()))
+  }
+  /** The reference applier: the batch replays on the hydration before, and its inverse gives it back. */
+  const replaysBothWays = (before: any, after: any, batch: any): void => {
+    expect(fingerprint(applyPatches(before, copyOf(batch.patches)))).toBe(fingerprint(after))
+    expect(fingerprint(applyPatches(after, copyOf(batch.inverse)))).toBe(fingerprint(before))
+  }
+  const hydrationState = (): any => copyOf(rig.c.getHydration().state)
+
+  // ---- rules 1 to 3: classes ----
+
+  it('a row of another type is followed after a hydration', () => {
+    const o: any = observable({ rows: [{ v: null }] })
+    write(() => { o.rows.at(0).v = 5 })
+    const replica = replicaOfShared(rig.c)
+    const local = replicaOfShared(rig.c) // a container built from the hydration, written locally
+    const mark = rig.batches.length
+    write(() => { o.rows.push({ v: 'x' }) })
+    follow(replica, mark)
+    sameHydration(replica)
+    expect(replica.root.at(0).rows.at(1).v).toBe('x')
+    local.update(() => { local.root.at(0).rows.push({ v: 'x' }) })()
+    expect(local.root.at(0).rows.at(1).v).toBe('x')
+  })
+
+  it('a list given empty and filled is still open to another kind in the next row', () => {
+    const o: any = observable({ rows: [{ xs: [] }] })
+    write(() => { o.rows.at(0).xs.push(1) })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.rows.push({ xs: ['a'] }) })
+    follow(replica, mark)
+    sameHydration(replica)
+    expect(replica.root.at(0).rows.at(1).xs.toArray()).toEqual(['a'])
+    expectCode(() => replica.update(() => { replica.root.at(0).rows.at(1).xs.push(2) })(), 'INVALID_VALUE')
+  })
+
+  it('an object hydrated at the top level moves into a hydrated list of its layout', () => {
+    const a: any = observable({ v: null })
+    write(() => { a.v = 5 })
+    const r: any = observable({ rows: [{ v: null }] })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { r.rows.push(a) })
+    follow(replica, mark)
+    sameHydration(replica)
+    expect(replica.root.length).toBe(1)
+    expect(replica.root.at(0).rows.at(1).v).toBe(5)
+  })
+
+  it('the class of an object is the same whatever its values show, on the source and on a replica hydrated from it', () => {
+    const o: any = observable({ v: null, xs: [], m: new Map() })
+    write(() => { o.v = 5; o.xs.push(1); o.m.set(1, 'a') })
+    const fresh: any = observable({ v: null, xs: [], m: new Map() })
+    expect(Object.getPrototypeOf(o)).toBe(Object.getPrototypeOf(fresh))
+    const replica = replicaOfShared(rig.c)
+    expect(Object.getPrototypeOf(replica.root.at(0))).toBe(Object.getPrototypeOf(replica.root.at(1)))
+  })
+
+  it('a hydrated container knows the types of its source or less: what no value shows stays pending', () => {
+    const o: any = observable({ v: null, xs: [] })
+    write(() => { o.v = 5 })
+    const replica = replicaOfShared(rig.c)
+    const mirror: any = replica.root.at(0)
+    expectCode(() => replica.update(() => { mirror.v = 'x' })(), 'INVALID_VALUE') // a value shows it: number
+    replica.update(() => { mirror.xs.push('a') })() // an empty list: pending, as on the source
+    expect(mirror.xs.toArray()).toEqual(['a'])
+    write(() => { o.xs.push('a') })
+    expect(o.xs.toArray()).toEqual(['a'])
+  })
+
+  // ---- rules 5 and 6: a first value that arrives by a move ----
+
+  it('a field created as null typed by a moved object is followed', () => {
+    const a: any = observable({ slot: null })
+    const b: any = observable({ x: 1 })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { a.slot = b })
+    follow(replica, mark)
+    sameHydration(replica)
+    const mark2 = rig.batches.length
+    write(() => { a.slot = null })
+    follow(replica, mark2)
+    sameHydration(replica)
+    const mirror: any = replica.root.at(0)
+    expectCode(() => replica.update(() => { mirror.slot = 5 })(), 'INVALID_VALUE')
+    expectCode(() => replica.update(() => { mirror.slot = { y: 1 } })(), 'INVALID_VALUE')
+    replica.update(() => { mirror.slot = { x: 2 } })()
+    expect(mirror.slot.x).toBe(2)
+  })
+
+  it('an empty list typed by a moved object is followed', () => {
+    const o: any = observable({ a: [], b: [{ x: 1 }] })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.a.push(o.b.at(0)) })
+    follow(replica, mark)
+    sameHydration(replica)
+    const mirror: any = replica.root.at(0)
+    expect(mirror.a.length).toBe(1)
+    expectCode(() => replica.update(() => { mirror.a.push({ y: 1 }) })(), 'INVALID_VALUE')
+    replica.update(() => { mirror.a.push({ x: 2 }) })()
+    expect(mirror.a.length).toBe(2)
+  })
+
+  it("the move that brings the first number key carries keys: 'number'", () => {
+    const o: any = observable({ m: new Map(), kid: null })
+    write(() => { o.kid = { x: 1 } })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    const mapPath = '/' + idOf(o) + '/m'
+    write(() => { o.m.set(1, o.kid) })
+    const move = rig.batches[mark].patches.find((p: any) => p.op === 'move' && p.path === mapPath + '/1')
+    expect(move).toBeDefined()
+    expect(move.keys).toBe('number')
+    follow(replica, mark)
+    sameHydration(replica)
+    const mirror: any = replica.root.at(0)
+    expect(mirror.m.get(1)).toBeDefined()
+    expect(mirror.m.get('1')).toBeUndefined()
+    expect(cellOf(rig.c).m.$keys).toBe('number')
+    expect((replica.getHydration().state as any).$list[0].value.m.$keys).toBe('number')
+
+    // a string key: no keys on the move
+    const p: any = observable({ m: new Map(), kid: null })
+    write(() => { p.kid = { x: 1 } })
+    const replicaP = replicaOfShared(rig.c)
+    const markP = rig.batches.length
+    write(() => { p.m.set('a', p.kid) })
+    const moveP = rig.batches[markP].patches.find((q: any) => q.op === 'move' && q.path === '/' + idOf(p) + '/m/a')
+    expect(moveP).toBeDefined()
+    expect('keys' in moveP).toBe(false)
+    follow(replicaP, markP)
+    sameHydration(replicaP)
+  })
+
+  it('a move and an add into a pending map in one batch: only the first patch carries keys', () => {
+    for (const moveFirst of [true, false]) {
+      const o: any = observable({ m: new Map(), kid: null })
+      write(() => { o.kid = { x: 1 } })
+      const replica = replicaOfShared(rig.c)
+      const mark = rig.batches.length
+      const mapPath = '/' + idOf(o) + '/m/'
+      write(() => {
+        if (moveFirst) { o.m.set(1, o.kid); o.m.set(2, { x: 2 }) } else { o.m.set(1, { x: 2 }); o.m.set(2, o.kid) }
+      })
+      const into = rig.batches[mark].patches.filter((p: any) => typeof p.path === 'string' && p.path.startsWith(mapPath))
+      expect(into).toHaveLength(2)
+      expect(into[0].keys).toBe('number')
+      expect('keys' in into[1]).toBe(false)
+      follow(replica, mark)
+      sameHydration(replica)
+      expect((replica.getHydration().state as any).$list[replica.root.length - 1].value.m.$keys).toBe('number')
+    }
+  })
+
+  it('keys on a move is BAD_PATCH anywhere else: a typed map, a list, a field, a container with a schema', () => {
+    const forge = (from: number): any => {
+      const batch = copyOf(rig.batches[from])
+      batch.patches.filter((p: any) => p.op === 'move').pop().keys = 'number'
+      return batch
+    }
+    // a map whose kind is already fixed
+    const o: any = observable({ m: new Map([[1, { x: 1 }]]), kid: null })
+    write(() => { o.kid = { x: 2 } })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.m.set(2, o.kid) })
+    const before = JSON.stringify(replica.getHydration())
+    expectCode(() => replica.applyBatch(forge(mark)), 'BAD_PATCH')
+    expect(JSON.stringify(replica.getHydration())).toBe(before)
+    follow(replica, mark) // the honest batch is still accepted
+
+    // a list
+    const q: any = observable({ rows: [{ x: 1 }], kid: null })
+    write(() => { q.kid = { x: 2 } })
+    const replicaQ = replicaOfShared(rig.c)
+    const markQ = rig.batches.length
+    write(() => { q.rows.push(q.kid) })
+    expectCode(() => replicaQ.applyBatch(forge(markQ)), 'BAD_PATCH')
+
+    // a field
+    const f: any = observable({ slot: null, kid: null })
+    write(() => { f.kid = { x: 2 } })
+    const replicaF = replicaOfShared(rig.c)
+    const markF = rig.batches.length
+    write(() => { f.slot = f.kid })
+    expectCode(() => replicaF.applyBatch(forge(markF)), 'BAD_PATCH')
+
+    // a container with a schema
+    const board = boardRig()
+    const schemaReplica = replicaOf(Board, board.c)
+    board.c.update(() => { board.root.archive.push(board.root.todos.at(0)) })()
+    const batch = copyOf(board.batches[0])
+    batch.patches.filter((p: any) => p.op === 'move').pop().keys = 'number'
+    expectCode(() => schemaReplica.applyBatch(batch), 'BAD_PATCH')
+    feed(schemaReplica, board.batches[0])
+  })
+
+  // ---- rule 4: a field that waits for its object ----
+
+  it('an observable given inside a new value is followed', () => {
+    const c: any = observable({ x: 1 })
+    const replica = replicaOfShared(rig.c)
+    const forging = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    const p: any = observable({ child: c })
+    follow(replica, mark)
+    sameHydration(replica)
+    expect(replica.root.at(0).child.x).toBe(1)
+
+    const q: any = observable({ rows: [{ child: { x: 2 } }] })
+    follow(replica, mark + 1)
+    const mark2 = rig.batches.length
+    write(() => { q.rows.push(p) })
+    follow(replica, mark2)
+    sameHydration(replica)
+    expect(replica.root.at(0).rows.at(1).child.x).toBe(1)
+
+    // a forged add with that null and no move is BAD_PATCH
+    const forged = copyOf(rig.batches[mark])
+    forged.patches = forged.patches.filter((x: any) => x.op === 'add')
+    expect(forged.patches).toHaveLength(1)
+    expectCode(() => forging.applyBatch(forged), 'BAD_PATCH')
+  })
+
+  it('a null that $nullable does not name is BAD_PATCH in a hydration, also under a nested object', () => {
+    observable({ child: { x: 1 } })
+    const good = copyOf(rig.c.getHydration())
+    good.state.$list[0].value.child = null
+    expectCode(() => createObservableContainer({ hydration: good }), 'BAD_PATCH')
+  })
+
+  // ---- rule 7: a collection that left its place is dead ----
+
+  it('a collection that left its field is dead (pending Daniel)', () => {
+    const o: any = observable({ xs: null })
+    write(() => { o.xs = [1] })
+    const replica = replicaOfShared(rig.c)
+    const oldR = replica.root.at(0).xs
+    const old = o.xs
+    const mark = rig.batches.length
+    write(() => { o.xs = null })
+    expect(isAlive(old)).toBe(false)
+    expectCode(() => old.length, 'DEAD_INSTANCE')
+    expectCode(() => write(() => { old.length }), 'DEAD_INSTANCE')
+    expectCode(() => write(() => { old.push(2) }), 'DEAD_INSTANCE')
+    expect(rig.batches).toHaveLength(mark + 1) // the removal only
+    write(() => { o.xs = [5] })
+    expect(o.xs.toArray()).toEqual([5])
+    expect(isAlive(old)).toBe(false)
+    expect(isAlive(o.xs)).toBe(true)
+
+    // a replica that applied the removal
+    replica.applyBatch(copyOf(rig.batches[mark]))
+    expect(isAlive(oldR)).toBe(false)
+    expectCode(() => replica.update(() => { oldR.push(2) })(), 'DEAD_INSTANCE')
+
+    // an added key that holds a list
+    const p: any = observable({ a: 1 })
+    write(() => { p.k = [1] })
+    const replicaP = replicaOfShared(rig.c)
+    const oldK = p.k
+    const oldKR = replicaP.root.at(1).k
+    const markP = rig.batches.length
+    write(() => { remove(p, 'k') })
+    expect(isAlive(oldK)).toBe(false)
+    expectCode(() => oldK.length, 'DEAD_INSTANCE')
+    expectCode(() => write(() => { oldK.push(2) }), 'DEAD_INSTANCE')
+    replicaP.applyBatch(copyOf(rig.batches[markP]))
+    expect(isAlive(oldKR)).toBe(false)
+    expectCode(() => replicaP.update(() => { oldKR.push(2) })(), 'DEAD_INSTANCE')
+  })
+
+  it('inside the step the dropped collection is detached, and a refused step gives it back (pending Daniel)', () => {
+    const o: any = observable({ xs: null, n: 1 })
+    write(() => { o.xs = [1] })
+    const path = '/' + idOf(o) + '/xs'
+    const before = rig.batches.length
+    write(() => {
+      const old = o.xs
+      o.xs = null
+      old.push(2) // detached, still writable, not published
+    })
+    expect(rig.batches).toHaveLength(before + 1)
+    expect(rig.batches[before].patches).toEqual([{ op: 'remove', path }])
+
+    write(() => { o.xs = [1] })
+    const count = rig.batches.length
+    let old: any
+    expectCode(() => write(() => {
+      old = o.xs
+      o.xs = null
+      old.push(2)
+      o.n = 'wrong'
+    }), 'INVALID_VALUE')
+    expect(rig.batches).toHaveLength(count)
+    expect(isAlive(old)).toBe(true)
+    expect(old.toArray()).toEqual([1])
+    expect(o.xs.toArray()).toEqual([1])
+  })
+
+  // ---- rule 8: moving the object of an added key away removes the key ----
+
+  it('moving the object of an added key away removes the key (pending Daniel)', () => {
+    const a: any = observable({ a: 1 })
+    write(() => { a.k = { y: 1 } })
+    const b: any = observable({ slot: null })
+    const seen: string[][] = []
+    autorun(() => { seen.push(keys(a)) })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    const before = hydrationState()
+    write(() => { b.slot = a.k })
+    expect(keys(a)).toEqual(['a'])
+    expect(seen).toEqual([['a', 'k'], ['a']]) // woken once
+    expect(b.slot.y).toBe(1)
+    const batch = rig.batches[mark]
+    expect(batch.patches.map((p: any) => p.op)).toEqual(['move', 'move']) // through the limbo, no remove
+    follow(replica, mark)
+    sameHydration(replica)
+    expect(keys(replica.root.at(0))).toEqual(['a'])
+    replaysBothWays(before, hydrationState(), batch)
+
+    // written again in the same step, the key goes to the end
+    const e: any = observable({ a: 1 })
+    write(() => { e.k = { y: 1 }; e.j = 2 })
+    const f: any = observable({ slot: null })
+    write(() => { f.slot = e.k; e.k = { y: 3 } })
+    expect(keys(e)).toEqual(['a', 'j', 'k'])
+  })
+
+  // ---- rule 9: a collection that comes or goes is one patch ----
+
+  it('a list of objects put into a field created as null, and into an added key, is one add', () => {
+    const o: any = observable({ v: null, a: 1 })
+    const replica = replicaOfShared(rig.c)
+    let mark = rig.batches.length
+    let before = hydrationState()
+    write(() => { o.v = [{ t: 'x' }] })
+    let batch = rig.batches[mark]
+    expect(batch.patches.map((p: any) => p.op)).toEqual(['add'])
+    expect(batch.patches[0].path).toBe('/' + idOf(o) + '/v')
+    expect(JSON.stringify(batch.patches[0].value)).toContain('"t":"x"')
+    follow(replica, mark)
+    sameHydration(replica)
+    replaysBothWays(before, hydrationState(), batch)
+
+    mark = rig.batches.length
+    before = hydrationState()
+    write(() => { o.k = new Map([['a', { x: 1 }]]) })
+    batch = rig.batches[mark]
+    expect(batch.patches.map((p: any) => p.op)).toEqual(['add'])
+    expect(batch.patches[0].path).toBe('/' + idOf(o) + '/k')
+    expect(JSON.stringify(batch.patches[0].value)).toContain('"x":1')
+    follow(replica, mark)
+    sameHydration(replica)
+    replaysBothWays(before, hydrationState(), batch)
+
+    // the way out: one remove each
+    mark = rig.batches.length
+    write(() => { o.v = null })
+    expect(rig.batches[mark].patches).toEqual([{ op: 'remove', path: '/' + idOf(o) + '/v' }])
+    write(() => { remove(o, 'k') })
+    expect(rig.batches[mark + 1].patches).toEqual([{ op: 'remove', path: '/' + idOf(o) + '/k' }])
+    follow(replica, mark)
+    sameHydration(replica)
+  })
+
+  // ---- rule 11: the inverse wire form is the object before the step ----
+
+  it('the inverse of a removal gives back the keys the object had before the step', () => {
+    const o: any = observable({ a: 1 })
+    write(() => { o.k = 'x' })
+    const mark = rig.batches.length
+    const id = idOf(o)
+    write(() => { remove(o, 'k'); destroy(o) })
+    const readd = rig.batches[mark].inverse.find((p: any) => p.op === 'add' && p.value && p.value.$id === id)
+    expect(readd).toBeDefined()
+    expect(readd.value.$added).toEqual([{ $key: 'k', value: 'x' }])
+
+    const p: any = observable({ a: 1 })
+    const markP = rig.batches.length
+    const idP = idOf(p)
+    write(() => { p.j = 1; destroy(p) })
+    const readdP = rig.batches[markP].inverse.find((q: any) => q.op === 'add' && q.value && q.value.$id === idP)
+    expect(readdP).toBeDefined()
+    expect('$added' in readdP.value).toBe(false)
+    expect(JSON.stringify(readdP.value)).not.toContain('"j"')
   })
 })
 
