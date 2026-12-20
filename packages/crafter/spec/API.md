@@ -366,6 +366,12 @@ as on any container, and wake after `applyBatch`.
     their order is not part of the state. So the order of these writes, and of their patches when nothing else wrote
     these fields in the step, depends on the state alone: not on what was undone before (an abandoned transaction, a
     refused root transaction), nor on whether the container was built by its history or from a hydration;
+  - **cost of a reference write** (normative; choice 61; **session decision, 2026-12-20; performance lot, behaviour
+    unchanged**): writing a reference, or retargeting it, costs O(1) amortised whatever the number of referrers of the
+    old target and of the new one, at the root of a step and at any depth of nesting, kept or refused. Nothing else
+    changes: the `nullify` order above (referrers by `$id`, then field name), `DANGLING_REFERENCE`, and the rule that
+    a reference is never redirected to a replacing node (choice 62) stay as written. The sort of the referrers is paid
+    only at the commit that removes a target;
   - a created instance never attached is simply dead after the commit (no error).
 - **Observers and steps**: `container.step` called while observers are waking is **queued** and runs after the
   current wake phase as a new root step (it returns `undefined`). A queued step that fails is rolled back and its
@@ -4627,6 +4633,11 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        removed (retargeting a reference still copies the referrers of the old target, and the root stays); the order
        of the tree (a path per referrer at each commit); the order of the writes specified as it was (it makes every
        undo a part of the state).
+       **Cost, restated (session decision, 2026-12-20; performance lot, behaviour unchanged).** Writing or
+       retargeting a reference costs O(1) amortised whatever the number of referrers of the old and of the new target
+       (section 4, "cost of a reference write"); an undo of such a write is as cheap and leaves the same state. The
+       order, the errors and the wire do not change. Tests: `test/named/reference-index.test.ts`; the timing is the
+       bench's.
     2. **The mark of a refusal is `Symbol.for('crafter.refusal')`, and `isRefusal` never throws** (T3). With an
        `instanceof`, a refusal made by another copy of the package was a plain value: the transaction was kept and
        its writes committed, while the caller read a refusal. Set aside: `instanceof` kept (silent, and the two
