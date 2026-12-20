@@ -619,8 +619,8 @@ describe('shape(): EXTERN (the custom kind)', () => {
     expect(c.getSnapshot().gauge).toEqual(state(4))
   })
 
-  it('a state with another name in the input is refused: SCHEMA_ERROR', () => {
-    expectCode(() => createContainer(Panel, { input: { title: 't', gauge: { $custom: 'Other', state: { n: 1 } } } as any }), 'SCHEMA_ERROR')
+  it('a state with another name in the input is refused: INVALID_VALUE', () => {
+    expectCode(() => createContainer(Panel, { input: { title: 't', gauge: { $custom: 'Other', state: { n: 1 } } } as any }), 'INVALID_VALUE')
   })
 
   it('a replica follows the signals through the batches', () => {

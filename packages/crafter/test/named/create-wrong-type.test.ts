@@ -7,7 +7,7 @@
  * RED until `build.ts` (`buildSlot`) answers `INVALID_VALUE`, not `SCHEMA_ERROR`, to a primitive of the wrong type.
  * The missing required key stays `SCHEMA_ERROR` (pins, green from the start).
  */
-import { createContainer, custom, idOf, date, list, map, model, nullable, num, reference, str } from '../../src'
+import { createContainer, custom, idOf, date, list, map, model, nullable, num, reference, set, str } from '../../src'
 import { expectCode } from './fixtures'
 
 const Item = model('Item', { label: str, qty: num })
@@ -168,6 +168,36 @@ describe('wrong-typed values: the same code at create and at reconcile (Daniel, 
     expectCode(() => fresh.transaction(() => { fresh.root.cells = [{ who: null }] }), 'INVALID_VALUE')
     const inStep = rig()
     expectCode(() => inStep.transaction(() => { inStep.create(Cell, { who: null }) }), 'INVALID_VALUE')
+  })
+
+  // 19
+  it('null given to a custom field is INVALID_VALUE', () => {
+    expectBoxEverywhere('c', null, 'INVALID_VALUE')
+  })
+
+  // 20
+  it('a native Map or an array given to a map is INVALID_VALUE', () => {
+    expectBoxEverywhere('stock', new Map([['k', 1]]), 'INVALID_VALUE')
+    expectBoxEverywhere('stock', [1], 'INVALID_VALUE')
+  })
+
+  // 21
+  it('a typed array given to a list is INVALID_VALUE', () => {
+    expectBoxEverywhere('tags', new Uint8Array(2), 'INVALID_VALUE')
+  })
+
+  // 22
+  it('a native Set given to a set field is INVALID_VALUE', () => {
+    const SetBox = model('SetBox', { labels: set(str) })
+    const SetHolder = model('SetHolder', { box: SetBox, boxes: list(SetBox) })
+    const mk = (): any => createContainer(SetHolder, { input: { box: { labels: ['a'] }, boxes: [] } as any })
+    expect(() => mk()).not.toThrow()
+    const bad = { labels: new Set(['a']) }
+    expectCode(() => createContainer(SetHolder, { input: { box: bad, boxes: [] } as any }), 'INVALID_VALUE')
+    const kept = mk()
+    expectCode(() => kept.transaction(() => { kept.root.box = bad }), 'INVALID_VALUE')
+    const fresh = mk()
+    expectCode(() => fresh.transaction(() => { fresh.root.boxes = [bad] }), 'INVALID_VALUE')
   })
 
   // 18
