@@ -605,13 +605,14 @@ export class Core {
   clearLevelLogs(): void {
     this.fLimit = 4096
     this.fBase = 0
-    this.fLog = emptiedStore(this.fLog, this.fTop)
+    // a log the level did not write (top 0) and that did not grow is left alone
+    if (this.fTop > 0 || this.fLog.length > KEEP_WORDS) this.fLog = emptiedStore(this.fLog, this.fTop)
     this.fTop = 0
-    this.cLog = emptiedStore(this.cLog, this.cTop)
+    if (this.cTop > 0 || this.cLog.length > KEEP_WORDS) this.cLog = emptiedStore(this.cLog, this.cTop)
     this.cTop = 0
-    this.hLog = emptiedStore(this.hLog, this.hTop)
+    if (this.hTop > 0 || this.hLog.length > KEEP_WORDS) this.hLog = emptiedStore(this.hLog, this.hTop)
     this.hTop = 0
-    this.lkLog = emptiedStore(this.lkLog, this.lkTop)
+    if (this.lkTop > 0 || this.lkLog.length > KEEP_WORDS) this.lkLog = emptiedStore(this.lkLog, this.lkTop)
     this.lkTop = 0
     if (this.layLog.length > 0) this.layLog.length = 0
     if (this.dropLog.length > 0) this.dropLog.length = 0
@@ -661,18 +662,22 @@ export class Core {
     for (let i = this.cTop - 8; i >= f.cMark; i -= 8) {
       const c: Coll = cl[i]
       const t: Cell = cl[i + 1]
+      const wasLive = t.live
       t.prev = cl[i + 2]
       t.next = cl[i + 3]
       t.v = cl[i + 4]
       t.live = cl[i + 5]
       t.ord = cl[i + 6]
-      // a touched cell that is not live is in `$gone` under its key, a live one in `$idx`
-      if (t.live) {
-        c.$idx.set(t.key, t)
-        if (c.$gone.get(t.key) === t) c.$gone.delete(t.key)
-      } else {
-        if (c.$idx.get(t.key) === t) c.$idx.delete(t.key)
-        c.$gone.set(t.key, t)
+      // a touched cell that is not live is in `$gone` under its key, a live one in `$idx`: only a cell that changes side moves
+      if (t.live !== wasLive) {
+        if (t.live) {
+          c.$idx.set(t.key, t)
+          if (c.$gone.get(t.key) === t) c.$gone.delete(t.key)
+        } else {
+          if (c.$idx.get(t.key) === t) c.$idx.delete(t.key)
+          // first touched in the level while not live: the level created it, nothing to park
+          if (cl[i + 7] !== true) c.$gone.set(t.key, t)
+        }
       }
       if (cl[i + 7] === true) {
         c.$cells.pop()
@@ -1088,7 +1093,7 @@ export class Core {
     // dead earlier in this commit: it was marked then, and its ancestor must learn it
     if (!n.$live) return this.hot !== null && this.hot.has(n)
     n.$live = false
-    if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
+    if (this.ids.get(n.$id) === n) this.ids.drop(n.$id)
     this.killed[this.killN++] = n
     this.release(n)
     let hot = n.$chans !== null

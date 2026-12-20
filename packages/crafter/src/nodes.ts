@@ -134,6 +134,14 @@ export class Idx<V = Cell> {
     if (this.dead > this.live + 16) this.sweep()
     return true
   }
+  /** Removes a key for good, with no marker: for a key that dies and does not come back by itself (a node killed in a commit). */
+  drop(k: string): void {
+    const o = this.m.get(k)
+    if (o === undefined) return
+    this.m.delete(k)
+    if (o === DEAD) this.dead--
+    else this.live--
+  }
   private sweep(): void {
     const n = new Map<string, any>()
     for (const [k, v] of this.m) if (v !== DEAD) n.set(k, v)
