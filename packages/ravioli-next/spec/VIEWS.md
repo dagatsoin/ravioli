@@ -40,6 +40,18 @@ emission rule) and choices 52 and 62 to 65.
 - **D8. The projections are a milestone of their own, run beside the milestone "Alpha 2.0"**: their own package,
   decoupled from the container, touching Crafter only through its reviewed public entry points (`AR6`). The plan
   holds the rest (agents, machine, lots).
+- **D9. The check: yes** (question 3 of batch 1, which is question 20 of the plan). From time to time the whole
+  projection is recomputed and compared with the incremental result. Daniel's condition: it stays light to build,
+  by reusing the recompute-and-reconcile path that exists already. **His precision: it is a thing of the running
+  system above all, not of development only**, since projections are created at runtime on running servers: it is
+  switched on and off hot, per projection, with a sampling rate that bounds its cost; it is on while code is
+  written (tests, development mode by default); it costs nothing when off; a projection created at runtime is
+  checked at its creation before it goes to pure incremental. Clauses `RC7` to `RC11`.
+- **D10. The safeguards are designed for an agent**: whoever develops with Ravioli will be an agent, not Daniel. So
+  the development check and every safeguard of the projections give a machine-readable report: a stable error code,
+  the names of the projection, of the operator and of the item at fault, the value expected and the value obtained,
+  and a remedy in one sentence, enough to mend the code without reading the engine's. Part "Safeguards", clauses
+  `RP1` to `RP6`.
 
 # Part "Engine" (lot L2)
 
@@ -90,7 +102,10 @@ emission rule) and choices 52 and 62 to 65.
 `count` and `sum` aggregates. Not in 2.0: `join`, `free`, `min`, `max`, exact sums of non-integers, nested
 projections, a projection on a projection (`OUT5` says what the revision makes free and what it does not), a tracked
 production mode, a balanced tree for very large sorted projections. Also not in L2, by this contract: a whole
-re-sort on the delta path (`OUT3`). **What the operators cannot express is not a projection: it stays a classic
+re-sort on the delta path (`OUT3`). After the projections (roadmap): an optimiser that reorders the operators of a
+chain, as a database does; it would lean on `FN1` (a function depends on its item and its context only), and would
+have to give up or restate two promises made here: a stage never runs on an item that a `keep` before it rejected
+(`OP-H2`), and an operator is known by its position (`RM1`). **What the operators cannot express is not a projection: it stays a classic
 computed, recomputed then reconciled (D4), and computed stays another word (D3).** The engine offers no operator
 that runs an arbitrary function over a whole collection, and none is to be added to stand for a computed.
 
@@ -182,6 +197,7 @@ type Terminal =
   | { readonly kind: 'group'; readonly by: (x: any) => GroupKey; readonly aggs: readonly Agg[]
       readonly sortKey?: (key: GroupKey, values: readonly number[]) => SortKey; readonly dir?: 1 | -1 }
 interface Chain { readonly head: readonly Stage[]; readonly terminal: Terminal }
+// A Stage and a Terminal may also carry `readonly name?: string`: read by the reports only (RP4), never by the engine.
 
 type Content =                                 // what a projection holds, keys typed (inspection, RC5)
   | { readonly kind: 'list';   readonly entries: ReadonlyArray<{ readonly key: Key | GroupKey; readonly row: unknown }> }
@@ -221,24 +237,34 @@ interface EngineOptions {
   onFault?: (fault: Fault) => void
   trace?: (t: Trace) => void
   resolve?: (path: string) => unknown        // SR7: the wire of the node at `path`, as the batch being fed leaves it
+  check?: number                             // RC8: the rate of a new projection; default 0
+  probation?: number                         // RC10: default 3
+  onDivergence?: (projection: Projection, divergence: Divergence) => void          // RC8
 }
 interface Engine {
   readonly fullThreshold: number             // Infinity, and nothing sets it (FB4)
-  define(path: string, chain: Chain, sink: Sink, context?: unknown): Projection   // LC2
+  define(path: string, chain: Chain, sink: Sink, context?: unknown, name?: string): Projection   // LC2, RP4
   load(path: string, wire: unknown): void    // SR3: the snapshot of a source
   feed(batch: FeedBatch): void               // section 9
   reset(): void                              // LC6
   flush(date?: unknown): FlushReport         // section 10; `date` is handed to every sink call, unread (DS3)
   recompute(projection: Projection, chain?: Chain): Content                       // section 14
+  verify(projection: Projection, chain?: Chain): Divergence | null                // RC7: the development check
   sourceState(path: string): 'unloaded' | 'present' | 'absent' | undefined        // undefined: no projection reads it
   sourceWire(path: string): unknown          // the copy, as a wire form; for the tests (O(N))
 }
+interface Divergence { readonly expected: Content; readonly obtained: Content }   // RC7
 interface Projection {
+  readonly name: string                      // the name given to `define`, else `<path>#<rank among those of the path>` (RP4)
+  readonly path: string                      // the path of its source
   readonly state: 'unbuilt' | 'live' | 'invalid' | 'lost' | 'disposed'            // LC1
   readonly held: number                      // number of members; 0 unless 'live'
   readonly chain: Chain                      // the chain in place (RM1)
   setContext(context: unknown): void         // LC5
   rechain(chain: Chain): void                // section 21: another chain, from the next flush
+  readonly probation: number                 // RC10: the checked flushes still owed
+  setCheck(rate: number): void               // RC8: 0 is off; hot, per projection
+  setProbe(fn: ((entry: object, ms: number) => void) | null): void                // RC11
   content(): Content                         // what the sink holds if it applied everything; 'live' only
   dispose(): void                            // LC7
 }
@@ -257,6 +283,7 @@ interface ContainerFeed {
   reset(): void                              // AD3
   flush(date?: unknown): FlushReport         // AD3, AD4
   recompute(projection: Projection, chain?: Chain): Content
+  verify(projection: Projection, chain?: Chain): Divergence | null
 }
 function attachContainer(container: Container<any>, options?: EngineOptions): ContainerFeed
 ```
@@ -715,7 +742,9 @@ transaction produce no batch: nothing is fed. A feeder that gives `resolve` answ
 | `disposed` | final | |
 
   `lost` is not final any more: a path may hold a collection again (a parent removed then added, a nullable object
-  that comes back), and the projection is then built again, by `assign`.
+  that comes back), and the projection is then built again, by `assign`. **There is no "checking" state**: a
+  projection that was just built is `live` and on probation (`RC10`), an attribute beside the state, so that no
+  reader waits for a check.
 - **LC2. Defined.** `define(path, chain, sink, context?)` returns an `unbuilt` projection and computes nothing. It
   throws a `ProjectionInternalError`: kind `bad-source` when `path` is not a JSON Pointer (a string that is empty or
   starts with `/`); kind `bad-chain` for a malformed chain (`OP-H7`). **The functions kept are those given to
@@ -835,6 +864,48 @@ it has one, is `OPEN(Q23)`.
   from the document. That is checked apart: in the tests the copy is compared with the document after each batch
   (`sourceWire(path)` against `wireAt` of a document kept by Crafter's reference applier, section 19), and the hand
   oracle of the rig runs on the snapshots of the live items.
+- **RC7. The development check (D9) is `recompute`, a comparison, and the build: nothing more.**
+  `verify(projection, chain?)` computes `recompute(projection, chain)` and compares it with `projection.content()`
+  as `RC5` says (the same keys in the same order, rows equal by `EQ1`; the same number). Equal: it answers `null`
+  and nothing changed. Different: it answers both contents, the one recomputed (`expected`) and the one held
+  (`obtained`), from which the report of `RP2` is made, and makes the projection `invalid`, **so the
+  next flush builds it (`FB3`) and the sink receives one `assign`**: on the model side that `assign` is reconciled
+  by `$id` into the representation (part "Output"), which is the recompute-and-reconcile path of 2.0, and the
+  readers wake for what really differed. Called by hand it runs between two flushes (`reentrant` inside one) on a
+  `live` projection (`lifecycle` otherwise); a fault of a function is thrown to the caller, as `RC4`. It works the
+  same on a client, where there is no container: the comparison is in the core. Its cost is one full recomputation
+  per call. Its limit is `RC6`: it finds a function that broke `FN1` (a variable captured, a context not declared,
+  an impure function) and a fault of the operators; it does not find a copy that drifted from the document.
+- **RC8. The check is a thing of the running system, per projection, switched hot** (Daniel's precision on D9:
+  projections are created at runtime, on running servers, as models and objects are).
+  `projection.setCheck(rate)`, at any time outside a flush: `0` is off; `n >= 1` means that one in `n` of the
+  flushes that changed this projection (delta path, fold, swap) ends, for this projection and after its sink was
+  called, with the comparison of `RC7`, made by the engine itself. A difference is reported to
+  `options.onDivergence(projection, divergence)` and makes the projection `invalid`; a fault of a function during
+  the comparison is an ordinary fault (`AT3`). The count is the projection's own. A new projection takes
+  `options.check` (the core's default is `0`; the part "API" sets it: **on by default while code is written, in
+  development mode and in tests**, where the rate is 1; the rate of production is chosen by whoever runs the
+  system, per projection).
+- **RC9. Nothing when it is off.** With the rate at `0` and no probation left, a flush does for the check one test
+  of a number per projection it changed: no recomputation, no allocation, no function called. A test pins it by
+  counting the runs of the functions.
+- **RC10. A new projection is checked before it is trusted: the probation.** Whatever its rate, a projection that
+  was just built (its first build, a build after a fault or a load, a swap by `rechain`) is on probation:
+  (1) **at the build, the content is computed twice** (the build, then `recompute`) and the two are compared: a
+  function that does not give the same answer twice (a clock, a random draw, a counter) is caught at once, before
+  any reader was served a patch; (2) **each of the next `options.probation` flushes that change it** (default 3;
+  `0` turns the probation off) ends with the comparison of `RC7`: it is there, on the first changes, that the
+  incremental path is first set against the recomputation. Then the projection goes to its rate, pure incremental
+  when the rate is `0`. A difference during probation is reported as any other, the projection is rebuilt, and its
+  probation starts again. **The probation is not a state of `LC1`**: the projection is `live` and serves its sink
+  all along; `projection.probation` gives what is left of it. The default of 3 is a guard's default, adjustable,
+  to confirm with the cost measured in L2 (`ME5`).
+- **RC11. The profiler: a hook, no design here.** The profiler is designed by another arbiter
+  (`PROFILER-DESIGN.md`, not written when this clause was). The engine owes it the same three properties as the
+  check and nothing else yet: per projection, switched hot, nothing when off. `projection.setProbe(fn | null)`:
+  when set, `fn` receives after each flush the entry of this projection in the report (`path`, `derived`,
+  `patches`, `reranked`) and the time the flush spent on it; the engine reads a clock only for a projection that
+  has a probe. To align with the profiler's design when it exists.
 
 ## 15. Adapters (outside the core)
 
@@ -998,6 +1069,14 @@ Old clause names: `EN1` is `SR2` and `FN2`; `EN2` is `SR2`; `EN3` is `SR6`; `EN4
   a sink that throws on the swap; a swap with a context change, and with dirty keys, in one flush; `rechain` on an
   `unbuilt`, an `invalid` and a `lost` projection; two `rechain` before one flush; a malformed chain; after each
   swap `RC5` with the new chain.
+- `check.test.ts` — `RC7` to `RC11`: `verify` on an honest projection answers `null` and changes nothing; a function
+  that reads a variable which changed answers both contents, the projection is `invalid`, the next flush assigns
+  and equals the recomputation; `setCheck(n)`: one comparison in `n` changing flushes, counted per projection, set
+  and unset between two flushes of a running engine, one projection checked and its neighbour not; **off: the
+  functions run exactly as many times as without the check** (`RC9`); the probation: a function that answers
+  differently twice is caught at the build, the first three changing flushes are compared and the fourth is not,
+  a `rechain` and a rebuild start it again, `probation: 0` turns it off; `onDivergence` receives the projection;
+  the probe receives its entry and a time, and no clock is read without one.
 - `two-stages.test.ts` — section 22, what L2 owes it: `DS3` (the `date` of a flush reaches every sink call, of an
   `assign` and of a `patch`); a second engine behind a hand-made connection (the messages of `DS4` kept in an array,
   one dropped, one batch replayed after a gap, a snapshot taken again): the second stage equals the first after each
@@ -1057,10 +1136,17 @@ stand from the first version; 17 to 20 come from D6 and D7.
 19. *A new chain that faults is refused, and the chain in place goes on* (`RM7`): a developer who edits a running
     system keeps what worked.
 20. *Two stages are two engines joined by `OUT5`, and the connection is another package* (`DS2`, `DS7`).
+21. *The check is `recompute`, a comparison and the build; its rate and its probation are counted by the engine, per
+    projection* (`RC7` to `RC10`). Nothing new is built for it, which is Daniel's condition; the count must be the
+    engine's for a rate to mean "one changing flush in n" on a running system.
+22. *No "checking" state: the probation is an attribute of a `live` projection* (`RC10`, `LC1`). A state would make
+    readers wait for a check, or add a transition to every table, for a guard that changes no output.
+23. *The reports are made outside the core, from its facts* (`RP1`): the core spells no public name (`NM2`).
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
-provisional (D1, `NM1`). Settled by D2 without a question: 14 (`FN2`: a plain value) and 15 (`FN3`: a reference
+provisional (D1, `NM1`). Question 20, the check (D9, `RC7` to `RC11`; what is published when it finds a difference
+is `RP1` to `RP5`, and `OPEN(Q21)` keeps only whether it throws). Settled by D2 without a question: 14 (`FN2`: a plain value) and 15 (`FN3`: a reference
 cannot be followed).
 
 **Open spots.** `OPEN(Q1)` to `OPEN(Q10)`: the names of section 0, and with them: the form of a sort key and its
@@ -1100,6 +1186,9 @@ a context may hold (`LC5`). `OPEN(Q13)`: who reads the context (`OP-H4`). `OPEN(
 - `OPEN(N9)`: **which part of a context may a client send** (`DS5`)? Recommended: only the keys that the server's
   declaration names; the rest is computed on the server. Reason: the first stage is what the client is allowed to
   receive, so the client must not widen it.
+- `OPEN(N11)`: **must a projection and its operators be named?** Recommended: no; a name is optional and a label is
+  derived (the place in the representation, the operator's word and rank), so that every report names its culprit
+  with nothing asked of the developer (`RP4`); a name is asked only to change an operator (`N7`).
 - `OPEN(N10)`: **what may be subscribed**: a collection only (a projection, E8), or also one object and a tree of
   several collections, as a selection of Jared covers today? Recommended: decide with the inventory of Jared's
   subscriptions (lot L6), which says whether a source of one node is needed. Reason: it changes the scope of the
@@ -1276,6 +1365,68 @@ can be changed (`N6`, `N7`, section 21); the two stages of section 22 (`N8` to `
 
 # Part "Safeguards" (lot L5)
 
-To write with L5. What the revision already fixes for it: a write from a function is refused by the freeze (`FN1`);
-on the model side a function receives no node, so **any** tracked read of the model container during a function is
-an undeclared read; on a client there is nothing to track, and the oracle is the only guard.
+To write in full with L5. What the revision already fixes for it: a write from a function is refused by the freeze
+(`FN1`); on the model side a function receives no node, so **any** tracked read of the model container during a
+function is an undeclared read; on a client there is nothing to track, and the check (`RC7` to `RC10`) is the only
+guard. And, by D10, the form of everything a safeguard says:
+
+- **RP1. One report per finding, made for an agent.** Every fault (`AT2`), every divergence (`RC7`), every undeclared
+  read and every refusal of `define` or `rechain` gives **one plain JSON object**, the same wherever it is published
+  (the callback of the owner, the journal, the `report` property of the `CrafterError` thrown in tests). It must be
+  enough to mend the code without reading the engine's. The core gives the facts (`Fault`, `Divergence`, the names);
+  the report is made outside the core (`src/report.ts`), with the public names of `NM1`.
+- **RP2. The schema.**
+
+```ts
+interface Report {
+  readonly code: string            // stable: a code of the table below; the `code` of the CrafterError
+  readonly during: 'define' | 'build' | 'flush' | 'swap' | 'check'
+  readonly projection: { readonly name: string; readonly source: string }             // RP4; the path of its source
+  readonly operator: { readonly name: string; readonly kind: string; readonly index: number | 'terminal' } | null
+  readonly item: { readonly id: string; readonly path: string } | null                // the source's path + '/' + slot
+  readonly at: string | null       // where in the row the two values differ, as a JSON Pointer ('' is the whole row)
+  readonly expected: unknown       // RP5; absent when the code has none
+  readonly obtained: unknown       // RP5: the value at fault (a row, a key, an item value, the path that was read)
+  readonly differences: number     // for a divergence: how many keys differ; the report shows the first in order
+  readonly truncated: boolean      // RP5
+  readonly cause: string | null    // the message of the exception a function threw
+  readonly remedy: string          // one sentence, from the table, with the names filled in
+  readonly kept: boolean           // true: the chain or the content in place still serves (a refused swap)
+}
+```
+
+- **RP3. The codes, each with its remedy.** The names are provisional (`NM3`, `OPEN(Q23)`); the list and the
+  sentences are the contract. `<with>` and the operator words stand for the public names of `NM1`.
+
+| code | raised by | `expected` / `obtained` | remedy |
+|---|---|---|---|
+| `PROJECTION_DIVERGED` | `RC7`, `RC8`, `RC10` | the recomputed row (or number) / the held one, at `at` | "A function of this projection reads something that is neither its item nor its context (a captured variable, another object, the clock): pass that value through `<with>`." |
+| `PROJECTION_UNSTABLE` | `RC10`, at the build | the second answer / the first | "This function gives two answers for the same item and context: take the changing value out of it and pass it through `<with>`." |
+| `PROJECTION_UNDECLARED_READ` | the tracked runs of L5 | none / the path read | "This function reads `<path>`, which is not in its item: pass that value through `<with>` and read it from the second argument." |
+| `PROJECTION_FUNCTION_THREW` | `AT2`, `threw` | none / the item value | "This function threw on this item: make it accept the value shown in `obtained`; if it wrote into its item or its context, return a new value instead (both are frozen)." |
+| `PROJECTION_BAD_ROW` | `OP-H3` | a value / `null` or `undefined` | "This operator returned no value for this item: return one, or leave the item out with a `<where>` before it." |
+| `PROJECTION_BAD_SORT_KEY` | `OP-L3` | a text or a number / the key | "A sort key is a text or a number other than NaN: compute one in the operator before the sort." |
+| `PROJECTION_BAD_GROUP_KEY` | `OP-G1` | a text or a number, all of one kind / the key | "A group key is a text or a number, and one projection uses one kind: turn the key into a text." |
+| `PROJECTION_SUM_NOT_INTEGER` | `OP-S2` | a safe integer / the value | "A sum takes safe integers: round the value or count in a smaller unit; for decimals use a classic computed." |
+| `PROJECTION_BAD_CONTEXT` | `LC5`, `OPEN(Q12)` | plain data / the kind of value found | "The context holds plain data: give the fields you need, not the object itself." |
+| `PROJECTION_BAD_SOURCE` | `LC2`, `AD1`, `OPEN(Q19)` | a list or a Map of a model / what was given | "A projection reads a list or a Map of a model: give the collection; for anything else use a classic computed." |
+| `PROJECTION_BAD_CHAIN` | `LC2`, `RM2` | none / the operator | "This chain is malformed at this operator: see `obtained`." |
+| `PROJECTION_SOURCE_GONE` | `LC1`, `lost` | none / the path | "No collection is at this path any more: define the projection on the collection where it is now." |
+| `PROJECTION_INTERNAL` | section 13, a sink that throws | none / the kind | "This is not an error of your code: the projection was rebuilt; send this report to the maintainers." |
+
+  A fault raised while a new chain was tried carries `during: 'swap'` and `kept: true`, and its remedy ends with "The
+  chain in place was kept."
+- **RP4. Names, given or derived.** A projection and an operator always have a name in a report. **Given**: the
+  `name` of `define`, the `name` of a stage or of a terminal. **Derived when none is given**: for a projection, its
+  place in the representation on the model side (the part "API" passes it as the name), else `<path of its
+  source>#<rank among the projections of that path>`; for an operator, `<its public word>[<its index>]`, as
+  `where[1]`. Nobody is forced to name anything to get a usable report; a name is needed only to change an operator
+  of a running chain (`OPEN(N7)`). Whether names become compulsory is `OPEN(N11)`.
+- **RP5. Bounded values.** `expected` and `obtained` are plain JSON copies, cut so that a report stays small: a text
+  is cut at 200 characters; an array or an object at 20 entries; the depth at 4; a value that is not JSON (a
+  function, a class instance, a node) is written `{ "$type": "<its kind>" }`; the whole report stays under 4 000
+  characters of JSON, the values being cut further until it does. Anything cut sets `truncated`. For a divergence
+  the report shows the first key that differs and, in `at`, the first place of its row where the two differ, with
+  the two values at that place: not the two contents.
+- **RP6. Tests of L5**: one per code, with its remedy sentence, its names (given and derived) and its `at`; the
+  bounds of `RP5`; the same object in the callback and on the error; nothing is built when nothing is found.
