@@ -21,6 +21,8 @@ import { SlotOps } from './slots'
 import { SnapshotOps } from './snapshot'
 import { ReconcileOps } from './reconcile'
 import { OpenOps } from './open'
+import { DescentOps } from './descent'
+import type { Why } from './descent'
 import { isRefusal } from './refusal'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
@@ -58,6 +60,7 @@ export interface View {
   len(c: Coll): number
   live(t: Cell): boolean
   prev(t: Cell): Cell | null
+  next(t: Cell): Cell | null
   ord(t: Cell): number
   val(t: Cell): any
 }
@@ -78,6 +81,7 @@ const AFTER_VIEW: View = {
   len: c => c.$len,
   live: t => t.live,
   prev: t => t.prev,
+  next: t => t.next,
   ord: t => t.ord,
   val: t => t.v,
 }
@@ -110,6 +114,9 @@ class BeforeView implements View {
   }
   prev(t: Cell): Cell | null {
     return t.cs === this.k.stepNo ? t.op : t.prev
+  }
+  next(t: Cell): Cell | null {
+    return t.cs === this.k.stepNo ? t.on : t.next
   }
   ord(t: Cell): number {
     return t.cs === this.k.stepNo ? t.oo : t.ord
@@ -175,7 +182,7 @@ function emptiedStore(log: any[], top: number): any[] {
   return log
 }
 
-export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps {}
+export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps, DescentOps {}
 
 export class Core {
   root!: ModelNode
@@ -363,6 +370,21 @@ export class Core {
       m.set(key, (ch = new Chan()))
       ch.owner = c
       ch.kind = 1
+      ch.hkey = key
+    }
+    record(o, ch, NOVAL)
+  }
+
+  /** Reads the presence of a key (`has` of a map): a channel of its own, which a value replaced at the key does not wake. */
+  trackHas(c: Coll, key: string): void {
+    const o = this.current
+    if (!o) return
+    const m = (c.$hch ||= new Map())
+    let ch = m.get(key)
+    if (!ch) {
+      m.set(key, (ch = new Chan()))
+      ch.owner = c
+      ch.kind = 3
       ch.hkey = key
     }
     record(o, ch, NOVAL)
@@ -796,9 +818,22 @@ export class Core {
     this.net = false
     // never carried over from a rollback that threw
     this.emptyKills()
+    if (this.pairN > 0 || this.replColls !== null || this.handMoved !== null) this.forgetPlaces()
     if (this.pending.length > 0) this.pending = []
     if (this.unresolved.length > 0) this.unresolved = []
   }
+
+  /** Places that changed occupant in the commit in progress (descent.ts): triples old node, new node, place; collections that lost an element. */
+  pairs: any[] = []
+  pairN = 0
+  replColls: Set<Coll> | null = null
+  /** What names the place and the new node, for the message of `DEAD_INSTANCE` of the nodes that a replacement killed (descent.ts). */
+  why: WeakMap<ModelNode, Why> | null = null
+  /** The nodes and collections that died in the commit in progress and have channels, or hold such under them (`kill`; descent.ts). */
+  hot: Set<ModelNode | Coll> | null = null
+  /** The readers to hand over and the channels that name their new source (gathered before `letGo`, applied at the end of `seal`). */
+  handMoved: Set<Obs> | null = null
+  handChans: Chan[] | null = null
 
   /** Empties the lists of what the step touched (commit and rollback), so nothing is retained until the next step. */
   private clearTouched(): void {
@@ -1009,7 +1044,11 @@ export class Core {
     }
     if (this.typedFields.length > 0 || this.typedColls.length > 0 || this.droppedColls.length > 0) this.settleOpen()
     for (const n of this.linkTouched) {
-      if (n.$live && !this.pub(this.afterView, n)) this.kill(n)
+      if (n.$live && !this.pub(this.afterView, n)) {
+        this.kill(n)
+        // a node that held a place and dies: a place that changes occupant is settled at `seal` (descent.ts)
+        if (n.$oldParent !== null) this.notePlace(n)
+      }
     }
     return batch
   }
@@ -1022,6 +1061,7 @@ export class Core {
   relN = 0
 
   emptyKilled(): void {
+    if (this.hot !== null) this.hot = null
     if (this.killN > 0) {
       clearWords(this.killed, 0, this.killN)
       this.killN = 0
@@ -1040,36 +1080,51 @@ export class Core {
     this.emptyRelease()
   }
 
-  kill(n: ModelNode): void {
-    if (!n.$live) return
+  /**
+   * Kills a node and what it holds. Returns whether this node, or a node under it, has channels (it is then marked in `hot`,
+   * O(1) per node): the descent of an instance assignment enters only the marked branches (descent.ts).
+   */
+  kill(n: ModelNode): boolean {
+    // dead earlier in this commit: it was marked then, and its ancestor must learn it
+    if (!n.$live) return this.hot !== null && this.hot.has(n)
     n.$live = false
     if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
     this.killed[this.killN++] = n
     this.release(n)
+    let hot = n.$chans !== null
     for (const prop of n.$t.keys as string[]) {
       const v = n.$v[prop]
       if (v instanceof RRec) {
         if (v.target) this.unlinkRef(n, prop, v.target)
       } else if (v instanceof CRec) this.unsubscribeRec(v)
-      else if (v instanceof ModelNode) this.kill(v)
-      else if (v instanceof Coll) {
+      else if (v instanceof ModelNode) {
+        if (this.kill(v)) hot = true
+      } else if (v instanceof Coll) {
         this.release(v)
-        for (let t = v.$head; t; t = t.next) if (t.v instanceof ModelNode) this.kill(t.v)
+        let h = v.$chans !== null || v.$kch !== null || v.$hch !== null || v.$pch !== null
+        for (let t = v.$head; t; t = t.next) if (t.v instanceof ModelNode && this.kill(t.v)) h = true
+        if (h) {
+          ;(this.hot ||= new Set()).add(v)
+          hot = true
+        }
       }
     }
+    if (hot) (this.hot ||= new Set()).add(n)
+    return hot
   }
 
   /**
    * A node dies: its channels let go of their observers (O(channels of the node)). The commit can still fail after
    * this (a user `onError` that rethrows), so nothing is done here: `seal` does it (`letGo`), a rollback forgets it.
    */
-  release(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
+  release(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $hch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
     this.toRelease[this.relN++] = o
   }
 
-  private letGo(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
+  private letGo(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $hch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
     if (o.$chans) for (const ch of o.$chans.values()) this.letGoChan(ch)
     if (o.$kch) for (const ch of o.$kch.values()) this.letGoChan(ch)
+    if (o.$hch) for (const ch of o.$hch.values()) this.letGoChan(ch)
     if (o.$pch) for (const ch of o.$pch.values()) this.letGoChan(ch)
   }
 
@@ -1087,7 +1142,10 @@ export class Core {
   seal(batch: Batch | null): void {
     const pending = this.pending
     const changed = this.changed
-    // the commit cannot fail any more: the nodes that died let go of their channels
+    // the commit cannot fail any more: the places that changed occupant are settled (the readers that hold the old node are
+    // woken or handed over to the new one. The readers to move are gathered now, before the nodes that died let go of their
+    // channels, and moved after the computed check below, which would undo a hand-over made before it
+    if (this.pairN > 0 || this.replColls !== null) this.settlePlaces(changed)
     for (let i = 0; i < this.relN; i++) this.letGo(this.toRelease[i])
     this.emptyKills()
     // computed values with readers that were recomputed inside the step: their sources may be those of an
@@ -1098,6 +1156,7 @@ export class Core {
       const memo = new Map<Computed, boolean>()
       for (const e of this.compLog) if (!e.comp.fresh(memo)) e.comp.restore(e)
     }
+    if (this.handMoved !== null) this.finishHandOver(changed)
     this.clearTouched()
     if (changed.size > 0) this.changed = new Set()
     this.depth = 0
@@ -1227,4 +1286,4 @@ export class Core {
   }
 }
 
-Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps)
+Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps, DescentOps)

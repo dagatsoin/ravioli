@@ -1,0 +1,444 @@
+/**
+ * The descent of an instance assignment (spec/API.md section 5, "Assigning an instance", H5 to H12b; choice 62, decision B).
+ * Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
+ *
+ * A place (a model field, a list position, a map value) that holds a node before the commit and another node after it,
+ * the first being dead, is a replacement: the node before is the old node, the other the new node, a pair. The readers of
+ * the place wake as always (they read a channel of the parent that changed). This file serves the readers that HOLD a node
+ * of a pair (they read things of the old node without reading its place): the old node and the new one are walked side by
+ * side, a channel of the old node that has readers is compared with the same thing of the new node, and
+ * - the thing differs: its readers are woken (through one source that they all list as a changed source);
+ * - the thing is equal: its readers are handed over, their source becomes the same thing of the new node.
+ * References are leaves, places are compared by occupant, no user code runs. The walk enters only the branches of the old
+ * subtree that `Core.kill` marked (a node or a collection with channels, or with such under it): with no reader that holds
+ * a node, nothing is walked and a replacement costs what it costs without this file.
+ *
+ * The pairs of a list are named by anchor and rank (choice 62, arbitration of the review of the walker): the anchor of a
+ * cell that left or arrived is the last cell before it that stays, its rank the number of cells that left (or arrived)
+ * since that anchor. One forward pass per view over each run of such cells, O(L + A).
+ */
+import { Cell, Chan, Coll, ModelNode, sigOfNode } from './nodes'
+import type { Node } from './nodes'
+import { sameLeaf } from './leaf'
+import { Autorun, Computed, Obs } from './observe'
+import type { Core } from './core'
+
+/** What names the place of a pair and the new node, for the message of `DEAD_INSTANCE` (H12b), built when it is thrown. */
+export class Why {
+  constructor(
+    /** The list or the map that holds the place (null: a field of a model). */
+    readonly c: Coll | null,
+    /** The field, or the field of the collection. */
+    readonly place: string,
+    /** The key of a map. */
+    readonly key: string | null,
+    /** The id and the type name of the new node. */
+    readonly id: string,
+    readonly type: string,
+  ) {}
+}
+
+/** The channels handed over are kept flat, four words each: the old channel, then what names the new one (owner, kind, key). */
+interface Walk {
+  changed: Set<Chan>
+  woken: Set<Obs>
+  hand: any[]
+  /** The readers of the places themselves: woken by the commit, neither compared nor handed over. */
+  placed: Set<Obs> | null
+}
+
+const ADVICE =
+  'Pass the id of the element (idOf(node)) to the code that needs it, not the object, and read it back with list.getById(id) ' +
+  'so that the code reads the place itself.'
+
+const typeOf = (n: ModelNode): string => sigOfNode(n).name
+
+export const DescentOps = {
+  /** The message of `DEAD_INSTANCE` for a node (H12b): what replaced it when a replacement killed it, else that it was removed. */
+  deadMessage(this: Core, n: ModelNode): string {
+    // (the owner of a collection that left its slot is a placeholder with no type, open.ts)
+    if (n.$t === undefined) return `this collection is dead: it left its slot. ${ADVICE}`
+    const head = `the ${typeOf(n)} instance "${n.$id}" is dead: `
+    const why = this.why
+    if (why !== null) {
+      const w = why.get(n)
+      if (w !== undefined) return `${head}${this.placeText(w)}. ${ADVICE}`
+      // a node below a pair died with the node that held it
+      let p: Node | null = n.$parent
+      while (p !== null) {
+        const a: ModelNode = p instanceof ModelNode ? p : p.$owner
+        const wa = why.get(a)
+        if (wa !== undefined) return `${head}it was held by the ${typeOf(a)} instance "${a.$id}", which died: ${this.placeText(wa)}. ${ADVICE}`
+        p = a.$parent
+      }
+    }
+    return `${head}it was removed (or it was never published). ${ADVICE}`
+  },
+
+  /** What the pair says of its place and of the new node. A list names the position the new node has now. */
+  placeText(this: Core, w: Why): string {
+    const c = w.c
+    const by = `by the ${w.type} instance "${w.id}"`
+    if (c === null) return `the place ${w.place} was replaced ${by}`
+    if (c.$kind === 'map') return `the place ${w.place}[${w.key}] was replaced ${by}`
+    const cell = c.$owner.$live ? c.$idx.get(w.id) : undefined
+    if (cell === undefined || !cell.live) return `the place ${w.place} was replaced ${by}, which has left the list since`
+    return `the place ${w.place}[${this.posOf(c, cell)}] was replaced ${by}`
+  },
+
+  /** A node that held a place dies in the commit (`prepare`): remembers the place for `settlePlaces` (O(1)). */
+  notePlace(this: Core, n: ModelNode): void {
+    const p = n.$oldParent!
+    if (p instanceof ModelNode) {
+      const x = p.$v[n.$oldPkey!]
+      if (x instanceof ModelNode && x !== n) {
+        this.pairs[this.pairN++] = n
+        this.pairs[this.pairN++] = x
+        this.pairs[this.pairN++] = n.$oldPkey
+      }
+    } else if (p instanceof Coll && p.$item.kind === 'model') {
+      if (this.replColls === null) this.replColls = new Set()
+      this.replColls.add(p)
+    }
+  },
+
+  forgetPlaces(this: Core): void {
+    this.pairs.length = 0
+    this.pairN = 0
+    this.replColls = null
+    this.handMoved = null
+    this.handChans = null
+  },
+
+  /** `seal`: the commit stands. Settles every place that changed occupant, before the dead nodes let go of their channels. */
+  settlePlaces(this: Core, changed: Set<Chan>): void {
+    const st: Walk = { changed, woken: new Set(), hand: [], placed: null }
+    const pairs = this.pairs
+    const n = this.pairN
+    const colls = this.replColls
+    this.pairs = []
+    this.pairN = 0
+    this.replColls = null
+    for (let i = 0; i < n; i += 3) {
+      const o = pairs[i] as ModelNode
+      const x = pairs[i + 1] as ModelNode
+      if (!o.$live && x.$live) {
+        const key = pairs[i + 2] as string
+        this.noteReaders(st, (o.$oldParent as ModelNode).$chans?.get(key))
+        this.settlePair(o, x, new Why(null, key, null, x.$id, typeOf(x)), st)
+      }
+    }
+    if (colls !== null) for (const c of colls) this.pairColl(c, st)
+    this.endWalk(st, changed)
+  },
+
+  /** The readers of a place are woken by the commit: they are not walked for (H21). */
+  noteReaders(this: Core, st: Walk, ch: Chan | undefined): void {
+    if (ch === undefined || ch.observers === null || ch.observers.size === 0 || !st.changed.has(ch)) return
+    const p = (st.placed ||= new Set())
+    for (const o of ch.observers) p.add(o)
+  },
+
+  settlePair(this: Core, o: ModelNode, x: ModelNode, w: Why, st: Walk): void {
+    ;(this.why ||= new WeakMap()).set(o, w)
+    if (this.hot !== null && this.hot.has(o)) this.descend(o, x, st)
+  },
+
+  /** The elements of a list or a map that were replaced by another node at the same position or key (a pair each). */
+  pairColl(this: Core, c: Coll, st: Walk): void {
+    if (!c.$owner.$live) return
+    const D = this.beforeView
+    const A = this.afterView
+    let noted = false
+    const note = (key?: string): void => {
+      if (noted && key === undefined) return
+      if (!noted) {
+        noted = true
+        this.noteReaders(st, c.$chans?.get('order'))
+        this.noteReaders(st, c.$chans?.get('vals'))
+      }
+      if (key !== undefined) this.noteReaders(st, c.$kch?.get(key))
+    }
+    if (c.$kind === 'map') {
+      for (const t of c.$cells) {
+        if (!D.live(t) || !A.live(t)) continue
+        const o = D.val(t)
+        const x = A.val(t)
+        if (o instanceof ModelNode && x instanceof ModelNode && o !== x && !o.$live && x.$live && D.link(x).p !== c) {
+          note(t.key)
+          this.settlePair(o, x, new Why(c, c.$prop, t.key, x.$id, typeOf(x)), st)
+        }
+      }
+      return
+    }
+    if (c.$kind !== 'list') return
+    const stay = (t: Cell): boolean => D.live(t) && A.live(t)
+    // The cells that arrived, by run: a run starts after a cell that stays (the anchor) or at the head, and goes on over the
+    // cells that arrived; the k-th of the run has rank k. Only a live node that was not in this list can be paired.
+    let adds: Map<Cell | null, Array<Cell | undefined>> | null = null
+    for (const t of c.$cells) {
+      if (!A.live(t) || D.live(t)) continue
+      const anchor = A.prev(t)
+      if (anchor !== null && !stay(anchor)) continue
+      let k = 0
+      for (let u: Cell | null = t; u !== null && !stay(u); u = A.next(u), k++) {
+        const x = A.val(u)
+        if (x instanceof ModelNode && x.$live && D.link(x).p !== c) {
+          if (adds === null) adds = new Map()
+          let run = adds.get(anchor)
+          if (run === undefined) adds.set(anchor, (run = []))
+          run[k] = u
+        }
+      }
+    }
+    if (adds === null) return
+    // The cells that left, by run, the same way: the k-th of a run is paired with the k-th that arrived after the same anchor.
+    for (const t of c.$cells) {
+      if (!D.live(t) || A.live(t)) continue
+      const anchor = D.prev(t)
+      if (anchor !== null && !stay(anchor)) continue
+      const run = adds.get(anchor)
+      if (run === undefined) continue
+      let k = 0
+      for (let u: Cell | null = t; u !== null && !stay(u) && k < run.length; u = D.next(u), k++) {
+        const nc = run[k]
+        if (nc === undefined) continue
+        const o = D.val(u)
+        if (!(o instanceof ModelNode) || o.$live) continue
+        const x = A.val(nc) as ModelNode
+        note()
+        this.settlePair(o, x, new Why(c, c.$prop, null, x.$id, typeOf(x)), st)
+      }
+    }
+  },
+
+  /** Does a channel have a reader that is neither woken nor a reader of the place? (Only those are served by the walk.) */
+  served(this: Core, ch: Chan, st: Walk): boolean {
+    const obs = ch.observers
+    if (obs === null || obs.size === 0) return false
+    for (const o of obs) if (!st.woken.has(o) && (st.placed === null || !st.placed.has(o))) return true
+    return false
+  },
+
+  /** A reader of this channel holds the old node: woken when the thing differs, handed over to `owner`'s channel otherwise. */
+  verdict(this: Core, ch: Chan, differs: boolean, st: Walk, owner: ModelNode | Coll, kind: number, key: string | number): void {
+    if (differs) {
+      for (const o of ch.observers!) if (st.placed === null || !st.placed.has(o)) st.woken.add(o)
+    } else {
+      st.hand.push(ch, owner, kind, key)
+    }
+  },
+
+  /** The channel of `owner` that names `kind` (0 named, 1 key, 2 position, 3 presence) and `key`; created when it does not exist. */
+  chanFor(this: Core, owner: ModelNode | Coll, kind: number, key: string | number): Chan {
+    if (kind === 0) return this.chanOf(owner, key as string)
+    const c = owner as Coll
+    let m: Map<any, Chan>
+    if (kind === 1) m = c.$kch ||= new Map()
+    else if (kind === 3) m = c.$hch ||= new Map()
+    else m = c.$pch ||= new Map()
+    let ch = m.get(key)
+    if (!ch) {
+      m.set(key, (ch = new Chan()))
+      ch.owner = c
+      ch.kind = kind
+      ch.hkey = key
+      if (kind === 2 && (key as number) > c.$pmax) c.$pmax = key as number
+    }
+    return ch
+  },
+
+  /** Does the thing named `name` of the old node differ from the same thing of the new node? (H7) */
+  fieldDiffers(this: Core, o: ModelNode, x: ModelNode, name: string): boolean {
+    if (name === '$id') return true
+    const D = this.beforeView
+    const A = this.afterView
+    if (name === '$keys') {
+      const a = this.layoutIn(D, o).keys as string[]
+      const b = this.layoutIn(A, x).keys as string[]
+      return a.length !== b.length || a.some((k, i) => k !== b[i])
+    }
+    const bv = D.leaf(o, name)
+    const av = A.leaf(x, name)
+    // a place (a node, a collection): the occupants differ, unless both are empty or the same node moved from one to the other
+    if (bv instanceof ModelNode || bv instanceof Coll || av instanceof ModelNode || av instanceof Coll) return bv !== av
+    const rt = this.layoutIn(D, o).props[name]
+    if (rt === undefined) return !Object.is(bv, av)
+    return !sameLeaf(rt, bv, av)
+  },
+
+  /** The old node against the new one: its channels that have readers, then the marked nodes and collections under it. */
+  descend(this: Core, o: ModelNode, x: ModelNode, st: Walk): void {
+    const D = this.beforeView
+    const A = this.afterView
+    const hot = this.hot!
+    if (o.$chans !== null) {
+      for (const [name, ch] of o.$chans) {
+        if (!this.served(ch, st)) continue
+        this.verdict(ch, this.fieldDiffers(o, x, name), st, x, 0, name)
+      }
+    }
+    for (const prop of this.layoutIn(D, o).keys as string[]) {
+      const bv = D.leaf(o, prop)
+      if (bv instanceof ModelNode) {
+        if (!hot.has(bv)) continue
+        const av = A.leaf(x, prop)
+        if (av instanceof ModelNode && av !== bv && !bv.$live && av.$live) this.descend(bv, av, st)
+      } else if (bv instanceof Coll) {
+        if (!hot.has(bv)) continue
+        const av = A.leaf(x, prop)
+        if (av instanceof Coll && av !== bv) this.descendColl(bv, av, st)
+      }
+    }
+  },
+
+  /** Two collections that hold the places of a pair (the same field of the old and of the new node). */
+  descendColl(this: Core, co: Coll, cx: Coll, st: Walk): void {
+    const D = this.beforeView
+    const A = this.afterView
+    let a: Cell[] | null = null
+    let b: Cell[] | null = null
+    let ma: Map<string, Cell> | null = null
+    let mb: Map<string, Cell> | null = null
+    const load = (): void => {
+      if (a !== null) return
+      a = D.cells(co)
+      b = A.cells(cx)
+    }
+    const maps = (): void => {
+      load()
+      if (ma !== null) return
+      ma = new Map()
+      mb = new Map()
+      for (const t of a!) ma.set(t.key, t)
+      for (const t of b!) mb.set(t.key, t)
+    }
+    if (co.$chans !== null) {
+      for (const [name, ch] of co.$chans) {
+        if (!this.served(ch, st)) continue
+        let differs: boolean
+        if (name === 'len') differs = D.len(co) !== A.len(cx)
+        else {
+          load()
+          differs = a!.length !== b!.length
+          if (!differs) {
+            // the order of a map or a set is its keys, in order; its values are the `vals` channel; a list has its elements
+            const keys = name === 'order' && co.$kind !== 'list'
+            for (let i = 0; i < a!.length; i++) {
+              const ta = a![i]
+              const tb = b![i]
+              if (keys ? ta.key !== tb.key : !Object.is(D.val(ta), A.val(tb))) {
+                differs = true
+                break
+              }
+            }
+          }
+        }
+        this.verdict(ch, differs, st, cx, 0, name)
+      }
+    }
+    if (co.$kch !== null) {
+      for (const [key, ch] of co.$kch) {
+        if (!this.served(ch, st)) continue
+        maps()
+        const ta = ma!.get(key)
+        const tb = mb!.get(key)
+        const differs = ta === undefined || tb === undefined ? ta !== tb : !Object.is(D.val(ta), A.val(tb))
+        this.verdict(ch, differs, st, cx, 1, key)
+      }
+    }
+    if (co.$hch !== null) {
+      for (const [key, ch] of co.$hch) {
+        if (!this.served(ch, st)) continue
+        maps()
+        this.verdict(ch, ma!.has(key) !== mb!.has(key), st, cx, 3, key)
+      }
+    }
+    if (co.$pch !== null) {
+      for (const [i, ch] of co.$pch) {
+        if (!this.served(ch, st)) continue
+        load()
+        const ta = a![i]
+        const tb = b![i]
+        const differs = !Object.is(ta === undefined ? undefined : D.val(ta), tb === undefined ? undefined : A.val(tb))
+        this.verdict(ch, differs, st, cx, 2, i)
+      }
+    }
+    // the nodes held by the two collections: by position in a list, by key in a map
+    if (co.$item.kind !== 'model') return
+    const hot = this.hot!
+    if (co.$kind === 'list') {
+      load()
+      const n = Math.min(a!.length, b!.length)
+      for (let i = 0; i < n; i++) {
+        const o = D.val(a![i])
+        if (!(o instanceof ModelNode) || !hot.has(o)) continue
+        const x = A.val(b![i])
+        if (x instanceof ModelNode && o !== x && !o.$live && x.$live) this.descend(o, x, st)
+      }
+    } else if (co.$kind === 'map') {
+      maps()
+      for (const [key, ta] of ma!) {
+        const o = D.val(ta)
+        if (!(o instanceof ModelNode) || !hot.has(o)) continue
+        const tb = mb!.get(key)
+        if (tb === undefined) continue
+        const x = A.val(tb)
+        if (x instanceof ModelNode && o !== x && !o.$live && x.$live) this.descend(o, x, st)
+      }
+    }
+  },
+
+  /**
+   * The walk is over. The readers that were not woken (and are no readers of a place) are gathered for the hand-over, which
+   * `seal` does after its check of the computed values (`finishHandOver`): a channel of the new node is made only for a
+   * channel that has such a reader. The others are woken.
+   */
+  endWalk(this: Core, st: Walk, changed: Set<Chan>): void {
+    const hand = st.hand
+    if (hand.length > 0) {
+      const moved = new Set<Obs>()
+      let used: Chan[] | null = null
+      for (let i = 0; i < hand.length; i += 4) {
+        const ch = hand[i] as Chan
+        let any = false
+        for (const o of ch.observers!) {
+          if (st.woken.has(o) || (st.placed !== null && st.placed.has(o))) continue
+          moved.add(o)
+          any = true
+        }
+        if (any) {
+          ch.to = this.chanFor(hand[i + 1], hand[i + 2], hand[i + 3])
+          ;(used ||= []).push(ch)
+        }
+      }
+      if (used !== null) {
+        this.handMoved = moved
+        this.handChans = used
+      }
+    }
+    if (st.woken.size > 0) {
+      // one source that every woken reader lists and that the commit says has changed: the wake phase takes it from there
+      const f = new Chan()
+      f.observers = st.woken
+      for (const o of st.woken) {
+        if (o instanceof Autorun) {
+          o.srcs.push(f)
+          o.seen.push(undefined)
+        }
+      }
+      changed.add(f)
+    }
+  },
+
+  /** `seal`, after its check of the computed values: the readers gathered by `endWalk` follow their channels to the new node. */
+  finishHandOver(this: Core, changed: Set<Chan>): void {
+    const moved = this.handMoved!
+    const chans = this.handChans!
+    this.handMoved = null
+    this.handChans = null
+    for (const o of moved) (o as Autorun | Computed).handOver(changed)
+    for (const ch of chans) ch.to = null
+  },
+}
+export type DescentOps = typeof DescentOps

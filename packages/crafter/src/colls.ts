@@ -356,6 +356,10 @@ export const CollOps = {
       const ch = c.$kch.get(o.key)
       if (ch) this.bumpChan(ch)
     }
+    if (o.key !== undefined && c.$hch) {
+      const ch = c.$hch.get(o.key)
+      if (ch) this.bumpChan(ch)
+    }
   },
 }
 export type CollOps = typeof CollOps

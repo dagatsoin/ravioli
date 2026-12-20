@@ -299,7 +299,22 @@ export const ApplyOps = {
           const t = split(p.path)
           if (t.limbo) bad('replace in the limbo')
           const parent = descend(t.parentSegs)
-          if (parent instanceof ModelNode) {
+          if (parent instanceof ModelNode && parent.$v[t.seg] instanceof ModelNode && hasField(parent, t.seg) && modelRT(parent, t.seg) !== null) {
+            // a node replaces the node of a model field (choice 62, H16): the old node is dead at the end of the batch
+            if (p.value === null || typeof p.value !== 'object') bad('a node field takes a node, or leaves by remove')
+            const item = build(parent, t.seg, p.value, p.path)
+            for (const id of idsOfItem(item)) {
+              if (removedIds.has(id)) bad(`id "${id}" is removed and added again in one batch (use a move)`)
+              addedIds.add(id)
+            }
+            const taken = take(parent, t.seg)
+            for (const id of idsOfItem(taken.v)) {
+              if (addedIds.has(id)) bad(`id "${id}" is added and removed in one batch`)
+              removedIds.add(id)
+            }
+            put(parent, t.seg, item, undefined)
+            addedPaths.add(p.path)
+          } else if (parent instanceof ModelNode) {
             if (!hasField(parent, t.seg)) bad(`no field "${t.seg}"`)
             let r = resolve(parent.$t.props[t.seg])
             let inner = leafType(r)

@@ -29,6 +29,8 @@ export class Chan {
   /** Index in the sources of that observer (a repeated read of a computed value; unused by a channel, which sees nothing). */
   lastIdx = 0
   dv = 0
+  /** Descent of an instance assignment (descent.ts): the channel of the new node that takes the readers of this one, for the length of the commit. */
+  to: Chan | null = null
 }
 
 export class ModelNode {
@@ -60,7 +62,7 @@ export class ModelNode {
   $lstep = -1
 
   $check(): void {
-    if (!this.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
+    if (!this.$live) throw new CrafterError('DEAD_INSTANCE', this.$c ? this.$c.deadMessage(this) : 'this instance is dead')
   }
 }
 
@@ -171,6 +173,8 @@ export abstract class Coll {
   $chans: Map<string, Chan> | null = null
   /** Key channels (by key) and position channels (by index), held apart and freed when nobody observes them. */
   $kch: Map<string, Chan> | null = null
+  /** Presence channels (`has(k)` of a map), apart from the key channels: a value replaced at a key does not wake them. */
+  $hch: Map<string, Chan> | null = null
   $pch: Map<number, Chan> | null = null
   /** Highest index of a position channel (a bound for the scans). */
   $pmax = -1
@@ -187,6 +191,7 @@ export abstract class Coll {
   $drop(ch: Chan): void {
     ch.listed = false
     if (ch.kind === 1) this.$kch?.delete(ch.hkey as string)
+    else if (ch.kind === 3) this.$hch?.delete(ch.hkey as string)
     else {
       this.$pch?.delete(ch.hkey as number)
       if (this.$pch && this.$pch.size === 0) this.$pmax = -1
@@ -196,7 +201,7 @@ export abstract class Coll {
     return this.$owner.$live
   }
   $check(): void {
-    if (!this.$owner.$live) throw new CrafterError('DEAD_INSTANCE', 'this instance is dead')
+    if (!this.$owner.$live) throw new CrafterError('DEAD_INSTANCE', this.$c ? this.$c.deadMessage(this.$owner) : 'this instance is dead')
   }
 }
 export type Node = ModelNode | Coll
@@ -551,7 +556,7 @@ export class MapNode extends Coll {
     const c = this.rd()
     const s = this.find(k)
     if (s === null) return false
-    c.trackKey(this, s)
+    c.trackHas(this, s)
     return this.$idx.has(s)
   }
   keys(): IterableIterator<any> {

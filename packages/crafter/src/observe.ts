@@ -363,6 +363,36 @@ export class Computed implements Obs {
     }
   }
 
+  /**
+   * The descent of an instance assignment (descent.ts), for a value that has dependents: a source of the old node becomes the
+   * same thing of the new node. The cache is not trusted any more: the next `get()` runs `fn`, which throws DEAD_INSTANCE if
+   * its closure still reaches the old node (H10).
+   */
+  handOver(_changed?: Set<Chan>): void {
+    const ss = this.srcs
+    const sv = this.seen
+    let j = 0
+    for (let i = 0; i < ss.length; i++) {
+      const s = ss[i]
+      if (s instanceof Chan && s.to !== null) {
+        const n = s.to
+        this.c.unpin(s)
+        // a source already listed is not listed twice: the entry goes (its pin was taken by the first one)
+        if (n.observers !== null && n.observers.has(this)) continue
+        this.c.pin(n)
+        this.c.addObs(n, this)
+        ss[j] = n
+      } else ss[j] = s
+      sv[j++] = sv[i]
+    }
+    if (j !== ss.length) {
+      ss.length = j
+      sv.length = j
+    }
+    this.clock = -1
+    this.vclock = -1
+  }
+
   /** Rollback: gives back the sources and the value kept at the first recomputation of the step. */
   restore(s: ComputedState): void {
     this.restoreTo(s.has, s.value, s.clock, s.srcs, s.seen, s.cstep)
@@ -395,6 +425,8 @@ export class Autorun implements Obs {
   seen: any[] = []
   runId = 0
   disposed = false
+  /** Channels that handed-over readers list and that the commit says changed, though what this one saw did not (see `handOver`). */
+  deaf: Set<Chan> | null = null
   constructor(protected c: Core, private fn: () => void, readonly seq: number) {}
 
   protected register(s: Src): void {
@@ -411,6 +443,7 @@ export class Autorun implements Obs {
     for (let i = 0; i < ss.length; i++) this.deregister(ss[i])
     this.srcs = []
     this.seen = []
+    this.deaf = null
   }
 
   /** Runs the function; only the sources that appear or disappear are (de)registered. */
@@ -432,14 +465,42 @@ export class Autorun implements Obs {
     }
   }
 
+  /**
+   * The descent of an instance assignment (descent.ts): a source of the old node becomes the same thing of the new node. A
+   * source this observer already lists is not listed twice (the entry is removed). A new source that the commit says has
+   * changed does not wake it (`deaf`, until the next `dirty`): the thing it saw on the old node equals the thing of the new one.
+   */
+  handOver(changed: Set<Chan>): void {
+    const ss = this.srcs
+    const sv = this.seen
+    let j = 0
+    for (let i = 0; i < ss.length; i++) {
+      const s = ss[i]
+      if (s instanceof Chan && s.to !== null) {
+        const n = s.to
+        if (n.observers !== null && n.observers.has(this)) continue
+        this.c.addObs(n, this)
+        if (changed.has(n)) (this.deaf ||= new Set()).add(n)
+        ss[j] = n
+      } else ss[j] = s
+      sv[j++] = sv[i]
+    }
+    if (j !== ss.length) {
+      ss.length = j
+      sv.length = j
+    }
+  }
+
   dirty(changed: Set<Chan>): boolean {
     const ss = this.srcs
     const sv = this.seen
+    const deaf = this.deaf
+    if (deaf !== null) this.deaf = null
     for (let i = 0; i < ss.length; i++) {
       const s = ss[i]
       if (s instanceof Chan) {
         // a channel of a node that died is no source any more (see Core.release)
-        if (changed.has(s) && !s.dead) return true
+        if (changed.has(s) && !s.dead && (deaf === null || !deaf.has(s))) return true
       } else {
         try {
           if (!Object.is(s.peek(), sv[i])) return true

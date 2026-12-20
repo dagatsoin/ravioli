@@ -40,6 +40,12 @@ export const ChangedOps = {
           if (ch && (t.ol !== t.live || (t.ol && !Object.is(t.ov, t.v)))) changed.add(ch)
         }
       }
+      if (c.$hch) {
+        for (const t of c.$cells) {
+          const ch = c.$hch.get(t.key)
+          if (ch && t.ol !== t.live) changed.add(ch)
+        }
+      }
       if (c.$pch && c.$pch.size > 0) this.positionsChanged(c)
       if (!c.$chans) continue
       const isList = c.$kind === 'list'

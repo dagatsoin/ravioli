@@ -121,6 +121,8 @@ export function getSnapshot(node: any): any {
 export function idOf(node: any): string {
   if (!isModel(node)) throw new CrafterError('INVALID_VALUE', 'idOf expects a model instance')
   node.$check()
+  // a reader that holds the node says it uses the very node: the descent wakes it at a replacement (H11)
+  if ((node.$c as Core).current !== null) (node.$c as Core).track(node, '$id')
   return node.$id
 }
 export function isAlive(node: any): boolean {

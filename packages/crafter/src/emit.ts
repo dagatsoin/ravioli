@@ -281,6 +281,17 @@ export const EmitOps = {
       return p instanceof ModelNode ? p : (p as Coll).$owner
     }
 
+    // a model field whose node leaves for good and that holds, after, a node that was not in the tree before: one `replace`
+    // (choice 62, H15), at the point where the `add` would be, and no `remove`
+    const replaced = (p: Node | null, k: string | null): boolean => {
+      if (!(p instanceof ModelNode) || k === null || keyPlace(p, k) !== null) return false
+      const o = D.leaf(p, k)
+      const x = A.leaf(p, k)
+      return (
+        o instanceof ModelNode && x instanceof ModelNode && o !== x && this.pubN(D, o) && !this.pubN(A, o) && !this.pubN(D, x) &&
+        this.pubN(A, x) && this.pubN(D, p) && this.pubN(A, p)
+      )
+    }
     for (const m of this.linkTouched) {
       const pd = this.pubN(D, m)
       const pa = this.pubN(A, m)
@@ -312,7 +323,7 @@ export const EmitOps = {
           // (or by the removal of its collection, which leaves its slot in this step: one patch for the collection, choice 59)
           // (in the inverse too: the collection that this step brought is removed as a whole, without a `droppedColls` guard)
           const gone = (ld.p !== null && !this.pubN(A, ld.p)) || (this.flat && ld.p instanceof Coll && ld.p.$bs === this.stepNo)
-          if (!gone) detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
+          if (!gone && !replaced(ld.p, ld.k)) detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
         }
       } else if (pa && !pd) {
         const own = ownerOf(m)
@@ -325,6 +336,7 @@ export const EmitOps = {
             coll: kp !== null ? kp.coll : collId(lp instanceof Coll ? lp : null),
             ord: kp !== null ? kp.ord : lp instanceof Coll ? ordIn(lp, la.k!) : 0,
             patch: () => {
+              if (replaced(lp, la.k)) return { op: 'replace', path: this.path(A, m), value: wire(m) }
               const p: any = { op: 'add', path: this.path(A, m), value: wire(m) }
               if (lp instanceof Coll) {
                 p.after = afterOf(lp, la.k!)
