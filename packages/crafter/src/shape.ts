@@ -57,7 +57,7 @@ const invalid = (message: string): RT => ({ kind: 'invalid', message })
 
 const primOf = (slot: unknown): RT | undefined => (slot === STR ? PSTR : slot === NUM ? PNUM : slot === BOOL ? PBOOL : undefined)
 
-const isShape = (s: unknown): s is RT => typeof s === 'object' && s !== null && (s as RT).kind === 'model'
+const isShape = (s: unknown): s is RT => typeof s === 'object' && s !== null && (s as RT).kind === 'model' && (s as RT).$identified === true && Array.isArray((s as RT).keys) && typeof (s as RT).props === 'object' && (s as RT).props !== null
 
 function baseOf(s: FieldSpec): RT {
   switch (s.slot) {
@@ -110,7 +110,12 @@ function fieldRT(f: Field): RT {
 
 /** `fields` and `props` are plain objects (prototype `Object.prototype` or `null`): anything else loses fields in silence. */
 export function assertPlain(o: unknown, what: string): void {
-  const p = typeof o === 'object' && o !== null ? Object.getPrototypeOf(o) : undefined
+  let p: unknown
+  try {
+    p = typeof o === 'object' && o !== null ? Object.getPrototypeOf(o) : undefined
+  } catch {
+    throw new CrafterError('SCHEMA_ERROR', `${what} must be a plain object (a Proxy that cannot give its prototype is refused)`)
+  }
   if (p !== Object.prototype && p !== null) {
     throw new CrafterError('SCHEMA_ERROR', `${what} must be a plain object (a literal "__proto__" key, a class instance, an array... lose fields)`)
   }

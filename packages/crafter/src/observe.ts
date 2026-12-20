@@ -10,6 +10,7 @@
  */
 import type { Core } from './core'
 import { Chan } from './nodes'
+import { CrafterError } from './schema'
 
 /** Marks, in a reader's sources, a computed value that was failing when read. */
 const FAILED = Symbol('failed')
@@ -34,6 +35,7 @@ export class Computed implements Obs {
   value: any
   clock = 0
   cstep = -1
+  private computing = false
   constructor(private c: Core, private fn: () => any) {}
 
   private stale(): boolean {
@@ -61,6 +63,7 @@ export class Computed implements Obs {
     let r = memo.get(this)
     if (r !== undefined) return r
     r = this.has
+    memo.set(this, false) // a cycle (a computed that reads itself) meets this entry: not fresh
     if (r) {
       for (const [src, seen] of this.sources) {
         if (src instanceof Chan ? src.stamp > this.clock || !src.listed : !src.fresh(memo) || !Object.is(src.value, seen)) {
@@ -75,6 +78,7 @@ export class Computed implements Obs {
 
   /** Revalidates without tracking. */
   peek(): any {
+    if (this.computing) throw new CrafterError('CYCLE', 'a computed value reads itself (directly or through other computed values)')
     if (this.stale()) this.recompute()
     return this.value
   }
@@ -107,11 +111,13 @@ export class Computed implements Obs {
     c.current = this
     this.clock = c.clock
     let ok = false
+    this.computing = true
     try {
       this.value = this.fn()
       this.has = true
       ok = true
     } finally {
+      this.computing = false
       c.current = prev
       // a throwing function keeps no value (the next read computes again) but keeps the sources read before the
       // error, so an observer that depends on it is woken when one of them changes
