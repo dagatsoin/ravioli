@@ -28,7 +28,8 @@ const SORT_STEPS = Number(opt("--sort-steps", STEPS));
 const NODES = Number(opt("--nodes", 2000));
 const WARM = Number(opt("--warm", 5));
 const JSON_OUT = opt("--json", undefined);
-const ONLY = opt("--only", undefined) ? opt("--only").split(",") : undefined;
+// names of cases hold commas: a list with a "|" is split on "|", otherwise on ","
+const ONLY = opt("--only", undefined) ? opt("--only").split(opt("--only").includes("|") ? "|" : ",") : undefined;
 if (LIB !== "18" && LIB !== "next") throw new Error("--lib 18 | next");
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
@@ -85,22 +86,40 @@ function adapterNext() {
   const Root = model("Root", { counter: num, list: list(Item), byId: map(Item), party: set(num) });
   return {
     version: "ravioli-next",
-    make(nodes, cs, exclusion) {
+    // extra (2.0 only, the intent queue and reactions of R3): "queue" adds the actions `bump` and `outer` (which calls `inner`
+    // from its action function); "reactions" adds ten reactions whose `when` says no (each `do` counts, to prove none ran).
+    make(nodes, cs, exclusion, extra) {
       const input = plainModel(nodes);
+      let hero;
+      const spy = { fired: 0 };
       let f = R.createContainer(Root)
         .addAcceptor("live", { mutator: (data, adventure) => { adventure(data); } })
         .addActions({ live: (adventure) => [{ type: "live", payload: adventure }] })
         .addStepReaction({ do: () => {} });
+      if (extra === "queue") {
+        f = f.addAcceptor("set", { mutator: (data, n) => { data.counter = n; } })
+          .addActions({
+            bump: (n) => [{ type: "set", payload: n }],
+            inner: (n) => [{ type: "set", payload: n }],
+            outer: (n) => { hero.actions.inner(n); return [{ type: "set", payload: n + 1 }]; },
+          });
+      }
+      if (extra === "reactions") {
+        for (let i = 0; i < 10; i++) f = f.addStepReaction({ runOnInit: false, when: () => false, do: () => { spy.fired++; } });
+      }
       if (cs) {
         f = f.addControlState("EVEN", ({ data }) => data.counter % 2 === 0)
           .addControlState("ODD", ({ data }) => data.counter % 2 === 1)
           .addControlState("BIG", ({ data }) => data.counter > 100);
         if (exclusion) f = f.addExclusion(["EVEN", "ODD"]);
       }
-      const hero = f.create(input);
+      hero = f.create(input);
       return {
         mk: (x) => hero.container.create(Item, x),
         run: (adventure) => hero.actions.live(adventure),
+        call: (name, n) => hero.actions[name](n),
+        spy,
+        hero,
       };
     },
   };
@@ -170,6 +189,28 @@ async function each(what, rig, adventure, steps = STEPS) {
         data.counter = step;
       }, STEPS * 20);
     }
+  }
+
+  // Extras for the intent queue and the reactions (R3), 2.0 only (1.8.0 has no queue and no `when`); per call, not per step.
+  if (LIB === "next") {
+    const eachCall = async (what, rig, name, steps) => {
+      if (ONLY && !ONLY.includes(what)) return;
+      try {
+        for (let step = 0; step < WARM; step++) await rig.call(name, step);
+        const start = now();
+        for (let step = WARM; step < steps + WARM; step++) await rig.call(name, step);
+        say(what, (now() - start) / steps);
+      } catch (e) { console.log(`  ${what}: FAILED ${e && e.message}`); }
+    };
+    for (const nodes of [22, 2000]) {
+      const q = lib.make(nodes, false, false, "queue");
+      await eachCall(`small model of ${nodes} nodes, action call, queue idle`, q, "bump", STEPS * 20);
+      await eachCall(`small model of ${nodes} nodes, action called from an action (two steps per call)`, q, "outer", STEPS * 20);
+    }
+    // a big model, ten reactions whose `when` says no, one root field per step (compare "root field", which has one `do` reaction)
+    const big = lib.make(NODES, false, false, "reactions");
+    await eachCall("big model, ten reactions whose when says no, root field", { call: (_n, step) => big.run((data) => { data.counter = step; }) }, "x", STEPS);
+    if (big.spy.fired !== 0) console.log(`  WARNING: ${big.spy.fired} reactions ran although their when says no`);
   }
 
   if (JSON_OUT) {
