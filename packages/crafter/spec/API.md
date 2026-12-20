@@ -2196,7 +2196,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     JSON text; what comes in is turned into text at once, `hydrate` gets a copy of its own, what goes out is
     deep-frozen** (section 5, "Ownership of the state"; section 3, `applyBatch`). The frozen published `state` was
     **validated by Daniel on 2026-12-20** (a write in it throws; a change goes through the object and its signal);
-    still to be validated by Daniel: the key order that counts.
+    the key order that counts was **validated by Daniel on 2026-12-20** too: the same values in another key order
+    are a change, as for `frozen`.
     Reason: the guard tests (`98dec57`) showed that the core kept the objects it was given. The input state object
     was the known state, so writing in it changed the snapshot with no batch and made the baseline stale; a class that
     keeps what `hydrate` gives it shared its state with Crafter, so an in-place change then a signal gave no batch; on a
