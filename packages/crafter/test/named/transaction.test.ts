@@ -854,7 +854,7 @@ describe('choice 61, point 2: the mark of a refusal is Symbol.for(\'crafter.refu
 })
 
 describe('choice 61, point 4: the field log of a nested transaction is bounded', () => {
-  // guard 4 of the review (the one test allowed to read an internal: core.fLog and core.fLimit)
+  // guard 4 of the review (the one test allowed to read an internal: core.fTop and core.fLimit)
   it('the field log of a nested transaction is bounded by its slots, not by its writes (two fields in turn, 200 000 times)', () => {
     for (const end of ['refuse', 'keep'] as const) {
       const { c, root } = boardRig()
@@ -868,9 +868,9 @@ describe('choice 61, point 4: the field log of a nested transaction is bounded',
             t0.title = `v${i}`
             t0.done = !t0.done
           }
-          expect(core.fLog.length).toBeLessThan(40000) // 4 entries of 4 words per slot at most, not 800 000
+          expect(core.fTop).toBeLessThan(40000) // 4 entries of 4 words per slot at most, not 800 000
           expect(typeof core.fLimit).toBe('number')
-          expect(core.fLog.length).toBeLessThanOrEqual(4 * (core.fLimit + 1))
+          expect(core.fTop).toBeLessThanOrEqual(4 * (core.fLimit + 1))
           return end === 'refuse' ? refuse('no') : undefined
         })
         if (end === 'refuse') {
@@ -895,9 +895,9 @@ describe('choice 61, point 4: the field log of a nested transaction is bounded',
         for (let i = 0; i < 10000; i++) {
           c.transaction(() => { t0.title = `w${i}`; t0.done = !t0.done })
         }
-        expect(core.fLog.length).toBeLessThan(40000)
+        expect(core.fTop).toBeLessThan(40000)
         expect(typeof core.fLimit).toBe('number')
-        expect(core.fLog.length).toBeLessThanOrEqual(4 * (core.fLimit + 1))
+        expect(core.fTop).toBeLessThanOrEqual(4 * (core.fLimit + 1))
         expect(t0.title).toBe('w9999')
         return refuse('no')
       })
