@@ -651,6 +651,8 @@ export class Core {
     this.lvSerial = f.outerSerial
     this.doomed = f.outerDoomed
     if (this.lv === 0) this.clearLevelLogs()
+    // hand the subscriptions back first (a record held by a dead node may hold R1's), then release the births' (B1)
+    if (custom !== null) this.giveBackCustom(custom)
     if (dead !== null) {
       for (const n of dead) {
         for (const prop of n.$t.keys as string[]) {
@@ -659,7 +661,6 @@ export class Core {
         }
       }
     }
-    if (custom !== null) this.giveBackCustom(custom)
   }
 
   /**
