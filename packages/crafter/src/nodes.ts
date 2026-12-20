@@ -22,6 +22,11 @@ export class Chan {
   kind = 0
   hkey: string | number = ''
   listed = true
+  /** The node that owned this channel died (Core.release): an autorun that still lists it ignores it. */
+  dead = false
+  /** Run id of the last observer that recorded this channel, and the flag of the binding at the end of a run (observe.ts). */
+  lastBy = 0
+  dv = 0
 }
 
 export class ModelNode {

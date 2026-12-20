@@ -1,8 +1,8 @@
 /**
  * Observers: computed values and autoruns.
  *
- * A source is a channel (stamped at each net write) or a computed value. An observer keeps its sources in a map
- * (value seen); the registration at the source is a separate matter:
+ * A source is a channel (stamped at each net write) or a computed value. An observer keeps its sources in an array
+ * (with the value seen of each computed one); the registration at the source is a separate matter:
  * - an autorun is registered at all its sources while it lives;
  * - a computed value is registered at its sources only while it has dependents (`active`); otherwise it is revalidated
  *   by timestamps (`stale`), and it is not retained by anybody. The channels it reads are only pinned (`watch`), so a
@@ -54,26 +54,92 @@ export function contentOption(options: unknown): boolean {
   throw new CrafterError('INVALID_VALUE', `computed(): compare must be 'reference' or 'content'`)
 }
 
+export type Src = Chan | Computed
+
+/**
+ * An observer keeps its sources in an array (`srcs`) and, at the same index, the value seen when it read a computed value
+ * (`seen`; `undefined` for a channel). A source is recorded once per run (stamp `lastBy`); a nested run may leave a
+ * duplicate, which `bind` removes at the end of the run.
+ */
 export interface Obs {
-  sources: Map<Chan | Computed, any>
+  srcs: Src[]
+  seen: any[]
+  /** Id of the run in progress (or of the last one). */
+  runId: number
   dependents?: Set<Obs>
+}
+
+/** Records a read in the run of `o`, once per run. */
+export function record(o: Obs, s: Src, v: any): void {
+  if (s.lastBy !== o.runId) {
+    s.lastBy = o.runId
+    o.srcs.push(s)
+    o.seen.push(v)
+  }
+}
+
+/**
+ * End of a run: removes the duplicates of `o.srcs`, then (de)registers only the sources that appear or disappear
+ * against `old`, in three passes over arrays, with no hashing (the `diffValue` of MobX). `dv` is 0 on every source at
+ * rest, and `add` / `del` do not throw.
+ */
+function bind(o: Obs, old: Src[], add: (s: Src) => void, del: (s: Src) => void): void {
+  const ns = o.srcs
+  const nv = o.seen
+  let j = 0
+  for (let i = 0; i < ns.length; i++) {
+    const s = ns[i]
+    if (s.dv === 0) {
+      s.dv = 1
+      if (j !== i) {
+        ns[j] = s
+        nv[j] = nv[i]
+      }
+      j++
+    }
+  }
+  if (j !== ns.length) {
+    ns.length = j
+    nv.length = j
+  }
+  for (let i = 0; i < old.length; i++) {
+    const s = old[i]
+    if (s.dv === 0) del(s)
+    s.dv = 0
+  }
+  for (let i = 0; i < j; i++) {
+    const s = ns[i]
+    if (s.dv === 1) {
+      s.dv = 0
+      add(s)
+    }
+  }
 }
 
 interface ComputedState {
   has: boolean
   value: any
   clock: number
-  sources: Map<Chan | Computed, any>
+  srcs: Src[]
+  seen: any[]
   cstep: number
 }
 
 export class Computed implements Obs {
-  sources = new Map<Chan | Computed, any>()
+  srcs: Src[] = []
+  seen: any[] = []
+  runId = 0
+  /** As a source: run id of the last observer that recorded it, and the flag of `bind`. */
+  lastBy = 0
+  dv = 0
   dependents = new Set<Obs>()
   has = false
   value: any
   clock = 0
   cstep = -1
+  /** The (clock, vtick) of the container at which this cache was last found valid (-1: never). */
+  vclock = -1
+  vtick = -1
   /** Serial of the nested transaction in which the state of this value was last logged (0: never; see recompute). */
   clv = 0
   private computing = false
@@ -81,13 +147,17 @@ export class Computed implements Obs {
 
   private stale(): boolean {
     if (!this.has) return true
-    for (const [src, seen] of this.sources) {
+    const ss = this.srcs
+    const sv = this.seen
+    const clock = this.clock
+    for (let i = 0; i < ss.length; i++) {
+      const src = ss[i]
       if (src instanceof Chan) {
-        if (src.stamp > this.clock || !src.listed) return true
+        if (src.stamp > clock || !src.listed) return true
       } else {
         // a source that throws is stale (as in `Autorun.dirty`): the reader runs again and decides for itself
         try {
-          if (!Object.is(src.peek(), seen)) return true
+          if (!Object.is(src.peek(), sv[i])) return true
         } catch {
           return true
         }
@@ -106,8 +176,11 @@ export class Computed implements Obs {
     r = this.has
     memo.set(this, false) // a cycle (a computed that reads itself) meets this entry: not fresh
     if (r) {
-      for (const [src, seen] of this.sources) {
-        if (src instanceof Chan ? src.stamp > this.clock || !src.listed : !src.fresh(memo) || !Object.is(src.value, seen)) {
+      const ss = this.srcs
+      const sv = this.seen
+      for (let i = 0; i < ss.length; i++) {
+        const src = ss[i]
+        if (src instanceof Chan ? src.stamp > this.clock || !src.listed : !src.fresh(memo) || !Object.is(src.value, sv[i])) {
           r = false
           break
         }
@@ -117,10 +190,23 @@ export class Computed implements Obs {
     return r
   }
 
-  /** Revalidates without tracking. */
+  /**
+   * Revalidates without tracking. A validation is remembered with the clock and the `vtick` of the container: while neither
+   * moves, nothing this value read can have changed (`stale` turns true only through a clock bump, a channel freed by
+   * `sweep`, or a computed source given back, and the last two bump `vtick`), so the next call returns the cache at once.
+   */
   peek(): any {
     if (this.computing) throw new CrafterError('CYCLE', 'a computed value reads itself (directly or through other computed values)')
+    const c = this.c
+    const k = c.clock
+    const t = c.vtick
+    if (this.has && this.vclock === k && this.vtick === t) return this.value
     if (this.stale()) this.recompute()
+    // not remembered when the clock or `vtick` moved during the check
+    if (this.has && c.clock === k && c.vtick === t) {
+      this.vclock = k
+      this.vtick = t
+    }
     return this.value
   }
 
@@ -132,28 +218,30 @@ export class Computed implements Obs {
       v = this.peek()
     } catch (e) {
       // the reader keeps this failing value as a source: it runs again when the value can be computed again
-      if (o) o.sources.set(this, FAILED)
+      if (o) record(o, this, FAILED)
       throw e
     }
-    if (o) o.sources.set(this, v)
+    if (o) record(o, this, v)
     return v
   }
 
   private recompute(): void {
     const c = this.c
+    const old = this.srcs
     if (c.lv !== 0 && this.clv !== c.lvSerial) {
       // first recomputation since the innermost nested transaction opened: its state is given back if that one is abandoned
-      // (the map of sources is kept as it is: `recompute` replaces it and never writes to the old one)
-      c.cmpLog.push(this, this.has, this.value, this.clock, this.sources, this.cstep, this.clv)
+      // (the arrays of sources are kept as they are: `recompute` replaces them and never writes to the old ones)
+      c.cmpLog.push(this, this.has, this.value, this.clock, old, this.seen, this.cstep, this.clv)
       this.clv = c.lvSerial
     }
     if (c.depth > 0 && this.cstep !== c.stepNo) {
       // first recomputation of the step: the old state is kept once (restored by Core.rollback)
-      c.compLog.push({ comp: this, has: this.has, value: this.value, clock: this.clock, sources: new Map(this.sources), cstep: this.cstep })
+      c.compLog.push({ comp: this, has: this.has, value: this.value, clock: this.clock, srcs: old, seen: this.seen, cstep: this.cstep })
       this.cstep = c.stepNo
     }
-    const old = this.sources
-    this.sources = new Map()
+    this.srcs = []
+    this.seen = []
+    this.runId = ++c.runSeq
     const prev = c.current
     c.current = this
     this.clock = c.clock
@@ -175,8 +263,7 @@ export class Computed implements Obs {
       // a throwing function keeps no value (the next read computes again) but keeps the sources read before the
       // error, so an observer that depends on it is woken when one of them changes
       if (!ok) this.has = false
-      for (const s of old.keys()) if (!this.sources.has(s)) this.unlink(s)
-      for (const s of this.sources.keys()) if (!old.has(s)) this.link(s)
+      bind(this, old, s => this.link(s), s => this.unlink(s))
     }
   }
 
@@ -204,7 +291,9 @@ export class Computed implements Obs {
     const was = this.active
     this.dependents.add(d)
     if (!was) {
-      for (const s of this.sources.keys()) {
+      const ss = this.srcs
+      for (let i = 0; i < ss.length; i++) {
+        const s = ss[i]
         if (s instanceof Chan) {
           if (s.owner !== null) this.c.pin(s)
           this.c.addObs(s, this)
@@ -215,7 +304,9 @@ export class Computed implements Obs {
   /** A dependent leaves: the last one unregisters this value from its sources. */
   removeDependent(d: Obs): void {
     if (this.dependents.delete(d) && this.dependents.size === 0) {
-      for (const s of this.sources.keys()) {
+      const ss = this.srcs
+      for (let i = 0; i < ss.length; i++) {
+        const s = ss[i]
         if (s instanceof Chan) {
           if (s.owner !== null) this.c.unpin(s)
           this.c.delObs(s, this)
@@ -226,66 +317,82 @@ export class Computed implements Obs {
 
   /** Rollback: gives back the sources and the value kept at the first recomputation of the step. */
   restore(s: ComputedState): void {
-    this.restoreTo(s.has, s.value, s.clock, s.sources, s.cstep)
+    this.restoreTo(s.has, s.value, s.clock, s.srcs, s.seen, s.cstep)
   }
 
-  /** The same, from the fields (the log of a nested transaction keeps them flat). */
-  restoreTo(has: boolean, value: any, clock: number, sources: Map<Chan | Computed, any>, cstep: number): void {
+  /**
+   * The same, from the fields (the log of a nested transaction keeps them flat). A value given back invalidates the checks
+   * made against the one it replaces: `vtick` moves, and this value forgets its own.
+   */
+  restoreTo(has: boolean, value: any, clock: number, srcs: Src[], seen: any[], cstep: number): void {
+    this.c.vtick++
+    this.vclock = -1
     this.has = has
     this.value = value
     this.clock = clock
     this.cstep = cstep
-    const cur = this.sources
-    this.sources = sources
-    for (const k of cur.keys()) if (!sources.has(k)) this.unlink(k)
-    for (const k of sources.keys()) if (!cur.has(k)) this.link(k)
+    const cur = this.srcs
+    this.srcs = srcs
+    this.seen = seen
+    // rare path (a refused transaction, or a cache read on an intermediate state): temporary sets
+    const keep = new Set<Src>(srcs)
+    for (const k of cur) if (!keep.has(k)) this.unlink(k)
+    const had = new Set<Src>(cur)
+    for (const k of srcs) if (!had.has(k)) this.link(k)
   }
 }
 
 export class Autorun implements Obs {
-  sources = new Map<Chan | Computed, any>()
+  srcs: Src[] = []
+  seen: any[] = []
+  runId = 0
   disposed = false
   constructor(protected c: Core, private fn: () => void, readonly seq: number) {}
 
-  protected register(s: Chan | Computed): void {
+  protected register(s: Src): void {
     if (s instanceof Chan) this.c.addObs(s, this)
     else s.addDependent(this)
   }
-  protected deregister(s: Chan | Computed): void {
+  protected deregister(s: Src): void {
     if (s instanceof Chan) this.c.delObs(s, this)
     else s.removeDependent(this)
   }
 
   unsubscribe(): void {
-    for (const s of this.sources.keys()) this.deregister(s)
-    this.sources = new Map()
+    const ss = this.srcs
+    for (let i = 0; i < ss.length; i++) this.deregister(ss[i])
+    this.srcs = []
+    this.seen = []
   }
 
   /** Runs the function; only the sources that appear or disappear are (de)registered. */
   run(): void {
-    const old = this.sources
-    this.sources = new Map()
+    const old = this.srcs
+    this.srcs = []
+    this.seen = []
+    this.runId = ++this.c.runSeq
     const prev = this.c.current
     this.c.current = this
-    let ok = false
     try {
       this.fn()
-      ok = true
     } finally {
       this.c.current = prev
       // even when it throws, the sources read before the error stay subscribed; the others are released
-      for (const s of old.keys()) if (!this.sources.has(s)) this.deregister(s)
-      for (const s of this.sources.keys()) if (!old.has(s)) this.register(s)
+      bind(this, old, s => this.register(s), s => this.deregister(s))
     }
   }
 
   dirty(changed: Set<Chan>): boolean {
-    for (const [s, seen] of this.sources) {
+    const ss = this.srcs
+    const sv = this.seen
+    for (let i = 0; i < ss.length; i++) {
+      const s = ss[i]
       if (s instanceof Chan) {
-        if (changed.has(s)) return true
+        // a channel of a node that died is no source any more (see Core.release)
+        if (changed.has(s) && !s.dead) return true
       } else {
         try {
-          if (!Object.is(s.peek(), seen)) return true
+          if (!Object.is(s.peek(), sv[i])) return true
         } catch {
           return true
         }
@@ -328,8 +435,10 @@ export class TrackerObs extends Autorun {
         c.current = prev
       }
     }
-    const old = this.sources
-    this.sources = new Map()
+    const old = this.srcs
+    this.srcs = []
+    this.seen = []
+    this.runId = ++c.runSeq
     const prev = c.current
     c.current = this
     c.tracking++
@@ -338,8 +447,7 @@ export class TrackerObs extends Autorun {
     } finally {
       c.tracking--
       c.current = prev
-      for (const s of old.keys()) if (!this.sources.has(s)) this.deregister(s)
-      for (const s of this.sources.keys()) if (!old.has(s)) this.register(s)
+      bind(this, old, s => this.register(s), s => this.deregister(s))
     }
   }
 }

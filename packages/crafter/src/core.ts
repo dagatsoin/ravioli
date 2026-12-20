@@ -10,7 +10,7 @@
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
 import { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, Node, SetNode } from './nodes'
-import { Autorun, Computed, contentOption, Obs, TrackerObs } from './observe'
+import { Autorun, Computed, contentOption, Obs, record, TrackerObs } from './observe'
 import { CRec, RRec } from './leaf'
 import { EmitOps } from './emit'
 import { ChangedOps } from './changed'
@@ -190,6 +190,14 @@ export class Core {
   /** The step in progress has a net change but nobody listens: the number advances, no batch is built. */
   net = false
   clock = 0
+  /**
+   * Moves when a validation of a computed value can be undone without the clock moving: a rollback, an abandoned level,
+   * a computed value given back (`restore`), a channel freed by `sweep`. A computed value remembers the (clock, vtick)
+   * at which it was last found valid (observe.ts, `peek`).
+   */
+  vtick = 0
+  /** Last run id given to an observer (observe.ts, `record`). */
+  runSeq = 0
   stepNo = 0
   depth = 0
   /** The innermost open transaction is doomed (a failed write may have left it half done): it cannot be kept. */
@@ -210,7 +218,7 @@ export class Core {
    * `fLog`: (node, prop, old value, first write of the prop in the step); `cLog`: (coll, cell, prev, next, v, live, ord, first
    * touch of the cell in the step); `hLog`: (coll, head, tail, len, plo, phi, pre, punt, first touch of the header);
    * `lkLog`: (node, parent, key); `layLog`: (node, layout, first clone in the step); `dropLog`, `fixLog`: (coll, old `$bs` / `$fixK`);
-   * `cmpLog`: (computed, has, value, clock, sources, cstep, clv).
+   * `cmpLog`: (computed, has, value, clock, srcs, seen, cstep, clv).
    */
   fLog: any[] = []
   cLog: any[] = []
@@ -235,7 +243,7 @@ export class Core {
   chansTouched: Chan[] = []
   /** Flat log of the inverse-index changes: (target, slot, added) triples. */
   refLog: any[] = []
-  compLog: Array<{ comp: Computed; has: boolean; value: any; clock: number; sources: Map<Chan | Computed, any>; cstep: number }> = []
+  compLog: Array<{ comp: Computed; has: boolean; value: any; clock: number; srcs: Array<Chan | Computed>; seen: any[]; cstep: number }> = []
   keepStamp: Chan[] = []
   linkTouched: ModelNode[] = []
   collsTouched: Coll[] = []
@@ -303,7 +311,14 @@ export class Core {
   /** The reader registers the source; it is registered at the source when the observer ends (see observe.ts). */
   track(owner: { $chans: Map<string, Chan> | null }, name: string): void {
     const o = this.current
-    if (o) o.sources.set(this.chanOf(owner, name), undefined)
+    if (o) {
+      const ch = this.chanOf(owner, name)
+      if (ch.lastBy !== o.runId) {
+        ch.lastBy = o.runId
+        o.srcs.push(ch)
+        o.seen.push(undefined)
+      }
+    }
   }
 
   /** Reads the cell of a key (map, set): its own channel, kept by key. */
@@ -318,7 +333,7 @@ export class Core {
       ch.kind = 1
       ch.hkey = key
     }
-    o.sources.set(ch, undefined)
+    record(o, ch, undefined)
   }
 
   /** Reads the occupant of a position (list): its own channel, kept by index, apart from the keyed ones. */
@@ -336,7 +351,7 @@ export class Core {
       ch.hkey = i
       if (i > c.$pmax) c.$pmax = i
     }
-    o.sources.set(ch, undefined)
+    record(o, ch, undefined)
   }
 
   // ---- registration of the observers at their sources -----------------------------------------------
@@ -364,7 +379,11 @@ export class Core {
     if (cand.length === 0) return
     this.freeCand = []
     for (const ch of cand) {
-      if (ch.listed && ch.watch === 0 && (!ch.observers || ch.observers.size === 0)) ch.owner!.$drop(ch)
+      if (ch.listed && ch.watch === 0 && (!ch.observers || ch.observers.size === 0)) {
+        ch.owner!.$drop(ch)
+        // a computed value that read this channel is stale now, with no move of the clock
+        this.vtick++
+      }
     }
   }
 
@@ -603,13 +622,15 @@ export class Core {
     if (this.typedFields.length > f.tfMark) this.typedFields.length = f.tfMark
     // computed values recomputed since the level opened get their cache, clock, sources and registrations back (B1)
     const cm = this.cmpLog
-    for (let i = cm.length - 7; i >= f.cmpMark; i -= 7) {
+    for (let i = cm.length - 8; i >= f.cmpMark; i -= 8) {
       const comp: Computed = cm[i]
-      comp.restoreTo(cm[i + 1], cm[i + 2], cm[i + 3], cm[i + 4], cm[i + 5])
-      comp.clv = cm[i + 6]
+      comp.restoreTo(cm[i + 1], cm[i + 2], cm[i + 3], cm[i + 4], cm[i + 5], cm[i + 6])
+      comp.clv = cm[i + 7]
     }
     cm.length = f.cmpMark
     this.compLog.length = f.compMark
+    // the validations made inside the abandoned level are void (rule B1)
+    this.vtick++
     // births: dead as soon as the level is abandoned; their ranks are given back
     let dead: ModelNode[] | null = null
     const born = this.born
@@ -722,6 +743,7 @@ export class Core {
       if (refLog[i + 2]) refLog[i].$refs.delete(refLog[i + 1])
       else refLog[i].$refs.add(refLog[i + 1])
     }
+    this.vtick++
     for (let i = this.compLog.length - 1; i >= 0; i--) this.compLog[i].comp.restore(this.compLog[i])
     for (const ch of this.chansTouched) {
       ch.stamp = ch.ostamp
@@ -898,11 +920,11 @@ export class Core {
       // a computed value that read the node keeps the source: its stamp moves, so the next read recomputes and meets
       // the dead node (DEAD_INSTANCE) instead of returning the cached value; nobody is woken for that
       ch.stamp = ++this.clock
+      // an autorun keeps the dead channel among its sources (no search in its sources: O(1) per channel); `dead` makes
+      // its `dirty` ignore it, and its next run lets it go (`delObs` on a channel that has no observer is a no-op)
+      ch.dead = true
       if (this.compLog.length > 0) this.changed.delete(ch)
-      if (ch.observers) {
-        for (const ob of ch.observers) if (!(ob instanceof Computed)) ob.sources.delete(ch)
-        ch.observers.clear()
-      }
+      if (ch.observers) ch.observers.clear()
     }
     if (o.$chans) for (const ch of o.$chans.values()) let_go(ch)
     if (o.$kch) for (const ch of o.$kch.values()) let_go(ch)
