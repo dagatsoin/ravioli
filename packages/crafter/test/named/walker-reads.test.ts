@@ -7,7 +7,7 @@
  * it leaves; `kill` reads the slots of the dying node directly and is not counted. Only the reads of the replaced (old) node
  * are kept. Written before the code: red while `descend` loops over every field of the node.
  */
-import { createContainer, model, num } from '../../src'
+import { autorun, createContainer, model, nullable, num, observable, remove, update } from '../../src'
 
 const WIDTH = 250
 const HOT = [3, 77, 200]
@@ -97,4 +97,76 @@ describe('walker item 8: the walk reads the fields of marked children only', () 
     expect([changed.runs, same.runs]).toEqual([2, 1])
     expect(reads.filter(p => p !== 'g77' && p !== 'g3')).toEqual([])
   })
+})
+
+// ---- behaviour: a marked child that left its field before the node died is still handed over or woken -----------------------
+// `kill` runs after the commit's writes, `descend` reads the state before them: the child that sat in the field before the step,
+// died with its own replacement and is no longer in the field when the parent dies must still reach its holders.
+describe('walker item 8: a marked child that left its field in the step', () => {
+  const Kid = model('LeftKid', { v: num })
+  const Par = model('LeftPar', { child: nullable(Kid) })
+  const Top2 = model('LeftTop', { n: Par })
+  const rig2 = (): { c: any; root: any } => {
+    const c: any = createContainer(Top2, { input: { n: { child: { v: 1 } } } as any })
+    return { c, root: c.root }
+  }
+  /** The holder of the child of `root.n`: the parent reader refreshes a plain variable, the holder reads `v` through it. */
+  function kidHolder(c: any, root: any): { runs: number; last: unknown } {
+    let held: any
+    c.autorun(() => { held = root.n.child })
+    const w = { runs: 0, last: undefined as unknown }
+    c.autorun(() => { w.runs++; w.last = held?.v })
+    return w
+  }
+
+  for (const [label, v, runs] of [['same content', 1, 1], ['changed content', 2, 2]] as const) {
+    it(`child replaced, then n replaced in one step (${label}): the holder is ${runs === 1 ? 'handed over' : 'woken'}`, () => {
+      const { c, root } = rig2()
+      const h = kidHolder(c, root)
+      c.transaction(() => {
+        root.n.child = c.create(Kid, { v })
+        root.n = c.create(Par, { child: { v } })
+      })
+      expect([h.runs, h.last]).toEqual([runs, v])
+      // it follows the new child from now on
+      c.transaction(() => { root.n.child.v = 50 })
+      expect(h.last).toBe(50)
+    })
+
+    it(`child set to null, then n replaced in one step (${label}): the holder follows the new child`, () => {
+      const { c, root } = rig2()
+      const h = kidHolder(c, root)
+      c.transaction(() => {
+        root.n.child = null
+        root.n = c.create(Par, { child: { v } })
+      })
+      expect(h.last).toBe(v)
+      expect(root.n.child.v).toBe(v)
+      c.transaction(() => { root.n.child.v = 50 })
+      expect(h.last).toBe(50)
+    })
+  }
+
+  for (const how of ['remove', 'replace'] as const) {
+    it(`observable(): an added key holding a child is ${how}d, then the instance is replaced in the same step`, () => {
+      const o: any = observable({ n: { a: 1 } })
+      update(() => { o.n.k = { v: 1 } })()
+      let held: any
+      autorun(() => { held = o.n.k })
+      const w = { runs: 0, last: undefined as unknown }
+      autorun(() => { w.runs++; w.last = held?.v })
+      update(() => {
+        if (how === 'remove') remove(o.n, 'k')
+        else o.n.k = observable({ v: 1 })
+        const next: any = observable({ a: 1 })
+        next.k = { v: 1 }
+        o.n = next
+      })()
+      expect(o.n.k.v).toBe(1)
+      expect(w.last).toBe(1)
+      expect(w.runs).toBeLessThanOrEqual(2)
+      update(() => { o.n.k.v = 5 })()
+      expect(w.last).toBe(5)
+    })
+  }
 })
