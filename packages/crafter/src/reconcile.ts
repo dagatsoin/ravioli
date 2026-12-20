@@ -10,7 +10,7 @@
  */
 import { resolve, RT } from './schema'
 import { Cell, Coll, isModel, MapNode, ModelNode } from './nodes'
-import { canonNum, CRec, deepFreeze, isRec, jsonOk, leafType, primVal, refNullable, RRec } from './leaf'
+import { canonNum, CRec, deepFreeze, isRec, jsonOk, leafType, primVal, refNullable, replacesOccupant, RRec } from './leaf'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import type { Core } from './core'
 
@@ -63,15 +63,6 @@ const snapMap = (ctx: RCtx, x: ModelNode, occ: ModelNode | null): void => {
   const s = (ctx.snap ||= new Map())
   if (!s.has(p)) s.set(p, keysOf(p))
 }
-
-/**
- * Does an instance given where `occ` stands (null: nothing stands there) replace the occupant? Provisional reading,
- * awaiting Daniel's confirmation (plan, 2026-12-19): by identity, an assigned instance is the node of its place, so it
- * replaces any occupant but itself. The other reading (by content) would also answer no for an instance that holds what
- * the occupant holds. The one predicate behind: `writeSlot` of a model field, `rcNames`, `rcMatch`, `byIdentity`, and
- * the `set` of a list and of a map.
- */
-export const replacesOccupant = (occ: ModelNode | null, inst: ModelNode): boolean => occ !== inst
 
 /**
  * Is an assigned list matched by identity (each element is its node, found by instance or `$id`) rather than by place?

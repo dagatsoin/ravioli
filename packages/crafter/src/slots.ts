@@ -4,9 +4,8 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Coll, isModel, isPrimRT, ModelNode, Node, RefSlot } from './nodes'
-import { CRec, deepFreeze, isRec, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
+import { CRec, deepFreeze, isRec, jsonOk, jsonText, leafType, primVal, refNullable, replacesOccupant, RRec, sameLeaf } from './leaf'
 import { dateOf } from './date'
-import { replacesOccupant } from './reconcile'
 import type { Core } from './core'
 
 /** The custom objects attached to a field (of any container): an object is attached to one field at a time. */

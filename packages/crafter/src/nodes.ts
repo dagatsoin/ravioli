@@ -6,8 +6,7 @@
 import type { Core } from './core'
 import type { Obs } from './observe'
 import { CrafterError, RT } from './schema'
-import { isRec, numKeyText, primVal } from './leaf'
-import { replacesOccupant } from './reconcile'
+import { isRec, numKeyText, primVal, replacesOccupant } from './leaf'
 import type { Pending, RCtx } from './reconcile'
 
 export class Chan {
@@ -270,20 +269,59 @@ export class ListNode extends Coll {
     if (refs !== null) c.rcRefs(refs)
   }
 
+  /*
+   * The three methods below serve a call whose items are no entry (instances of the item type, or primitives): the shape
+   * `push` always had, with nothing of the reconciliation (no names, no entry, no content to give). Hot path of `push`:
+   * versions that shared `prep` with the entries (or placed the items one by one in a larger `put`) measured about a
+   * microsecond slower in the bench (D7-PUSHPOP.md); keep them apart and small.
+   */
+  private prepPlain(c: Core, x: any, sameListOk: boolean): Entry {
+    if (x === undefined || x === null) c.fail('INVALID_VALUE', 'a list does not hold null or undefined')
+    if (this.$item.kind === 'model') {
+      if (!isModel(x) || x.$t !== this.$item) c.fail('INVALID_VALUE', 'wrong instance type for this list')
+      if (x.$parent === this && !sameListOk) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
+      return { key: x.$id, v: x }
+    }
+    const w = primVal(this.$item, x)
+    if (w === undefined) c.fail('INVALID_VALUE', 'invalid list item')
+    const key = c.newId()
+    if (this.$idx.has(key)) c.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
+    return { key, v: w }
+  }
+  private placePlain(c: Core, items: any[]): Entry[] {
+    const es = items.map(x => this.prepPlain(c, x, false))
+    for (const e of es) {
+      if (isModel(e.v)) {
+        if (e.v.$parent === this) c.fail('ALREADY_IN_LIST', 'the list already holds this instance')
+        c.attach(e.v, this, e.key, this.$owner)
+      }
+    }
+    return es
+  }
+  private putPlain(c: Core, after: Cell | null, es: Entry[]): void {
+    for (const e of es) after = c.insertCell(this, e.key, e.v, after)
+  }
   push(...items: any[]): number {
     const c = this.wr()
-    this.put(c, this.$tail, items, this.namesOf(c, items))
+    const ctx = this.namesOf(c, items)
+    if (ctx !== undefined) this.put(c, this.$tail, items, ctx)
+    else this.putPlain(c, this.$tail, this.placePlain(c, items))
     return this.$len
   }
   unshift(...items: any[]): number {
     const c = this.wr()
-    this.put(c, null, items, this.namesOf(c, items))
+    const ctx = this.namesOf(c, items)
+    if (ctx !== undefined) this.put(c, null, items, ctx)
+    else this.putPlain(c, null, this.placePlain(c, items))
     return this.$len
   }
   insert(index: number, ...items: any[]): void {
     const c = this.wr()
     this.range(c, index, this.$len)
-    this.put(c, index === 0 ? null : c.cellAt(this, index - 1)!, items, this.namesOf(c, items))
+    const after = index === 0 ? null : c.cellAt(this, index - 1)!
+    const ctx = this.namesOf(c, items)
+    if (ctx !== undefined) this.put(c, after, items, ctx)
+    else this.putPlain(c, after, this.placePlain(c, items))
   }
   pop(): any {
     const c = this.wr()

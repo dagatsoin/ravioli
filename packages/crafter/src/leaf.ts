@@ -26,6 +26,16 @@ export const primVal = (r: RT, v: any): any =>
     ? v
     : undefined
 
+/**
+ * Does an instance given where `occ` stands (null: nothing stands there) replace the occupant? Provisional reading,
+ * awaiting Daniel's confirmation (plan, 2026-12-19): by identity, an assigned instance is the node of its place, so it
+ * replaces any occupant but itself. The other reading (by content) would also answer no for an instance that holds what
+ * the occupant holds. The one predicate behind: `writeSlot` of a model field, `rcNames`, `rcMatch`, `byIdentity`, and
+ * the `set` of a list and of a map. It lives here, not in reconcile.ts: nodes.ts and slots.ts must not import the
+ * reconciliation (a module cycle with the nodes costs `push` about a microsecond, D7-PUSHPOP.md).
+ */
+export const replacesOccupant = (occ: ModelNode | null, inst: ModelNode): boolean => occ !== inst
+
 /** Plain data: an object whose prototype is `Object.prototype` or null (an entry of choice 55, or a record). */
 export const isRec = (x: any): boolean => {
   if (x === null || typeof x !== 'object') return false
