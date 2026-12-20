@@ -4,7 +4,7 @@
  * transaction is entirely undone and closed. A `hydrate` that throws there goes to `onError` and dooms the root. A date
  * field gets its previous CrafterDate object back, with no `hydrate`. Public API only. Red until `transaction` exists.
  */
-import { CrafterDate, createContainer, custom, date, list, model, refuse, str } from '../../src'
+import { CrafterDate, createContainer, custom, date, isRefusal, list, model, refuse, str } from '../../src'
 import { copyOf, expectCode, rigOf } from './fixtures'
 
 interface State { n: number }
@@ -13,6 +13,8 @@ class Gauge {
   static all: Gauge[] = []
   /** run inside `hydrate`, before it assigns (to read the model, to write it, or to throw once) */
   static onHydrate: ((g: Gauge, s: State) => void) | null = null
+  /** run when an object is released (its unsubscribe function is called) */
+  static onUnsubscribe: (() => void) | null = null
   n = 0
   listeners = new Set<(s: State) => void>()
   hydrateCalls: State[] = []
@@ -26,7 +28,10 @@ class Gauge {
   }
   subscribe(listener: (s: State) => void): () => void {
     this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+    return () => {
+      this.listeners.delete(listener)
+      if (Gauge.onUnsubscribe !== null) Gauge.onUnsubscribe()
+    }
   }
   set(n: number): void {
     this.n = n
@@ -47,6 +52,7 @@ function panelRig(onError?: (e: unknown) => void): { c: any; root: any; batches:
 beforeEach(() => {
   Gauge.all = []
   Gauge.onHydrate = null
+  Gauge.onUnsubscribe = null
 })
 
 describe('custom objects and abandoned transactions', () => {
@@ -189,6 +195,124 @@ describe('T20, T21: a custom object of an instance born in an abandoned level', 
       }
     })
     expectReleased(c, root, o, batches)
+  })
+})
+
+describe('guards of the review: hydrate and unsubscribe during an abandon, depth', () => {
+  // 2 of section 5
+  it('hydrate throwing during an abandon at depth 2, with kept levels between: onError once, TRANSACTION_DOOMED, the state of before the root', () => {
+    const errors: unknown[] = []
+    const { c, root, batches } = panelRig(e => errors.push(e))
+    const g: Gauge = root.a
+    const before = copyOf(c.getHydration())
+    const fault = new Error('hydrate fault')
+    let failures = 1
+    Gauge.onHydrate = () => { if (failures-- > 0) throw fault }
+    expectCode(() => c.transaction(() => {
+      root.title = 'x'
+      c.transaction(() => {
+        c.transaction(() => { root.title = 'kept low' }) // kept, between the root and the abandoned level
+        c.transaction(() => {
+          c.transaction(() => { g.set(5) }) // kept, inside the abandoned level
+          g.set(6)
+          return refuse('no')
+        })
+        root.title = 'kept mid'
+      })
+    }), 'TRANSACTION_DOOMED')
+    expect(errors).toEqual([fault])
+    expect(copyOf(c.getHydration())).toEqual(before)
+    expect(batches).toHaveLength(0)
+    expect(c.batchId).toBe(0)
+  })
+
+  // 3 of section 5
+  it('a transaction opened from hydrate during an abandon is a nested transaction of the enclosing level: kept, its writes are in the batch; refused, it is undone alone', () => {
+    for (const kept of [true, false]) {
+      const { c, root, batches } = panelRig()
+      const g: Gauge = root.a
+      let seen: any
+      Gauge.onHydrate = () => {
+        seen = c.transaction(() => { root.title = 'from hydrate'; return kept ? undefined : refuse('no') })
+      }
+      c.transaction(() => {
+        root.title = 'outer'
+        c.transaction(() => { g.set(5); return refuse('abandoned') })
+        expect(root.title).toBe(kept ? 'from hydrate' : 'outer')
+      })
+      expect(isRefusal(seen)).toBe(!kept)
+      expect(root.title).toBe(kept ? 'from hydrate' : 'outer')
+      expect(batches).toHaveLength(1)
+      expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: kept ? 'from hydrate' : 'outer' }])
+    }
+  })
+
+  it('a transaction opened from the unsubscribe of a released object during an abandon is a nested transaction of the enclosing level: kept, in the batch; refused, undone alone', () => {
+    const Shelf = model('Shelf', { title: str, panels: list(Panel) })
+    for (const kept of [true, false]) {
+      const c: any = createContainer(Shelf, { input: { title: 't', panels: [] } as any, inverse: true })
+      const root = c.root
+      const batches: any[] = []
+      c.subscribe((b: any) => batches.push(b))
+      let seen: any
+      Gauge.onUnsubscribe = () => {
+        Gauge.onUnsubscribe = null
+        seen = c.transaction(() => { root.title = 'from unsubscribe'; return kept ? undefined : refuse('no') })
+      }
+      c.transaction(() => {
+        root.title = 'outer'
+        c.transaction(() => { root.panels.push(c.create(Panel, { title: 'born', a: stateOf(1) })); return refuse('abandoned') })
+        expect(root.title).toBe(kept ? 'from unsubscribe' : 'outer')
+      })
+      expect(isRefusal(seen)).toBe(!kept)
+      expect(root.title).toBe(kept ? 'from unsubscribe' : 'outer')
+      expect(root.panels).toHaveLength(0)
+      expect(batches).toHaveLength(1)
+      expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: kept ? 'from unsubscribe' : 'outer' }])
+    }
+  })
+
+  // B1 variants
+  it('B1. born in a kept inner level, signalled there, the outer level refused: O is released', () => {
+    const Shelf = model('Shelf', { panels: list(Panel) })
+    const c: any = createContainer(Shelf, { input: { panels: [] } as any, inverse: true })
+    let o!: Gauge
+    c.transaction(() => {
+      c.transaction(() => {
+        c.transaction(() => {
+          const born = c.create(Panel, { title: 'born', a: stateOf(1) })
+          c.root.panels.push(born)
+          o = born.a
+          o.set(3)
+        }) // kept
+        return refuse('outer')
+      })
+    })
+    expect(o.listeners.size).toBe(0)
+    c.transaction(() => { c.root.panels.push(c.create(Panel, { title: 'live', a: stateOf(0) })) })
+    expect(() => c.transaction(() => { c.root.panels.at(0).a = o })).not.toThrow()
+    expect(o.listeners.size).toBe(1)
+  })
+
+  it('B1. born in a level, attached to the tree before the signal, then refused: O is released and signals nothing', () => {
+    const Shelf = model('Shelf', { panels: list(Panel) })
+    const c: any = createContainer(Shelf, { input: { panels: [] } as any, inverse: true })
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    let o!: Gauge
+    c.transaction(() => {
+      c.transaction(() => {
+        const born = c.create(Panel, { title: 'born', a: stateOf(1) })
+        o = born.a
+        c.root.panels.push(born) // attached first
+        o.set(2) // the signal comes after
+        o.set(3)
+        return refuse('no')
+      })
+    })
+    expect(o.listeners.size).toBe(0)
+    o.set(9)
+    expect(batches).toHaveLength(0)
   })
 })
 

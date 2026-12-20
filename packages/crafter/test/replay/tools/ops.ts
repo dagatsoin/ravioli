@@ -89,7 +89,10 @@ const BIG = 1000000
 const baseWeightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
   options.reorder === true ? (options.reconcile === true ? BOTH_WEIGHTS : REORDER_WEIGHTS) : options.reconcile === true ? RECONCILE_WEIGHTS : WEIGHTS
 
-const TX_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [['nestedTx', 14], ['badWrite', 3]]
+// With the option `transactions`, references are written more often (a target gets two `nullify` referrers or more, and the
+// nested operations retarget them) and targets are deleted more often, so that the oracle T10 covers the order of the
+// `nullify` writes (choice 61, point 1; test 62).
+const TX_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [['nestedTx', 14], ['badWrite', 3], ['refSet', 12], ['refNull', 4], ['deleteTarget', 6]]
 const TX_ENDS: ReadonlyArray<readonly [TxEnd, number]> = [['keep', 4], ['refuse', 4], ['throw', 3], ['doom', 2]]
 
 const weightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>

@@ -9,7 +9,7 @@
  * required fields.
  */
 import { createContainer, CrafterError, idOf, isAlive, isRefusal, list, model, reference, refuse, str } from '../../src'
-import { Board, boardRig, byPath, expectCode, idsOf, Pair, rigOf, Todo, todo, wireOf } from './fixtures'
+import { Board, boardRig, byPath, copyOf, expectCode, idsOf, Pair, rigOf, Todo, todo, wireOf } from './fixtures'
 
 const boom = new Error('boom')
 
@@ -649,5 +649,377 @@ describe('other callers', () => {
     expect(batches).toHaveLength(1)
     expect(root.name).toBe('x')
     expect(root.tags.toArray()).toEqual(['x', 'y', 't'])
+  })
+})
+
+// ---- choice 61 (arbitration of the review of 1ce82c9): tests 60 to 65 and the guard tests of TRANSACTION-REVIEW-FABLE.md ----
+
+const Person = model('Person', { name: str })
+const Mentor = model('Mentor', {
+  lo: reference(Person, { onDelete: 'nullify' }),
+  hi: reference(Person, { onDelete: 'nullify' }),
+})
+const Team = model('Team', { people: list(Person), mentors: list(Mentor) })
+const PEOPLE = { people: [{ name: 'ann' }, { name: 'bob' }, { name: 'cy' }] }
+
+/** Three mentors (`lo` set, ids p:k:0 to p:k:2), created in one transaction, all pointing at `bob`; no batch kept. */
+function mentorRig(): any {
+  const r: any = rigOf(Team, copyOf(PEOPLE), { origin: 'p', inverse: true })
+  const target = r.root.people.at(1)
+  r.c.transaction(() => {
+    for (let i = 0; i < 3; i++) r.root.mentors.push(r.c.create(Mentor, { lo: { $ref: idOf(target) } }))
+  }, { key: 'k' })
+  r.batches.length = 0
+  return { ...r, target, other: r.root.people.at(0) }
+}
+
+/** The paths of the `replace <path> null` patches of a batch, in the order of the batch. */
+const nulledPaths = (batch: any): string[] =>
+  batch.patches.filter((p: any) => p.op === 'replace' && p.value === null).map((p: any) => p.path)
+
+const loPaths = (ids: string[]): string[] => ids.slice().sort().map(id => `/mentors/${id}/lo`)
+
+describe('choice 61, point 1: the order of the nullify writes is fixed by the ids', () => {
+  // 60
+  it('60. nullify sets the referrers of a removed target to null in the order of their ids, then of their fields, whatever the order in which the references were written', () => {
+    const { c, root, batches } = rigOf(Team, copyOf(PEOPLE), { origin: 'p' }) as any
+    c.transaction(() => { root.mentors.push(c.create(Mentor, {})) }, { key: 'b' })
+    c.transaction(() => { root.mentors.push(c.create(Mentor, {})) }, { key: 'a' })
+    c.transaction(() => { for (let i = 0; i < 11; i++) root.mentors.push(c.create(Mentor, {})) }, { key: 'k' })
+    const ids: string[] = root.mentors.toArray().map((m: any) => idOf(m))
+    expect(ids).toEqual(['p:b:0', 'p:a:0', ...Array.from({ length: 11 }, (_, i) => `p:k:${i}`)])
+    const target = root.people.at(1)
+    const reversed = root.mentors.toArray().sort((x: any, y: any) => (idOf(x) < idOf(y) ? 1 : -1)) // the reverse of the id order
+    c.transaction(() => { for (const m of reversed) { m.hi = target; m.lo = target } }) // the field `hi` before `lo`
+    batches.length = 0
+    c.transaction(() => { root.people.splice(1, 1) })
+    const sorted = ids.slice().sort()
+    expect(sorted.slice(0, 2)).toEqual(['p:a:0', 'p:b:0'])
+    expect(sorted.indexOf('p:k:10')).toBeLessThan(sorted.indexOf('p:k:9')) // strings, by code units
+    expect(nulledPaths(batches[0])).toEqual(sorted.flatMap(id => [`/mentors/${id}/hi`, `/mentors/${id}/lo`]))
+    expect(root.mentors.toArray().every((m: any) => m.lo === null && m.hi === null)).toBe(true)
+  })
+
+  // 61
+  it('61. a refused root transaction that removes and writes back a reference leaves no trace in the order of a later nullify', () => {
+    for (const how of ['refuse', 'throw'] as const) {
+      const a = mentorRig()
+      const b = mentorRig()
+      const act = (): unknown => a.c.transaction(() => {
+        const m = a.root.mentors.at(0)
+        m.lo = a.other // retargeted away
+        m.lo = a.target // and back: its place in the index of the target was the first
+        if (how === 'throw') throw boom
+        return refuse('no')
+      })
+      if (how === 'throw') expect(act).toThrow(boom)
+      else expect(isRefusal(act())).toBe(true)
+      expect(a.batches).toHaveLength(0)
+      a.c.transaction(() => { a.root.people.splice(1, 1) })
+      b.c.transaction(() => { b.root.people.splice(1, 1) })
+      const ids = a.root.mentors.toArray().map((m: any) => idOf(m))
+      expect(nulledPaths(a.batches[0])).toEqual(loPaths(ids))
+      expect(a.batches).toEqual(b.batches)
+    }
+  })
+
+  // 62
+  it('62. the oracle with references: an abandoned transaction that removes and writes back references gives the same batch as the root without it', () => {
+    const run = (withNested: boolean): { batches: any[]; hydration: any } => {
+      const r = mentorRig()
+      r.c.transaction(() => {
+        if (withNested) {
+          r.c.transaction(() => {
+            r.root.mentors.at(0).lo = r.other
+            r.root.mentors.at(0).lo = r.target
+            r.root.mentors.at(1).lo = null
+            r.root.mentors.at(1).lo = r.target
+            return refuse('no')
+          })
+        }
+        r.root.people.splice(1, 1) // the target is removed by the root, after the nested call
+      })
+      return { batches: r.batches, hydration: wireOf(r.c) }
+    }
+    const a = run(true)
+    const b = run(false)
+    expect(a.batches).toHaveLength(1)
+    expect(a.batches).toEqual(b.batches)
+    expect(a.hydration).toEqual(b.hydration)
+    expect(nulledPaths(a.batches[0])).toEqual(loPaths(['p:k:0', 'p:k:1', 'p:k:2']))
+  })
+
+  // 63
+  it('63. a container built from the hydration of another gives the same batch for the removal of a target', () => {
+    const a = mentorRig()
+    // a committed history that puts the first referrer last in the order of the writes
+    a.c.transaction(() => { a.root.mentors.at(0).lo = a.other })
+    a.c.transaction(() => { a.root.mentors.at(0).lo = a.target })
+    const replica: any = createContainer(Team, { hydration: copyOf(a.c.getHydration()), origin: 'p', inverse: true })
+    const got: any[] = []
+    replica.subscribe((x: any) => got.push(x))
+    a.batches.length = 0
+    a.c.transaction(() => { a.root.people.splice(1, 1) })
+    replica.transaction((root: any) => { root.people.splice(1, 1) })
+    expect(nulledPaths(a.batches[0])).toEqual(loPaths(['p:k:0', 'p:k:1', 'p:k:2']))
+    expect(got[0].patches).toEqual(a.batches[0].patches)
+  })
+})
+
+describe('choice 61, point 2: the mark of a refusal is Symbol.for(\'crafter.refusal\'), isRefusal never throws', () => {
+  /** a copy of the package of its own: its `refuse` and its `isRefusal` are not those of the test file */
+  const loadCopy = (): any => {
+    let copy: any
+    jest.isolateModules(() => { copy = require('../../src') })
+    return copy
+  }
+
+  // 64
+  it('64. a refusal made by another copy of the package refuses the transaction', () => {
+    const A = loadCopy()
+    const B = loadCopy()
+    expect(A.refuse).not.toBe(B.refuse) // two copies
+    const Box = B.model('Box', { n: B.num, tags: B.list(B.str) })
+    const c: any = B.createContainer(Box, { input: { n: 1, tags: [] } })
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    const alien = A.refuse('from A')
+    // a root transaction
+    const rootResult = c.transaction((r: any) => { r.n = 2; r.tags.push('t'); return alien })
+    expect(rootResult === alien).toBe(true)
+    expect(c.root.n).toBe(1)
+    expect(c.root.tags.length).toBe(0)
+    expect(batches).toHaveLength(0)
+    expect(c.batchId).toBe(0)
+    // a nested transaction: undone alone, the refusal is returned
+    let inner: any
+    c.transaction((r: any) => {
+      r.n = 5
+      inner = c.transaction(() => { r.tags.push('u'); return A.refuse('inner') })
+      expect(r.tags.length).toBe(0)
+      expect(r.n).toBe(5)
+    })
+    expect(inner.reason).toBe('inner')
+    expect(c.root.n).toBe(5)
+    expect(batches).toHaveLength(1)
+    // each copy recognises the refusal of the other, and the refusal shows one key
+    expect(A.isRefusal(B.refuse('x'))).toBe(true)
+    expect(B.isRefusal(A.refuse('y'))).toBe(true)
+    expect(B.isRefusal(alien)).toBe(true)
+    expect(Object.keys(A.refuse('z'))).toEqual(['reason'])
+    expect(Object.keys(B.refuse('z'))).toEqual(['reason'])
+    expect(A.isRefusal({ reason: 'x' })).toBe(false)
+  })
+
+  const hostile = (): any => new Proxy({}, {
+    get() { throw new Error('get trap') },
+    getPrototypeOf() { throw new Error('getPrototypeOf trap') },
+    has() { throw new Error('has trap') },
+  })
+  const revoked = (): any => {
+    const { proxy, revoke } = Proxy.revocable({}, {})
+    revoke()
+    return proxy
+  }
+
+  // 65
+  it('65. isRefusal never throws: a transaction that returns a revoked proxy, or a proxy whose get trap throws, is kept and returns that value', () => {
+    for (const make of [revoked, hostile]) {
+      expect(() => isRefusal(make())).not.toThrow()
+      expect(isRefusal(make())).toBe(false)
+      const { c, root, batches } = boardRig()
+      const v = make()
+      // root
+      const out = c.transaction(() => { root.name = 'x'; return v })
+      expect(out === v).toBe(true)
+      expect(root.name).toBe('x')
+      expect(batches).toHaveLength(1)
+      // nested, kept; then a nested refusal in the same root, undone alone (the level of the first was closed)
+      let inner: any
+      let refused: any
+      c.transaction(() => {
+        root.name = 'y'
+        inner = c.transaction(() => { root.tags.push('t'); return v })
+        refused = c.transaction(() => { root.tags.push('u'); return refuse('no') })
+        expect(root.tags.toArray()).toEqual(['x', 'y', 't'])
+      })
+      expect(inner === v).toBe(true)
+      expect(isRefusal(refused)).toBe(true)
+      expect(root.name).toBe('y')
+      expect(root.tags.toArray()).toEqual(['x', 'y', 't'])
+      expect(batches).toHaveLength(2)
+      expect(c.batchId).toBe(2)
+    }
+  })
+})
+
+describe('choice 61, point 4: the field log of a nested transaction is bounded', () => {
+  // guard 4 of the review (the one test allowed to read an internal: core.fLog and core.fLimit)
+  it('the field log of a nested transaction is bounded by its slots, not by its writes (two fields in turn, 200 000 times)', () => {
+    for (const end of ['refuse', 'keep'] as const) {
+      const { c, root } = boardRig()
+      const core = c.core
+      const t0 = root.todos.at(0)
+      const title0 = t0.title
+      const done0 = t0.done
+      c.transaction(() => {
+        const result = c.transaction(() => {
+          for (let i = 0; i < 200000; i++) {
+            t0.title = `v${i}`
+            t0.done = !t0.done
+          }
+          expect(core.fLog.length).toBeLessThan(40000) // 4 entries of 4 words per slot at most, not 800 000
+          expect(typeof core.fLimit).toBe('number')
+          expect(core.fLog.length).toBeLessThanOrEqual(4 * (core.fLimit + 1))
+          return end === 'refuse' ? refuse('no') : undefined
+        })
+        if (end === 'refuse') {
+          expect(isRefusal(result)).toBe(true)
+          expect(t0.title).toBe(title0) // both fields have their values of before
+          expect(t0.done).toBe(done0)
+        } else {
+          expect(t0.title).toBe('v199999')
+          expect(t0.done).toBe(done0) // an even number of toggles
+        }
+      })
+      expect(t0.title).toBe(end === 'refuse' ? title0 : 'v199999')
+    }
+  })
+
+  it('10 000 kept nested transactions of two writes inside one nested transaction: the same bound; the outer one refused gives the state of before', () => {
+    const { c, root, batches } = boardRig()
+    const core = c.core
+    const t0 = root.todos.at(0)
+    c.transaction(() => {
+      const result = c.transaction(() => {
+        for (let i = 0; i < 10000; i++) {
+          c.transaction(() => { t0.title = `w${i}`; t0.done = !t0.done })
+        }
+        expect(core.fLog.length).toBeLessThan(40000)
+        expect(typeof core.fLimit).toBe('number')
+        expect(core.fLog.length).toBeLessThanOrEqual(4 * (core.fLimit + 1))
+        expect(t0.title).toBe('w9999')
+        return refuse('no')
+      })
+      expect(isRefusal(result)).toBe(true)
+      expect(t0.title).toBe('t0')
+      expect(t0.done).toBe(false)
+    })
+    expect(batches).toHaveLength(0) // the root changed nothing
+  })
+
+  it('a long loop in a nested level then kept: the result is exact in the batch', () => {
+    const { c, root, batches } = boardRig({ inverse: true })
+    const t0 = root.todos.at(0)
+    c.transaction(() => {
+      c.transaction(() => {
+        for (let i = 0; i < 20000; i++) { t0.title = `v${i}`; root.name = `n${i}` }
+      })
+    })
+    expect(batches).toHaveLength(1)
+    expect(batches[0].patches).toHaveLength(2)
+    expect(batches[0].inverse).toHaveLength(2)
+    expect(t0.title).toBe('v19999')
+    expect(root.name).toBe('n19999')
+  })
+})
+
+describe('guard tests of the review of the transaction lot (no change of contract)', () => {
+  const stepsOf = (ranks: boolean): string[] => {
+    const { c, root } = boardRig({ origin: 'p' })
+    c.transaction(() => {
+      root.todos.push(c.create(Todo, todo('r0')))
+      c.transaction(() => {
+        c.transaction(() => { root.todos.push(c.create(Todo, todo('kept inside'))) }) // kept, inside the one that is refused
+        root.todos.push(c.create(Todo, todo('d2')))
+        return refuse('no')
+      })
+      root.todos.push(c.create(Todo, todo('r1')))
+    }, { key: 'k' })
+    return ranks ? [idOf(root.todos.at(3)), idOf(root.todos.at(4))] : []
+  }
+
+  // 7 of section 5
+  it('ranks with a kept inner transaction inside an abandoned outer one: the next id takes the rank the outer one started at', () => {
+    expect(stepsOf(true)).toEqual(['p:k:0', 'p:k:1'])
+  })
+
+  // 6 of section 5
+  it('64 insertions at one place, reverse() and sort() in an abandoned transaction: order, ids and the same batch as the twin without it', () => {
+    const run = (withNested: boolean): { batches: any[]; ids: string[]; hydration: any } => {
+      const { c, root, batches } = boardRig({ inverse: true, origin: 'p' })
+      c.transaction(() => {
+        root.tags.push('z')
+        if (withNested) {
+          c.transaction(() => {
+            for (let i = 0; i < 64; i++) root.todos.insert(1, c.create(Todo, todo(`n${i}`)))
+            root.todos.reverse()
+            root.todos.sort((x: any, y: any) => (x.title < y.title ? -1 : x.title > y.title ? 1 : 0))
+            root.archive.reverse()
+            return refuse('no')
+          })
+        }
+        root.todos.push(c.create(Todo, todo('last')))
+      }, { key: 'k' })
+      return { batches, ids: idsOf(root.todos), hydration: wireOf(c) }
+    }
+    const a = run(true)
+    const b = run(false)
+    expect(a.ids).toEqual(b.ids)
+    expect(a.batches).toEqual(b.batches)
+    expect(a.hydration).toEqual(b.hydration)
+  })
+
+  // 8 of section 5
+  it('lastBatch under alwaysEmit with abandons equals the batch the twin with a subscriber received', () => {
+    const input = (): any => ({ name: 'b', todos: [todo('t0'), todo('t1'), todo('t2')], archive: [], tags: ['x', 'y'] })
+    const a: any = createContainer(Board, { input: input(), origin: 'o', inverse: true, alwaysEmit: true } as any)
+    const b: any = createContainer(Board, { input: input(), origin: 'o', inverse: true } as any)
+    const got: any[] = []
+    b.subscribe((x: any) => got.push(x))
+    const step = (c: any): void => {
+      c.transaction((root: any) => {
+        root.name = 'w'
+        c.transaction(() => { root.tags.push('gone'); root.todos.shift(); return refuse('no') })
+        try { c.transaction(() => { root.tags.push('gone2'); throw boom }) } catch (e) { /* caught */ }
+        root.todos.push(c.create(Todo, todo('new')))
+      }, { key: 'k' })
+    }
+    step(a)
+    step(b)
+    expect(got).toHaveLength(1)
+    expect(a.lastBatch).toEqual(got[0])
+    const refusedRoot = (c: any): unknown => c.transaction((root: any) => { root.name = 'zz'; return refuse('no') })
+    refusedRoot(a)
+    refusedRoot(b)
+    expect(a.lastBatch).toEqual(got[0]) // a refused root leaves lastBatch alone
+    expect(got).toHaveLength(1)
+  })
+
+  // 5 of section 5
+  it('a slot set to null, replaced or deleted in an abandoned inner transaction: the objects are alive at their place, the same instances', () => {
+    const { c, root } = rigOf(Board, {
+      name: 'b', todos: [todo('t0')], archive: [], tags: [], pinned: todo('pin'), byKey: { first: todo('f'), second: todo('s') },
+    })
+    const pinned = root.pinned
+    const first = root.byKey.get('first')
+    const second = root.byKey.get('second')
+    const t0 = root.todos.at(0)
+    const hydration = wireOf(c)
+    c.transaction(() => {
+      c.transaction(() => {
+        root.pinned = null
+        root.pinned = c.create(Todo, todo('other pin'))
+        root.byKey.set('first', c.create(Todo, todo('replaced')))
+        root.byKey.delete('second')
+        return refuse('no')
+      })
+      expect(isAlive(pinned)).toBe(true)
+      expect(root.pinned).toBe(pinned)
+      expect(root.byKey.get('first')).toBe(first)
+      expect(root.byKey.get('second')).toBe(second)
+      expect(root.todos.at(0)).toBe(t0)
+      expect(wireOf(c)).toEqual(hydration)
+    })
   })
 })

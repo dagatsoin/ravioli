@@ -559,6 +559,44 @@ describe('an update cannot start from the function of a computed (T27)', () => {
   })
 })
 
+describe('observable(value) from a computed (T27 with T28, choice 61, point 3)', () => {
+  // 66
+  it('66. observable(value) from a computed read outside any transaction: TRANSACTION_IN_COMPUTED, nothing created', () => {
+    const o: any = observable({ n: 1 })
+    const sw: any = observable({ v: 0 })
+    const c = computed(() => (sw.v === 0 ? observable({ made: true }) : observable(o)))
+    const length = rig.c.root.length
+    const batchId = rig.c.batchId
+    const batches = rig.batches.length
+    expectCode(() => c.get(), 'TRANSACTION_IN_COMPUTED')
+    expect(rig.c.root.length).toBe(length) // nothing created
+    expect(rig.c.batchId).toBe(batchId)
+    expect(rig.batches).toHaveLength(batches)
+    // an observable object given to observable() is returned as it is, from the same computed
+    update(() => { sw.v = 1 })()
+    expect(c.get()).toBe(o)
+    expect(rig.c.root.length).toBe(length)
+  })
+
+  it('TRANSACTION_IN_COMPUTED through untracked and through tracker.track inside the function of a computed', () => {
+    const o: any = observable({ n: 1 })
+    const bump = update(() => { o.n = 2 })
+    const viaUntracked = computed(() => untracked(() => { bump(); return 1 }))
+    const t = tracker(() => undefined)
+    const viaTrack = computed(() => t.track(() => { bump(); return 1 }))
+    expectCode(() => viaUntracked.get(), 'TRANSACTION_IN_COMPUTED')
+    expectCode(() => viaTrack.get(), 'TRANSACTION_IN_COMPUTED')
+    expect(o.n).toBe(1)
+    expect(rig.batches).toHaveLength(1) // the creation only
+    // inside an open transaction too: the enclosing transaction is not doomed
+    update(() => {
+      o.n = 3
+      expectCode(() => viaUntracked.get(), 'TRANSACTION_IN_COMPUTED')
+    })()
+    expect(o.n).toBe(3)
+  })
+})
+
 describe('untracked and computed', () => {
   it('untracked: a computed read inside keeps its own sources', () => {
     const o: any = observable({ a: 1 })
