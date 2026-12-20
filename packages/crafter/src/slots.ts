@@ -4,7 +4,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Coll, isModel, isPrimRT, ModelNode, Node, RefSlot, sigOfNode } from './nodes'
-import { CRec, deepFreeze, isRec, jsonOk, jsonText, leafType, primVal, refNullable, replacesOccupant, RRec, sameLeaf } from './leaf'
+import { CRec, freezeJson, isRec, jsonOk, jsonText, leafType, primVal, refNullable, replacesOccupant, RRec, sameLeaf } from './leaf'
 import { dateOf } from './date'
 import type { Core } from './core'
 
@@ -342,7 +342,7 @@ export const SlotOps = {
     if (leafRT.kind === 'frozen') {
       if (!jsonOk(value)) this.fail('INVALID_VALUE', `"${prop}" only holds pure JSON`)
       if (sameLeaf(r, n.$v[prop], value)) return
-      this.putSlot(n, prop, deepFreeze(value))
+      this.putSlot(n, prop, freezeJson(value))
       return
     }
     const w = value === null || !isPrimRT(leafRT) ? undefined : primVal(leafRT, value)

@@ -10,7 +10,7 @@
  */
 import { resolve, RT } from './schema'
 import { Cell, Coll, isModel, MapNode, ModelNode, sigOfNode } from './nodes'
-import { canonNum, CRec, deepFreeze, isRec, jsonOk, leafType, primVal, refNullable, replacesOccupant, RRec } from './leaf'
+import { canonNum, CRec, freezeJson, isRec, jsonOk, leafType, primVal, refNullable, replacesOccupant, RRec } from './leaf'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import type { Core } from './core'
 
@@ -112,6 +112,46 @@ const structOf = (t: RT): Struct[] => {
 
 const isMarker =(g: any, key: '$opaque' | '$custom', name: string): boolean =>
   isRec(g) && g[key] === name && (key === '$custom' || Object.keys(g).length === 1)
+
+/**
+ * Myers' shortest edit script between `a` and `b` (both not empty, values compared with `===`): `del[i]` is 1 when
+ * `a[i]` is deleted, `ins[j]` is 1 when `b[j]` is inserted. O((n + m) * d) time, O(d^2) memory for the trace. Ties go
+ * to the earliest matches, so duplicates match in order, the oldest first.
+ */
+function myers(a: any[], b: any[], del: Uint8Array, ins: Uint8Array): void {
+  const N = a.length
+  const M = b.length
+  const max = N + M
+  const off = max + 1
+  const V = new Int32Array(2 * max + 3)
+  const trace: Int32Array[] = []
+  let d = 0
+  search: for (; d <= max; d++) {
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && V[off + k - 1] < V[off + k + 1]) ? V[off + k + 1] : V[off + k - 1] + 1
+      let y = x - k
+      while (x < N && y < M && a[x] === b[y]) { x++; y++ }
+      V[off + k] = x
+      if (x >= N && y >= M) break search
+    }
+    trace.push(V.slice(off - d, off + d + 1))
+  }
+  let x = N
+  let y = M
+  for (; d > 0; d--) {
+    const pv = trace[d - 1]
+    const at = (k: number): number => pv[k + d - 1]
+    const k = x - y
+    const pk = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1
+    const px = at(pk)
+    const py = px - pk
+    // one edit from (px, py): down (an insertion of b[py]) or right (a deletion of a[px]); the diagonal after it is kept
+    if (pk === k + 1) ins[py] = 1
+    else del[px] = 1
+    x = px
+    y = py
+  }
+}
 
 export const ReconcileOps = {
   // ---- entry points -------------------------------------------------------------------------------------
@@ -391,7 +431,7 @@ export const ReconcileOps = {
       case 'frozen': {
         const v = g === undefined ? r.initial : g
         if (!jsonOk(v)) this.fail('INVALID_VALUE', `"${prop}" only holds pure JSON`)
-        return deepFreeze(v)
+        return freezeJson(v)
       }
       case 'opaque':
         if (g === undefined || isMarker(g, '$opaque', r.name)) return r.create ? r.create() : null
@@ -700,21 +740,45 @@ export const ReconcileOps = {
     const T = c.$item
     const n = arr.length
     if (!byIdentity(arr, false, ids !== null) || ids === null) {
-      // by position: cell i keeps its id and takes value i
-      let t = c.$head
-      let i = 0
-      for (; i < n && t; i++, t = t.next) {
+      // by value (decision D7, choice 60): a Myers diff of the cells in place and the items; a kept cell keeps its id
+      // and has no patch, a changed or moved value is a removal and an insertion (new id, left to right)
+      const nv: any[] = new Array(n)
+      for (let i = 0; i < n; i++) {
         const v = primVal(T, arr[i])
         if (v === undefined) this.fail('INVALID_VALUE', 'invalid list item')
-        if (!Object.is(t.v, v)) this.rcCellSet(c, t, v)
+        nv[i] = v
       }
-      while (c.$len > n && c.$tail) this.removeCell(c, c.$tail)
-      for (; i < n; i++) {
-        const v = primVal(T, arr[i])
-        if (v === undefined) this.fail('INVALID_VALUE', 'invalid list item')
-        const key = this.newId()
-        if (c.$idx.has(key)) this.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
-        this.insertCell(c, key, v, c.$tail)
+      const cells: Cell[] = new Array(c.$len)
+      let oc = 0
+      for (let t = c.$head; t; t = t.next) cells[oc++] = t
+      // the common head and tail are kept as they are (an identical array ends here: no write)
+      let lo = 0
+      while (lo < oc && lo < n && cells[lo].v === nv[lo]) lo++
+      let ho = oc
+      let hn = n
+      while (ho > lo && hn > lo && cells[ho - 1].v === nv[hn - 1]) { ho--; hn-- }
+      if (lo === ho && lo === hn) return
+      const na = ho - lo
+      const nb = hn - lo
+      const a: any[] = new Array(na)
+      for (let i = 0; i < na; i++) a[i] = cells[lo + i].v
+      const del = new Uint8Array(na)
+      const ins = new Uint8Array(nb)
+      if (na === 0) ins.fill(1)
+      else if (nb === 0) del.fill(1)
+      else myers(a, nv.slice(lo, hn), del, ins)
+      for (let i = 0; i < na; i++) if (del[i] === 1) this.removeCell(c, cells[lo + i])
+      let prev: Cell | null = lo > 0 ? cells[lo - 1] : null
+      let ci = lo
+      for (let j = lo; j < hn; j++) {
+        if (ins[j - lo] === 1) {
+          const key = this.newId()
+          if (c.$idx.has(key)) this.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
+          prev = this.insertCell(c, key, nv[j], prev)
+        } else {
+          while (del[ci - lo] === 1) ci++
+          prev = cells[ci++]
+        }
       }
       return
     }

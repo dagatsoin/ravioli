@@ -15,16 +15,41 @@ export const canonNum = (s: string): boolean => {
 /**
  * The value a primitive field (or item) of type `r` takes from `v`, or `undefined` when `v` is not a valid value of it
  * (a string, a finite number, a boolean; never `undefined` itself). The one place that validates the primitives written
- * to a node, and the one that would normalize them: provisional reading, awaiting Daniel's confirmation (plan,
- * 2026-12-19): `-0` is kept distinct from `0` (`Object.is`), as the current spec says. To normalize it, return `0` for
- * `-0` here: the writers store the value returned. The readers of a wire form (`apply.ts`, `build.ts`) only test it.
+ * to a node, and the one that normalizes them: `-0` is stored as `0` (decision D8, 2026-12-20, choice 60), the one
+ * comparison `v === 0 ? 0 : v` of a number write. The writers store the value returned; the readers of a wire form
+ * (`apply.ts`, `build.ts`) that only test it get the same answer.
  */
 export const primVal = (r: RT, v: any): any =>
   (r.kind === 'str' && typeof v === 'string') ||
   (r.kind === 'num' && typeof v === 'number' && Number.isFinite(v)) ||
   (r.kind === 'bool' && typeof v === 'boolean')
-    ? v
+    ? v === 0 ? 0 : v
     : undefined
+
+/** Does a pure JSON value hold a `-0` somewhere? */
+const hasNegZero = (v: any): boolean => {
+  if (typeof v === 'number') return v === 0 && 1 / v < 0
+  if (v === null || typeof v !== 'object') return false
+  if (Array.isArray(v)) return v.some(hasNegZero)
+  for (const k of Object.keys(v)) if (hasNegZero(v[k])) return true
+  return false
+}
+
+/** A copy of a pure JSON value with `-0` read as `0` (the user's value is not touched). */
+const zeroed = (v: any): any => {
+  if (typeof v === 'number') return v === 0 ? 0 : v
+  if (v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map(zeroed)
+  const o: any = Object.getPrototypeOf(v) === null ? Object.create(null) : {}
+  for (const k of Object.keys(v)) o[k] = zeroed(v[k])
+  return o
+}
+
+/**
+ * The frozen value held for a pure JSON value given by the user: `deepFreeze(v)` as it was, except when `v` holds a
+ * `-0` (stored as `0`): then a normalized copy is frozen and the user's object is left alone.
+ */
+export const freezeJson = <T>(v: T): T => deepFreeze(hasNegZero(v) ? zeroed(v) : v)
 
 /**
  * Does an instance given where `occ` stands (null: nothing stands there) replace the occupant? Provisional reading,

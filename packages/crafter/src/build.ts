@@ -4,7 +4,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, ObsNode, SetNode } from './nodes'
-import { canonNum, deepFreeze, esc, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
+import { canonNum, freezeJson, esc, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
 import type { Waiting } from './infer'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import { OpenList, OpenMap, OpenSet } from './open'
@@ -117,7 +117,7 @@ export const BuildOps = {
       case 'frozen': {
         const v = has ? given : r.initial
         if (!jsonOk(v)) throw new CrafterError('INVALID_VALUE', `"${prop}" only holds pure JSON`)
-        return deepFreeze(v)
+        return freezeJson(v)
       }
       case 'opaque':
         return r.create ? r.create() : null
@@ -275,7 +275,7 @@ export const BuildOps = {
         const val = (key: string, y: any): any => {
           if (c.$item.kind !== 'model') {
             if (strict && primVal(c.$item, y) === undefined) throw new CrafterError('BAD_PATCH', `invalid value at "${prop}"`)
-            return y
+            return y === 0 ? 0 : y
           }
           const m = this.fromWire(c.$item, y, bornStep, wt, wt === undefined ? '' : at + '/' + esc(prop) + '/' + esc(key))
           m.$parent = c
@@ -299,14 +299,14 @@ export const BuildOps = {
         } else {
           for (const v of x.$set) {
             if (strict && primVal(c.$item, v) === undefined) throw new CrafterError('BAD_PATCH', 'bad set value')
-            if (!c.$idx.has(String(v))) this.rawPush(c, String(v), v)
+            if (!c.$idx.has(String(v))) this.rawPush(c, String(v), v === 0 ? 0 : v)
           }
         }
         return c
       }
       case 'frozen':
         if (!jsonOk(x)) throw new CrafterError('BAD_PATCH', `"${prop}" only holds pure JSON`)
-        return deepFreeze(x)
+        return freezeJson(x)
       case 'opaque':
         return x === null || x === undefined || !r.create ? null : r.create()
       case 'reference': {
@@ -329,7 +329,7 @@ export const BuildOps = {
         return this.makeCustom(owner, prop, r, x.state, 'BAD_PATCH')
       default:
         if (strict && !(isPrimRT(r) && primVal(r, x) !== undefined)) throw new CrafterError('BAD_PATCH', `invalid value for "${prop}"`)
-        return x
+        return x === 0 ? 0 : x
     }
   },
 }

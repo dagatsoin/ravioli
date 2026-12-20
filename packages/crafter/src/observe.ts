@@ -22,10 +22,11 @@ const isPlainRec = (x: object): boolean => {
 
 /**
  * Same content: arrays (same length, each element equal), plain objects (same own enumerable string keys in the same
- * order, each value equal); any other value is a leaf compared with `Object.is`. Runs no user code.
+ * order, each value equal); any other value is a leaf compared with `Object.is`, `0` and `-0` being the same value
+ * (decision D8, choice 60). Runs no user code.
  */
 export function sameContent(a: any, b: any): boolean {
-  if (Object.is(a, b)) return true
+  if (Object.is(a, b) || (a === 0 && b === 0)) return true
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false

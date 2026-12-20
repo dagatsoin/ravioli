@@ -3,7 +3,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, sigOfNode } from './nodes'
-import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
+import { canonNum, CRec, freezeJson, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateFromForm } from './date'
 import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire, Waiting } from './infer'
 import type { Batch, Core, Patch } from './core'
@@ -146,7 +146,8 @@ export const ApplyOps = {
         const w = (wt ||= waitingOf(patches, limbo))
         return this.fromWire(item.dyn === true ? rtOfWire(wire, w, path) : item, wire, this.stepNo, w, path)
       }
-      if (primVal(item, wire) !== undefined) return wire
+      const pv = primVal(item, wire)
+      if (pv !== undefined) return pv
       if (item.kind !== 'pending') return bad('invalid value')
       // the branch that refuses a declared collection: the first value of a collection whose type is pending fixes it
       if ((parent as any).$kp === true) this.fixKeys(parent, false)
@@ -179,7 +180,9 @@ export const ApplyOps = {
         if (parent.$kind === 'list' && item.$id !== seg) bad(`id mismatch: path says "${seg}", node says "${item.$id}"`)
         this.attach(item, parent, seg, parent.$owner)
       } else {
-        if (primVal(parent.$item, item) === undefined) {
+        const pi = primVal(parent.$item, item)
+        if (pi !== undefined) item = pi
+        else {
           // the branch that refuses a declared collection: a node that arrives by a move types a pending collection (choice 59, rule 4)
           if (parent.$item.kind !== 'pending' || !(item instanceof ModelNode)) bad('invalid value')
           if ((parent as any).$kp === true) this.fixKeys(parent, false)
@@ -359,21 +362,23 @@ export const ApplyOps = {
               }
             } else if (inner.kind === 'frozen') {
               if (!jsonOk(p.value)) bad('invalid value')
-              if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, deepFreeze(p.value))
+              if (!sameLeaf(r, parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, freezeJson(p.value))
             } else {
               if (!isPrimRT(inner)) bad(`replace does not apply to "${t.seg}"`)
-              if (!(p.value === null && r.kind === 'nullable') && primVal(inner, p.value) === undefined) bad('invalid value')
-              if (!Object.is(parent.$v[t.seg], p.value)) this.putSlot(parent, t.seg, p.value)
+              const pv = p.value === null && r.kind === 'nullable' ? null : primVal(inner, p.value)
+              if (pv === undefined) bad('invalid value')
+              if (!Object.is(parent.$v[t.seg], pv)) this.putSlot(parent, t.seg, pv)
             }
           } else {
             const cell = parent.$idx.get(t.seg)
             if (!cell) bad(`no element "${t.seg}"`)
             if (parent.$kind === 'set' || parent.$item.kind === 'model') bad('replace never applies to a node or a set value')
-            if (primVal(parent.$item, p.value) === undefined) bad('invalid value')
-            if (!Object.is(cell!.v, p.value)) {
+            const pv = primVal(parent.$item, p.value)
+            if (pv === undefined) bad('invalid value')
+            if (!Object.is(cell!.v, pv)) {
               this.noteAt(parent, cell!)
               this.touchCell(parent, cell!)
-              cell!.v = p.value
+              cell!.v = pv
               this.bumpColl(parent, { key: t.seg, vals: true })
             }
           }
