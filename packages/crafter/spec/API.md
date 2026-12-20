@@ -789,6 +789,12 @@ class CrafterDate implements CustomObject<number> {
   `NaN`, `toJSON()` is `null`, `toISOString()` throws a `RangeError`) and it is not a value of a field. `hydrate` on
   a date that has a time, or with what has no time, throws `INVALID_VALUE` and changes nothing: **once it has a
   time, a `CrafterDate` never changes**. (The present moment is `new CrafterDate(Date.now())`.)
+- **No time zone (decided by Daniel, 2026-12-20).** The state is the number of milliseconds since
+  1970-01-01T00:00:00Z (UTC), what a JavaScript `Date` holds. A date carries no time zone: a `Date` built from a
+  text with an offset (`'2026-12-20T08:00:00+01:00'`) gives the instant in UTC (`Date.UTC(2026, 11, 20, 7)`), and
+  the snapshot does not depend on the time zone of the process. The representation chooses the time zone when it
+  displays a date. A model that needs a time zone stores it in a separate field, as an IANA name (for example
+  `'Europe/Paris'`).
 - **State and forms.** The state is the time, a number. Snapshot and wire form are those of a `custom`:
   `{ $custom: 'Date', state: <ms> }`; a change is `replace <path> {"$custom": "Date", "state": <ms>}`, whose inverse
   carries the previous time. Two states are equal when the times are (which is the equality of the texts of choice
