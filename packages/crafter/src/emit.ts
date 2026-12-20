@@ -3,6 +3,7 @@
  * Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { resolve } from './schema'
+import { ATOM_RT } from './atom'
 import { Cell, Coll, isModel, MapNode, ModelNode, Node } from './nodes'
 import { esc, leafWire, lis, sameLeaf, wlis } from './leaf'
 import type { Core, Patch, View } from './core'
@@ -182,7 +183,8 @@ export const EmitOps = {
           if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
         }
         // (a collection slot of an open object: `opn` answered above)
-        if (!sameLeaf(props[prop], ov, nv)) return true
+        // (an atom is no net change, AT6: its node is the only one of this layout)
+        if (!sameLeaf(props[prop], ov, nv) && n.$t !== ATOM_RT) return true
       }
     }
     return false

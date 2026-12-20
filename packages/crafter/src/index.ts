@@ -1,6 +1,7 @@
 import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from './core'
 import { CrafterError, RT } from './schema'
 import { esc, leafType, RRec } from './leaf'
+import { AtomImpl } from './atom'
 import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
 
@@ -55,6 +56,19 @@ export interface Container<M extends AnyType> {
    * @implements choice 66
    */
   hasNetChange(): boolean
+  /**
+   * A source with no value, outside the tree and the batches (AT1 to AT9): `reportObserved()` is its tracked read,
+   * `reportChanged()` its write, undone with the transaction and no net change. Since the lot C66b.
+   * @implements choice 66
+   */
+  createAtom(name: string): Atom
+}
+
+/** A source with no value (see `Container.createAtom`). */
+export interface Atom {
+  readonly name: string
+  reportObserved(): void
+  reportChanged(): void
 }
 
 class ContainerImpl {
@@ -103,6 +117,7 @@ class ContainerImpl {
   computed(fn: () => any, options?: { compare?: 'reference' | 'content' }): ComputedImpl { return this.core.computed(fn, options) }
   untracked<R>(fn: () => R): R { return this.core.untracked(fn) }
   tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void } { return this.core.tracker(onInvalidate) }
+  createAtom(name: string): Atom { return new AtomImpl(this.core, name) }
   /**
    * The commit's own count mode (`hasNet`), asked earlier and only when called; nothing is open at depth 0. The one write
    * a commit adds, a `nullify` reference set back to `null` (NC1), is discounted without being made: no judgement, no mark.
