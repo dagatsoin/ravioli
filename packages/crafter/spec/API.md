@@ -23,8 +23,9 @@ Everything is exported from `packages/crafter/src/index.ts`. All text, names and
 - **Entry**: plain data given where a node is expected (an Input, a user snapshot, a wire form, or a mix of them).
   An entry is content, not an identity: it is reconciled with the node in place, which stays the same instance
   (section 5, "Assigning an entry"; choice 55). An **instance** given at the same place is that very node: a move
-  (section 4). When it takes the place of a node that then dies, the place is **replaced**: the readers that read
-  through it wake only if a value they read differs (section 5, "Assigning an instance"; choice 62).
+  (section 4). When it takes the place of a node that then dies, the place is **replaced**: every reader that read
+  the place wakes, and a reader that holds the old node itself wakes only if a value it read differs (section 5,
+  "Assigning an instance"; choice 62).
 
 ## 2. Schema constructors
 
@@ -282,7 +283,7 @@ keeps its instance, and observers wake by the net change of order, as for the `m
 A `replace` that carries the wire of a node (section 6, "Replacing a node"; choice 62) replaces the node of a model
 field by a new instance built from that wire: the node it brings counts as a node added by the batch for the rules
 above, and the readers of the replica wake by the rule of section 5, "Assigning an instance" (those that read the
-field itself, and the deeper ones whose value differs).
+field, whatever they read through it, and those that hold the old node, if a value they read differs).
 
 A **replica** is a plain container, usually created from a hydration. There is no read-only mode (decision of Daniel,
 fifth set, 2026-12-17: the `replica: true` option and the `REPLICA_READ_ONLY` error are removed): any container may run
@@ -384,9 +385,10 @@ as on any container, and wake after `applyBatch`.
   re-attached), and the old slot of `x` disappears, so the length drops by one. The final index of `x` is `i` if
   `x` was after `i`, and `i - 1` if it was before. `set(i, x)` with `x` already at `i` is not a change.
   An **entry** (plain data) given at the same places is not a move: it is reconciled with the node in place (section
-  5, "Assigning an entry"; choice 55). **An occupant that an instance replaces and that dies at the commit hands its
-  readers over to that instance** (section 5, "Assigning an instance"; choice 62): what this bullet says of the
-  instance, of its id and of the occupant is unchanged.
+  5, "Assigning an entry"; choice 55). **An occupant that an instance replaces and that dies at the commit hands over
+  to that instance the readers that hold it and that the commit does not wake; the readers of the place wake, as
+  before** (section 5, "Assigning an instance"; choice 62): what this bullet says of the instance, of its id and of
+  the occupant is unchanged.
 - Writing a reference: `inst.ref = target` writes the id (no move). The target must be alive.
 
 ### Transactions and nesting (normative for the `transaction` lot; choice 58)
@@ -589,8 +591,9 @@ node field (model, list, map, set), an entry.
 Writing a wrong runtime type throws `INVALID_VALUE`. Writing `undefined` throws `INVALID_VALUE`. Writing `null` to a
 non-nullable field throws `INVALID_VALUE`. Writing the value a leaf already holds (`Object.is`) is not a change.
 Assigning an **instance** to a model field: the old node is detached (dies at commit unless re-attached) and the
-instance takes its place (a move when it sat elsewhere, section 4); the readers that read through the field wake only
-if a value they read differs, and the batch carries one `replace` ("Assigning an instance", below; choice 62).
+instance takes its place (a move when it sat elsewhere, section 4); every reader that read the field wakes, whatever
+it read through it; a reader that holds the old node wakes only if a value it read differs; and the batch carries one
+`replace` ("Assigning an instance", below; choice 62).
 Assigning an **entry** (plain data) to a node
 field keeps the node in place and writes only what differs: "Assigning an entry" at the end of this section (choice
 55).
@@ -615,6 +618,8 @@ writes it `0`, so a producer and its replica hold the same value). Number map ke
 interface List<T> extends Iterable<T> {
   readonly length: number
   at(index: number): T | undefined            // 0 <= index < length, else undefined
+  getById(id: string): T | undefined          // the element of this list that has this id, else undefined
+                                              // ("Direct access by id", below; choice 63; new in 2.0)
   indexOf(item: T): number
   toArray(): T[]
   push(...items: T[]): number
@@ -624,6 +629,9 @@ interface List<T> extends Iterable<T> {
   insert(index: number, ...items: T[]): void  // 0 <= index <= length
   splice(start: number, deleteCount?: number, ...items: T[]): T[]
   set(index: number, item: T): void           // 0 <= index < length
+  replaceAt(index: number, item: T): T        // 0 <= index < length; the old occupant leaves, `item` takes the
+                                              // position; returns the old occupant ("Replacing one element", below;
+                                              // choice 64; new in 2.0)
   move(from: number, to: number): void        // `to` is the final index of the moved element
   swap(i: number, j: number): void
   reverse(): void                             // lists only (not on Map or Set)
@@ -657,6 +665,89 @@ interface List<T> extends Iterable<T> {
 Removed elements returned by `pop`, `shift`, `splice` are detached, alive until commit. `set` on a list of primitives
 replaces the leaf **in place** (same element id; patch `replace`); on a list of models it detaches the old one and
 attaches the new one. Out of range indexes throw `INVALID_VALUE`.
+
+**Direct access by id: `list.getById(id)`** (normative for the `getById` lot; decision of Daniel, 2026-12-20; choice
+63; new in 2.0). `getById(id)` returns the element **of this list** whose id is `id` (`idOf(element) === id`), and
+`undefined` otherwise. It is the read of one element by its name, as `map.get(key)` is in a map: it does not walk
+the list.
+- **What it finds.** An element of this very list, at the moment of the call. It returns `undefined`, and never
+  throws, for: an id that no node has; the id of a node that sits elsewhere (in another list, in a field, in a map,
+  or deeper under an element of this list: a descendant is not an element); the id of a dead node; the id of an
+  instance that was created and is attached nowhere; an argument that is not a string (as `map.get` with a key of
+  the wrong kind). On a list of primitives it always returns `undefined` (the ids of the cells are not names a
+  caller holds). On a dead list it throws `DEAD_INSTANCE`, like any access.
+- **Inside a transaction** it reads the state of the transaction, as every read does: an element added or moved in
+  by the transaction is found, one that it removed or moved out is not (though it is alive until the commit). After
+  a nested transaction that is abandoned, and after a refused one, it answers as before that transaction.
+- **On a replica** it is the same: the ids of a replica are those of its source (section 6, "Ids"), so an id is a
+  name valid on both sides.
+- **Cost.** One lookup in the id index of the container and one test of the parent of the node found: `O(1)`,
+  independent of the length of the list, no allocation.
+- **What wakes its reader.** Inside a reader, `getById(id)` reads **the presence of this id in this list**, and
+  nothing else of the list: the reader wakes when the answer is no longer the same (the element arrives: added,
+  moved in, born from an entry that carries this `$id`; or leaves: removed, moved out, dead). It does not wake when
+  another element arrives, leaves or moves, when the length or the order changes, nor when this element moves
+  inside the list (the position is not read). What the reader then reads on the element is an ordinary read of that
+  element. **With decision B** (section 5, "Assigning an instance", H6): the slot that `getById(id)` reads is named
+  by the id, and an id never names two nodes in one commit (an entry that carries the `$id` of a node detached in
+  the step brings that very node back; a batch that removes an id and adds it again is `BAD_PATCH`, section 3); so
+  its occupant changes identity only by arriving or leaving, which wakes the reader. When the element is **replaced**
+  (`replaceAt`, `set` with an instance), the old one is removed: the reader of `getById(oldId)` wakes and gets
+  `undefined`; it is not sent to the node that took the position, which has another id.
+- **Typing.** `getById(id: string): T | undefined` on `List<T>`. The same member exists, with the same contract, on
+  the root list of an `observable()` container (`RootList`, "Observable objects without schema"). **A map and a set
+  have none (arbiter's choice):** in a map the key is the direct access (`get(key)`, already `O(1)` and read by key),
+  and the key, unlike the id, still names the slot after its value is replaced; a set holds no node.
+
+**Passing an element to a child** (documentation; decision of Daniel, 2026-12-20). A parent that renders the elements
+of a list gives each child **the id of the element** (`idOf(todo)`; in React also as the `key`), not the object,
+and the child finds the element itself: `const todo = todos.getById(id)`, inside its own reader. The child then
+reads the presence of its element and the fields it shows, and nothing of the rest of the list; it holds no node
+between two runs, so it can never read a dead one (a child that keeps the object it was given holds a node:
+"Assigning an instance", H9 and H12); and when its element is removed it wakes and gets `undefined`. In a map the
+parent gives the key, and the child calls `get(key)`.
+
+**Replacing one element: `list.replaceAt(index, item)`** (normative for the `replaceAt` lot; decision of Daniel,
+2026-12-20; choice 64; new in 2.0). `replaceAt(i, x)` is `splice(i, 1, x)` said plainly, with a checked index and
+one case of its own (the same instance, below): the occupant of position `i` leaves the list, `x` takes the
+position, the length is unchanged, and the call returns the old occupant (detached, alive until the commit, as what
+`splice` returns).
+- **Index.** An integer with `0 <= index < length`; anything else (negative, `length` or more, not an integer, any
+  index on an empty list) throws `INVALID_VALUE`, as `set` does; it is never clamped.
+- **`item`** is what `splice` accepts as an inserted item: an instance, or an entry, which makes a **new** node
+  (the place is new: section 5, "Assigning an entry", "Places"); in a list of primitives, a value, which gets a new
+  cell. This is the difference with `set(i, x)`: `set` with an entry keeps the occupant and reconciles it (same
+  instance, same id), and `set` with a primitive rewrites the cell in place; `replaceAt` always ends with another
+  element at the position.
+- **The same instance.** `replaceAt(i, list.at(i))` is not a change: no batch, nobody wakes, and the call returns
+  that instance. An instance that the same list holds at another position throws `ALREADY_IN_LIST`, as `splice`
+  does (use `move`, `swap`, or `set(i, x)`, which is a move).
+- **A node that sits elsewhere in the tree** is moved (section 4, "Moves"): its old place is vacated (a required
+  field left empty refuses the step at the commit, `REQUIRED_SLOT_VACATED`), its own readers stay with it. `CYCLE`
+  and `CROSS_CONTAINER_MOVE` are what they are for `splice`.
+- **Patches.** `remove <path of the old element>`, then `add <path of the new one>` with `after: <key of its left
+  neighbour>` (`null` at the head); a node that was moved in gets its `move`s instead of the `add`; the old
+  occupant put back elsewhere in the same step is a move, not a `remove`. Never a `replace` (decision of Daniel:
+  in a list and in a map, replacing an element stays `remove` then `add`, so that whoever follows the composition
+  of the collection sees it change; section 6, "Replacing a node").
+- **Wake-ups** (section 5, "Assigning an instance"): the readers of the position (`at(i)`, an iteration, `toArray`,
+  a `filter` or a `find` written over them) wake, **even when the new element has the same content** (decision B);
+  the readers of another position and of `length` do not; the reader of `getById(id of the old element)` wakes;
+  a reader that holds the old element wakes only if a value it read differs, and is handed over to the new one
+  otherwise (H8, H9); in a list of primitives the readers wake by value, as for `splice`.
+- **Transactions.** Inside a transaction nothing wakes before the root commit. In a nested transaction that is
+  abandoned, or a refused one, the call never happened: the old occupant is at its position, the same object, with
+  its id and its readers; an item created inside is dead; no patch, no wake-up (T8, T10, T19, T20).
+- **Typing.** `replaceAt(index: number, item: T): T`; an entry needs the cast that every entry needs (section 5,
+  "Assigning an entry", "Typing").
+
+**Replacing the whole content of a list** (documentation; decision of Daniel, 2026-12-20). There is no
+`list.replace(items)` as in MobX: **assigning an array to the field is that operation** (`board.todos = [...]`,
+section 5, "Assigning an entry"; choice 55). The list stays the same instance, the array is reconciled with it
+(the elements named by `$id` are kept or moved, the others are matched by place, and only what differs is written),
+so equal content is an empty step. For a user of MobX: `list.replace(items)` is written `owner.list = items`; to
+put another element at one position, `list.splice(i, 1, x)` is written `list.replaceAt(i, x)`; `list.clear()` is
+unchanged. `replaceAt` replaces one element, the assignment of an array replaces the whole content.
 
 **Map**: `Map<string, V>` semantics (`get`, `set`, `delete`, `has`, `clear`, `size`, `keys`, `values`, `entries`,
 `forEach`, iteration in insertion order). `set` of an existing key replaces the occupant (primitive: in place;
@@ -870,7 +961,9 @@ something it read has a different net value** (leaf: `Object.is`; the occupant o
 or same primitive; list length; ordering of the elements it iterated; the id held by a reference field). A move of
 a node that the autorun read through a fixed path to its leaf does not wake it unless what it reads at the end of
 that path changed. **A node replaced by another instance** (the occupant of a place dies, an instance takes the
-place) wakes the autorun only if it read the node itself or if a value it read through it differs: "Assigning an
+place) wakes the autorun that read the place, whatever it read through it (a model field, a list position, a map
+value read by its key: the occupant is another instance); an autorun that holds the dead node without having read
+the place wakes only if a value it read on it differs from the same value of the instance: "Assigning an
 instance", below (choice 62). **A computed read twice in one run**: the observer (autorun, reaction, tracker) keeps the
 **last** value it read, as for any source (decided 2026-12-20, S1 of the Opus review of `0283ffa`): if the value
 changed between the two reads, a later commit that gives the first value back wakes it. **Autorun errors** (choice 34 completed, decision of Daniel, 2026-12-17): an autorun whose function
@@ -1031,7 +1124,7 @@ content is an empty step: no batch, no batch number, no wake-up, nothing created
 | `node.f = e`, field of a list, map or set type | a collection entry | the collection of the field, which is never replaced: the same collection instance before and after |
 | `list.set(i, e)`, list of models | a model entry | the occupant of position `i` |
 | `map.set(k, e)`, map of models | a model entry | the occupant of key `k`, if any |
-| `push`, `unshift`, `insert`, `splice` (the inserted items), list of models | a model entry | nothing: the place is new |
+| `push`, `unshift`, `insert`, `splice` (the inserted items), `replaceAt` (choice 64), list of models | a model entry | nothing: the place is new |
 
 A collection instance is not an entry: assigning to a collection field the collection it already holds is not a
 change, and any other collection instance is `INVALID_VALUE` (give `other.toArray()`, whose elements are instances).
@@ -1243,14 +1336,27 @@ limit where its type holds a `List` ("Observable objects without schema", "Typin
 
 ### Assigning an instance: replacement and the descent guided by readers (normative for the `instance assignment` lot; choice 62)
 
-Status: decision of Daniel of 2026-12-20 (the **hybrid**: `player.weapon = sword`, `sword` from `create`: `sword`
-takes the place, so the references to it stay valid; the observers of the field `weapon` are told of the replacement
-by one `replace` patch; the deeper readers, `weapon.damage`, wake only if their value really changed), contract by the
-design arbiter. A point marked **(arbiter's choice)** was decided by the arbiter, not by Daniel; the ones a user sees
-are asked to Daniel in choice 62. Until the code of this lot lands, the rest of the document describes today's core
-(an instance that replaces an occupant wakes every reader that went through the place, and the batch carries `remove`
-then `add`); this heading says what replaces it, and everything it does not mention is unchanged. Fixture of the
-examples: `Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
+Status: decisions of Daniel of 2026-12-20, contract by the design arbiter. First the **hybrid** (`player.weapon =
+sword`, `sword` from `create`: `sword` takes the place, so the references to it stay valid; the observers of the
+field `weapon` are told of the replacement by one `replace` patch; the deeper readers wake only if their value
+really changed). Then, the same day, on the four questions of choice 62, **decision B, which amends the hybrid**:
+- **a reader that read a place wakes when the occupant of that place changes identity**, whatever it read through
+  the place and even when every value is equal, as in MobX and as in today's core: it read the object of the slot
+  and may have kept it. This holds for a model field, for a list position and for a map value read by its key;
+- **the descent by value stays for the readers that hold the node directly** (a variable, a closure, a prop): they
+  wake only if a value they read differs;
+- **plain data or a snapshot given to the place is not concerned**: it is merged into the node in place (choice 55),
+  the identity is unchanged, the readers of the place do not wake, only the readers of a value that changed do;
+- **reading a dead instance always throws `DEAD_INSTANCE`**;
+- a reference to the old node is never redirected (H3); the single `replace` patch is for a model field (H15); and
+  the rule holds without an assignment (`todos.shift()`).
+
+A point marked **(arbiter's choice)** was decided by the arbiter, not by Daniel; the ones a user sees are listed for
+Daniel in choice 62. Until the code of this lot lands, the rest of the document describes today's core (an instance
+that replaces an occupant wakes every reader that went through the place: **this lot does not change it**; a reader
+that holds the old node is released and never wakes; the batch carries `remove` then `add`); this heading says what
+replaces it, and everything it does not mention is unchanged. Fixture of the examples:
+`Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
 `Weapon { name: str, damage: num, grip: Grip, runes: list(Rune), tags: list(str), stats: map(num) }`,
 `Grip { color: str }`, `Rune { power: num }`; `p` is the root, `old` the weapon it holds, `sword` a created instance.
 
@@ -1260,20 +1366,30 @@ examples: `Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
   position of a list of models; a key of a map of models. Its **occupant** is the node it holds, if any.
 - A **thing** of a node is anything a reader can read of it: a field, a `length` or a `size`, a position, a key, the
   presence of a key, the order (an iteration), `keys(obj)`, its id (`idOf`), its snapshot.
-- A place is **replaced** by a root transaction, or by a received batch, when it holds a node before and **another
-  node** after, **and the node of before is dead after the commit**. That one is the **old node**, the other the
-  **new node**; the two are a **pair**. This is judged on the net result, like everything a commit does (decision
-  W2): the writes that led there play no part. `p.weapon = sword`, `list.set(i, sword)`, `map.set(k, sword)`, an
-  entry that puts at the place an instance or a node born with an unknown `$id` (choice 55), `shift()` that brings
-  the next element to position 0, and the patches of a batch whatever their form are one case. **(arbiter's choice:**
-  a rule on the net result is the only one that a producer and its replica, which sees patches and no method, can
-  both follow.**)** It is not a replacement when the place was empty or becomes empty, nor when the node of before
-  is still alive after the commit (it moved: section 4, "Moves").
-- A reader **read through** a place when its last run read the place and at least one thing of the node the place
-  gave it: `() => p.weapon.damage`. It **read the node itself** when its run read the place and nothing of that
-  node: `() => p.weapon`, `() => (p.weapon ? 1 : 0)`, `() => show(p.weapon)` where `show` reads nothing tracked. All
-  such a reader can have used is which node is there. A **reader** is an autorun, the expression of a reaction, the
-  function of a `track`, the function of a computed.
+- A place **changes occupant** in a root transaction, or in a received batch, when it does not hold the same node
+  before and after: another node, or a node one time and none the other. `p.weapon = sword`, `list.set(i, sword)`,
+  `list.replaceAt(i, sword)`, `map.set(k, sword)`, an entry that puts at the place an instance or a node born with
+  an unknown `$id` (choice 55), `todos.shift()` (every position that is left gets the next element), a move, and
+  the patches of a batch whatever their form are one case. It is not a change of occupant when plain data is merged
+  into the node in place (choice 55): the node is the same.
+- A place is **replaced** when, besides, it holds a node before and **another node** after, **the node of before is
+  dead after the commit**, and **the node of after was not, before the commit, an element of the same list or
+  map**. The node of before is the **old node**, the other the **new node**; the two are a **pair**. Under a pair,
+  the dead node that a place of the old node holds and the node that the same place of the new node holds (H7 says
+  which place is the same) are a pair too, and so on down the tree. It is not a replacement when the place was
+  empty or becomes empty, when the node of before is still alive after the commit (it moved: section 4, "Moves"),
+  nor when the node of after only slid or moved inside its collection: after `todos.shift()` the first todo is
+  removed, it is not replaced by the second. **(arbiter's choice,** on Daniel's "an element that was removed is
+  dead": a removal makes no pair.**)**
+- Both are judged on the net result, like everything a commit does (decision W2): the writes that led there play no
+  part. **(arbiter's choice:** a rule on the net result is the only one that a producer and its replica, which sees
+  patches and no method, can both follow.**)**
+- A reader **read a place** when its last run read it, whatever it did with the node it got: `() => p.weapon`,
+  `() => p.weapon.damage`, `() => (p.weapon ? 1 : 0)`, `() => todos.at(0).title`, `() => todos[0]`,
+  `() => byKey.get('k').title`, an iteration (it reads every position). A reader **holds a node** when its last run
+  read things of that node without reading the place that holds it: the node came from a variable, a closure, a
+  prop (`const w = p.weapon` outside, then `() => w.damage`). A **reader** is an autorun, the expression of a
+  reaction, the function of a `track`, the function of a computed.
 
 **The node after, the old node.**
 
@@ -1285,13 +1401,13 @@ examples: `Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
 - **H2. The old node** is detached by the assignment, alive until the commit, and dead after it with its subtree
   unless the transaction attached it again (it then moved, and nothing here applies). A descendant of the old node
   that the transaction moved elsewhere is alive there, with its readers (section 4). **Nothing passes from the old
-  node to the new one but readers** (H8): not its id, not its referrers, not its `custom` objects (unsubscribed as at
-  any death; those of the new instance were subscribed when it was created), not its `opaque` values.
-  **(arbiter's choice)**
+  node to the new one but the readers that hold it** (H8): not its id, not its referrers, not its `custom` objects
+  (unsubscribed as at any death; those of the new instance were subscribed when it was created), not its `opaque`
+  values. **(arbiter's choice)**
 - **H3. References to the old node** follow the commit checks, unchanged: a published plain reference to it refuses
   the step (`DANGLING_REFERENCE`), a `nullify` reference becomes `null` (`replace <path> null`, a wake-up of its
-  readers). They are never redirected to the new node: a reference names an identity. **(arbiter's choice; question
-  for Daniel)**
+  readers). They are never redirected to the new node: a reference names an identity. **(decision of Daniel,
+  2026-12-20)**
 - **H4. The same instance, a move.** Assigning to a place the instance it holds is not a change (section 4). An
   instance that sat elsewhere is moved (section 4): its old place is vacated, its own readers stay with it; when the
   occupant it displaces dies, the place is replaced like any other, with the moved instance as the new node. A
@@ -1299,72 +1415,121 @@ examples: `Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
 
 **Which readers wake.**
 
-- **H5. The rule.** A replacement wakes a reader **if and only if it read the old node itself, or a value it read
-  through the old node differs from the same value of the new node**. The value of the old node is the one of before
-  the root transaction, the value of the new node the one of after it (the net rule: a write made to either node
-  inside the transaction counts only by what it leaves). A reader woken runs once, in the order of creation of the
+- **H5. The rule** (decision B of Daniel). A replacement wakes a reader **if and only if it read a place that
+  changes occupant (H6), or it holds a node of a pair and a thing it read on that node differs from the same thing
+  of the node that replaces it (H7, H9)**. For the second case the value of the old node is the one of before the
+  root transaction, the value of the new node the one of after it (the net rule: a write made to either node inside
+  the transaction counts only by what it leaves). A reader woken runs once, in the order of creation of the
   observers, as at any commit.
-- **H6. A place, for a reader that read it.** With `B` the occupant before the commit and `A` the occupant after:
-  - the same node, or empty both times: this read wakes nobody;
-  - empty one time and not the other: the reader wakes;
-  - two nodes, and the reader read `B` itself: the reader wakes;
-  - two nodes, the reader read through the place, and `B` is alive after the commit (it moved): the reader wakes, as
-    today (no descent: `B` keeps its readers where it went). **(arbiter's choice)**
-  - two nodes, the reader read through the place, and `B` is dead (the place is replaced): this read wakes nobody.
-    Each thing of `B` the reader read is compared with the same thing of `A` (H7), and the reader wakes if and only
-    if one of them differs.
-- **H7. The same thing, and when it differs.** The things of the old node are matched with those of the new one: a
+- **H6. A place, for a reader that read it** (decision B; this is today's core, which the lot leaves as it is). With
+  `B` the occupant before the commit and `A` the occupant after:
+  - the same node, or empty both times: this read wakes nobody (plain data merged into the node in place, choice 55,
+    is this case: the reader wakes only by a value it read that changed);
+  - anything else (empty one time and not the other; two nodes, whether `B` is dead or moved elsewhere): **the
+    reader wakes, whatever it read through the place, and even when every value it read is equal**. It read the
+    object of the slot and may have kept it; there is no descent for it.
+
+  This is one rule for every kind of place:
+  - a **model field** (`p.weapon`, `p.weapon.damage`), and a field or an added key of an object of `observable()`;
+  - a **list position** (`todos.at(0)`, `todos[0]`, `todos.at(0).title`; an iteration, `toArray`, a spread, which
+    read every position): after `todos.set(0, x)`, `todos.replaceAt(0, x)` or `todos.shift()` the reader of
+    `todos.at(0).title` wakes even when the two titles are equal;
+  - a **map value read by its key** (`byKey.get(k)`, `byKey.get(k).title`; `values`, `entries`, `forEach`, which
+    read every value): `get(k)` gives the object of the slot, as `at(i)` does. **(arbiter's choice,** by the
+    reasoning Daniel gave for the list.**)**
+
+  `length`, `size`, `has(k)`, `keys()` and `getById(id)` read no occupant of a position or of a key: they wake by
+  their own value, as before. `getSnapshot(node)` reads every slot under the node, hence every place under it
+  (choice 31, unchanged): its reader wakes at every change of occupant under the node, equal content or not. A
+  reader that wants to be woken by a value only, through a place, reads a computed
+  (`computed(() => p.weapon.damage)`, H10); a writer that wants to change values without changing the node gives
+  plain data (choice 55).
+- **H7. The same thing, and when it differs** (the descent: for a reader that holds a node of a pair, H9, and for it
+  only). The things of the old node are matched with those of the new one: a
   field by its name (the two nodes have the type of the place); in a list a position with the same position; in a
   map a key with the same key; in a set a value with the same value; in an object of `observable()` a field or an
   added key by its name. **A list under a replaced node is matched by position, never by element id** (the elements
   of the new instance are other nodes with other ids; an element that is the same instance at the same position is
   the same; no search is made for it at another position). **(arbiter's choice)**
 
-  | what the reader read | it differs when |
+  | what the reader read on the node it holds | it differs when |
   |---|---|
   | a `str`, `num`, `bool` field, nullable or not | the values differ (`Object.is`; `-0` is `0`) |
   | a `frozen` field | as the field says: another reference by default, another content with `compare: 'content'` |
   | an `opaque` field | another reference |
   | a `custom` field; a `date` field | another state (the texts, choice 53); another time |
   | a `reference` field | another target id, or `null` on one side. **A reference is never crossed**: what the reader read of the target is not part of the descent |
-  | a field, a position or a key that is a place | by H6, with the occupant in the old node as `B` and the occupant at the same place of the new node as `A` |
+  | a field, a position or a key that is a place (`w.grip`, `w.tags`, `runes.at(i)` in a list of models, `charms.get(k)` in a map of models) | by H6, the place of the old node against the same place of the new one: they do not hold the same node. Under a created instance that is always the case, unless both places are empty or the same instance was moved from the one to the other. **The holder read the object of that slot: it wakes**, and what it read through the slot is not compared |
   | `length`, `size` | the numbers differ |
   | `at(i)` of a list of primitives | the values differ, or one list has no position `i` |
-  | the order of a list (`toArray`, `for...of`, spread) | the lengths differ; or, list of primitives, a position holds another value; or, list of models, a position wakes the reader by H6 (an element the run read nothing of was read itself: another instance there wakes) |
-  | `get(k)`, `has(k)` of a map; `has(v)` of a set | the presence differs; or, present both times, the value differs (primitives) or the place wakes the reader by H6 (models) |
-  | the order of a map or of a set (`keys`, `values`, `entries`, `forEach`, iteration) | the sequences of keys (of values, for a set) differ: a count, a key, or the order; and what the order of that collection carries today besides (the values of primitives; models as places, by H6) |
+  | the order of a list (`toArray`, `for...of`, spread) | the lengths differ; or, list of primitives, a position holds another value; or, list of models, a position holds another node (the line of the places: always, unless both lists are empty) |
+  | `get(k)`, `has(k)` of a map; `has(v)` of a set | the presence differs; or, for `get(k)` present both times, the value differs (primitives) or the two keys do not hold the same node (models: the line of the places) |
+  | the order of a map or of a set (`keys`, `values`, `entries`, `forEach`, iteration) | the sequences of keys (of values, for a set) differ: a count, a key, or the order; and what the order of that collection carries today besides (the values of primitives; models as places: another node) |
   | an absent key of an object of `observable()`; `keys(obj)` | the presence differs, or the value; the sequences of added keys differ |
   | `idOf(node)` (H11) | always: two nodes of one commit never share an id |
-  | `getSnapshot(node)` | something under the node differs by this table (a snapshot read is the read of every thing under the node, section 5 "Snapshots read inside an observer"); it is not the comparison of two snapshot values |
+  | `getSnapshot(node)` | something under the node differs by this table, the places included: a snapshot read is the read of every slot under the node, one by one (section 5, "Snapshots read inside an observer"; choice 31), not the comparison of two snapshot values. So it differs as soon as the node holds a place that is not empty |
 
-  The descent goes down a pair of places only when both hold a node and the old one is dead (H6); it never crosses a
-  reference; so it ends, whatever the references between the nodes (cycles of references included), at the depth of
-  the tree. **No user code runs in it**: no accessor, no `hydrate`, no factory, no comparator.
-- **H8. The readers are handed over.** A reader that the replacement does not wake is, from the commit on, a reader of
-  the same things of the new node: a later write of `sword.damage` wakes the reader that read `p.weapon.damage`,
-  exactly as if it had run again after the replacement. A reader that is woken runs again and reads what it reads.
-  Either way no reader is left on a thing of the old node, and nothing of the old node is retained because of a
-  reader.
-- **H9. Only the readers that read the replaced place take part.** A reader that read things of the old node without
-  reading the place (it holds the node by closure, or reached it through a `reference` field) is released as at any
-  death (section 4, "Death"): it is not woken by the replacement nor by a later write of the new node, and nothing
-  throws; a computed in that case throws `DEAD_INSTANCE` at its next `get()` (section 5, "Dead nodes"). Unchanged.
-  **(arbiter's choice:** handing such a reader over would wake it later on a node it does not hold.**)**
-- **H10. A computed never keeps a replaced node.** A computed is a reader like another for H5 to H8: its dependents
-  wake only if its value changed (the net-value rule), and it is handed over, so a later write of the new node
-  reaches them. Besides, the replacement invalidates the cache of every computed that read the place, through it or
-  not: its next `get()` runs `fn` again, so a computed never returns the old node nor a value read on it. This
-  invalidation is not a wake-up (the rule of a `custom` object replaced by one of the same state, "Custom" above).
+  The descent never goes down a place and never crosses a reference: a reader is compared on the things it read on
+  the nodes it holds, and on nothing else. The pairs go down the tree (`old.grip` with `sword.grip`,
+  `old.runes.at(i)` with `sword.runes.at(i)`, the list `old.tags` with the list `sword.tags`) only to give, to a
+  reader that holds a node under the old one, the node that replaces it. **No user code runs in it**: no accessor,
+  no `hydrate`, no factory, no comparator.
+- **H8. The holders are handed over.** A reader that holds a node of a pair and that the commit does not wake is,
+  from the commit on, a reader of the same things of the new node: a later write of `sword.damage` wakes the reader
+  that read `w.damage` on the old weapon `w`. Only its registrations move, that is which writes wake it: nothing of
+  what it holds is changed (H12). A reader that is woken runs again and reads what it reads. Either way no reader is
+  left on a thing of a dead node, and nothing of the old node is retained because of a reader.
+- **H9. The descent is for the readers that hold a node** (decision B of Daniel; it replaces the arbiter's first
+  choice, by which such a reader was released). A reader that read things of a node of a pair without reading the
+  place that holds it (the node came from a variable, a closure, a prop) is not woken by the change of occupant: it
+  wakes if and only if one of those things differs (H7), and is handed over otherwise (H8). What is not a pair is
+  unchanged:
+  - **a node that dies and that no node replaces** (a removal: the place becomes empty, `pop`, `shift`, `delete`,
+    a position beyond the end of the new list under a pair) releases the readers that hold it, as at any death
+    (section 4, "Death"): they never wake again, and nothing throws until somebody reads the node, which is
+    `DEAD_INSTANCE`. After `todos.shift()` the reader that holds the first todo is not handed over to the second;
+  - **a node that moved** keeps its readers where it went (section 4), and so does the element that slid;
+  - **a reader that reached the old node through a `reference` field** read that field, and a reference is never
+    redirected (H3): the commit is refused (`DANGLING_REFERENCE`), or it writes the field (`null` for a `nullify`
+    reference, another target when the step wrote one), and that write wakes the reader by the ordinary rule of a
+    reference field. The descent never decides for such a reader;
+  - **a reader that got the node from a computed** (`cw.get().damage`, with `cw = computed(() => p.weapon)`) wakes
+    because the computed has another value (H10).
+- **H10. A computed never keeps a replaced node.** A computed that read a place that changes occupant is a reader
+  that wakes: its cache is dropped, `fn` runs again (at its next `get()`, or at the commit for a dependent), and its
+  dependents wake only if its value changed (the net-value rule, unchanged). So a computed never returns the old
+  node nor a value read on it; one that returns the node has another value (H18) and its dependents wake; and
+  **`computed(() => p.weapon.damage)` is the way to depend on a value through a place**: its dependents wake when
+  the damage changes and at no other replacement, as in MobX. A computed that **holds** a node of a pair
+  (`computed(() => w.damage)`) is a reader like another for H7 to H9: its dependents wake only if a thing it read
+  differs, and it is handed over. The rule of the dead nodes stands (section 5, "Dead nodes"): it never returns its
+  cached value, and its next `get()` runs `fn`, which throws `DEAD_INSTANCE` if it still reaches the old node (H12).
 - **H11. `idOf(node)` read inside a reader is the read of a thing of that node: its id.** No write changes an id, so
-  this read wakes nobody, except at a replacement, where it always differs: a reader that calls `idOf(p.weapon)` is
-  woken by every replacement of `p.weapon`. Outside a reader `idOf` is unchanged. **(arbiter's choice)**
-- **H12. What a reader keeps is its own business.** A reader that reads through a node **and also keeps that node
-  outside its run** (a variable, the props of a child component, the result of a function that reads nothing) is not
-  told by a replacement that leaves the values it read equal: what it kept is then dead (`DEAD_INSTANCE` at the next
-  access). Such a reader says that it uses the very node by reading `idOf(node)` (in React: `key={idOf(w)}` on the
-  child that receives `w`), or it reads the place in a reader that reads nothing through it. This is the rule of a
-  `custom` object replaced by one of the same state (choice 40), for nodes. **(arbiter's choice; question for
-  Daniel)**
+  this read wakes nobody, except for a reader that holds a node of a pair, where it always differs: a holder that
+  calls `idOf(w)` is woken by the replacement of `w` whatever the values (it says that it uses the very node). A
+  reader that calls `idOf(p.weapon)` read the place and wakes by H6. Outside a reader `idOf` is unchanged.
+  **(arbiter's choice)**
+- **H12. No read is redirected: reading a dead instance always throws `DEAD_INSTANCE`** (decision of Daniel). The
+  hand-over moves registrations; it changes nothing of what the code of a reader reaches. After the commit the old
+  node is dead for everybody, the readers handed over included: **a read made on the old node object throws, a read
+  made on the new node object reads the new node, and the old one never answers for the new one.** So, for a reader
+  that holds a node of a pair:
+  - **not woken** (every thing it read is equal): it reads nothing. What it computed or showed is true of the new
+    node, and a later write of the new node wakes it;
+  - **woken**, by the replacement because a thing differs, or later by a write to the new node: a tracker gets
+    `onInvalidate` and reads nothing; an autorun, a reaction, a computed run their function again, and it reads
+    **the node that its code reaches at that moment**. If the reader was given the new node in between (a prop
+    passed again; a variable written by a reader that read the place, which woke at the replacement and ran before
+    it when it was created before it), it reads the new node, and is from then on an ordinary reader of it. If it
+    still reaches the old node, that read throws `DEAD_INSTANCE`: the error of an observer ("Autorun errors",
+    above: to `onError`, or rethrown to the caller of the step once every observer has run; the commit stands). The
+    reader keeps the sources of that run: none when the old node was its first read, so it never wakes again.
+
+  A reader that holds a node therefore needs somebody to give it the new one, in practice a parent that read the
+  place, which always wakes (H6). A holder that nobody refreshes ends with `DEAD_INSTANCE` the first time a value it
+  shows changes, where today's core leaves it silent for ever. The way that needs no holder is to give the child the
+  id or the key and let it read the place itself ("Passing an element to a child", above). **(the throw is the
+  consequence of the two decisions together; listed for Daniel in choice 62)**
 
 **Transactions.**
 
@@ -1372,8 +1537,8 @@ examples: `Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
   instance is in place, no reader wakes and none is handed over (T18). The replacement is judged once, on the net
   result of the root transaction: `p.weapon = a; p.weapon = b` pairs the old node with `b` (`a`, attached nowhere at
   the end, is dead); `p.weapon = a` followed by `p.weapon = old` is no change at all; a write to `old.damage` before
-  the assignment and a write to `sword.damage` after it count by the net values only (H5). A computed read inside
-  the transaction changes no wake-up (W2).
+  the assignment and a write to `sword.damage` after it count, for a reader that holds the old node, by the net
+  values only (H5). A computed read inside the transaction changes no wake-up (W2).
 - **H14. An assignment that is undone never happened.** Inside a nested transaction that is abandoned, or a root
   transaction that is refused (T8, T10, T25): the old node is at its place, the same object, with its id, its
   referrers and its readers, which its later writes wake as before; the instance is what it was at the savepoint
@@ -1387,16 +1552,17 @@ examples: `Player { name: str, weapon: Weapon, spare: nullable(Weapon) }`,
 - **H15. One `replace`.** A node born in the step that takes, in a **model field**, the place of a node that leaves
   for good is emitted as one patch, `replace <path of the field> <wire of the new node>`, in place of today's
   `remove` then `add`; the inverse is `replace <path> <wire of the old node>`. Section 6, "Replacing a node", says
-  when exactly, and how it is applied. In a list and in a map the patches are `remove` and `add`, as today; an
+  when exactly, and how it is applied. In a list and in a map the patches are `remove` and `add`, as today
+  (**decision of Daniel, 2026-12-20:** whoever follows the composition of a collection must see it change); an
   instance that was moved in is `remove` and `move`, as today. The wake-ups do not depend on the form (H5 is a rule
   on the net result). Equal content is still a batch: one `replace`, one number.
 - **H16. `applyBatch`.** A replica that receives the `replace` builds the new node from the wire as it builds the
   value of an `add` (the ids of the wire; a `custom` object built then hydrated with a copy; an `$opaque` marker by
   the rule of section 3), puts it in the field, and the old node is dead at the end of the batch. It wakes its
-  readers by H5 to H12 on its own values, as the producer does for the same readers: the readers of the field
-  itself, the deep readers whose value differs, and nobody else; the others are handed over. A batch that says the
-  same replacement with other patches (`remove` then `add` at the same field, from an older producer) wakes the same
-  readers.
+  readers by H5 to H12 on its own values, as the producer does for the same readers: every reader that read the
+  field, the readers that hold the old node and read a thing that differs, and nobody else; the other holders are
+  handed over. A batch that says the same replacement with other patches (`remove` then `add` at the same field,
+  from an older producer) wakes the same readers.
 
 **One rule, three walks** (what the "diff walker guided by readers" is, and is not).
 
@@ -1407,13 +1573,14 @@ the frame of three mechanisms, which differ by what they walk and by what can pr
 |---|---|---|---|
 | what is walked | two free JavaScript values (arrays, plain objects) | plain data against the nodes in place | two nodes of the same type |
 | matching | position in arrays, key in objects | `$id`, else the place; Myers for a list of scalars | field name, position, key |
-| which one stays | the previous object when all is equal | the node in place, which takes the content | the new instance, which takes the readers |
-| what comes out | equal or not | writes, hence patches and wake-ups per leaf | wake-ups per reader, one `replace` |
-| what prunes the walk | the first difference | nothing: every leaf of the entry may be a write | the readers: only what is read is compared |
+| which one stays | the previous object when all is equal | the node in place, which takes the content | the new instance, which takes the readers that hold the old one |
+| what comes out | equal or not | writes, hence patches and wake-ups per leaf | wake-ups per reader that holds a node, one `replace` |
+| what prunes the walk | the first difference | nothing: every leaf of the entry may be a write | the readers that hold a node: only what they read is compared |
 
 - **H17. The walk guided by readers is the one of the instance assignment, and of nothing else.** **(arbiter's
   choice)** It needs two things the other two do not have: readers registered inside the old block, and a new block
-  whose state is already built.
+  whose state is already built. **Since decision B it serves the readers that hold a node, and them only**: a
+  reader that read the place wakes without any walk, as in today's core.
 - **H18. The content comparison of a computed stays what it is** ("Compared by content", above: the contract written
   by the test author is **confirmed by the design arbiter**, unchanged). It does not move onto the walk guided by
   readers: the value of a computed is free data, not nodes, nothing inside it is observed (its readers read the
@@ -1429,22 +1596,43 @@ the frame of three mechanisms, which differ by what they walk and by what can pr
   `custom` by its state text, a date by its time, a `frozen` as its field says, an `opaque` by reference); **the same
   reference stops the walk at once**, whatever is under it; and none of the three comparisons runs user code.
 
-**Cost** (acceptance of the core lot, not of the tests). `S` is the number of leaves under the old node, `C` the
-number of things under it that have at least one reader, `R` the number of readers registered on them.
+**Cost** (acceptance of the core lot, not of the tests). `S` is the number of leaves under the old node, `P` the
+number of readers that read a place that changes occupant, `C` the number of things under the old node that have at
+least one reader, `R` the number of readers registered on them (the `P` readers that read through the place are
+among them).
 
-- **H21. The descent is proportional to what is read, not to the instance.** Beyond what the same assignment costs
-  with no reader (the creation of the instance, paid by `create`; the death of the old node, proportional to its
-  nodes; the `replace` patch, proportional to the wire and built only when a batch is built), a replacement costs
-  `O(C + R)` comparisons and hand-overs, plus the runs of the readers it wakes. It reads no slot that has no reader,
-  enters no node of the old subtree that has no reader under it, and allocates nothing for a reader it does not
-  wake.
+- **H21. The readers of the place run again; the descent is proportional to what the holders read, not to the
+  instance.** Beyond what the same assignment costs with no reader (the creation of the instance, paid by `create`;
+  the death of the old node, proportional to its nodes; the `replace` patch, proportional to the wire and built only
+  when a batch is built), a replacement costs:
+  - **the runs of the `P` readers of the place, all of them, at every replacement, as in today's core** (decision
+    B): the lot saves none of these runs, whatever the two contents;
+  - `O(C + R)` for the things of the old subtree: for a registration whose reader is already woken, nothing more
+    than its release, which the death pays today; for a registration of a reader that holds its node, one comparison
+    and, if the reader is not woken, one hand-over;
+  - the runs of the holders it wakes.
+
+  It reads no slot that has no reader, enters no node of the old subtree that has no reader under it, and allocates
+  nothing for a reader it does not wake. **With no reader that holds a node, a replacement costs what it costs in
+  today's core.**
+- **What decision B does to the measured gain.** The gain of the spike (`IVM-SPIKE.md`, section 2: large weapon,
+  300 deep readers, 157 µs against 527, and 0, 1 or 300 readers woken instead of 300) was the gain of not running
+  the readers again. Its readers were channels beside the core that stood for readers through the field
+  (`weapon.g3.sub.f7`): by decision B those 300 readers wake at every assignment, in the three cases (equal
+  content, one leaf, all different), and the assignment costs what today's core costs (the 527 µs of
+  `crafter-instance`, not the 157 of `crafter-descent`). The 0, 1 or 300 and the floor of 157 µs remain only for
+  readers that hold their node; and in a tree of React components a child that receives the node as a prop is
+  rendered again by its parent, which read the place, so the renders saved there are few. What the lot still
+  brings: the `replace` patch, the hand-over of the holders in place of their silent release, and the rule a
+  replica follows.
 - **H22. Nothing is paid without a replacement**: no case of the permanent bench loses more than 5 % with
   non-overlapping passes (the usual judge), the tracked reads included.
 - The cases to add to the permanent bench before the code, and their criteria, are in choice 62 ("Bench").
 
-**Not in this lot.** A wake-up by value for a place whose old occupant moved (H6: it wakes); one `replace` for a map
-key or a list position; a matching by id or by content of the lists under a replaced node; the sharing of the equal
-parts of a computed value; incremental views and operators (after 2.0). **(arbiter's choice)**
+**Not in this lot.** A wake-up by value for a reader that read a place (decision B: it wakes; a computed gives it,
+H10); a hand-over of the readers that hold a removed element to the element that slid into its position; one
+`replace` for a map key or a list position (decision of Daniel); a matching by id or by content of the lists under a
+replaced node; the sharing of the equal parts of a computed value; incremental views and operators (after 2.0).
 
 ### Observable objects without schema (normative; choice 57)
 
@@ -1508,6 +1696,7 @@ interface ObservableContainer {
 interface RootList extends Iterable<object> {   // read-only, observed as a list is (length, position, order)
   readonly length: number
   at(index: number): object | undefined
+  getById(id: string): object | undefined  // section 5, "Direct access by id" (choice 63): same contract as on a list
   indexOf(obj: object): number
   toArray(): object[]
 }
@@ -2065,9 +2254,12 @@ new node, nested ids included, without the existing nodes that wait in the limbo
 always; nothing else is emitted for what lies under the old node, nor under the new one. In every other case the
 rule is the one of before: a node that was moved in (not born in the step) is `remove` then `move`; a field that was
 `null` gets an `add`; a field that becomes `null` gets a `remove`; an element of a list and a value of a map that
-are replaced get `remove` then `add` with `after`. **(arbiter's choice:** the path of a model field names the
-place, so one patch can say "another node here"; the path of a list element names the occupant by its id, and in a
-map the `add` carries the rank of the key.**)**
+are replaced get `remove` then `add` with `after` (`set`, `replaceAt`, `map.set`). **(decision of Daniel,
+2026-12-20, on the arbiter's proposal:** the single `replace` is for a model field only; in a list and in a map,
+replacing an element stays `remove` then `add`, so that whoever follows the composition of the collection (an
+iteration, a `filter`, a `find`, a consumer of patches) always sees it change. Besides, the path of a model field
+names the place, so one patch can say "another node here"; the path of a list element names the occupant by its id,
+and in a map the `add` carries the rank of the key.**)**
 
 The **inverse** is the same rule with before and after swapped: `replace <path of the field in the tree before>
 <wire of the old node as it was before the step>`. With `p.weapon = c.create(Weapon, ...)` in the first step of a
@@ -2102,7 +2294,8 @@ member of the field is replaced by `value`. An applier that knows `replace` only
 never skip the patch. `remove` then `add` at the same field in one batch still applies, as before.
 
 **Observers.** The form of a batch changes nothing but the batch: producer and replica wake by the net rule of
-section 5 ("Assigning an instance", H5 to H12, H16), with one `replace` or with `remove` then `add`.
+section 5 ("Assigning an instance", H5 to H12, H16), with one `replace` or with `remove` then `add`: every reader
+that read the place wakes, and a reader that holds the old node wakes only if a thing it read differs.
 
 ### Reordering inside a collection: `move` or `reorder` (normative; choice 52)
 
@@ -2219,7 +2412,7 @@ woken by the `reorder`.
 | `DEAD_INSTANCE` | any access to a dead instance |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
 | `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
-| `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice` of an instance the same list already holds (`set` of it is a move) |
+| `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice`, `replaceAt` of an instance the same list already holds (`set` of it is a move; `replaceAt` of the occupant of the position is not a change) |
 | `CYCLE` | moving a node into its own subtree |
 | `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
 | `REQUIRED_SLOT_VACATED` | commit: a non-nullable model field left empty by a move |
@@ -2870,9 +3063,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     settles the rest.
     - **Instance against entry.** An instance is an identity, an entry is content. `x.f = instance` is the move of
       section 4, unchanged, a created instance included (the caller holds it, so it must be the node the field
-      holds). **Completed by choice 62 (the hybrid, Daniel, 2026-12-20):** the instance still takes the place, but
-      the readers that read through the place wake only if a value they read differs, and a model field emits one
-      `replace` (tests 6 and 7 below then expect `['replace']`). `x.f = plain data` is new: before this choice it
+      holds). **Completed by choice 62 (the hybrid and decision B, Daniel, 2026-12-20):** the instance still takes
+      the place and every reader of the place wakes, as before; a reader that holds the old node wakes only if a
+      value it read differs, and a model field emits one `replace` (tests 6 and 7 below then expect `['replace']`). `x.f = plain data` is new: before this choice it
       was `INVALID_VALUE` on a model field and on a collection field, so nothing that worked changes meaning.
     - **Matching.** With `$id`: the node of that id (the occupant: kept; held elsewhere in the container: moved in;
       held by no instance: born with that id; of another type: `INVALID_VALUE`). Without `$id`: the node in place
@@ -4432,7 +4625,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     transaction that signalled there, the bound of the log, the cases the 59 tests left out) are listed in
     `TRANSACTION-REVIEW-FABLE.md`.
 
-### Added with the hybrid assignment of Daniel, 2026-12-20: an instance takes the place, its readers wake by value (tests to write: `test/named/instance-assign.test.ts`, `test/named/instance-assign-collections.test.ts`, `test/named/instance-assign-patch.test.ts`, `test/named/instance-assign-transaction.test.ts`, `test/replay/instance-assign-replay.test.ts`)
+### Added with the hybrid assignment of Daniel, 2026-12-20, amended the same day by his decision B: an instance takes the place, the readers of the place wake, the readers that hold the old node wake by value (tests written at `739dead` on the first contract, to amend: `test/named/instance-assign.test.ts`, `test/named/instance-assign-collections.test.ts`, `test/named/instance-assign-patch.test.ts`, `test/named/instance-assign-transaction.test.ts`, `test/replay/instance-assign-replay.test.ts`)
 
 62. **Decided by Daniel (2026-12-20), contract by the design arbiter (Fable), 2026-12-20.** Daniel's decisions: the
     **hybrid** (`player.weapon = sword`, `sword` from `create`: `sword` takes the place and the references to it stay
@@ -4440,69 +4633,115 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     really changed: the descent of the old Crafter into the children of a replaced node); and the diff walker guided
     by readers is unfrozen (plan, 2026-12-20; figures and reserves: `~/dev/_perf-ravioli/IVM-SPIKE.md`, prototype
     `ivm/descent.js`). The contract is section 5, "Assigning an instance" (rules H1 to H22), and section 6,
-    "Replacing a node"; sections 1, 3, 4, 5 and 6 point to them, and choices 9 and 55 are amended. In short:
+    "Replacing a node"; sections 1, 3, 4, 5 and 6 point to them, and choices 9 and 55 are amended. **Amended the
+    same day by Daniel's answers to the four questions the first contract asked** (below, "Decisions of Daniel on
+    the four questions"): the first of them, **decision B**, turns the rule of the readers round. In short, as
+    amended:
     - **The node.** The instance given is the node of the place, with the id of its creation; the old node dies at
-      the commit with its subtree; nothing passes from it to the new one but readers (H1, H2).
-    - **The readers.** A replacement wakes a reader if and only if it read the old node itself, or a value it read
-      through the old node differs from the same value of the new node (H5). The readers not woken are handed over
-      to the new node (H8). Things are matched by field name, position and key (H7); a reference is a leaf and is
-      never crossed; no user code runs.
-    - **The patch.** One `replace` carrying the wire of the new node, for a model field; its inverse carries the
-      wire of the old one (H15; section 6).
-    - **The walker.** Guided by readers for the instance assignment only; the content comparison of computed values
-      and the reconciliation of entries keep their contract and their walk, and share the equality of a leaf (H17
-      to H20).
-    - **Cost.** `O(C + R)` beyond the same assignment with no reader, independent of the size of the instance (H21).
+      the commit with its subtree; nothing passes from it to the new one but the readers that hold it (H1, H2).
+    - **The readers of the place** (decision B). A reader that read a place wakes when the occupant of that place
+      changes identity, whatever it read through it and even when every value is equal: a model field, a list
+      position, a map value read by its key (H5, H6). This is today's core and MobX; the lot does not change it.
+    - **The readers that hold the node** (a variable, a closure, a prop) keep the descent: they wake if and only if
+      a thing they read on the old node differs from the same thing of the new one (H7, H9), and are handed over to
+      the new node otherwise (H8). Things are matched by field name, position and key; a reference is a leaf and is
+      never crossed; a place read on the held node wakes (the object of the slot is another); no user code runs.
+    - **No read is redirected**: reading a dead instance always throws `DEAD_INSTANCE`; a holder that is woken reads
+      the node its code reaches at that moment (H12).
+    - **Plain data** given to the place is merged into the node in place (choice 55): no change of occupant.
+    - **The patch.** One `replace` carrying the wire of the new node, for a model field only; its inverse carries
+      the wire of the old one (H15; section 6). Lists and maps keep `remove` then `add`.
+    - **The walker.** Guided by readers, for the readers that hold a node of an instance assignment and for nothing
+      else; the content comparison of computed values and the reconciliation of entries keep their contract and
+      their walk, and share the equality of a leaf (H17 to H20).
+    - **Cost.** The readers of the place all run again, as today; `O(C + R)` for the things of the old subtree,
+      independent of the size of the instance; the gain the spike measured is kept for holders only (H21).
 
-    **Choices of the arbiter** (each is marked in the text; the ones a user sees are the questions below):
-    - A replacement is judged on the **net result** of the root transaction, whatever the writes (an assignment, a
-      `set`, an entry, a `shift()`, a received batch): the only rule a replica can follow too, and the one of W2.
-    - **Read through, or read the node itself** (H6): a read of a place counts as a read of the node itself when the
-      run read nothing of that node. This is what tells the reader of `weapon` (woken) from the reader of
-      `weapon.damage` (woken by value), with nothing more than what each run recorded.
-    - **`idOf` is tracked inside a reader** (H11), so that a reader can say that it uses the very node.
-    - **Only the readers that read the place are handed over** (H9); a reader that holds the old node by closure is
-      released, as today.
-    - **A place whose old occupant moved elsewhere wakes its readers as today** (H6): a descent there would have to
-      copy registrations reader by reader, the old node keeping its own.
-    - **Lists under a replaced node are matched by position** (H7), maps by key, sets by value.
-    - **A computed that read the place is invalidated, and its dependents wake by value** (H10).
-    - **One `replace` for a model field only** (section 6); lists and maps keep `remove` then `add`.
+    **Decisions of Daniel on the four questions (2026-12-20).** Nothing of this choice is pending.
+    1. *A reader that reads through the weapon and also keeps the weapon itself is not told when the values are
+       equal* (the first contract, H12; the arbiter recommended to accept it, with `idOf` as the way out).
+       **Decision B: no.** When the instance of a field changes identity, every reader that read the field wakes,
+       as in MobX, the reader of `player.weapon.damage` included. The readers that hold the weapon without going
+       through the field keep the descent: they wake only if a value they read changes. Plain data or a snapshot
+       assigned to the field is merged into the instance in place: the identity is unchanged and the readers of the
+       field do not wake. Reading a dead instance always throws `DEAD_INSTANCE`.
+    2. *A reference that names the old weapon is not redirected to the new one.* **Yes**: the step is refused
+       (`DANGLING_REFERENCE`), or the reference becomes `null` when it allows it (H3).
+    3. *The single `replace` patch is for a model field only.* **Yes**: in a list and in a map, replacing an element
+       stays `remove` then `add`, so that the readers that iterate the collection (a `filter`, a `find`) and the
+       consumers of patches always see the change of composition (H15; section 6). A consumer of patches must
+       accept a `replace` whose value is a node (choice 9 is amended). No `replace(all)` alias on a list: assigning
+       an array is that operation; `replaceAt(index, value)` replaces one element (choice 64).
+    4. *The same rule without an assignment, after `todos.shift()`.* **Yes, and the rule is decision B**: a reader
+       that read the position (`todos[0].title`, `todos.at(0)`) wakes when the occupant of the slot changes
+       identity, even if the title is the same, since it read the object of the slot and may have kept it. A reader
+       that holds the element wakes only if a value it reads changes; an element that was removed is dead after the
+       commit, and reading it throws `DEAD_INSTANCE`. (A first answer, by which the reader of a list position kept
+       the descent, was replaced by this one the same day.)
+
+    Daniel also decided, with these: the advice to pass the id of an element to a child, and the direct access by id
+    (choice 63); `replaceAt` (choice 64).
+
+    **Choices of the arbiter** (each is marked in the text):
+    - A change of occupant and a replacement are judged on the **net result** of the root transaction, whatever the
+      writes (an assignment, a `set`, a `replaceAt`, an entry, a `shift()`, a received batch): the only rule a
+      replica can follow too, and the one of W2.
+    - **A map value read by its key is a place like a list position** (H6): `get(k)` gives the object of the slot.
+      So are a field and an added key of an object of `observable()`.
+    - **A removal makes no pair** (the words; H9): a place is replaced only when the node that takes it was not in
+      the same list or map before the commit. After `shift()`, or `set(i, x)` with `x` from the same list, the
+      readers that hold the removed element are released as at any death; they are not handed over to the element
+      that slid into its position. This is the reading of Daniel's "an element that was removed is dead".
+    - **A place read on the held node wakes the holder** (H7): decision B applied inside the descent, a collection
+      field included (`w.tags`, `w.grip`, `runes.at(i)`). A holder is spared only for the leaves, the lengths and the
+      collections of primitives of the very node it holds.
+    - **A snapshot read is the read of every slot** (H6, H7; choice 31): it wakes at every change of occupant under
+      the node.
+    - **A reader through a reference, or through a computed that returns the node, is never a holder** (H9): it
+      wakes by the write of the reference, or by the value of the computed.
+    - **A holder that still reaches the old node when it is woken throws `DEAD_INSTANCE` as the error of an
+      observer** (H12), and a computed that holds a dead node keeps the rule of the dead nodes (H10).
+    - **`idOf` is tracked inside a reader** (H11): kept, for a holder that wants to wake at every replacement.
+    - **Lists under a replaced node are matched by position** (H7), maps by key, sets by value: to pair the nodes
+      that holders hold.
+    - **A computed that read the place runs again, and its dependents wake by value** (H10): the way to depend on a
+      value through a place.
     - **Three walks, one equality** (H17 to H20): asked by the brief of the lot ("say clearly if one of them should
       stay separate"). The content comparison of a computed has no reader inside its value and walks free data; the
       reconciliation of an entry must write every difference, read or not. Neither can be pruned by readers, and
       both are coded, reviewed and measured.
     - The thresholds of "Bench", below.
 
-    **Set aside.** Waking every reader that went through the field (today's core, and MobX: contrary to the
-    decision). Keeping the old node and giving it the content (that is choice 55: the instance the caller holds would
-    not be in the tree). A dead node that forwards its reads to the node that replaced it (two objects for one node).
-    "Through" decided by the very next read of the run (a cost on every tracked read, and a variable defeats it).
-    Handing over every reader of the old node, closures included (they would wake later on a node they do not hold).
-    A descent made at the assignment instead of on the net result (it would depend on the order of the writes: W2).
-    One `replace` for a list position or a map key (the path of a list element names the occupant; the rank of a map
-    key is carried by `add`). A matching of the elements of a list under the instance by id or by Myers (the ids of a
-    created instance are new; a search costs more than the readers read).
+    **Set aside.** The wake-up by value of a reader that read the place (the first contract of this choice: set
+    aside by decision B, the reader may have kept the object of the slot). Releasing the readers that hold the old
+    node (the first contract, and today's core: set aside by decision B). Keeping the old node and giving it the
+    content (that is choice 55: the instance the caller holds would not be in the tree). A dead node that forwards
+    its reads to the node that replaced it (two objects for one node; and Daniel: reading a dead instance always
+    throws). A descent made at the assignment instead of on the net result (it would depend on the order of the
+    writes: W2). One `replace` for a list position or a map key (decision of Daniel). A matching of the elements of
+    a list under the instance by id or by Myers (the ids of a created instance are new; a search costs more than the
+    readers read). A `replace(all)` alias on a list (decision of Daniel).
 
-    **Questions for Daniel** (functional; each with the arbiter's recommendation):
-    1. A reader that reads through the weapon (`weapon.damage`) **and also keeps the weapon itself** (a variable, a
-       child component that receives it) is not told when the weapon is replaced by one whose values it read are
-       equal; what it kept is dead (H12). Recommended: accept it, with the documented way out `idOf(node)` (in React,
-       `key={idOf(w)}` on the child), which wakes at every replacement. The other choice is to wake every reader that
-       went through the field, which is today's behaviour and undoes the hybrid.
-    2. A `reference` field that names the old weapon: the step is refused (`DANGLING_REFERENCE`), or the reference
-       becomes `null` when it is `nullify`, as for any removal; it is not redirected to the new weapon (H3).
-       Recommended: yes, unchanged.
-    3. The single `replace` patch is for a model field (`player.weapon = sword`); in a list (`set(i, sword)`) and in
-       a map (`set(k, sword)`) the batch keeps `remove` then `add`, and the rule of the readers is the same
-       everywhere. A consumer of patches must accept a `replace` whose value is a node (choice 9, "`replace` is for
-       leaves only", is amended). Recommended: yes.
-    4. The same rule of the readers applies when a node is replaced without an assignment: after `todos.shift()`, a
-       reader of `todos.at(0).title` wakes only if the title at position 0 differs (today it always wakes).
-       Recommended: yes (one rule, and the one a replica can follow).
+    **For Daniel** (what the decisions give together; the contract above is consistent, these are its edges):
+    1. **A reader that holds the old node and that nobody refreshes ends with `DEAD_INSTANCE`**, where today's core
+       leaves it silent. Woken (by the replacement if a value differs, or later by a write to the new node), an
+       autorun runs again and reads the dead node: the error goes to `onError`, or is rethrown to the caller of the
+       step that made the write, whose commit stands. It follows from "a holder wakes if a value changes" and
+       "reading a dead instance always throws". The closest rule without this edge would be to release such a
+       reader as today, which is what decision B set aside. Documented way: the child receives the id or the key,
+       not the object (choice 63).
+    2. **"Through a reference" never keeps the descent**: with answer 2 (never redirected) a reader that reached the
+       old weapon through a reference always wakes, because the reference becomes `null`, or the step is refused.
+       Daniel's wording listed the reference among the readers that keep the descent; only the variable, the
+       closure and the prop do.
+    3. **After `shift()` the reader that holds the removed element is not handed over** to the element that took its
+       position (arbiter's reading of "an element that was removed is dead").
+    4. **The gain of the walker is small after decision B** (section 5, "Cost"): every reader through a place runs
+       again as today, and in React a child that receives a node as a prop is rendered again by its parent. Whether
+       the walk for the holders is still worth its code is a question for the plan, not for this contract.
 
-    **Existing tests that change** (read on 2026-12-20, not run; the test author runs the suite on the new contract
-    and lists any other test that pinned a wake-up of a deep reader for equal values):
+    **Existing tests that change** (read on 2026-12-20, not run; with decision B the tests of today's core that pin
+    the wake-up of a reader through a place for equal values stay as they are):
     - `test/named/lifecycle.test.ts`, "replacing the content of a required field with a new node kills the old one":
       the operations become `['replace']`. "an element replaced by a created instance of equal content..." is
       unchanged (a list: `remove` then `add`).
@@ -4512,10 +4751,13 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       field by section 6, "Applying it") and `test/replay/tools/applier.test.ts` (new cases; `replace /opt null`
       stays refused); `test/replay/tools/exec.ts`: the generator assigns created instances to model fields that hold
       a node, with equal content, one leaf changed and all changed.
-    - `bench/bench.js`: the `branch replace` cases (a created instance assigned) are the cases this lot speeds up;
-      their names and code are unchanged.
+    - `bench/bench.js`: the `branch replace` cases (a created instance assigned) keep their names and code. Their
+      readers read through the field: after decision B the lot does not speed them up, and must not slow them down
+      ("Bench", criterion 2).
 
-    **Tests to write** (test author, before the code; every test is red today unless marked pin). Local models:
+    **Tests written at `739dead` on the first contract** (the list is kept as it was written; **"Tests that change
+    after decision B", after test 55, says which of them change and which are added**; a number that is not named
+    there stands). Local models:
     `Rune` (`power: num`), `Grip` (`color: str`), `Weapon` (`name: str`, `damage: num`, `grip: Grip`, `runes:
     list(Rune)`, `tags: list(str)`, `stats: map(num)`, `marks: set(str)`, `charms: map(Rune)`), `Player` (`name:
     str`, `weapon: Weapon`, `spare: nullable(Weapon)`, `fav: reference(Weapon, { onDelete: 'nullify' })`), and
@@ -4638,44 +4880,328 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       55. "the hand-over oracle": after that transaction, a second one writes random leaves and collections; a
           reader must run if and only if what it reads at the end of its path differs.
 
+    **Tests that change after decision B, and tests to add** (test author, before the code; read against the files
+    of `739dead`, not run). A **holder** in these tests is a reader whose node comes from a plain variable that a
+    parent autorun, created before it, writes each time it runs (`parent: () => { held = root.weapon }`, `reader:
+    () => held.damage`): the parent read the place, so it wakes at every replacement and gives the new node; the
+    rig gets one helper for it. A reader **through** is one of the files as they are (`() => root.weapon.damage`).
+    - **Unchanged** (23 of the 55; the 32 others change): 1, 2, 3, 5, 6, 7, 10, 11, 15, 21, 24, 25, 26
+      (`instance-assign.test.ts`); 38 to 42, 45, 46 (`instance-assign-patch.test.ts`: 38 to 42 lose "(pending
+      Daniel)" in their titles, the patch is decided); 47, 48, 50 (`instance-assign-transaction.test.ts`). 5b loses
+      "(pending Daniel)". 7, 11 and 21 become pins of the general rule (a reader of the place wakes). The two
+      controls of the replay stand.
+    - **`instance-assign.test.ts`, changed** (13 of 26, and the unnumbered one):
+      - 4, last part: the occupant dies and the moved instance has equal values: the reader of `root.weapon.damage`
+        wakes (`w2.runs` 2, was 1). Added there: a holder of the old weapon is not woken and is handed over to the
+        moved instance, whose own holders stay with it.
+      - 8: equal content: every reader that read the field wakes once, `[2, 2, 2, 2, 2]` (was `[2, 1, 1, 1, 1]`). It
+        holds in today's core: a pin.
+      - 9: rewritten on holders (one holder per node held: the weapon for `damage` and `name`, the grip for
+        `color`, the rune at position 0 for `power`): one leaf differs, its holder wakes once, the others do not.
+      - 12: rewritten on holders: the one not woken is a reader of the new node (a later write of `sword.damage`
+        wakes it, and it reads 99 through the variable its parent refreshed); the one woken reads the new value.
+      - 13: rewritten on holders (the net values decide for them); the readers through wake in the three cases.
+      - 14: the reader of `root.weapon.damage` wakes (2, was 1); a holder of the old weapon is compared with the
+        last instance (not woken: 10 and 10).
+      - 16: **reversed**, in three tests. (a) a holder whose values are equal is not woken, and a later write of the
+        new node wakes it. (b) a reader that still holds the old node when it is woken (a closure that nobody
+        refreshes) throws `DEAD_INSTANCE`: at the replacement when `damage` differs, at the later write of
+        `sword.damage` when it was equal; the error goes to `onError`, or is rethrown to the caller of the step,
+        whose commit stands (the new weapon is in place, the batch was emitted); the reader never wakes again. (c)
+        pin: a computed over the old node by closure throws `DEAD_INSTANCE` at its next `get()`, equal values or
+        not.
+      - 17: a node to a node of equal values wakes the reader through the nullable field (`w1.runs` 2, was 1).
+      - 18: `[color.runs, grip.runs]` is `[2, 2]` (was `[1, 2]`). Added: a holder of the old grip is paired with
+        the new grip: equal colour, not woken, then woken by a write of the new grip's colour.
+      - 19, 20: rewritten on a holder of the node (`held.cfg`, ..., `held.maker.name`): the rows and their answers
+        are those of today's file; through the field every row wakes.
+      - 22: `getSnapshot` of the root and of the weapon wake at every replacement, equal content included (`[2,
+        2]`, then `[3, 3]`, `[4, 4]`): a pin of choice 31.
+      - 23: the expression of the reaction over `root.weapon.damage` runs again at every replacement (`exprRuns` 2
+        after the equal one, then 3) and `effect` is called only when the value differs (`[[12, 10]]`: unchanged);
+        the tracker that read `root.weapon.damage` gets `onInvalidate` at the equal replacement (`told` 1, was 0).
+        Added: a tracker that holds the node gets `onInvalidate` only when a value differs, and nothing throws.
+      - the test of H12 ("a reader that reads through a node and keeps the node itself is not told"): **reversed**:
+        `keeper.runs` is 2 and what it kept is the new node, alive.
+    - **`instance-assign-collections.test.ts`, changed** (all 10):
+      - 27, 30 (primitives), 31: rewritten on a holder of the collection (`held = root.weapon.tags`, `.stats`,
+        `.marks`): the rows and their answers are those of today's file. Through the field every reader wakes.
+      - 28, 29, 30 (map of models): for a holder of the list `runes` or of the map `charms`, every reader of a
+        position or of `get(k)` wakes when the two slots do not hold the same node, that is always here, equal
+        content included (`power0`, `power1`, `node0`, `eachPower`, `ids`, `toArray().length`: 2; `length`, `size`,
+        `has(k)`: by value; two empty lists: nobody). The comparison by position is pinned on **holders of the
+        elements**: the holder of the rune at position `i` wakes only if the power at position `i` differs; the
+        holder of a rune beyond the end of the new list is released (no pair) and reading its rune throws.
+      - 32: rewritten on holders of each collection and of the element (the same writes wake the same things).
+      - 33, 34: the reader of `at(1).title` and of `get('k1').title` wakes for both titles (`[2, 2, 2, 1, 1]` and
+        `[2, 2, 1, 1]`, was `wakes` in first place). Added: a holder of the old element is not woken when the
+        title is equal, and is handed over. The patches are unchanged.
+      - 35: **reversed**, and no longer pending: after `shift()` the reader of `at(0).title` wakes with equal titles
+        (`[2, 2, 2]`, was `[1, 2, 2]`): today's core, a pin. Added: the reader that holds the removed todo is
+        released (a later write of the todo now at position 0 does not wake it, nothing throws), reading the
+        removed todo is `DEAD_INSTANCE`, and the holders of the todo that slid stay with it; the same after
+        `set(0, todos.at(2))`.
+      - 36: the entry with an unknown `$id`: `[damage.runs, node.runs]` is `[2, 2]` (was `[1, 2]`), then 3; the
+        instance inside an entry: `[color.runs, grip.runs, dmg.runs]` is `[2, 2, 1]` (was `[1, 2, 1]`).
+    - **`observable-updates.test.ts`, 37, changed**: the five readers read the field `o.weapon`, so they all wake
+      at each of the four replacements (`[2, 2, 2, 2, 2]`); the second test becomes "after a replacement and a
+      write, each reader ran once more for what it reads" (`[3, 3, 2, 2, 2]`). The comparison by key (a key present
+      or absent, `keys(obj)`) is kept on holders of the object, with the four rows of today's file.
+    - **`instance-assign-patch.test.ts`, changed**: 43 and 44: the three cases give `[2, 2, 2, 2, 2]` on the source
+      and on the replica (were `[2, 1, 1, 1, 1]` and `[2, 2, 1, 1, 1]` for equal content and one leaf); the
+      hand-over part of 43 is rewritten on holders created on the replica. Added in 44: holders wake the same with
+      `remove` then `add` as with the `replace`.
+    - **`instance-assign-transaction.test.ts`, changed**: 49: `a.runs` is `[2, 2, 2, 2, 2, 2]` (the equality of
+      the two rigs stands); 51: `[2, 2, 2, 2, 2]` twice, and the later write of `old.damage` gives 3; 52:
+      `damage.runs` is 2 (a holder of the old weapon is added for "the old node against the last instance"); 53:
+      the direct reader of `root.weapon.damage` runs twice in both cases, the reader of the computed once or twice
+      (unchanged). Added in 50: a holder is, after an abandon, still a reader of the old node.
+    - **`instance-assign-replay.test.ts`, changed**: 54: in the oracle, a place that holds two different nodes
+      wakes its reader (`wakeNode` no longer looks at `itself`, at `isAlive` nor at what was read through); a new
+      kind of reader, the holder (a variable refreshed by a parent reader; and trackers that hold a node, never
+      refreshed), follows the table of H7 on the pairs, a removal making no pair; the replica wakes the same
+      readers. 55: the oracle is unchanged for the readers through a path; the holders handed over follow the new
+      node, the holders of a removed element are never woken. The header comment loses "pending Daniel".
+    - **Added** (numbers after 55; `instance-assign-holders.test.ts`, unless a file is named):
+      56. "plain data and a snapshot assigned to the field are merged in place: the same node, the readers of the
+          field do not wake, the reader of a changed leaf does, a holder keeps a live node". Pin (choice 55).
+      57. "a holder that reads a place of the node it holds wakes at every replacement": `held.grip.color`,
+          `held.grip`, `held.tags.length`, `held.runes.at(0).power`, `held.charms.get('c1').power`,
+          `getSnapshot(held)`, `idOf(held)`; `held.damage` and `held.name` do not.
+      58. "the parent runs before the holder it feeds: at a replacement that changes a leaf, the holder created
+          after its parent reads the new node and nothing throws"; "created before its parent, it reads the dead
+          node: `DEAD_INSTANCE` to `onError`".
+      59. "through a reference: the reader of `root.fav.damage` wakes because the reference becomes null, a plain
+          reference refuses the step, a reference written to the new node in the same step wakes its reader with
+          the new value; the descent is never asked".
+      60. "through a computed that returns the node: the reader of `cw.get().damage` wakes at every replacement".
+      61. "a computed that holds the node: its dependents wake only if a thing it read differs; its next `get()`
+          throws `DEAD_INSTANCE` while its closure is the old node, and gives the new value once the variable it
+          reads was refreshed".
+      62. "a map value read by its key is a place: after `map.set(k, instance)` of equal content the reader of
+          `get(k).title` wakes, `has(k)` and `size` do not" (with 34).
+      63. "a model field under a list element: `todos.at(0).author.name` wakes when `todos.at(0).author` is
+          assigned an instance of equal name, and when position 0 gets another todo".
+      64. "replica: the holders of the replica wake as those of the source, and are handed over" (with 43, 44).
+      65. "refused and abandoned: a holder is still a reader of the old node, which is alive; nothing was handed
+          over" (with 26, 47, 50).
+
     **Bench** (cases to add to the permanent bench before the code: the two measures the spike could not make, and
     its own cases; driver `bench/assign.js`, from `~/dev/_perf-ravioli/ivm/assign-bench.js`, public API only, one
-    variant and one configuration per process, 5 passes, median and range, under the lock of the judge). **The deep
-    readers are autoruns of the core that read one leaf through the root** (`() => root.weapon.g3.sub.f7`), never
-    channels kept beside the core as in the spike; one more autorun reads the field itself. Variants: `crafter`
-    (the build measured), `crafter-before` (the build before the lot: every reader through the field runs again),
-    `crafter-entry` (the plain input assigned, choice 55: a reference point, not the same semantics),
-    `mobx-replace`, `mobx-select`. Figures: µs per assignment, deep readers woken per assignment, wake-ups of the
-    reader of the field, patches per assignment, heap retained after `gc`.
+    variant and one configuration per process, 5 passes, median and range, under the lock of the judge). The deep
+    readers are autoruns of the core, never channels kept beside the core as in the spike, **of two kinds, each
+    case being run with the one and with the other**:
+    - `through`: each reads one leaf through the root (`() => root.weapon.g3.sub.f7`). By decision B they all run
+      again at every assignment;
+    - `holders`: each reads one leaf on a node it holds (`() => held[3].f7`). One parent autorun, created first,
+      reads the field and the places that lead to the nodes held, and writes them into a plain array at each of its
+      runs: it stands for the component that receives the node and passes it on.
+
+    One more autorun reads the field itself. Variants: `crafter` (the build measured), `crafter-before` (the build
+    before the lot: every reader through the field runs again, every holder is released), `crafter-entry` (the plain
+    input assigned, choice 55: a reference point, not the same semantics), `mobx-replace`, `mobx-select`. Figures:
+    µs per assignment, deep readers woken per assignment, wake-ups of the reader of the field and of the parent,
+    patches per assignment, heap retained after `gc`.
     - **A. The cases of the spike.** Small weapon (5 fields, 4 deep readers) and large weapon (410 leaves, 21
       nodes, 300 deep readers); equal content, one leaf, all different; with and without a batch subscriber.
-    - **B. The real hand-over** (time and memory, against today's rebuild and against MobX). Large weapon, 300
-      readers: an assignment of equal content followed by a step that writes one leaf of the instance in place,
-      read by one reader (the pair is timed); the heap after `gc` at 1 000 and at 11 000 assignments; and 3 000
-      readers on the same 300 leaves (10 per leaf).
+    - **B. The real hand-over** (time and memory). Large weapon, 300 holders: an assignment of equal content
+      followed by a step that writes one leaf of the instance in place, read by one reader (the pair is timed); the
+      heap after `gc` at 1 000 and at 11 000 assignments; and 3 000 holders on the same 300 leaves (10 per leaf).
+      The same pair with 300 readers `through` is the reference.
     - **C. Few readers on a large instance** (`C` far below `S`). The large shape widened to `S` = 1 000 and
       10 000 leaves (25 and 250 groups of 20 fields, each with a nested node of 20 fields), with `C` = 0, 10, 100
-      and 1 000 deep readers, one leaf each, spread evenly; equal content and one leaf. Two protocols: `create` (the
-      instance is created in the timed step: Daniel's case) and `moved in` (the instances are built beforehand in a
-      list of the root and the timed step assigns one: no creation in the timed part).
+      and 1 000 holders, one leaf each, spread evenly (the parent reads only the places that lead to a node held);
+      equal content and one leaf. Two protocols: `create` (the instance is created in the timed step: Daniel's
+      case) and `moved in` (the instances are built beforehand in a list of the root and the timed step assigns
+      one: no creation in the timed part).
 
     Criteria (acceptance of the core lot; `t(S, C)` is the median time of a case, `d(S, C) = t(S, C) - t(S, 0)`):
-    1. **Counts**, on every case: 0, 1 or all the deep readers woken per assignment; the reader of the field once;
-       one patch per assignment with a subscriber; in B, one reader woken per leaf write.
-    2. **A, against `crafter-before`**: equal content and one leaf on the large weapon take at most 0.6 times its
-       time (the spike's floor is 0.30: 157 against 527 µs, with readers beside the core); on the small weapon they
-       are not slower (lower, or overlapping ranges); all different takes at most 1.10 times its time on both sizes.
-       Against `mobx-replace`: faster on every case of A (today's core already is).
-    3. **B**: the pair takes no more than the pair of `crafter-before`; the heap at 11 000 assignments is within 1 %
-       (or 100 kB) of the heap at 1 000 (no reader retains anything of a dead node); the assignment with 3 000
-       readers on 300 leaves takes at most 1.5 times the one with 300 readers.
+    1. **Counts**, on every case: `through`, all the deep readers woken at every assignment, whatever the content;
+       `holders`, 0, 1 or all of them; the reader of the field and the parent once; one patch per assignment with a
+       subscriber; in B, one reader woken per leaf write.
+    2. **A, `through`, against `crafter-before`**: at most 1.10 times its time, on both sizes and for the three
+       contents (decision B: there is nothing to gain there, and nothing may be lost). **A, `holders`, against the
+       `through` case of the same build, size and content**: equal content and one leaf on the large weapon take at
+       most 0.6 times its time (the spike's floor is 0.30: 157 against 527 µs, with readers beside the core); on
+       the small weapon they are not slower (lower, or overlapping ranges); all different takes at most 1.10 times
+       its time on both sizes. **A, `holders`, against `crafter-before` with the same holders** (which releases
+       them and wakes none: the cheapest there is): equal content at most 1.5 times its time; this threshold has no
+       measure of the spike behind it, the first measure confirms it or sends it back. Against `mobx-replace`:
+       faster on every case of A (today's core already is).
+    3. **B**: the pair with holders takes no more than the pair with readers `through`; the heap at 11 000
+       assignments is within 1 % (or 100 kB) of the heap at 1 000 (no reader retains anything of a dead node); the
+       assignment with 3 000 holders on 300 leaves takes at most 1.5 times the one with 300.
     4. **C, independence from the size of the instance**: for `C` = 10, 100 and 1 000 and in both protocols,
        `d(10 000, C)` is at most 1.5 times `d(1 000, C)`, or the ranges of the two overlap (a walk of the instance
        would give 10 times); and in the `create` protocol `t(10 000, 10)` is within 3 % of `t(10 000, 0)`, or their
        ranges overlap.
     5. **Nothing elsewhere** (H22): the judge on every set of the permanent bench, no loss above 5 % with
-       non-overlapping passes.
+       non-overlapping passes; the `branch replace` cases of `bench/bench.js` included.
 
     These thresholds are the arbiter's; a measure that shows one of them wrong goes back to the arbiter with its
     figures, it is not adjusted by the measure. Until the lot is measured, the figures of the spike stay the
-    baseline, and its 157 µs is a floor, not a promise.
+    baseline: for readers through the field, the 527 µs of `crafter-instance` (large weapon; 11.8 µs on the small
+    one), which the lot must not exceed; for readers that hold their node, the 157 µs of `crafter-descent`, a floor
+    and not a promise.
+
+### Added with the decisions of Daniel of 2026-12-20 that came with decision B: direct access by id, `replaceAt` (new in 2.0; tests to write: `test/named/list-get-by-id.test.ts`, `test/named/list-replace-at.test.ts`, `test/types/list-get-by-id.ts`, `test/types/list-replace-at.ts`)
+
+63. **Decided by Daniel (2026-12-20), contract by the design arbiter (Fable), 2026-12-20.** **`list.getById(id)`:
+    direct access to an element by its id, and the advice to give a child the id rather than the object.** Decision
+    B makes every reader of a list position wake when its occupant changes, and a child that keeps the object it was
+    given holds a node (choice 62, H9 and H12). Daniel's decisions: the documentation advises the parent to pass the
+    id of the element, the child finding the element itself; and collections get a direct access by id, which uses
+    the existing id index, costs `O(1)`, and subscribes its reader to that element only (and to its presence in the
+    collection), not to the whole list. The contract is section 5, "Direct access by id" and "Passing an element to
+    a child". In short: `getById(id: string): T | undefined` on `List<T>` and on the root list of an `observable()`
+    container; the element of this very list or `undefined`, never an error for an id; the state of the transaction
+    inside one; the same on a replica; its reader wakes when the presence of that id in that list changes and at no
+    other change of the list.
+
+    **Choices of the arbiter.**
+    - **The name `getById`.** Lists read by `at(index)` and maps by `get(key)`; `get(id)` on a list would look like
+      the `get(key)` of a map while meaning something else, and could not be given to a map later without a clash.
+      `getById` says what the argument is, goes with `idOf`, and clashes with no member of a list, a map or a set.
+      Set aside: `get(id)`, `byId(id)`, `find(id)` (a list has no `find`: it is an iteration over `toArray`), and a
+      container-wide `container.getById(id)` (it would give a node whatever its place, and its reader could be
+      subscribed to no collection: another need, not asked).
+    - **Lists only.** A map already has its direct access, `get(key)`, and the key still names the slot after its
+      value is replaced, which an id does not. A set holds no node. On a list of primitives the method exists (one
+      `List`) and always returns `undefined`.
+    - **`undefined`, never an error**, for an id that is unknown, elsewhere in the tree, dead, or not a string: the
+      child that looks for its element must be able to learn that it is gone. As `at(i)` out of range and `get(k)`
+      of an absent key.
+    - **A descendant is not an element**: `todos.getById(idOf(todos.at(0).author))` is `undefined`.
+    - **Presence only.** The reader is not subscribed to the position of the element (a `move`, a `sort`, a
+      `reverse` do not wake it), nor to the length, nor to the order. An absent id can be watched: the reader wakes
+      when it arrives.
+    - **Decision B and `getById`**: the occupant of the slot named by an id changes identity only by arriving or
+      leaving (section 5). A replaced element is a removed one for the reader of its id.
+    - No `hasId(id)`: `getById(id) !== undefined` reads the same presence.
+
+    **Cost** (acceptance of the core lot). A call costs one lookup in the id index and one parent test, whatever
+    the length; a list that no reader reads by id pays nothing more at a write than today (one flag tested); a
+    watched id costs one entry, created by its first reader and freed with its last; H22 holds (no loss above 5 %
+    on the permanent bench).
+
+    **Tests to write** (test author, before the code; all red today: the member does not exist). `Board` (`todos:
+    list(Todo)`, `archive: list(Todo)`, `pinned: nullable(Todo)`, `tags: list(str)`), `Todo` with a nested `author`
+    model; each reader is an autorun with a counter.
+    - `test/named/list-get-by-id.test.ts`:
+      1. "it returns the element of the list that has the id: the same object as at(i), for every position".
+      2. "undefined, and no error: an unknown id, the id of an element of another list, of the node of a field, of a
+         descendant of an element, of the list's owner, of a dead element, of an instance created and attached
+         nowhere, and an argument that is not a string".
+      3. "a list of primitives always answers undefined"; "a dead list throws DEAD_INSTANCE".
+      4. "inside a transaction it reads the state of the transaction: found after a push and after a move in, not
+         found after a remove and after a move out, though the node is alive until the commit".
+      5. "after an abandoned nested transaction and after a refused root transaction it answers as before".
+      6. "its reader wakes when its element is removed (it then gets undefined) and when it comes back with the
+         same id (an entry that carries the `$id`, in a later step)".
+      7. "its reader is not woken by a push, an unshift, the removal of another element, a move, a swap, a sort, a
+         reverse, nor by a move of its own element inside the list". Runs stay at 1 across each.
+      8. "an absent id is watched: the reader wakes when an element with that id arrives (moved in from another
+         list, born from an entry with that `$id`), and at no other arrival".
+      9. "what the reader reads on the element is read as usual: a write of its title wakes it, a write of the
+         title of another element does not".
+      10. "an element moved to another list: the reader of the first list wakes and gets undefined, the reader of
+          the second wakes and gets the same object".
+      11. "a replaced element is a removed one: after replaceAt(i, x) and after set(i, instance) the reader of
+          getById(old id) wakes and gets undefined; getById(idOf(x)) gives x".
+      12. "plain data merged into the element (set(i, entry) without `$id`, an array assigned to the field that
+          keeps it): the reader of getById is not woken, the reader of a changed field is".
+      13. "the child pattern: one reader per element through getById(id) and one parent that iterates the ids; a
+          write of one title runs one child; a push runs the parent and no child; a removal runs the parent and
+          the child of the removed element, which gets undefined; no reader ever reads a dead node".
+      14. "replica: getById gives on the replica the element of the same id as on the source, and its reader wakes
+          for the same batches".
+      15. "the root list of an observable() container: getById(idOf(obj)) is the object, undefined after its
+          removal, and its reader follows the same rule".
+      16. "untracked: inside container.untracked, getById subscribes to nothing".
+    - `test/types/list-get-by-id.ts`: `getById` of `List<Instance<Todo>>` is `Instance<Todo> | undefined`; its
+      argument is a `string` (a number is an error); a map and a set have no such member.
+
+    **Bench** (a case of the permanent bench; driver `bench/get-by-id.js`, public API only, one variant and one
+    configuration per process, 5 passes, median and range, under the lock of the judge). A list of `N` todos, `N` =
+    500 and 50 000; the element looked for sits in the middle. Variants: `find` (`list.toArray().find(t => idOf(t)
+    === id)`), `loop` (a `for...of` that stops at the element), `getById`.
+    - **Without readers**: ns per lookup outside any reader, for an id that is present and for one that is absent.
+    - **With readers**: 1 000 autoruns that each show the title of one element, found by `find` and by `getById`;
+      three steps are timed, and the readers woken are counted: a push of one todo, the removal of one todo that
+      no reader shows, the write of one title. And the heap retained after `gc` by the 1 000 readers.
+
+    Criteria: (1) counts: with `getById`, the push wakes 0 reader, the removal 0, the write of a title 1; with
+    `find`, the push and the removal wake the 1 000, the write 1 or more; (2) without readers, `getById` at 50 000
+    takes at most 1.5 times `getById` at 500, or their ranges overlap (a walk would give 100 times), and at 50 000
+    it is at least 100 times faster than `find` for the present id; (3) with 1 000 `getById` readers, the push and
+    the removal take at most 1.10 times the same step with no reader, or their ranges overlap; (4) the 1 000
+    `getById` readers retain less than the 1 000 `find` readers; (5) H22: the judge on every set of the permanent
+    bench. These thresholds are the arbiter's and have no measure behind them yet: the first measure confirms them
+    or sends them back.
+
+64. **Decided by Daniel (2026-12-20), contract by the design arbiter (Fable), 2026-12-20.** **`list.replaceAt(index,
+    value)`, and no `replace(all)` alias.** Daniel's decisions: a list gets `replaceAt(index, value)`, more readable
+    than `splice(index, 1, value)`, with the same effect (the old occupant is removed, then the new one is added:
+    patches `remove` and `add` with `after`) and the same wake rules (decision B for the readers of the slot); there
+    is no `replace(items)` as in MobX, because assigning an array already goes through the reconciliation (choice
+    55), and the documentation says so for the users of MobX: `replaceAt` to replace one element, the assignment of
+    an array to replace the whole content. The contract is section 5, "Replacing one element" and "Replacing the
+    whole content of a list".
+
+    **Choices of the arbiter.**
+    - **It returns the old occupant**, detached and alive until the commit, as `pop`, `shift` and `splice` return
+      what they remove: the caller can put it elsewhere in the same step (a move).
+    - **The index is checked** (`INVALID_VALUE` out of `0 <= index < length`, as `set`), not clamped as `splice`
+      clamps: a method that names one position must not write at another.
+    - **An entry makes a new node** (as an item of `splice`), where `set(i, entry)` keeps the occupant and
+      reconciles it. The two methods then say two things: `set` changes the content of the position, `replaceAt`
+      changes its occupant. In a list of primitives `replaceAt` removes the cell and adds another (`remove` and
+      `add`), where `set` rewrites the cell (`replace`).
+    - **The same instance is not a change** (`replaceAt(i, list.at(i))`), as `set(i, at(i))`; an instance held at
+      another position of the same list is `ALREADY_IN_LIST`, as for `splice` (`set` of it is the move).
+    - **Lists only**: in a map, `set(key, value)` is already that operation and that name.
+    - Set aside: an alias `replace(items)` (decision of Daniel); `replaceAt` emitting one `replace` patch (decision
+      of Daniel on the patch of a list, choice 62); a negative index counted from the end (`at` does not take one
+      either).
+
+    **Tests to write** (test author, before the code; all red today: the member does not exist). `Board` as above,
+    rigs with `inverse: true`.
+    - `test/named/list-replace-at.test.ts`:
+      1. "replaceAt(i, created instance): the instance is at position i, the same object, with the id of its
+         creation; the length is unchanged; the old occupant is returned, alive inside the step, dead after the
+         commit with its subtree".
+      2. "the patches are remove then add with after (the left neighbour; null at position 0), the inverse undoes
+         them; both replay on a JSON copy"; "never a replace".
+      3. "an entry makes a new node: another id than the occupant's (where set(i, entry) keeps the occupant)".
+      4. "a list of primitives: the cell is another one (remove and add), the value is at position i".
+      5. "an index out of range is INVALID_VALUE and nothing changes: -1, length, 1.5, NaN, any index on an empty
+         list"; the transaction is doomed as for any mutator error.
+      6. "the same instance: replaceAt(i, list.at(i)) returns it, no batch, nobody wakes".
+      7. "an instance of the same list at another position: ALREADY_IN_LIST".
+      8. "a node that sits elsewhere is moved: from another list (which gets shorter), from a nullable field (which
+         becomes null), from a required field (REQUIRED_SLOT_VACATED at the commit); the patches are remove then
+         moves; its own readers stay with it".
+      9. "the old occupant put elsewhere in the same step is alive: `archive.push(todos.replaceAt(0, x))` is a
+         move, no remove".
+      10. "CYCLE and CROSS_CONTAINER_MOVE as for splice".
+      11. "decision B: the readers of at(i), of at(i).title and of the iteration wake, with equal content too; the
+          readers of another position and of length do not".
+      12. "the reader of getById(old id) wakes and gets undefined".
+      13. "a reader that holds the old element: not woken when what it read is equal, and handed over to the new
+          one (a later write wakes it); woken when a value differs".
+      14. "inside a root transaction nothing wakes before the commit; two replaceAt of the same position: the old
+          occupant against the last one, the first value is dead".
+      15. "inside a nested transaction that is abandoned, and a refused root one: the old occupant is at its
+          position, the same object, with its readers; a value created inside is dead; no patch; nobody wakes; the
+          ids minted afterwards are those of the transaction without it".
+      16. "replica: the batch of a replaceAt applies, the element has the id of the wire, the readers of the replica
+          wake as those of the source".
+      17. "an observable list: replaceAt with a plain object makes a new object; with an observable object, that
+          object".
+    - `test/types/list-replace-at.ts`: `replaceAt(index: number, item: T): T` on `List<T>`; the index is a
+      `number`; a value of another type is an error; a map and a set have no such member.
+    - `test/replay/tools/exec.ts`: the generator gains `replaceAt` (created instance, entry, moved instance) among
+      the list operations; the postcondition is the one of `splice(i, 1, x)`.
+
+    **Bench**: none of its own. `replaceAt` is `splice(i, 1, x)`; one case `list replaceAt` is added beside the
+    `splice` case of `bench/bench.js`, and must take no more than it (overlapping ranges).
