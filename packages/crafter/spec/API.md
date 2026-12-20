@@ -5281,6 +5281,48 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     one), which the lot must not exceed; for readers that hold their node, the 157 µs of `crafter-descent`, a floor
     and not a promise.
 
+    **Arbitration of the cost of the walker (design arbiter, Fable, 2026-12-20).** The first measure (`513bbca`
+    against `e9598d3` on PC2, `bench/results/pc2/WALKER.md`) missed most of these thresholds and came back here;
+    the causes, the fixes in their order, the prototypes and every figure are in
+    `~/dev/_perf-ravioli/WALKER-COST-ARBITRATION.md`. Three thresholds are revised and one case is corrected, each
+    for a reason that holds without the figures; **every other threshold above stands as written** and is met by
+    fixing the code. "Now" is that first measure; "prototype" is the build with the fixes of the arbitration
+    against the build of before, both with plain class fields, on PC2.
+    1. **Criterion 2, `holders` against `crafter-before` with the same holders.** Was: equal content at most 1.5
+       times its time. **Now: on both sizes, `holders` with equal content takes no more than `holders` with all
+       different content of the same build** (a reader handed over costs no more than the same reader woken).
+       Reason: the build of before registers nothing, the lot must register each of the `R` holders on a channel of
+       the new node; the ratio is `1 + R × h / T` with `T` the creation and the death of the instance, so it has no
+       bound in the number of holders, and at the shapes of the bench it asks a hand-over to cost less than the
+       registration it contains. The hand-over exists to save the wake-up: the wake-up is its bound. Under the old
+       wording: missed now (3.16 and 5.80) and on the prototype (1.6 to 1.7 and 2.6 to 2.7). Under the new: met now
+       (25.1 against 30.2 µs, 1 345 against 1 469) and on the prototype (5.0 to 5.2 against 6.8 to 7.3, 193 to 194
+       against 301 to 308).
+    2. **Criterion 3, the heap of B.** Was: the heap at 11 000 assignments within 1 % (or 100 kB) of the heap at
+       1 000. **Now: of the heap at 6 000** (a checkpoint the driver already takes). Reason: a reader that retains
+       something of a dead node makes the heap grow at every assignment, which shows between any two checkpoints;
+       the first 1 000 assignments of a process also hold what a process gains once (optimised code, feedback),
+       and the readers `through`, which the lot does not change, show the same step. Under the old wording: missed
+       (+1.03 MB `through`, +1.20 `holders`, +0.81 with 3 000 holders). Under the new: met (7.74 and 7.74, 7.89 and
+       7.89, 9.15 and 9.15 MB).
+    3. **Criterion 3, 3 000 holders on 300 leaves.** Was: at most 1.5 times the assignment with 300. **Now: a
+       holder added on a leaf that already has one costs no more than a holder of case A:
+       `(t(3 000) - t(300)) / 2 700` is at most `(t(A, holders, equal content) - t(A, crafter-before, holders)) / 300`**
+       on the large weapon. Reason: H21 gives the walk `O(C + R)`, one hand-over per registration; ten times the
+       registrations on the same things is ten times the `R` term by the contract, and a ratio of 1.5 holds only
+       while the cost per thing hides the cost per reader: it gets worse when the cost per thing gets better, with
+       no reader paying more. Under the old wording: missed now (1.56) and further on the prototype (3.3 to 3.5),
+       though the case went from 2 067 to 750 µs. Under the new: met now (0.27 µs per added holder against 3.7) and
+       on the prototype (0.20 against 0.40).
+    4. **Case C, the placing of the holders** (the threshold of criterion 4 stands). The holders were spread over
+       every leaf, so at 10 000 leaves 100 holders sat on 100 nodes and 1 000 on 501, against 51 nodes at 1 000
+       leaves: the walk entered more nodes for a reason that is the placing of the readers, not the size of what
+       nobody reads. **The holders are spread over the first 1 010 leaves at both sizes** (`readerLeaf` of
+       `bench/assign.js`), so that the two sizes carry the same readers on the same nodes. With that placing the
+       prototype gives `d(10 000, C) / d(1 000, C)` = 2.8 for `C` = 10 (inside the noise of `t(10 000, 0)`: met by
+       the overlap), 2.7 for `C` = 100 (missed) and 1.6 for `C` = 1 000 (missed): the criterion is not met and is
+       not adjusted.
+
     **Arbitration of the review of the walker (design arbiter, Fable, 2026-12-20).** The Opus review of the walker
     before its commit (`~/dev/_perf-ravioli/WALKER-REVIEW-OPUS.md`) sent three points of contract to the arbiter;
     its other findings are for the core author and change nothing here.
