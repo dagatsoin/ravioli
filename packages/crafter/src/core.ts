@@ -1295,10 +1295,10 @@ export class Core {
         a.run()
       } finally {
         this.waking = outer
-      }
-      if (!outer) {
-        this.drain()
-        this.sweep()
+        if (!outer) {
+          this.drain()
+          this.sweep()
+        }
       }
     }
     return () => a.dispose()
