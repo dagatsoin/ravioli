@@ -11,7 +11,8 @@
  * A11 (a call discarded under the lock goes to console.warn with no journal sink) is in step-lock.test.ts, beside the other
  * tests of the lock.
  */
-import { build, callOf, createContainer, deferred, fraktarBase, guard, mentions, model, num, refuse, rejection, settle, str } from './queue-rig'
+import { build, callOf, createContainer, deferred, fraktarBase, guard, list, mentions, model, num, refuse, rejection, settle, str } from './queue-rig'
+import type { Run } from './queue-rig'
 import { Item } from './rig'
 
 /** An autorun that runs `act` once, the first time `when` holds (an observer that acts on what it sees). */
@@ -501,5 +502,612 @@ describe('[A16][S1.1][C67] KNOWN RED: an action called from the function of a co
     expect(outcome.failed[0].error?.code).toBe('TRANSACTION_IN_COMPUTED')
     expect(f.model.name).toBe('Probe')
     expect(mentions(journal, 'STEP_LOCKED')).toBe(false)
+  })
+})
+
+// =====================================================================================================================================
+// Section 12 of the arbitration, after the review of the fix `fe09b75` (tests A7 v, A7 vi, A7 ii second batch, A18 to A21). The
+// contract was amended in c509a81 (S2, S4, S5c, S8, S12b, questions 10 and 11). `[Q 10]`: the stamp of `isCancelable` is the step
+// number read when the action is called, before its action function runs (as 1.9). `[Q 11]`: an action called in the wake of
+// `applyBatch` on a replica takes a local step (provisional rule, no code).
+// =====================================================================================================================================
+
+const Shelf = model('Shelf', { hp: num, name: str, potions: num, log: list(str) })
+const shelfInput = { hp: 10, name: 'Shelf', potions: 1, log: [] as string[] }
+const shelfBase = (): any =>
+  createContainer(Shelf)
+    .addAcceptor('addHP', {
+      condition: (m: any, hp: number) => m.hp + hp >= 0 || refuse('DEAD'),
+      mutator: (m: any, hp: number) => { m.hp += hp },
+    })
+    .addAcceptor('setName', { mutator: (m: any, name: string) => { m.name = name } })
+    .addAcceptor('usePotion', { mutator: (m: any) => { m.potions--; m.hp += 5 } })
+    .addControlState('HAS_POTION', ({ data }: any) => data.potions > 0)
+    .addActions({
+      hit: (hp: number) => [{ type: 'addHP', payload: -hp }],
+      heal: (hp: number) => [{ type: 'addHP', payload: hp }],
+      rename: (name: string) => [{ type: 'setName', payload: name }],
+      drink: {
+        isAllowed: ({ controlStates }: any) => controlStates.includes('HAS_POTION'),
+        action: () => [{ type: 'usePotion' }],
+      },
+    })
+
+/** The park token of S8 is Ravioli's own: no function of the developer may ever receive it. */
+const receivedPark = (calls: ReadonlyArray<ReadonlyArray<unknown>>): boolean =>
+  calls.some(args => args.some(a => typeof a === 'object' && a !== null && 'parked' in (a as object)))
+
+// ---- A7 (v), (vi): the first run of an autorun that throws, the user's onError ---------------------------------------------------
+describe('[A7 v, vi][S8, S9, S15] the first run of an autorun that throws, the onError of the developer', () => {
+  it('[A7 v][S8][S9] the first run calls an action then throws: autorun throws, the call is presented, a later call is not stalled (green on the facade: guards R2c, needs K1 of Crafter after it)', async () => {
+    const run = build()
+    const { f } = run
+    let promise: Promise<void> | undefined
+    let thrown: unknown
+    try {
+      f.container.autorun(() => { promise = f.actions.rename('first run'); throw boom })
+    } catch (e) { thrown = e }
+    expect(thrown).toBe(boom)
+    expect(f.model.name).toBe('first run')
+    expect(f.stepId).toBe(1)
+    await expect(promise).resolves.toBeUndefined()
+    const later = f.actions.heal(1)
+    expect(f.model.hp).toBe(11) // presented at once, read right after the call
+    expect(f.stepId).toBe(2)
+    await later
+  })
+
+  it('[A7 vi][S8][S15] with an onError spy, in the setting of A7 i: the spy is never called, and never with the park token', async () => {
+    const spy = jest.fn()
+    const run = build(undefined, undefined, { onError: spy })
+    const { f } = run
+    onceWhen(f, () => f.model.hp === 7, () => { void f.actions.rename('after') })
+    f.container.transaction(() => { f.model.hp = 7 })
+    await settle()
+    expect(f.model.name).toBe('after')
+    expect(spy.mock.calls.length).toBe(0)
+    expect(receivedPark(spy.mock.calls)).toBe(false)
+  })
+
+  it.each([['the thrower first', true], ['the thrower last', false]])(
+    '[A7 vi][S8][S15] a second observer of the same wake throws boom (%s): the spy receives boom once and nothing else, the call that waited is presented',
+    async (_label, throwerFirst) => {
+      const spy = jest.fn()
+      const run = build(undefined, undefined, { onError: spy })
+      const { f } = run
+      const thrower = (): void => { f.container.autorun(() => { if (f.model.hp === 7) throw boom }) }
+      if (throwerFirst) thrower()
+      onceWhen(f, () => f.model.hp === 7, () => { void f.actions.rename('after') })
+      if (!throwerFirst) thrower()
+      f.container.transaction(() => { f.model.hp = 7 })
+      await settle()
+      expect(spy.mock.calls.length).toBe(1)
+      expect(spy.mock.calls[0].length).toBe(1)
+      expect(spy.mock.calls[0][0]).toBe(boom)
+      expect(receivedPark(spy.mock.calls)).toBe(false)
+      expect(f.model.name).toBe('after')
+      expect(run.journal.length).toBe(1) // one step, whatever its number (the direct transaction took batch 1)
+    },
+  )
+
+  it.each([['the thrower first', true], ['the thrower last', false]])(
+    '[A7 vi][S8][S15] without onError (%s): console.error receives boom once, and never the park token',
+    async (_label, throwerFirst) => {
+      const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+      try {
+        const run = build()
+        const { f } = run
+        const thrower = (): void => { f.container.autorun(() => { if (f.model.hp === 7) throw boom }) }
+        if (throwerFirst) thrower()
+        onceWhen(f, () => f.model.hp === 7, () => { void f.actions.rename('after') })
+        if (!throwerFirst) thrower()
+        f.container.transaction(() => { f.model.hp = 7 })
+        await settle()
+        expect(spy.mock.calls.filter(args => args.includes(boom)).length).toBe(1)
+        expect(receivedPark(spy.mock.calls)).toBe(false)
+        expect(f.model.name).toBe('after')
+      } finally { spy.mockRestore() }
+    },
+  )
+})
+
+// ---- A7 (ii), second batch: [Q 11] -----------------------------------------------------------------------------------------------
+describe('[A7 ii][S8][Q 11] the batch that follows a local step of a replica', () => {
+  it('[A7 ii][Q 11] after the first batch and the local step the batchId is 2; the second batch of the source is refused BATCH_GAP and changes nothing', async () => {
+    // This pins the PROVISIONAL rule of question 11 (an action called in the wake of applyBatch takes a local step, which moves the
+    // batch number of the replica and breaks its feed). It changes with the answer to question 11. `stepId` is not asserted: not ruled.
+    const factory = fraktarBase()
+    const source = guard(factory.create({ hp: 10, name: 'Fraktar', potions: 1 }))
+    const run = build(factory)
+    const { f } = run
+    const batches: any[] = []
+    source.container.subscribe((b: any) => {
+      batches.push(b)
+      if (batches.length === 1) f.container.applyBatch(b) // the second one is applied by hand, below
+    })
+    onceWhen(f, () => f.model.hp < 10, () => { void f.actions.rename('after') })
+    source.actions.hit(1)
+    expect(f.model.hp).toBe(9)
+    expect(f.model.name).toBe('after')
+    expect(f.container.batchId).toBe(2) // batch 1 of the source, then the local step
+    source.actions.hit(1)
+    expect(batches.length).toBe(2)
+    let thrown: any
+    try { f.container.applyBatch(batches[1]) } catch (e) { thrown = e }
+    expect(thrown?.code).toBe('BATCH_GAP')
+    expect(f.model.hp).toBe(9)
+    expect(f.model.name).toBe('after')
+    expect(f.container.batchId).toBe(2)
+  })
+})
+
+// ---- A18 to A19: S2, the stamp and the gate asked again -----------------------------------------------------------------------
+describe('[A18][S2][Q 10] the stamp of isCancelable is read before the action function runs', () => {
+  /** The last record is the discard of `action`, STALE_PROPOSAL, with the step number it was called at, and it is `lastProposal`. */
+  function expectStale(run: Run, action: string, proposalStepId: number, step: number): void {
+    const last = run.journal[run.journal.length - 1]
+    expect(last.status).toBe('discarded')
+    expect(last.action).toBe(action)
+    expect(last.reason.code).toBe('STALE_PROPOSAL')
+    expect(last.reason.meta).toEqual({ proposalStepId })
+    expect(last.step).toBe(step)
+    expect(run.f.lastProposal).toBe(last)
+  }
+  const saving = (getF: () => any, gate: { promise: Promise<void> }, before: boolean): any => fraktarBase().addActions({
+    save: {
+      isAsync: true,
+      isCancelable: true,
+      action: async () => {
+        if (before) void getF().actions.rename('saving')
+        await gate.promise
+        if (!before) void getF().actions.rename('saving')
+        return [{ type: 'addHP', payload: 1 }]
+      },
+    },
+  })
+
+  it('[A18 a] an isAsync isCancelable action that calls an action that steps before its first await, nothing running: discarded STALE_PROPOSAL, what it proposed is not applied (red on fe09b75)', async () => {
+    let f: any
+    const gate = deferred()
+    const run = build(saving(() => f, gate, true))
+    f = run.f
+    const p = f.actions.save()
+    gate.resolve()
+    await p
+    expect(run.journal.map(o => o.status)).toEqual(['stepped', 'discarded'])
+    expectStale(run, 'save', 0, 1)
+    expect(f.model.name).toBe('saving')
+    expect(f.model.hp).toBe(10)
+  })
+
+  it('[A18 b] the inner call after the await: the same record', async () => {
+    let f: any
+    const gate = deferred()
+    const run = build(saving(() => f, gate, false))
+    f = run.f
+    const p = f.actions.save()
+    gate.resolve()
+    await p
+    expect(run.journal.map(o => o.status)).toEqual(['stepped', 'discarded'])
+    expectStale(run, 'save', 0, 1)
+    expect(f.model.hp).toBe(10)
+  })
+
+  it('[A18 c] called by an observer woken by a step: discarded, with the step number of the call (1)', async () => {
+    let f: any
+    const gate = deferred()
+    const run = build(saving(() => f, gate, true))
+    f = run.f
+    let p: Promise<void> | undefined
+    onceWhen(f, () => f.model.hp < 10, () => { p = f.actions.save() })
+    await f.actions.hit(1)
+    gate.resolve()
+    await p
+    expect(run.journal.map(o => o.status)).toEqual(['stepped', 'stepped', 'discarded'])
+    expectStale(run, 'save', 1, 2)
+    expect(f.model.name).toBe('saving')
+    expect(f.model.hp).toBe(9)
+  })
+
+  describe('[A18 d] a synchronous isCancelable action whose function calls an action that steps', () => {
+    const careful = (getF: () => any): any => fraktarBase().addActions({
+      careful: {
+        isCancelable: true,
+        action: () => { void getF().actions.rename('inner'); return [{ type: 'addHP', payload: 1 }] },
+      },
+    })
+
+    it('[A18 d] nothing running: discarded, proposalStepId 0 (red on fe09b75)', async () => {
+      let f: any
+      const run = build(careful(() => f))
+      f = run.f
+      await f.actions.careful()
+      expect(run.journal.map(o => o.status)).toEqual(['stepped', 'discarded'])
+      expectStale(run, 'careful', 0, 1)
+      expect(f.model.name).toBe('inner')
+      expect(f.model.hp).toBe(10)
+    })
+
+    it('[A18 d] called by an observer: discarded, proposalStepId 1', async () => {
+      let f: any
+      const run = build(careful(() => f))
+      f = run.f
+      onceWhen(f, () => f.model.hp < 10, () => { void f.actions.careful() })
+      await f.actions.hit(1)
+      expect(run.journal.map(o => o.status)).toEqual(['stepped', 'stepped', 'discarded'])
+      expectStale(run, 'careful', 1, 2)
+      expect(f.model.hp).toBe(9)
+    })
+  })
+
+  describe('[A18 e] an inner call that takes no step discards nothing', () => {
+    const inner: Array<[string, (f: any) => void]> = [
+      ['refused by a condition', f => { void f.actions.hit(100) }],
+      ['not allowed', f => { void f.actions.drink() }],
+    ]
+    const make = (getF: () => any, gate: { promise: Promise<void> }, call: (f: any) => void): any => fraktarBase().addActions({
+      save: {
+        isAsync: true,
+        isCancelable: true,
+        action: async () => { call(getF()); await gate.promise; return [{ type: 'addHP', payload: 1 }] },
+      },
+    })
+
+    it.each(inner)('[A18 e] %s, nothing running: save is presented', async (_label, call) => {
+      let f: any
+      const gate = deferred()
+      const run = build(make(() => f, gate, call), { hp: 10, name: 'Fraktar', potions: 0 })
+      f = run.f
+      const p = f.actions.save()
+      gate.resolve()
+      await p
+      expect(run.steps()).toEqual([['addHP 1']])
+      expect(f.model.hp).toBe(11)
+      expect(run.journal[run.journal.length - 1].status).toBe('stepped')
+    })
+
+    it.each(inner)('[A18 e] %s, called by an observer: save is presented', async (_label, call) => {
+      let f: any
+      const gate = deferred()
+      const run = build(make(() => f, gate, call), { hp: 10, name: 'Fraktar', potions: 0 })
+      f = run.f
+      let p: Promise<void> | undefined
+      onceWhen(f, () => f.model.hp < 10, () => { p = f.actions.save() })
+      await f.actions.hit(1)
+      gate.resolve()
+      await p
+      expect(run.steps()).toEqual([['addHP -1'], ['addHP 1']])
+      expect(f.model.hp).toBe(10)
+      expect(run.journal[run.journal.length - 1].status).toBe('stepped')
+    })
+  })
+})
+
+describe('[A19][S2] the gate is asked again when a step overtook the proposal between its call and its turn', () => {
+  const greedy = (getF: () => any): any => fraktarBase().addActions({
+    greedy: {
+      isAllowed: ({ controlStates }: any) => controlStates.includes('HAS_POTION'),
+      action: () => { void getF().actions.drink(); return [{ type: 'usePotion' }] },
+    },
+  })
+
+  it('[A19] nothing running: drink steps (one potion), greedy is discarded UNAUTHORIZED, potions 0 and not -1 (red on fe09b75)', async () => {
+    let f: any
+    const run = build(greedy(() => f))
+    f = run.f
+    await f.actions.greedy()
+    expect(f.model.potions).toBe(0)
+    expect(run.journal.map(o => o.status)).toEqual(['stepped', 'discarded'])
+    const last = run.journal[1]
+    expect(last.action).toBe('greedy')
+    expect(last.reason.code).toBe('UNAUTHORIZED')
+    expect(f.lastProposal).toBe(last)
+  })
+
+  it('[A19] called by an observer: the same', async () => {
+    let f: any
+    const run = build(greedy(() => f))
+    f = run.f
+    onceWhen(f, () => f.model.hp < 10, () => { void f.actions.greedy() })
+    await f.actions.hit(1)
+    expect(f.model.potions).toBe(0)
+    expect(run.journal.map(o => o.status)).toEqual(['stepped', 'stepped', 'discarded'])
+    const last = run.journal[2]
+    expect(last.action).toBe('greedy')
+    expect(last.reason.code).toBe('UNAUTHORIZED')
+  })
+})
+
+// ---- A20: S12b, the model is read-only for a reaction -------------------------------------------------------------------------
+describe('[A20][S12b] the model is read-only for a reaction: a direct write throws WRITE_OUTSIDE_STEP', () => {
+  const writers: Array<[string, (data: any) => void]> = [
+    ['a field', d => { d.potions = 99 }],
+    ['a list push', d => { d.log.push('x') }],
+  ]
+  const isRename = ({ outcome }: any): boolean => outcome.accepted.some((a: any) => a.mutation.type === 'setName')
+  const options = (errors: unknown[], useOnError: boolean): any => (useOnError ? { onError: (e: unknown) => { errors.push(e) } } : {})
+  /** The errors a call told: to `onError` when given, else the rejection of its promise. */
+  async function told(promise: Promise<void> | undefined, errors: unknown[], useOnError: boolean): Promise<any[]> {
+    if (useOnError) { await promise; await settle(); return errors }
+    const e = await rejection(promise as Promise<void>)
+    return e === undefined ? [] : [e]
+  }
+  function expectWriteError(seen: any[]): void {
+    expect(seen.length).toBe(1)
+    expect(seen[0]?.code).toBe('WRITE_OUTSIDE_STEP')
+  }
+  function expectModelKept(f: any): void {
+    expect(f.model.potions).toBe(1)
+    expect(f.model.log.length).toBe(0)
+  }
+  const modes: Array<[string, boolean]> = [['with onError', true], ['without onError', false]]
+
+  describe.each(writers)('[A20 a] a reaction whose `do` writes %s', (_w, write) => {
+    it.each(modes)('%s: the error is told once, nothing is written, the step stands as it was', async (_m, useOnError) => {
+      const errors: unknown[] = []
+      let before: number | undefined
+      let f: any
+      const run = build(
+        shelfBase().addStepReaction({ runOnInit: false, do: ({ data }: any) => { before = f.container.batchId; write(data) } }),
+        shelfInput, options(errors, useOnError),
+      )
+      f = run.f
+      const p = f.actions.rename('x')
+      const seen = await told(p, errors, useOnError)
+      expectWriteError(seen)
+      expect(before).toBeDefined()
+      expectModelKept(f)
+      expect(f.model.name).toBe('x')
+      expect(f.stepId).toBe(1)
+      expect([...f.controlStates]).toEqual(['HAS_POTION'])
+      expect(run.journal.length).toBe(1)
+      expect(run.journal[0].status).toBe('stepped')
+      expect(f.lastProposal).toBe(run.journal[0])
+      expect(f.container.batchId).toBe(before)
+      if (useOnError) await expect(p).resolves.toBeUndefined()
+    })
+  })
+
+  describe.each(writers)('[A20 b] a reaction whose `when` writes %s', (_w, write) => {
+    it.each(modes)('%s: the same, and `do` does not run', async (_m, useOnError) => {
+      const errors: unknown[] = []
+      let before: number | undefined
+      let ran = 0
+      let f: any
+      const run = build(
+        shelfBase().addStepReaction({
+          runOnInit: false,
+          when: ({ data }: any) => { before = f.container.batchId; write(data); return true },
+          do: () => { ran++ },
+        }),
+        shelfInput, options(errors, useOnError),
+      )
+      f = run.f
+      const seen = await told(f.actions.rename('x'), errors, useOnError)
+      expectWriteError(seen)
+      expect(ran).toBe(0)
+      expectModelKept(f)
+      expect(f.stepId).toBe(1)
+      expect(run.journal.length).toBe(1)
+      expect(f.lastProposal).toBe(run.journal[0])
+      expect(f.container.batchId).toBe(before)
+    })
+  })
+
+  describe.each(writers)('[A20 c][S16] at creation (runOnInit), a reaction that writes %s', (_w, write) => {
+    it('create returns the instance, the model is the input, stepId 0, the journal is empty, the error goes to onError', () => {
+      const errors: any[] = []
+      const run = build(shelfBase().addStepReaction({ do: ({ data }: any) => { write(data) } }), shelfInput, options(errors, true))
+      expect(run.f).toBeDefined()
+      expect(errors.length).toBe(1)
+      expect(errors[0]?.code).toBe('WRITE_OUTSIDE_STEP')
+      expect(run.f.model.hp).toBe(10)
+      expectModelKept(run.f)
+      expect(run.f.stepId).toBe(0)
+      expect(run.journal).toEqual([])
+    })
+  })
+
+  // The wake phases of Crafter (S8): the step of the call that waited is presented when the wake is over.
+  interface Wake { run: Run; fire(): void; promise(): Promise<void> | undefined }
+  const wakes: Array<[string, (reaction: any, opts: any) => Wake]> = [
+    ['a transaction opened on instance.container (A7 i)', (reaction, opts) => {
+      const run = build(shelfBase().addStepReaction(reaction), shelfInput, opts)
+      const { f } = run
+      let promise: Promise<void> | undefined
+      onceWhen(f, () => f.model.hp === 7, () => { promise = f.actions.rename('after') })
+      return { run, fire: () => f.container.transaction(() => { f.model.hp = 7 }), promise: () => promise }
+    }],
+    ['applyBatch on a replica (A7 ii)', (reaction, opts) => {
+      const source = guard(shelfBase().create(shelfInput))
+      const run = build(shelfBase().addStepReaction(reaction), shelfInput, opts)
+      const { f } = run
+      source.container.subscribe((b: any) => f.container.applyBatch(b))
+      let promise: Promise<void> | undefined
+      onceWhen(f, () => f.model.hp < 10, () => { promise = f.actions.rename('after') })
+      return { run, fire: () => { source.actions.hit(1) }, promise: () => promise }
+    }],
+    ['the first run of an autorun (A7 iv, on the facade)', (reaction, opts) => {
+      const run = build(shelfBase().addStepReaction(reaction), shelfInput, opts)
+      const { f } = run
+      let promise: Promise<void> | undefined
+      let runs = 0
+      return {
+        run,
+        fire: () => { f.container.autorun(() => { runs++; if (runs === 1) promise = f.actions.rename('after') }) },
+        promise: () => promise,
+      }
+    }],
+  ]
+
+  describe.each(wakes)('[A20 d] the reaction of a step that waited a wake phase: %s', (_label, make) => {
+    it.each(modes)('%s: the same as a', async (_m, useOnError) => {
+      const errors: unknown[] = []
+      const wake = make({ runOnInit: false, when: isRename, do: ({ data }: any) => { data.potions = 99 } }, options(errors, useOnError))
+      wake.fire()
+      const seen = await told(wake.promise(), errors, useOnError)
+      expectWriteError(seen)
+      expect(wake.run.f.model.name).toBe('after')
+      expect(wake.run.f.model.potions).toBe(1)
+      // the step number follows the batch number of the container: a direct transaction or a batch took 1, so no literal here
+      expect(wake.run.f.stepId).toBe(wake.run.journal[0].step)
+      expect(wake.run.journal.length).toBe(1)
+      expect(wake.run.journal[0].status).toBe('stepped')
+      expect(wake.run.f.lastProposal).toBe(wake.run.journal[0])
+    })
+  })
+
+  describe('[A20 e] the reaction of a step proposed by a reaction, and of the proposal of an isAsync action after its await', () => {
+    it.each(modes)('%s: a step proposed by a reaction', async (_m, useOnError) => {
+      const errors: unknown[] = []
+      const run = build(
+        shelfBase()
+          .addStepReaction({ runOnInit: false, when: ({ outcome }: any) => outcome.accepted.some((a: any) => a.mutation.type === 'addHP'), do: ({ actions }: any) => { void actions.rename('r') } })
+          .addStepReaction({ runOnInit: false, when: isRename, do: ({ data }: any) => { data.potions = 99 } }),
+        shelfInput, options(errors, useOnError),
+      )
+      const { f } = run
+      const seen = await told(f.actions.hit(1), errors, useOnError)
+      expectWriteError(seen)
+      expect(f.model.name).toBe('r')
+      expect(f.model.potions).toBe(1)
+      expect(f.stepId).toBe(2)
+      expect(run.journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
+    })
+
+    it.each(modes)('%s: the proposal of an isAsync action after its await', async (_m, useOnError) => {
+      const errors: unknown[] = []
+      const gate = deferred()
+      const run = build(
+        shelfBase()
+          .addActions({ load: { isAsync: true, action: async () => { await gate.promise; return [{ type: 'setName', payload: 'loaded' }] } } })
+          .addStepReaction({ runOnInit: false, when: isRename, do: ({ data }: any) => { data.potions = 99 } }),
+        shelfInput, options(errors, useOnError),
+      )
+      const { f } = run
+      const p = f.actions.load()
+      gate.resolve()
+      const seen = await told(p, errors, useOnError)
+      expectWriteError(seen)
+      expect(f.model.name).toBe('loaded')
+      expect(f.model.potions).toBe(1)
+      expect(f.stepId).toBe(1)
+      expect(run.journal.length).toBe(1)
+    })
+  })
+
+  describe('[A20 f][S1.4] an action function that writes the model', () => {
+    const bad = (getF: () => any): any => shelfBase().addActions({
+      bad: () => { getF().model.potions = 99; return [{ type: 'setName', payload: 'bad' }] },
+    })
+
+    it('called by a reaction: the call throws WRITE_OUTSIDE_STEP in the reaction, nothing is queued, nothing is written', async () => {
+      let f: any
+      let call: { promise?: Promise<void>; thrown?: any } | undefined
+      const run = build(
+        bad(() => f).addStepReaction({ runOnInit: false, when: ({ outcome }: any) => outcome.accepted.some((a: any) => a.mutation.type === 'addHP'), do: ({ actions }: any) => { call = callOf(() => actions.bad()) } }),
+      )
+      f = run.f
+      await f.actions.hit(1)
+      await settle()
+      expect(call?.thrown?.code).toBe('WRITE_OUTSIDE_STEP')
+      expect(call?.promise).toBeUndefined()
+      expect(f.model.potions).toBe(1)
+      expect(f.model.name).toBe('Fraktar')
+      expect(f.stepId).toBe(1)
+      expect(run.journal.map(o => o.status)).toEqual(['stepped'])
+    })
+
+    it('called when nothing runs: thrown by the call, nothing is queued', async () => {
+      let f: any
+      const run = build(bad(() => f))
+      f = run.f
+      const call = callOf(() => f.actions.bad())
+      expect((call.thrown as any)?.code).toBe('WRITE_OUTSIDE_STEP')
+      expect(call.promise).toBeUndefined()
+      await settle()
+      expect(f.model.potions).toBe(1)
+      expect(f.stepId).toBe(0)
+      expect(run.journal).toEqual([])
+    })
+  })
+
+  describe('[A20 g][S10] a reaction that catches the error of its write and then proposes through an action', () => {
+    const catching = (when: any, write: (d: any) => void): any => ({
+      runOnInit: when === undefined ? true : false,
+      when: when ?? (({ outcome }: any) => outcome === undefined),
+      do: ({ data, actions }: any) => {
+        try { write(data) } catch { /* the write is refused: the reaction goes on with an action */ }
+        void actions.heal(1)
+      },
+    })
+    const field = (d: any): void => { d.potions = 99 }
+
+    it('[A20 g, a] the next step is taken, onError receives nothing', async () => {
+      const errors: unknown[] = []
+      const run = build(shelfBase().addStepReaction(catching(isRename, field)), shelfInput, options(errors, true))
+      const { f } = run
+      await f.actions.rename('x')
+      await settle()
+      expect(errors).toEqual([])
+      expect(f.model.hp).toBe(11)
+      expect(f.model.potions).toBe(1)
+      expect(f.stepId).toBe(2)
+      expect(run.journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
+    })
+
+    it('[A20 g, c] at creation: the step is taken, onError receives nothing', async () => {
+      const errors: unknown[] = []
+      const run = build(shelfBase().addStepReaction(catching(undefined, field)), shelfInput, options(errors, true))
+      const { f } = run
+      await settle()
+      expect(errors).toEqual([])
+      expect(f.model.hp).toBe(11)
+      expect(f.model.potions).toBe(1)
+      expect(f.stepId).toBe(1)
+    })
+
+    it.each(wakes)('[A20 g, d] after a wake phase: %s', async (_label, make) => {
+      const errors: unknown[] = []
+      const wake = make(catching(isRename, field), options(errors, true))
+      wake.fire()
+      await wake.promise()
+      await settle()
+      expect(errors).toEqual([])
+      expect(wake.run.f.model.name).toBe('after')
+      expect(wake.run.f.model.potions).toBe(1)
+      expect(wake.run.journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
+      expect(wake.run.f.stepId).toBe(wake.run.journal[0].step + 1) // the next step was taken (numbers: see A20 d)
+    })
+  })
+})
+
+// ---- A21: S5c, KNOWN RED [C67] ---------------------------------------------------------------------------------------------------
+describe('[A21][S5c][C67] KNOWN RED: an action called inside a transaction that Ravioli did not open', () => {
+  it('[A21][C67] the call is discarded STEP_LOCKED, no reaction runs, and when the transaction returns only its own write is in the model', async () => {
+    let ran = 0
+    const run = build(fraktarBase().addStepReaction({
+      runOnInit: false,
+      when: ({ outcome }: any) => outcome.accepted.some((a: any) => a.mutation.type === 'setName'),
+      do: ({ data }: any) => { ran++; data.hp = 1 },
+    }))
+    const { f } = run
+    let call: { promise?: Promise<void>; thrown?: unknown } | undefined
+    f.container.transaction(() => {
+      f.model.potions = 5
+      call = callOf(() => f.actions.rename('x'))
+    })
+    await settle()
+    expect(call?.thrown).toBeUndefined()
+    await expect(call?.promise).resolves.toBeUndefined()
+    const dropped = run.journal.filter(o => o.status === 'discarded')
+    expect(dropped.length).toBe(1)
+    expect(dropped[0].reason.code).toBe('STEP_LOCKED')
+    expect(run.journal.every(o => o.status === 'discarded')).toBe(true)
+    expect(ran).toBe(0)
+    expect(f.model.name).toBe('Fraktar')
+    expect(f.model.hp).toBe(10)
+    expect(f.model.potions).toBe(5)
+    expect(f.stepId).toBe(0)
   })
 })
