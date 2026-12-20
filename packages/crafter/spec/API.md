@@ -365,7 +365,9 @@ as on any container, and wake after `applyBatch`.
   error goes to `options.onError`.
 - **Death**: an instance removed for good is dead after the commit, with its whole subtree. Before the commit it is
   alive and may come back (re-inserted in the same step = move). Observers of dead instances are released and never
-  wake again.
+  wake again. **A death that is rolled back is no death** (S3 of the Opus review of `0283ffa`): if the step is
+  refused after the node was marked dead (for example a user `onError` that rethrows during the unsubscription of
+  its `custom` objects), the node and its channels are live again and their readers wake as before the step.
 - **Moves**: assigning, inserting or setting an instance that is attached elsewhere in the same container **moves**
   it: same instance, same id, descendants kept, observers kept. The old slot is vacated: a list or map slot is
   removed, a nullable model field becomes `null`, a required model field is checked at commit. Doing this to an
@@ -854,7 +856,9 @@ tracks every slot it reads through the instances. It re-runs after a commit, **a
 something it read has a different net value** (leaf: `Object.is`; the occupant of a list position: same instance
 or same primitive; list length; ordering of the elements it iterated; the id held by a reference field). A move of
 a node that the autorun read through a fixed path to its leaf does not wake it unless what it reads at the end of
-that path changed. **Autorun errors** (choice 34 completed, decision of Daniel, 2026-12-17): an autorun whose function
+that path changed. **A computed read twice in one run**: the observer (autorun, reaction, tracker) keeps the
+**last** value it read, as for any source (decided 2026-12-20, S1 of the Opus review of `0283ffa`): if the value
+changed between the two reads, a later commit that gives the first value back wakes it. **Autorun errors** (choice 34 completed, decision of Daniel, 2026-12-17): an autorun whose function
 throws **keeps the sources it read before the error** (it is woken again when one changes), and the error is never
 swallowed. With `options.onError`, each error goes to it, one call per error, and the step returns normally.
 Without one, the error is rethrown to the caller of the step **once every observer has run**; the commit stands
@@ -919,7 +923,13 @@ lightweight read: a snapshot read in an observer is woken by any change under th
     60): so `NaN` equals `NaN`, `0` and `-0` are equal. **Instances by identity**: a model
     node, a list or a map of a container, a `Date`, a `Map`, a `Set`, a class instance and a function are equal only
     if they are the same one (a node is compared by identity, not by id: two nodes with one id cannot exist at a
-    time, and a removed node is not its replacement). A cycle in the value is not specified.
+    time, and a removed node is not its replacement). **No user code runs in the walk** (arbiter, 2026-12-20, after
+    the Opus review of `f17b3c8`, S2): a plain object or array that has an **accessor** (a getter or a setter) on
+    an own key is a leaf, compared by identity, and the accessor is never called (so it reads nothing, cannot
+    meet `TRANSACTION_IN_COMPUTED`, and a fresh object with an accessor is a change). A **cyclic** value does not
+    overflow the stack: the walk keeps the objects it has entered, and meeting one again counts as **different**
+    (a fresh cyclic value is a change, never a `RangeError`). A user `Proxy` is a documented limit: its traps run
+    in the walk, and the contract does not cover a value that holds one.
   - **Same content keeps the previous object** (as MobX `struct`): `get()` goes on returning the object it returned
     before, the new object is dropped, so a reader that kept the reference still holds the current value; the
     previous object is not mutated.
