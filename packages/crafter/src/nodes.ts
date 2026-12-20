@@ -51,7 +51,7 @@ export class ModelNode {
   $oldParent: Node | null = null
   $oldPkey: string | null = null
   /** Inverse index: the reference slots that point at this node (kept in the notebook through the journal). */
-  $refs: Set<RefSlot> | null = null
+  $refs: RefList | null = null
   /** The reference slots held by this node, one object per prop (created lazily). */
   $rs: Map<string, RefSlot> | null = null
   /** Number of the step in which the commit already scanned this node as dying. */
@@ -77,7 +77,62 @@ export const sigOfNode = (x: ModelNode): RT => (x.$open ? x.$t.base : x.$t)
 
 /** A reference field of a model node: an entry of the inverse index (target -> referring slots). */
 export class RefSlot {
+  /** Place in the list of the target it is recorded in (-1: in none). A slot is in one target's list at a time. */
+  pos = -1
   constructor(readonly n: ModelNode, readonly prop: string) {}
+}
+
+/**
+ * The referrers of a node, in the order they were recorded (what a `Set` gave). Writing or retargeting a reference is
+ * O(1) amortised whatever the number of referrers: a `Set` that sees the same key deleted and added again keeps a
+ * tombstone per round in the chain of that key, and every later `has` / `add` walks them. Here a removal leaves a hole
+ * (the slot knows its place, no search), holes are dropped when they exceed the entries plus 16, and a hole at the end goes at once.
+ */
+export class RefList {
+  private a: (RefSlot | null)[] = []
+  size = 0
+
+  has(s: RefSlot): boolean {
+    return s.pos >= 0 && this.a[s.pos] === s
+  }
+
+  add(s: RefSlot): void {
+    s.pos = this.a.length
+    this.a.push(s)
+    this.size++
+  }
+
+  delete(s: RefSlot): boolean {
+    const a = this.a
+    const p = s.pos
+    if (p < 0 || a[p] !== s) return false
+    s.pos = -1
+    this.size--
+    if (p === a.length - 1) {
+      a.pop()
+      while (a.length > 0 && a[a.length - 1] === null) a.pop()
+    } else a[p] = null
+    if (a.length > 2 * this.size + 16) this.compact()
+    return true
+  }
+
+  /** The referrers, in the order they were recorded. */
+  toArray(): RefSlot[] {
+    const out: RefSlot[] = []
+    for (const s of this.a) if (s !== null) out.push(s)
+    return out
+  }
+
+  private compact(): void {
+    const b: (RefSlot | null)[] = []
+    for (const s of this.a) {
+      if (s !== null) {
+        s.pos = b.length
+        b.push(s)
+      }
+    }
+    this.a = b
+  }
 }
 
 /** One element of a collection. `cs` is the number of the step that already holds the old state (o*). */

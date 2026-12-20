@@ -3,7 +3,7 @@
  * attachment of nodes. Methods of the kernel (`this: Core`), assigned to its prototype in core.ts.
  */
 import { CrafterError, resolve, RT } from './schema'
-import { Coll, isModel, isPrimRT, ModelNode, Node, RefSlot, sigOfNode } from './nodes'
+import { Coll, isModel, isPrimRT, ModelNode, Node, RefList, RefSlot, sigOfNode } from './nodes'
 import { CRec, freezeJson, isRec, jsonOk, jsonText, leafType, primVal, refNullable, replacesOccupant, RRec, sameLeaf } from './leaf'
 import { dateOf } from './date'
 import type { Core } from './core'
@@ -34,7 +34,7 @@ export const SlotOps = {
   /** Records the slot in the inverse index of its target (journaled). */
   linkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
     const s = this.refSlot(n, prop)
-    const set = (t.$refs ||= new Set())
+    const set = (t.$refs ||= new RefList())
     if (set.has(s)) return
     set.add(s)
     if (this.depth > 0) this.refLog.push(t, s, true)
@@ -98,7 +98,7 @@ export const SlotOps = {
     n.$dstep = this.stepNo
     if (n.$refs && n.$refs.size > 0) {
       // a fixed order, by the state alone: the ids of the referrers then the field names (code units, never locale)
-      const refs = Array.from(n.$refs)
+      const refs = n.$refs.toArray()
       // the order shows only in the patches (and `lastBatch`): no sort when this commit writes none (NESTED-ARBITRATION fix 6)
       if (refs.length > 1 && (this.subscribers.length > 0 || this.alwaysEmit)) refs.sort((a, b) => (a.n.$id < b.n.$id ? -1 : a.n.$id > b.n.$id ? 1 : a.prop < b.prop ? -1 : a.prop > b.prop ? 1 : 0))
       for (const s of refs) {
