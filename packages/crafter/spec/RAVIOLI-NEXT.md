@@ -199,12 +199,20 @@ interface ProposalOutcome<M> {
 
 ### Faults
 
-- **N21. An exception is not a refusal.** An error thrown by a condition or by a mutator, a mutator that caught a
-  refused write and returned normally (`TRANSACTION_DOOMED`, `API.md` T14) and a commit check that fails at the end of
-  the root transaction (`REQUIRED_SLOT_VACATED`, `DANGLING_REFERENCE`) undo the **whole** proposal, the items already
-  accepted of a plain list included: the model is as before the proposal, the step number does not move, no observer
-  wakes, and the error is rethrown to the caller of the action when the instance was idle. This is the rule of 1.9
-  ("an acceptor which throws writes nothing"). **(arbiter's choice)**
+- **N21. An exception in an acceptor undoes its sub-transaction only (decided by Daniel, 2026-12-20).** Each
+  acceptor runs in its own nested transaction of Crafter. An error thrown by its condition or its mutator, and a
+  mutator that caught a refused write and returned normally (`TRANSACTION_DOOMED`, `API.md` T14), are caught by
+  Ravioli at that nested transaction: only its writes are undone, and the rest of the step goes on — the other items
+  of a plain list are examined as after a refusal (N9). Inside an `all(...)` group the group is atomic, so the whole
+  group is undone (N11), and the items after the group go on. The mutation is reported rejected with the code
+  `ACCEPTOR_ERROR`, the error in `meta`; the error is not rethrown to the caller of the action. **(arbiter's choice:**
+  the code `ACCEPTOR_ERROR`, the error in `meta`, not rethrown; where the error is also logged (`onError`, journal)
+  belongs to the contract of the representation.**)** This replaces the 1.9 rule "an acceptor which throws undoes the
+  whole proposal".
+- **N21b. A commit check that fails at the end of the root transaction** (`REQUIRED_SLOT_VACATED`,
+  `DANGLING_REFERENCE`) has no sub-transaction to stop at: it undoes the **whole** proposal, the items already accepted
+  included: the model is as before the proposal, the step number does not move, no observer wakes, and the error is
+  rethrown to the caller of the action when the instance was idle. **(arbiter's choice)**
 - **N22. A mutator turns a refused write into a refusal itself**: it catches the error and returns `refuse(reason)`;
   the mutation is then rejected as by N17 (`API.md` T14, third case).
 - What the journal keeps of a fault, and where the error goes when the proposal waited in the queue (D2), belong to
@@ -331,12 +339,14 @@ and the batches of the model. A test never reaches them otherwise.
   16. "the action returns undefined, whatever became of its proposal" (N20): accepted, refused, refused group.
   17. "one proposal is one step at most" (N6, N24): an observer of `gold` runs once for the first line of the table;
       the step number grows by one; a proposal refused whole moves neither; `pay 0` is `unchanged`.
-  18. "an error thrown by a mutator undoes the whole proposal, the accepted items of the plain list included, and is
-      rethrown" (N21): `[payTax, boom]`: gold 100, the step number as before, no observer woken.
-  19. "an error thrown by a condition does the same" (N21).
-  20. "a refused write caught by a mutator that returns normally is a fault (TRANSACTION_DOOMED); caught and returned
-      as refuse(reason), it is a refusal of that mutation" (N21, N22).
-  21. "a commit check that fails at the end undoes the whole proposal and is rethrown" (N21): a model with a required
+  18. "an error thrown by a mutator undoes that acceptor's writes only; the other items go on; the mutation is
+      rejected ACCEPTOR_ERROR with the error in meta; nothing is rethrown" (N21): `compose(payTax(0.1), boom)`: gold
+      90, the step taken, `boom` rejected.
+  19. "an error thrown by a condition does the same" (N21); and inside `all(payTax(0.1), boom)` the whole group is
+      undone (gold 100) while an item after the group is still examined (N21, N11).
+  20. "a refused write caught by a mutator that returns normally (TRANSACTION_DOOMED) is an acceptor error: that
+      acceptor only is undone; caught and returned as refuse(reason), it is a refusal of that mutation" (N21, N22).
+  21. "a commit check that fails at the end undoes the whole proposal and is rethrown" (N21b): a model with a required
       node field that a mutator moves away.
 - `all-group.test.ts`:
   22. "a group whose mutations are all accepted gives what the plain list gives" (N10): room in the inventory.
@@ -390,7 +400,7 @@ That is 43 named tests (8, 14, 11, 4 and 6 by file) and two files of type tests.
 ## Arbiter's choices, and questions for Daniel
 
 Decided by the arbiter (internal, or written with the recommended answer): N1 to N3, N5, N12, N15 for the values that
-are not `true`, N19, N21, N25, N27, F4, the place of the tests, and "the transactions of Crafter are opened by
+are not `true`, N19, the details of N21 (code, `meta`, not rethrown), N21b, N25, N27, F4, the place of the tests, and "the transactions of Crafter are opened by
 Ravioli only".
 
 Questions for Daniel (functional):
@@ -405,9 +415,8 @@ Questions for Daniel (functional):
   refuse with `CONDITION_FAILED`, and a condition typed `boolean` does not compile. Recommended: yes.
 - **`refuse(reason)` must be returned by the mutator** (`return refuse(reason)`); called and not returned it does
   nothing. Recommended: accept it (the same question as in `API.md`, choice 58).
-- **An error is not a refusal**: an exception in an acceptor, or a write that Crafter refuses, undoes the whole
-  proposal and is rethrown, as in 1.9, even in a plain list. Recommended: yes for now; a mutator that wants a refusal
-  catches and returns `refuse(reason)`.
+- ~~An error is not a refusal~~ — **answered by Daniel (2026-12-20)**: an exception thrown by an acceptor and caught
+  in a sub-transaction undoes that sub-transaction only, and the rest of the step goes on (N21).
 - **An action may return `all(...)` alone**, without wrapping it in a list. Recommended: yes.
 
 ## Representation
