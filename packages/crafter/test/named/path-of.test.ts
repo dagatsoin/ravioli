@@ -363,6 +363,97 @@ describe('choice 65: pathOf on observable(), a collection dropped in the transac
     deadAfter(nl, item)
   })
 
+  /** Replaces the slot three times (an array given to a slot that holds a collection is assigned in place: null first),
+   *  keeping every collection met on the way and the first model item of each. */
+  const churn = (o: any, seen: Array<[any, any]>): void => {
+    for (const k of [1, 2, 3]) {
+      o.items = null
+      o.items = [{ k }]
+      seen.push([o.items, o.items.at(0)])
+    }
+  }
+
+  it('65.28 a refused nested transaction: every intermediate collection of a slot replaced twice is dead after the commit, with its items', () => {
+    const o = withModels()
+    const old = o.items
+    const seen: Array<[any, any]> = []
+    update(() => {
+      sharedContainer().transaction(() => { churn(o, seen); return api.refuse('no') })
+    })()
+    expect(o.items).toBe(old)
+    expect(seen).toHaveLength(3)
+    for (const [l, item] of seen) deadAfter(l, item)
+  })
+
+  it('65.29 a refused root transaction: the same', () => {
+    const o = withModels()
+    const old = o.items
+    const seen: Array<[any, any]> = []
+    expect(() => sharedContainer().transaction(() => { churn(o, seen); throw new Error('boom') })).toThrow('boom')
+    expect(o.items).toBe(old)
+    for (const [l, item] of seen) deadAfter(l, item)
+  })
+
+  it('65.30 an added key replaced, removed, then added again in a refused nested transaction: every collection met is dead', () => {
+    const o: any = observable({ a: 1 })
+    const seen: Array<[any, any]> = []
+    const met = (): void => { seen.push([o.k, o.k.at(0)]) }
+    update(() => {
+      sharedContainer().transaction(() => {
+        o.k = [{ k: 1 }]; met()
+        remove(o, 'k')
+        o.k = [{ k: 2 }]; met()
+        remove(o, 'k')
+        o.k = [{ k: 3 }]; met()
+        return api.refuse('no')
+      })
+    })()
+    expect(o.k).toBeUndefined()
+    expect(seen).toHaveLength(3)
+    for (const [l, item] of seen) deadAfter(l, item)
+  })
+
+  it('65.31 an added key added, removed, added again in a refused root transaction: the same', () => {
+    const o: any = observable({ a: 1 })
+    const seen: Array<[any, any]> = []
+    const met = (): void => { seen.push([o.k, o.k.at(0)]) }
+    expect(() => sharedContainer().transaction(() => {
+      o.k = [{ k: 1 }]; met()
+      remove(o, 'k')
+      o.k = [{ k: 2 }]; met()
+      throw new Error('boom')
+    })).toThrow('boom')
+    expect(o.k).toBeUndefined()
+    for (const [l, item] of seen) deadAfter(l, item)
+  })
+
+  it('65.32 control, a kept transaction: the intermediate collections are dead, only the last one lives', () => {
+    const o = withModels()
+    const old = o.items
+    const seen: Array<[any, any]> = []
+    update(() => { churn(o, seen) })()
+    expect(isAlive(old)).toBe(false)
+    expectCode(() => pathOf(old), 'DEAD_INSTANCE')
+    const last = seen.pop()!
+    for (const [l, item] of seen) deadAfter(l, item)
+    expect(o.items).toBe(last[0])
+    expect(pathOf(last[0])).toBe(`/${idOf(o)}/items`)
+  })
+
+  it('65.33 control, a kept transaction on an added key replaced and removed: the intermediate collections are dead', () => {
+    const o: any = observable({ a: 1 })
+    const seen: Array<[any, any]> = []
+    const met = (): void => { seen.push([o.k, o.k.at(0)]) }
+    update(() => {
+      o.k = [{ k: 1 }]; met()
+      remove(o, 'k')
+      o.k = [{ k: 2 }]; met()
+    })()
+    const last = seen.pop()!
+    for (const [l, item] of seen) deadAfter(l, item)
+    expect(pathOf(last[0])).toBe(`/${idOf(o)}/k`)
+  })
+
   it('65.24 after the commit, the dropped collection is dead: DEAD_INSTANCE', () => {
     const o = withItems()
     const l = o.items
