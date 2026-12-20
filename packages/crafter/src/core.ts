@@ -1052,7 +1052,7 @@ export class Core {
   // ---- computed --------------------------------------------------------------------------------------
 
   computed(fn: () => any, options?: unknown): Computed {
-    return new Computed(this, fn, options === undefined ? false : contentOption(options))
+    return new Computed(this, fn, contentOption(options))
   }
 
   /** Runs `fn` with the recording of reads switched off. */

@@ -42,15 +42,15 @@ export function sameContent(a: any, b: any): boolean {
   return true
 }
 
-/** Reads the options of `computed(fn, options?)`: true for `{ compare: 'content' }`. */
+/** Reads the options of `computed(fn, options?)`: true for `{ compare: 'content' }`, the default; false for `'reference'`. */
 export function contentOption(options: unknown): boolean {
-  if (options === undefined) return false
+  if (options === undefined) return true
   if (options === null || typeof options !== 'object' || Array.isArray(options) || !isPlainRec(options)) {
     throw new CrafterError('INVALID_VALUE', 'the options of computed() must be an object')
   }
   const cmp = (options as any).compare
-  if (cmp === undefined || cmp === 'reference') return false
-  if (cmp === 'content') return true
+  if (cmp === undefined || cmp === 'content') return true
+  if (cmp === 'reference') return false
   throw new CrafterError('INVALID_VALUE', `computed(): compare must be 'reference' or 'content'`)
 }
 
