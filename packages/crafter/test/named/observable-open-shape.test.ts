@@ -1543,3 +1543,97 @@ describe('choice 59: the open shape of observable() on a replica', () => {
   })
 })
 
+// ---- a replica applies every batch the source emits and ends equal: a key added with an OBJECT value ---------------
+// Found by the bench (bench/mixed-repro.js): the add of such a key was ignored on a replica, which then differed from the
+// source, and the next patch on that key threw BAD_PATCH "no field". A scalar or a list value worked. (choices 57, 59)
+
+describe('a replica applies every batch the source emits and ends equal: a key added with an object value', () => {
+  const follow = (replica: any, from: number): void => {
+    for (let i = from; i < rig.batches.length; i++) replica.applyBatch(copyOf(rig.batches[i]))
+  }
+  const sameState = (replica: any): void => {
+    expect(JSON.stringify(replica.getSnapshot())).toBe(JSON.stringify(rig.c.getSnapshot()))
+    expect(JSON.stringify(replica.getHydration())).toBe(JSON.stringify(rig.c.getHydration()))
+  }
+
+  it('the replica applies the add of a key holding an object, ends equal, and follows a later write to a field of it', () => {
+    const o: any = observable({ a: 1 })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.k = { z: 0 } })
+    follow(replica, mark)
+    expect(replica.getSnapshot()).toEqual(rig.c.getSnapshot())
+    expect(getSnapshot(replica.root.at(0))).toEqual({ a: 1, k: { z: 0 } })
+    sameState(replica)
+
+    const mark2 = rig.batches.length
+    write(() => { o.k.z = 5 })
+    follow(replica, mark2) // no BAD_PATCH "no field"
+    expect(replica.root.at(0).k.z).toBe(5)
+    expect(replica.getSnapshot()).toEqual(rig.c.getSnapshot())
+    sameState(replica)
+  })
+
+  it('the same, with a replica hydrated before the object existed (the batch of the creation is applied too)', () => {
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    const o: any = observable({ a: 1 })
+    write(() => { o.k = { z: 0 } })
+    write(() => { o.k.z = 5 })
+    follow(replica, mark)
+    expect(replica.getSnapshot()).toEqual(rig.c.getSnapshot())
+    expect(replica.root.at(0).k.z).toBe(5)
+    sameState(replica)
+  })
+
+  it('an object nested two levels under the added key is followed, and so is a write to its deepest field', () => {
+    const o: any = observable({ a: 1 })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.k = { inner: { z: 0 } } })
+    write(() => { o.k.inner.z = 7 })
+    follow(replica, mark)
+    expect(getSnapshot(replica.root.at(0))).toEqual({ a: 1, k: { inner: { z: 7 } } })
+    sameState(replica)
+  })
+
+  it('an object holding a list under the added key is followed, and so is a push to that list', () => {
+    const o: any = observable({ a: 1 })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.k = { xs: [1] } })
+    write(() => { o.k.xs.push(2) })
+    follow(replica, mark)
+    expect(getSnapshot(replica.root.at(0))).toEqual({ a: 1, k: { xs: [1, 2] } })
+    expect(replica.root.at(0).k.xs.toArray()).toEqual([1, 2])
+    sameState(replica)
+  })
+
+  it('a key added with an object, then its object replaced in the next step, ends equal', () => {
+    const o: any = observable({ a: 1 })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.k = { z: 0 } })
+    write(() => { o.k = { z: 1 } })
+    follow(replica, mark)
+    expect(getSnapshot(replica.root.at(0))).toEqual({ a: 1, k: { z: 1 } })
+    sameState(replica)
+    const mark2 = rig.batches.length
+    write(() => { o.k.z = 2 })
+    follow(replica, mark2)
+    expect(replica.root.at(0).k.z).toBe(2)
+    sameState(replica)
+  })
+
+  it('a key added with an object, then removed in the next step, ends equal', () => {
+    const o: any = observable({ a: 1 })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => { o.k = { z: 0 } })
+    write(() => { remove(o, 'k') })
+    follow(replica, mark)
+    expect(keys(replica.root.at(0))).toEqual(['a'])
+    sameState(replica)
+  })
+})
+
