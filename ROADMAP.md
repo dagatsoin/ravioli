@@ -294,7 +294,11 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
   sustained), and against a lazy thenable that makes the promise only when `then` is called. What
   it must keep true: `await` works, and an error that rejects the promise is never swallowed.
-- **Incremental operators and incremental views for the representation.** 2.0 ships the representation by
+- **Moved into 2.0 (Daniel, 2026-12-20): the generic incremental view framework** — plan in lots
+  `~/dev/_perf-ravioli/IVM-2.0-PLAN.md` (P0 skeleton, L2 engine, L3 output with an end-to-end gate, L1 hook,
+  L4 `view()` API, L5 safeguards); reconciliation stays the fallback and the oracle. The text below is the
+  earlier entry, kept for its figures. ~~**Incremental operators and incremental views for the representation.**~~
+  2.0 ships the representation by
   reconciliation only (Daniel, 2026-12-20): one function, its result reconciled by id; it holds under 5 ms to
   ~3 000–4 000 items and costs 85 ms per step at 50 000 (`REPRESENTATION-STUDY.md`). After 2.0: operators driven by
   the step's batch (`each`, `count`, `sum`, `where`, `orderBy`; names to submit to Daniel), 7.6–9.0 µs per step at
