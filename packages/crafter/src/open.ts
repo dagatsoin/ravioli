@@ -172,7 +172,7 @@ export const OpenOps = {
         this.layoutTouched.pop()
       }
     }
-    ly.length = f.layMark
+    if (ly.length > f.layMark) ly.length = f.layMark
     const k = this.typedColls
     for (let i = k.length - 4; i >= f.tcMark; i -= 4) {
       const c: any = k[i]
@@ -180,15 +180,15 @@ export const OpenOps = {
       c.$num = k[i + 2]
       c.$kp = k[i + 3]
     }
-    k.length = f.tcMark
+    if (k.length > f.tcMark) k.length = f.tcMark
     this.numIx = null
     const fx = this.fixLog
     for (let i = fx.length - 2; i >= f.fixMark; i -= 2) fx[i].$fixK = fx[i + 1]
-    fx.length = f.fixMark
+    if (fx.length > f.fixMark) fx.length = f.fixMark
     const dl = this.dropLog
     for (let i = dl.length - 2; i >= f.dropMark; i -= 2) dl[i].$bs = dl[i + 1]
-    dl.length = f.dropMark
-    this.droppedColls.length = f.dcMark
+    if (dl.length > f.dropMark) dl.length = f.dropMark
+    if (this.droppedColls.length > f.dcMark) this.droppedColls.length = f.dcMark
   },
 
   cloneLayout(this: Core, n: ModelNode, old: RT): void {

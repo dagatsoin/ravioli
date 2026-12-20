@@ -40,19 +40,54 @@ export const CollOps = {
     cell.ol = cell.live
     cell.oo = cell.ord
     c.$cells.push(cell)
-    if (this.lv !== 0) this.logCell(c, cell, true)
+    if (this.lv !== 0) {
+      // the entry of a first touch, in line (the hot loop of a reversal): see `logCell`
+      cell.lg = this.lvSerial
+      const t = this.cTop
+      const log = this.cLog
+      log[t] = c
+      log[t + 1] = cell
+      log[t + 2] = cell.prev
+      log[t + 3] = cell.next
+      log[t + 4] = cell.v
+      log[t + 5] = cell.live
+      log[t + 6] = cell.ord
+      log[t + 7] = true
+      this.cTop = t + 8
+    }
   },
 
   /** Inside a nested transaction, once per level and header: its state (the hull of the changed positions included), for an abandon. */
   logHead(this: Core, c: Coll, first: boolean): void {
     c.$lg = this.lvSerial
-    this.hLog.push(c, c.$head, c.$tail, c.$len, c.$plo, c.$phi, c.$pre, c.$punt, first)
+    const t = this.hTop
+    const log = this.hLog
+    log[t] = c
+    log[t + 1] = c.$head
+    log[t + 2] = c.$tail
+    log[t + 3] = c.$len
+    log[t + 4] = c.$plo
+    log[t + 5] = c.$phi
+    log[t + 6] = c.$pre
+    log[t + 7] = c.$punt
+    log[t + 8] = first
+    this.hTop = t + 9
   },
 
   /** Inside a nested transaction, once per level and cell: its state, for an abandon. */
   logCell(this: Core, c: Coll, cell: Cell, first: boolean): void {
     cell.lg = this.lvSerial
-    this.cLog.push(c, cell, cell.prev, cell.next, cell.v, cell.live, cell.ord, first)
+    const t = this.cTop
+    const log = this.cLog
+    log[t] = c
+    log[t + 1] = cell
+    log[t + 2] = cell.prev
+    log[t + 3] = cell.next
+    log[t + 4] = cell.v
+    log[t + 5] = cell.live
+    log[t + 6] = cell.ord
+    log[t + 7] = first
+    this.cTop = t + 8
   },
 
   posArr(this: Core, c: Coll): Cell[] {

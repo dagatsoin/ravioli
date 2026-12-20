@@ -91,8 +91,11 @@ export class Cell {
   ol = false
   oo = 0
   /** Serial of the nested transaction in which the state of this cell was last logged (0: never; see Core.logCell). */
-  lg = 0
-  constructor(readonly key: string, public v: any) {}
+  declare lg: number
+  constructor(readonly key: string, public v: any) {
+    // a plain assignment: a class field is an `Object.defineProperty` under the build of the package (150 to 200 ns a cell)
+    this.lg = 0
+  }
 }
 
 const DEAD: any = { dead: true }
@@ -101,11 +104,11 @@ const DEAD: any = { dead: true }
  * Key -> cell index of a collection. A removed key stays in the Map under a marker: a key that is deleted and set again
  * leaves a growing chain of holes in V8's Map. The Map is rebuilt when the markers outnumber the live keys by 16.
  */
-export class Idx {
+export class Idx<V = Cell> {
   private m = new Map<string, any>()
   private dead = 0
   private live = 0
-  get(k: string): Cell | undefined {
+  get(k: string): V | undefined {
     const o = this.m.get(k)
     return o === DEAD ? undefined : o
   }
@@ -113,7 +116,7 @@ export class Idx {
     const o = this.m.get(k)
     return o !== undefined && o !== DEAD
   }
-  set(k: string, v: Cell): this {
+  set(k: string, v: V): this {
     const o = this.m.get(k)
     if (o === DEAD) this.dead--
     if (o === undefined || o === DEAD) this.live++

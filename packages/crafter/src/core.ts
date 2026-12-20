@@ -9,7 +9,7 @@
  * prototype at the end of this file.
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
-import { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, Node, SetNode } from './nodes'
+import { Cell, Chan, Coll, Idx, isModel, ListNode, MapNode, ModelNode, Node, SetNode } from './nodes'
 import { Autorun, Computed, contentOption, NOVAL, Obs, record, TrackerObs } from './observe'
 import { CRec, RRec } from './leaf'
 import { EmitOps } from './emit'
@@ -160,6 +160,21 @@ export class Level {
   lay: Set<ModelNode> | null = null
 }
 
+/** A store of an undo log longer than this (in words) is dropped when the last level closes. */
+const KEEP_WORDS = 4096
+
+/** Clears the words `from..to` of a log store (the entries above its top retain nothing). */
+function clearWords(log: any[], from: number, to: number): void {
+  for (let i = from; i < to; i++) log[i] = undefined
+}
+
+/** The store to keep for a log closed at the root: a fresh one when it grew past `KEEP_WORDS` (whatever its top), else itself with the words below `top` cleared. */
+function emptiedStore(log: any[], top: number): any[] {
+  if (log.length > KEEP_WORDS) return []
+  if (top > 0) clearWords(log, 0, top)
+  return log
+}
+
 export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps {}
 
 export class Core {
@@ -221,6 +236,16 @@ export class Core {
   cLog: any[] = []
   hLog: any[] = []
   lkLog: any[] = []
+  /**
+   * The four hot logs keep their stores across levels and steps: the entries are those below the top (`fTop`, ... in words),
+   * the marks of `Level` are tops, the words above a top are cleared (memory only) when it goes down, and a store that grew
+   * past `KEEP_WORDS` is dropped at the root close. `fBase` is the `fMark` of the innermost level (0 at the root level).
+   */
+  fTop = 0
+  cTop = 0
+  hTop = 0
+  lkTop = 0
+  fBase = 0
   layLog: any[] = []
   dropLog: any[] = []
   fixLog: any[] = []
@@ -419,7 +444,14 @@ export class Core {
       n.$linkStep = this.stepNo
       this.linkTouched.push(n)
     }
-    if (this.lv !== 0) this.lkLog.push(n, n.$parent, n.$pkey)
+    if (this.lv !== 0) {
+      const t = this.lkTop
+      const lk = this.lkLog
+      lk[t] = n
+      lk[t + 1] = n.$parent
+      lk[t + 2] = n.$pkey
+      this.lkTop = t + 3
+    }
     n.$parent = parent
     n.$pkey = key
   }
@@ -427,7 +459,7 @@ export class Core {
   // ---- state of the references and of the custom objects (the methods are in slots.ts) --------------
 
   /** Index id -> live instance (identities only). Entries are added at creation and removed at death or rollback. */
-  ids = new Map<string, ModelNode>()
+  ids = new Idx<ModelNode>()
   /** References received in the batch being applied, resolved once the whole batch is placed. */
   unresolved: Array<{ n: ModelNode; prop: string; rec: RRec }> = []
 
@@ -483,10 +515,10 @@ export class Core {
     f.outerDoomed = this.doomed
     f.serial = ++this.lvCounter
     f.idRank = this.idRank
-    f.fMark = this.fLog.length
-    f.cMark = this.cLog.length
-    f.hMark = this.hLog.length
-    f.lkMark = this.lkLog.length
+    f.fMark = this.fBase = this.fTop
+    f.cMark = this.cTop
+    f.hMark = this.hTop
+    f.lkMark = this.lkTop
     f.layMark = this.layLog.length
     f.dropMark = this.dropLog.length
     f.fixMark = this.fixLog.length
@@ -515,14 +547,17 @@ export class Core {
     this.doomed = f.outerDoomed
     if (f.lay !== null) f.lay = null
     if (this.lv === 0) this.clearLevelLogs()
-    else if (this.fLog.length - this.levels[this.lv - 1].fMark > 4 * this.fLimit) this.compactFields()
+    else {
+      this.fBase = this.levels[this.lv - 1].fMark
+      if (this.fTop - this.fBase > 4 * this.fLimit) this.compactFields()
+    }
   }
 
   /** Keeps, in the part of the innermost level, the oldest entry of each (node, prop): all an abandon reads (the `first` entries are the oldest, so they stay, in order). */
   compactFields(): void {
     const log = this.fLog
-    const mark = this.lv === 0 ? 0 : this.levels[this.lv - 1].fMark
-    const len = log.length
+    const mark = this.fBase
+    const len = this.fTop
     const seen = new Map<ModelNode, Set<string>>()
     let w = mark
     for (let r = mark; r < len; r += 4) {
@@ -540,16 +575,22 @@ export class Core {
       }
       w += 4
     }
-    log.length = w
+    clearWords(log, w, len)
+    this.fTop = w
     if ((w - mark) > 2 * this.fLimit) this.fLimit *= 2
   }
 
   clearLevelLogs(): void {
     this.fLimit = 4096
-    if (this.fLog.length > 0) this.fLog.length = 0
-    if (this.cLog.length > 0) this.cLog.length = 0
-    if (this.hLog.length > 0) this.hLog.length = 0
-    if (this.lkLog.length > 0) this.lkLog.length = 0
+    this.fBase = 0
+    this.fLog = emptiedStore(this.fLog, this.fTop)
+    this.fTop = 0
+    this.cLog = emptiedStore(this.cLog, this.cTop)
+    this.cTop = 0
+    this.hLog = emptiedStore(this.hLog, this.hTop)
+    this.hTop = 0
+    this.lkLog = emptiedStore(this.lkLog, this.lkTop)
+    this.lkTop = 0
     if (this.layLog.length > 0) this.layLog.length = 0
     if (this.dropLog.length > 0) this.dropLog.length = 0
     if (this.fixLog.length > 0) this.fixLog.length = 0
@@ -570,10 +611,10 @@ export class Core {
       if (refLog[i + 2]) refLog[i].$refs.delete(refLog[i + 1])
       else refLog[i].$refs.add(refLog[i + 1])
     }
-    refLog.length = f.refMark
+    if (refLog.length > f.refMark) refLog.length = f.refMark
     // fields
     const fl = this.fLog
-    for (let i = fl.length - 4; i >= f.fMark; i -= 4) {
+    for (let i = this.fTop - 4; i >= f.fMark; i -= 4) {
       const n: ModelNode = fl[i]
       const prop: string = fl[i + 1]
       const old = fl[i + 2]
@@ -589,10 +630,13 @@ export class Core {
         }
       }
     }
-    fl.length = f.fMark
+    if (this.fTop > f.fMark) {
+      clearWords(fl, f.fMark, this.fTop)
+      this.fTop = f.fMark
+    }
     // cells, then headers
     const cl = this.cLog
-    for (let i = cl.length - 8; i >= f.cMark; i -= 8) {
+    for (let i = this.cTop - 8; i >= f.cMark; i -= 8) {
       const c: Coll = cl[i]
       const t: Cell = cl[i + 1]
       t.prev = cl[i + 2]
@@ -613,9 +657,12 @@ export class Core {
         t.cs = -1
       }
     }
-    cl.length = f.cMark
+    if (this.cTop > f.cMark) {
+      clearWords(cl, f.cMark, this.cTop)
+      this.cTop = f.cMark
+    }
     const hl = this.hLog
-    for (let i = hl.length - 9; i >= f.hMark; i -= 9) {
+    for (let i = this.hTop - 9; i >= f.hMark; i -= 9) {
       const c: Coll = hl[i]
       c.$head = hl[i + 1]
       c.$tail = hl[i + 2]
@@ -632,18 +679,24 @@ export class Core {
         this.collsTouched.pop()
       }
     }
-    hl.length = f.hMark
+    if (this.hTop > f.hMark) {
+      clearWords(hl, f.hMark, this.hTop)
+      this.hTop = f.hMark
+    }
     // links
     const lk = this.lkLog
-    for (let i = lk.length - 3; i >= f.lkMark; i -= 3) {
+    for (let i = this.lkTop - 3; i >= f.lkMark; i -= 3) {
       const n: ModelNode = lk[i]
       n.$parent = lk[i + 1]
       n.$pkey = lk[i + 2]
     }
-    lk.length = f.lkMark
+    if (this.lkTop > f.lkMark) {
+      clearWords(lk, f.lkMark, this.lkTop)
+      this.lkTop = f.lkMark
+    }
     const lt = this.linkTouched
     for (let i = lt.length - 1; i >= f.linkMark; i--) lt[i].$linkStep = -1
-    lt.length = f.linkMark
+    if (lt.length > f.linkMark) lt.length = f.linkMark
     // open shape: layouts, pending types, kinds of keys, dropped collections, changed keys
     if (this.layLog.length > f.layMark || this.typedColls.length > f.tcMark || this.dropLog.length > f.dropMark || this.fixLog.length > f.fixMark) this.abandonOpen(f)
     if (this.opn.length > f.opnMark) this.opn.length = f.opnMark
@@ -655,8 +708,8 @@ export class Core {
       comp.restoreTo(cm[i + 1], cm[i + 2], cm[i + 3], cm[i + 4], cm[i + 5], cm[i + 6])
       comp.clv = cm[i + 7]
     }
-    cm.length = f.cmpMark
-    this.compLog.length = f.compMark
+    if (cm.length > f.cmpMark) cm.length = f.cmpMark
+    if (this.compLog.length > f.compMark) this.compLog.length = f.compMark
     // the validations made inside the abandoned level are void (rule B1)
     this.vtick++
     // births: dead as soon as the level is abandoned; their ranks are given back
@@ -668,18 +721,19 @@ export class Core {
       if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
       ;(dead ||= []).push(n)
     }
-    born.length = f.bornMark
+    if (born.length > f.bornMark) born.length = f.bornMark
     this.idRank = f.idRank
     // autoruns and reactions created in the level never run
     const pend = this.pending
     for (let i = pend.length - 1; i >= f.pendMark; i--) pend[i].dispose()
-    pend.length = f.pendMark
+    if (pend.length > f.pendMark) pend.length = f.pendMark
     // the level is closed; what follows is user code, and what it writes belongs to the enclosing transaction
     this.lv--
     this.lvSerial = f.outerSerial
     this.doomed = f.outerDoomed
     if (f.lay !== null) f.lay = null
     if (this.lv === 0) this.clearLevelLogs()
+    else this.fBase = this.levels[this.lv - 1].fMark
     // hand the subscriptions back first (a record held by a dead node may hold R1's), then release the births' (B1)
     if (custom !== null) this.giveBackCustom(custom)
     if (dead !== null) {
@@ -741,8 +795,7 @@ export class Core {
     this.rootDoomed = false
     this.net = false
     // never carried over from a rollback that threw
-    if (this.killed.length > 0) this.killed.length = 0
-    if (this.toRelease.length > 0) this.toRelease.length = 0
+    this.emptyKills()
     if (this.pending.length > 0) this.pending = []
     if (this.unresolved.length > 0) this.unresolved = []
   }
@@ -822,14 +875,14 @@ export class Core {
     // a commit that failed while it killed nodes: they live again before any user code runs (`hydrate` may read them;
     // the births among them die further down), their custom objects subscribed again, their channels untouched
     // (`release` is deferred to `seal`)
-    this.toRelease.length = 0
-    if (this.killed.length > 0) {
-      for (let i = this.killed.length - 1; i >= 0; i--) {
+    this.emptyRelease()
+    if (this.killN > 0) {
+      for (let i = this.killN - 1; i >= 0; i--) {
         const n = this.killed[i]
         n.$live = true
         if (!this.ids.has(n.$id)) this.ids.set(n.$id, n)
       }
-      for (let i = this.killed.length - 1; i >= 0; i--) {
+      for (let i = this.killN - 1; i >= 0; i--) {
         const n = this.killed[i]
         if (bornSet !== null && bornSet.has(n)) continue
         for (const prop of n.$t.keys as string[]) {
@@ -843,7 +896,7 @@ export class Core {
           }
         }
       }
-      this.killed.length = 0
+      this.emptyKilled()
     }
     // No bump of the stamps of the custom fields after `hydrate` here (unlike an abandoned nested level, see
     // `giveBackCustom`): a refused root step must leave every computed as it was (the replay oracle "a computed was
@@ -964,12 +1017,34 @@ export class Core {
   /** Nodes killed by the commit in progress (given back to life if it is rolled back), and the owners to release at `seal`. */
   killed: ModelNode[] = []
   toRelease: any[] = []
+  /** Entries in use in `killed` and `toRelease`: the stores are kept from step to step (emptied by `emptyKilled` / `emptyRelease`). */
+  killN = 0
+  relN = 0
+
+  emptyKilled(): void {
+    if (this.killN > 0) {
+      clearWords(this.killed, 0, this.killN)
+      this.killN = 0
+    }
+  }
+
+  emptyRelease(): void {
+    if (this.relN > 0) {
+      clearWords(this.toRelease, 0, this.relN)
+      this.relN = 0
+    }
+  }
+
+  emptyKills(): void {
+    this.emptyKilled()
+    this.emptyRelease()
+  }
 
   kill(n: ModelNode): void {
     if (!n.$live) return
     n.$live = false
     if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
-    this.killed.push(n)
+    this.killed[this.killN++] = n
     this.release(n)
     for (const prop of n.$t.keys as string[]) {
       const v = n.$v[prop]
@@ -989,34 +1064,32 @@ export class Core {
    * this (a user `onError` that rethrows), so nothing is done here: `seal` does it (`letGo`), a rollback forgets it.
    */
   release(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
-    this.toRelease.push(o)
+    this.toRelease[this.relN++] = o
   }
 
   private letGo(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
-    const let_go = (ch: Chan): void => {
-      // a computed value that read the node keeps the source: its stamp moves, so the next read recomputes and meets
-      // the dead node (DEAD_INSTANCE) instead of returning the cached value; nobody is woken for that
-      ch.stamp = ++this.clock
-      // an autorun keeps the dead channel among its sources (no search in its sources: O(1) per channel); `dead` makes
-      // its `dirty` ignore it, and its next run lets it go (`delObs` on a channel that has no observer is a no-op)
-      ch.dead = true
-      if (this.compLog.length > 0) this.changed.delete(ch)
-      if (ch.observers) ch.observers.clear()
-    }
-    if (o.$chans) for (const ch of o.$chans.values()) let_go(ch)
-    if (o.$kch) for (const ch of o.$kch.values()) let_go(ch)
-    if (o.$pch) for (const ch of o.$pch.values()) let_go(ch)
+    if (o.$chans) for (const ch of o.$chans.values()) this.letGoChan(ch)
+    if (o.$kch) for (const ch of o.$kch.values()) this.letGoChan(ch)
+    if (o.$pch) for (const ch of o.$pch.values()) this.letGoChan(ch)
+  }
+
+  private letGoChan(ch: Chan): void {
+    // a computed value that read the node keeps the source: its stamp moves, so the next read recomputes and meets
+    // the dead node (DEAD_INSTANCE) instead of returning the cached value; nobody is woken for that
+    ch.stamp = ++this.clock
+    // an autorun keeps the dead channel among its sources (no search in its sources: O(1) per channel); `dead` makes
+    // its `dirty` ignore it, and its next run lets it go (`delObs` on a channel that has no observer is a no-op)
+    ch.dead = true
+    if (this.compLog.length > 0) this.changed.delete(ch)
+    if (ch.observers) ch.observers.clear()
   }
 
   seal(batch: Batch | null): void {
     const pending = this.pending
     const changed = this.changed
     // the commit cannot fail any more: the nodes that died let go of their channels
-    if (this.toRelease.length > 0) {
-      for (const o of this.toRelease) this.letGo(o)
-      this.toRelease.length = 0
-    }
-    if (this.killed.length > 0) this.killed.length = 0
+    for (let i = 0; i < this.relN; i++) this.letGo(this.toRelease[i])
+    this.emptyKills()
     // computed values with readers that were recomputed inside the step: their sources may be those of an
     // intermediate state, so their readers are woken as candidates and the values are revalidated on the net state
     if (this.compLog.length > 0) {

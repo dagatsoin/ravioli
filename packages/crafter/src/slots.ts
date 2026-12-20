@@ -99,7 +99,8 @@ export const SlotOps = {
     if (n.$refs && n.$refs.size > 0) {
       // a fixed order, by the state alone: the ids of the referrers then the field names (code units, never locale)
       const refs = Array.from(n.$refs)
-      if (refs.length > 1) refs.sort((a, b) => (a.n.$id < b.n.$id ? -1 : a.n.$id > b.n.$id ? 1 : a.prop < b.prop ? -1 : a.prop > b.prop ? 1 : 0))
+      // the order shows only in the patches (and `lastBatch`): no sort when this commit writes none (NESTED-ARBITRATION fix 6)
+      if (refs.length > 1 && (this.subscribers.length > 0 || this.alwaysEmit)) refs.sort((a, b) => (a.n.$id < b.n.$id ? -1 : a.n.$id > b.n.$id ? 1 : a.prop < b.prop ? -1 : a.prop > b.prop ? 1 : 0))
       for (const s of refs) {
         if (!this.pub(this.afterView, s.n)) continue
         if (received || leafType(s.n.$t.props[s.prop]).options?.onDelete !== 'nullify') {
@@ -259,21 +260,35 @@ export const SlotOps = {
       this.modelsTouched.push(n)
     }
     if (!n.$touched.includes(prop)) {
-      if (this.lv !== 0) this.logField(n, prop, true)
-      n.$old[prop] = n.$v[prop]
+      const old = n.$v[prop]
+      n.$old[prop] = old
       n.$touched.push(prop)
-    } else if (this.lv !== 0) this.logField(n, prop, false)
+      if (this.lv !== 0) {
+        // inside a nested transaction: the value this write replaces, for an abandon (in line, no call)
+        const t = this.fTop
+        const log = this.fLog
+        log[t] = n
+        log[t + 1] = prop
+        log[t + 2] = old
+        log[t + 3] = true
+        this.fTop = t + 4
+        if (t + 4 - this.fBase > 4 * this.fLimit) this.compactFields()
+      }
+    } else if (this.lv !== 0) {
+      // a write of the same slot as the last entry of the level adds none
+      const t = this.fTop
+      const log = this.fLog
+      if (!(t > this.fBase && log[t - 4] === n && log[t - 3] === prop)) {
+        log[t] = n
+        log[t + 1] = prop
+        log[t + 2] = n.$v[prop]
+        log[t + 3] = false
+        this.fTop = t + 4
+        if (t + 4 - this.fBase > 4 * this.fLimit) this.compactFields()
+      }
+    }
     n.$v[prop] = value
     this.bump(n, prop)
-  },
-
-  /** Inside a nested transaction: the value a write replaces, for an abandon (out of line; a write of the same slot as the last entry of the level adds none). */
-  logField(this: Core, n: ModelNode, prop: string, first: boolean): void {
-    const log = this.fLog
-    const len = log.length
-    if (!first && len > this.levels[this.lv - 1].fMark && log[len - 4] === n && log[len - 3] === prop) return
-    log.push(n, prop, n.$v[prop], first)
-    if (len + 4 - this.levels[this.lv - 1].fMark > 4 * this.fLimit) this.compactFields()
   },
 
   writeSlot(this: Core, n: ModelNode, prop: string, value: any): void {
