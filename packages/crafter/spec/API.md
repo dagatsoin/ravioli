@@ -574,15 +574,17 @@ a net change is one step, with one number and one batch; the number never goes b
 
 **Cost** (acceptance of the core lot, not of the tests; `ATOMIC-ZONES-ARBITRATION.md` sections 3.5 and 6.3). With no
 nested transaction: no case of the main bench loses more than 5 % with non-overlapping passes, and the write-dense
-cases stay within 2 % or within the gap of two identical builds. Inside a nested transaction: a first write of a slot
+cases stay within 2 % or within the gap of two identical builds; a root transaction costs at most 25 ns more than a
+step of before the lot. Inside a nested transaction: a first write of a slot
 at most +60 ns with 8 model types and +35 ns with one; an update of 5 writes at most +300 ns; an empty nested
-transaction at most +90 ns; a refusal by return value at most 0.2 µs over the same transaction kept, whatever it wrote
-or created. The nested cases are in the bench (`bench/nested.js`). Bytes allocated per step with no nested
+transaction at most +100 ns; a refusal by return value at most 0.2 µs over the same transaction kept, plus 15 ns per
+cell, header or link the level touched and 60 ns per cell it created or removed. The nested cases are in the bench
+(`bench/nested.js`). Bytes allocated per step with no nested
 transaction: those of before the lot, plus, for each cell, each collection and each computed value the step creates,
 the level number it carries (8 bytes at rest on 64-bit Node; arbitration, 5.2) and what one more class field
 allocates at creation under the build of the package (measured: 56 bytes of garbage, one property descriptor), and
 nothing else; a step that creates none allocates the same bytes as before. The list of the nested cases and their
-criteria, as amended after the measure: choice 61, points 4 and 5.
+criteria, as amended after the two measures: choice 61, points 4, 5 and 6.
 
 ## 5. Instances
 
@@ -4685,6 +4687,44 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          of the referrers when no patch is written). The cost of the lot is accepted after them and one measure,
          not before. The bytes of `computed chain` and those of the steps that kill a node belong to the computed
          lots (`0283ffa`, `02a307b`), not to this one.
+    6. **Amended after the measure of the fixes (design arbiter, Fable, 2026-12-20).** The fixes of point 5 landed
+       (`efe9d0d`) and were measured on PC2 (`bench/results/pc2/NESTED-FIXES.md`); the second arbitration
+       (`NESTED-ARBITRATION-2.md`, beside the plan) measured what stayed open, with two copies of the build of before
+       the lot, and rules as follows. None of it is functional.
+       - **The id index keeps a marker only for an id that may come back**: a birth of an abandoned nested
+         transaction or of a rolled-back root transaction (the next attempt gives the same ids). The id of a node
+         that dies in a commit leaves the index for good. Point 5 asked for a marker on every removed id: it made
+         every death of a node cost a later rebuild of the index with no nested transaction at all (more bytes on
+         every creating step, and the replacement of a branch 5 to 6 % slower in a world of 50 000 nodes, a loss by
+         the rule of section 4). A creation and a death with no nested transaction allocate what they allocated
+         before the lot, plus the 56 bytes of point 5 per created cell.
+       - A refusal by return value costs at most 0.2 µs over the same transaction kept, plus 15 ns per cell, header
+         or link the level touched, plus 60 ns per cell it created or removed (was a flat 0.2 µs for every case:
+         an undo reads back what the level wrote; a cell that changes sides moves two indexes). An abandon moves
+         the indexes of a cell only when the cell changes sides, and does not keep a cell the level created. A
+         reference retargeted away from a target with 10 000 referrers is reported, not judged, until the inverse
+         index is fixed (outside this lot).
+       - An empty nested transaction: at most +100 ns (was 90: the fixes moved about 25 ns from every first write
+         of a slot to the open and the close of the level, which pays from the first write).
+       - A kept nested transaction that creates is compared with the same body at the root of the same build (was:
+         run in line in the build of before the lot, which charged the level with what a creation costs more at
+         any depth). 120 ns per cell, header or link stays.
+       - With no nested transaction, a root transaction costs at most 25 ns more than a step of before the lot
+         (measured: 2 to 19 ns, the refusal test and the level tests, the same in every build since the lot). It is
+         read on windows of 20 000 steps against two copies of the build of before, not on the 1 000 steps that
+         follow a forced gc in a world of 50 000 nodes, which cost 1.5 times more in every build.
+       - The bytecode of the function that writes a slot stays under what the optimizing compiler inlines (460
+         bytes; 389 after the fixes): it is inlined in the write of a field before and after the lot, with the
+         same inline caches.
+       - Bytes are measured with the young generation really at its size (`--max-semi-space-size` with
+         `--min-semi-space-size`) and on warm code: `branch replace` allocates 39 KB per step, and the 6.7 KB read
+         until now held a scavenge.
+       - Memory: a container keeps the stores of its four hot logs, at most 4 096 words each after the root
+         transaction closes (about 200 KB at most; none for a container that never nests).
+       - The fixes these rulings ask of the core (the id of a dead node, the indexes of an abandon, the logs a level
+         did not write) and of the bench, with their lines and proofs: section 4 of the second arbitration. The
+         transaction lot itself meets the criterion; the cost of the branch is accepted after these fixes and one
+         short measure (its section 6).
 
     **Tests to add** (test author, before the code; numbered after the 59 of choice 58):
     - `test/named/transaction.test.ts`:
