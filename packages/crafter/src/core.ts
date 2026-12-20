@@ -848,6 +848,8 @@ export class Core {
   walkNo = 0
   /** The nodes and collections that died in the commit in progress and have channels, or hold such under them (`kill`; descent.ts). */
   hot: Set<ModelNode | Coll> | null = null
+  /** For each marked node that has marked children: the props that hold them (`kill`), so `descend` reads those fields only. */
+  hotKids: Map<ModelNode, string[]> | null = null
   /** The readers to hand over and the channels that name their new source (gathered before `letGo`, applied at the end of `seal`). */
   handMoved: Set<Obs> | null = null
   handChans: Chan[] | null = null
@@ -1090,6 +1092,7 @@ export class Core {
 
   emptyKilled(): void {
     if (this.hot !== null) this.hot = null
+    if (this.hotKids !== null) this.hotKids = null
     if (this.killN > 0) {
       clearWords(this.killed, 0, this.killN)
       this.killN = 0
@@ -1120,13 +1123,19 @@ export class Core {
     this.killed[this.killN++] = n
     this.release(n)
     let hot = n.$chans !== null
+    // the props that hold a marked child: noted for `descend` (one push per marked child, an array only if there is one)
+    let kids: string[] | null = null
     for (const prop of n.$t.keys as string[]) {
       const v = n.$v[prop]
       if (v instanceof RRec) {
         if (v.target) this.unlinkRef(n, prop, v.target)
       } else if (v instanceof CRec) this.unsubscribeRec(v)
       else if (v instanceof ModelNode) {
-        if (this.kill(v)) hot = true
+        if (this.kill(v)) {
+          hot = true
+          if (kids === null) kids = []
+          kids.push(prop)
+        }
       } else if (v instanceof Coll) {
         this.release(v)
         let h = v.$chans !== null || v.$kch !== null || v.$hch !== null || v.$pch !== null
@@ -1134,9 +1143,12 @@ export class Core {
         if (h) {
           ;(this.hot ||= new Set()).add(v)
           hot = true
+          if (kids === null) kids = []
+          kids.push(prop)
         }
       }
     }
+    if (kids !== null) (this.hotKids ||= new Map()).set(n, kids)
     if (hot) (this.hot ||= new Set()).add(n)
     return hot
   }

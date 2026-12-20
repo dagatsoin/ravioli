@@ -20,8 +20,6 @@
 import { Cell, Chan, Coll, ModelNode, sigOfNode } from './nodes'
 import type { Node } from './nodes'
 import { sameLeaf } from './leaf'
-import { resolve } from './schema'
-import type { RT } from './schema'
 import { Autorun, Computed, Obs } from './observe'
 import type { Core } from './core'
 
@@ -47,22 +45,6 @@ interface Walk {
   w: number
   woken: Set<Obs> | null
   hand: any[] | null
-}
-
-/** The fields of a declared type that can hold a node or a collection, computed once per type. */
-const NODE_KEYS = new WeakMap<RT, string[]>()
-function nodeKeys(t: RT): string[] {
-  let ks = NODE_KEYS.get(t)
-  if (ks === undefined) {
-    ks = []
-    for (const prop of t.keys as string[]) {
-      let r = resolve(t.props[prop])
-      if (r.kind === 'nullable') r = resolve(r.inner)
-      if (r.kind !== 'num' && r.kind !== 'str' && r.kind !== 'bool') ks.push(prop)
-    }
-    NODE_KEYS.set(t, ks)
-  }
-  return ks
 }
 
 const ADVICE =
@@ -302,8 +284,6 @@ export const DescentOps = {
   /** The old node against the new one: its channels that have readers, then the marked nodes and collections under it. */
   descend(this: Core, o: ModelNode, x: ModelNode, st: Walk): void {
     const D = this.beforeView
-    const A = this.afterView
-    const hot = this.hot!
     const chans = o.$chans
     if (chans !== null) {
       for (const name of chans.keys()) {
@@ -312,18 +292,32 @@ export const DescentOps = {
         this.verdict(ch, this.fieldDiffers(o, x, name), st, x, 0, name)
       }
     }
-    // a declared node is entered through its node and collection fields only (no read of a leaf slot)
-    for (const prop of (o.$open ? this.layoutIn(D, o).keys : nodeKeys(o.$t)) as string[]) {
-      const bv = D.leaf(o, prop)
-      if (bv instanceof ModelNode) {
-        if (!hot.has(bv)) continue
-        const av = A.leaf(x, prop)
-        if (av instanceof ModelNode && av !== bv && !bv.$live && av.$live) this.descend(bv, av, st)
-      } else if (bv instanceof Coll) {
-        if (!hot.has(bv)) continue
-        const av = A.leaf(x, prop)
-        if (av instanceof Coll && av !== bv) this.descendColl(bv, av, st)
+    // only the fields that held a marked child are read, no other slot of the node. Two sources: the fields that hold a marked
+    // child after the commit (noted by `kill`), and the fields written in the step whose old value is a marked child (the
+    // notebook of the node: the child may have left the field, `kill` of the parent no longer sees it)
+    const kids = this.hotKids === null ? undefined : this.hotKids.get(o)
+    if (kids !== undefined) {
+      for (let i = 0; i < kids.length; i++) this.descendKid(D.leaf(o, kids[i]), x, kids[i], st)
+    }
+    if (o.$vstep === this.stepNo) {
+      const tl = o.$touched
+      for (let i = 0, e = o.$tn; i < e; i += 2) {
+        const bv = tl[i + 1]
+        if ((bv instanceof ModelNode || bv instanceof Coll) && (kids === undefined || !kids.includes(tl[i]))) this.descendKid(bv, x, tl[i], st)
       }
+    }
+  },
+
+  /** The old occupant `bv` of the field `prop` of the old node, against the occupant of the same field of the new node `x`. */
+  descendKid(this: Core, bv: any, x: ModelNode, prop: string, st: Walk): void {
+    if (bv instanceof ModelNode) {
+      if (!this.hot!.has(bv)) return
+      const av = this.afterView.leaf(x, prop)
+      if (av instanceof ModelNode && av !== bv && !bv.$live && av.$live) this.descend(bv, av, st)
+    } else if (bv instanceof Coll) {
+      if (!this.hot!.has(bv)) return
+      const av = this.afterView.leaf(x, prop)
+      if (av instanceof Coll && av !== bv) this.descendColl(bv, av, st)
     }
   },
 
