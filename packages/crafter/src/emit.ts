@@ -70,21 +70,33 @@ export const EmitOps = {
    * left its slot is not in the tree after the step, whatever its links say (rule 7). Only the after view is concerned.
    */
   pubN(this: Core, v: View, n: Node): boolean {
-    if (!this.pub(v, n)) return false
-    if (this.droppedColls.length === 0 || v !== this.afterView) return true
-    let cur: Node = n
-    while (cur !== this.root) {
+    if (this.droppedColls.length === 0 || v !== this.afterView) return this.pub(v, n)
+    // one walk: reaching the root and no collection out of its slot on the way
+    let cur: Node | null = n
+    while (cur) {
+      if (cur === this.root) return true
       if (cur instanceof Coll && cur.$owner.$v[cur.$prop] !== cur) return false
-      cur = v.link(cur).p!
+      cur = v.link(cur).p
     }
-    return true
+    return false
   },
 
   /** Are the keys of a map numbers in this view? (before the step: as they were when the step began) */
   numIn(this: Core, v: View, c: Coll): boolean {
-    if (v === this.beforeView) {
+    // after the step: a map emptied in the step that fixed its keys goes back to pending keys at the commit
+    // (`restoreColls(true)`), so it is wired as the source holds it, without `$keys` (choice 59, rules 5 and 11)
+    if (v === this.beforeView || ((c as any).$fixK === this.stepNo && c.$len === 0)) {
       const k = this.typedColls
-      for (let i = 0; i < k.length; i += 4) if (k[i] === c) return k[i + 2] === true
+      if (k.length === 0) return (c as MapNode).$num === true
+      // first entry of each collection = its state before the step; indexed once per count of entries (not quadratic)
+      let ix = this.numIx
+      if (ix === null || this.numIxN !== k.length) {
+        ix = this.numIx = new Map()
+        for (let i = 0; i < k.length; i += 4) if (!ix.has(k[i])) ix.set(k[i], k[i + 2] === true)
+        this.numIxN = k.length
+      }
+      const r = ix.get(c)
+      if (r !== undefined) return r
     }
     return (c as MapNode).$num === true
   },

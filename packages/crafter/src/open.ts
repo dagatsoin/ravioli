@@ -519,7 +519,7 @@ export const OpenOps = {
     for (const n of this.opn) {
       if (seen.has(n)) continue
       seen.add(n)
-      if (!this.pub(D, n) || !this.pub(A, n)) continue
+      if (!this.pubN(D, n) || !this.pubN(A, n)) continue // (D is the after view in the inverse)
       const lt = this.layoutIn(D, n)
       const la = this.layoutIn(A, n)
       const ka = la.keys as string[]
@@ -799,6 +799,7 @@ export const OpenOps = {
     this.opn.length = 0
     this.typedFields.length = 0
     this.typedColls.length = 0
+    this.numIx = null
     this.droppedColls.length = 0
   },
 }

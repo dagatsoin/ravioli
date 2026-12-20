@@ -185,6 +185,9 @@ export class Core {
   /** Flat quadruples (collection, item, num, kp) before a type was fixed in the step. */
   typedColls: any[] = []
   droppedColls: Coll[] = []
+  /** Index of `typedColls` for `numIn` (emit.ts), valid while `numIxN` equals its length; dropped with the step. */
+  numIx: Map<any, boolean> | null = null
+  numIxN = -1
   pending: Autorun[] = []
   queue: Array<() => void> = []
   subscribers: Array<(b: Batch) => void> = []
