@@ -263,7 +263,7 @@ describe('required slots and moves', () => {
     rig.c.transaction(() => { rig.root.a = rig.c.create(Todo, todo('A2')) })
     expect(isAlive(a)).toBe(false)
     expect(rig.root.a.title).toBe('A2')
-    expect(rig.batches[0].patches.map((p: any) => p.op)).toEqual(['remove', 'add'])
+    expect(rig.batches[0].patches.map((p: any) => p.op)).toEqual(['replace']) // choice 62: one replace for a node replaced in a model field
   })
 
   it('null is not accepted in a required node field', () => {

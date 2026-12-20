@@ -305,6 +305,8 @@ export interface ReplayStats {
   /** entries assigned by the operation `assignEntry` (choice 55), and the ones that were exactly the content of their place */
   entries: number
   uneditedEntries: number
+  /** instances assigned by the operation `assignInstance` (choice 62; `instanceAssign` only) */
+  instances?: number
   /** nested transactions abandoned (`transactions` only), by what ended them: refuse, throw, doomed, escape (an error of an inner level) */
   abandoned: Record<string, number>
   /** nested transactions kept (`transactions` only) */
@@ -802,6 +804,39 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
           stats.entries++
           if (!plan.edited) stats.uneditedEntries++
         }
+        break
+      }
+      case 'assignInstance': {
+        // choice 62 (spec/API.md section 5, "Assigning an instance"): a created instance, equal to the occupant of a model
+        // field, or with one leaf or every leaf changed, is assigned to the field and takes its place with its own id
+        const m = pickBy(col.models.filter(x => x.via !== null && (x.via.kind === 'req' || x.via.kind === 'null')), op.a)
+        if (!m || !m.via) break
+        const snap = api.getSnapshot(m.inst)
+        const copy = primary.create(types[m.spec.name], snapshotToInput(schema, m.spec.name, snap))
+        const id = api.idOf(copy)
+        if (minted.has(id)) failures.push(`id ${id} was minted twice in one root step (the creation rank must be unique)`)
+        minted.add(id)
+        levels[levels.length - 1].born.push({ inst: copy, id }) // an abandon gives its rank back
+        const variant = op.b % 3
+        if (variant > 0) {
+          const inside: Collected = { models: [], slots: [], lists: [], maps: [], sets: [], vacated: [] }
+          walk(schema, copy, m.spec, null, inside)
+          const leaves: Array<{ inst: any; name: string; k: Prim }> = []
+          for (const n of inside.models) {
+            for (const f of n.spec.fields) if (f.spec.k === 'str' || f.spec.k === 'num' || f.spec.k === 'bool') leaves.push({ inst: n.inst, name: f.name, k: f.spec.k })
+          }
+          const other = (l: { inst: any; name: string; k: Prim }): any => {
+            const v = l.inst[l.name]
+            return l.k === 'str' ? STRINGS[(STRINGS.indexOf(v) + 1) % STRINGS.length] : l.k === 'num' ? (v + 1) % 5 : !v
+          }
+          const changed = variant === 1 ? [pickBy(leaves, op.c)].filter((l): l is { inst: any; name: string; k: Prim } => l !== undefined) : leaves
+          for (const l of changed) l.inst[l.name] = other(l)
+        }
+        const v = m.via
+        v.owner[v.field] = copy
+        check(v.owner[v.field] === copy, 'assignInstance: the instance given is not the node of the place')
+        check(api.idOf(copy) === id, 'assignInstance: the instance given lost the id of its creation')
+        if (stats) stats.instances = (stats.instances ?? 0) + 1
         break
       }
       case 'moveAcross': {

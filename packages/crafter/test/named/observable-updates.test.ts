@@ -6,7 +6,7 @@
  */
 import {
   update, autorun, computed, createContainer, createObservableContainer, CrafterError, destroy, getSnapshot, idOf, isAlive,
-  model, nullable, num, observable, reaction, resetShared, sharedContainer, tracker, untracked,
+  keys, model, nullable, num, observable, reaction, resetShared, sharedContainer, tracker, untracked,
 } from '../../src'
 import * as api from '../../src'
 // refuse and isRefusal come with the `transaction` lot: read through the namespace so that this file compiles (and its
@@ -606,5 +606,56 @@ describe('untracked and computed', () => {
     update(() => { o.a = 2 })()
     expect(seen).toEqual([10])
     expect(c.get()).toBe(20)
+  })
+})
+
+describe('an observable object replaced in a field by another (spec/API.md section 5, "Assigning an instance", H5 to H7; choice 62, test 37)', () => {
+  const fresh = (extra?: number): any => {
+    const o: any = observable({ weapon: { damage: 1, name: 'a' } })
+    if (extra !== undefined) update(() => { o.weapon.extra = extra })()
+    return o
+  }
+  const readers = (o: any): Array<{ runs: number }> => {
+    const make = (read: () => unknown): { runs: number } => { const w = { runs: 0 }; autorun(() => { w.runs++; read() }); return w }
+    return [
+      make(() => o.weapon.damage), make(() => o.weapon.extra), make(() => o.weapon.other), make(() => keys(o.weapon)), make(() => o.weapon),
+    ]
+  }
+  const replaceBy = (o: any, damage: number, extra?: number): void => {
+    update(() => {
+      const n: any = observable({ damage, name: 'a' })
+      if (extra !== undefined) n.extra = extra
+      o.weapon = n
+    })()
+  }
+
+  it('the reader of o.weapon.damage wakes only if it differs; a read of an added key (present, absent) and keys(obj) are compared by key', () => {
+    const absent = fresh(5) // the old object has the key `extra`, the new one has not
+    const a = readers(absent)
+    replaceBy(absent, 1)
+    expect(a.map(w => w.runs)).toEqual([1, 2, 1, 2, 2]) // damage equal; extra gone; other absent both times; keys differ; the field itself
+
+    const both = fresh(5)
+    const b = readers(both)
+    replaceBy(both, 1, 5)
+    expect(b.map(w => w.runs)).toEqual([1, 1, 1, 1, 2]) // the same value, the same sequence of keys
+
+    const value = fresh(5)
+    const v = readers(value)
+    replaceBy(value, 2, 6)
+    expect(v.map(w => w.runs)).toEqual([2, 2, 1, 1, 2]) // damage and extra differ, the keys do not
+
+    const added = fresh()
+    const d = readers(added)
+    replaceBy(added, 1, 7) // the key is absent before and present after
+    expect(d.map(w => w.runs)).toEqual([1, 2, 1, 2, 2])
+  })
+
+  it('the readers not woken are readers of the new object', () => {
+    const o = fresh(5)
+    const r = readers(o)
+    replaceBy(o, 1, 5)
+    update(() => { o.weapon.damage = 9; o.weapon.extra = 8 })()
+    expect(r.map(w => w.runs)).toEqual([2, 2, 1, 1, 2])
   })
 })

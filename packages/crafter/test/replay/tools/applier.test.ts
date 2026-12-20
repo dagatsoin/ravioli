@@ -232,6 +232,54 @@ describe('applier: operations', () => {
   })
 })
 
+describe('applier: replace on a model field (spec/API.md section 6, "Replacing a node"; choice 62)', () => {
+  const s0 = root({ a: [item('x1', 1, [item('k1', 2)])], b: [item('y1', 1)], opt: item('o', 0, [item('ok', 1)]) })
+  const bad = (patches: Patch[]): void => expect(() => applyPatches(s0, patches)).toThrow(PatchError)
+
+  it('replaces the node a model field holds by the wire of another node: the old ids are gone, the new ones are in', () => {
+    const s1 = applyPatches(s0, [{ op: 'replace', path: '/opt', value: item('o2', 5, [item('o2k', 6)]) }])
+    expect(s1.opt.$id).toBe('o2')
+    expect(s1.opt.kids.$list.map((c: any) => c.$id)).toEqual(['o2k'])
+    expect(s0.opt.$id).toBe('o') // the input is not touched
+    // a node moved out of the old one first stays alive where it went
+    const s2 = applyPatches(s0, [
+      { op: 'move', from: '/opt/kids/ok', path: '/$limbo/0' },
+      { op: 'replace', path: '/opt', value: item('o2', 5) },
+      { op: 'move', from: '/$limbo/0', path: '/b/ok', after: 'y1' },
+    ])
+    expect(ids(s2, 'b')).toEqual(['y1', 'ok'])
+    expect(s2.opt.$id).toBe('o2')
+  })
+
+  it('refuses what is not a replacement of a node by a node, never skips it', () => {
+    bad([{ op: 'replace', path: '/opt', value: null }]) // a node leaves a nullable field by remove
+    bad([{ op: 'replace', path: '/opt', value: 5 }]) // a leaf in a node field
+    bad([{ op: 'replace', path: '/a/x1', value: item('x1', 9) }]) // a list element
+    bad([{ op: 'replace', path: '/dict', value: item('d', 1) }]) // a collection field
+    bad([{ op: 'replace', path: '/a', value: list([]) }]) // a collection by a collection
+    bad([{ op: 'replace', path: '/opt', value: { n: 1 } }]) // not a wire of a node (no $id)
+    const empty = root()
+    expect(() => applyPatches(empty, [{ op: 'replace', path: '/opt', value: item('o', 0) }])).toThrow(PatchError) // an empty field takes an add
+    bad([{ op: 'replace', path: '/n', value: item('o2', 1) }]) // no such field
+  })
+
+  it('refuses an id that an instance alive at that point holds, the node replaced and its descendants included', () => {
+    bad([{ op: 'replace', path: '/opt', value: item('o', 0) }]) // the node replaced
+    bad([{ op: 'replace', path: '/opt', value: item('o2', 0, [item('ok', 1)]) }]) // one of its descendants
+    bad([{ op: 'replace', path: '/opt', value: item('x1', 0) }]) // a node elsewhere
+    bad([{ op: 'replace', path: '/opt', value: item('o2', 0, [item('k1', 1)]) }]) // a descendant of a node elsewhere
+    bad([{ op: 'remove', path: '/b/y1' }, { op: 'replace', path: '/opt', value: item('y1', 0) }]) // an id never leaves and comes back in one batch
+  })
+
+  it('refuses a patch at or under the node it brought, and counts it as added for every later patch', () => {
+    const brought: Patch = { op: 'replace', path: '/opt', value: item('o2', 5) }
+    bad([brought, { op: 'replace', path: '/opt/n', value: 9 }])
+    bad([brought, { op: 'replace', path: '/opt', value: item('o3', 1) }])
+    bad([brought, { op: 'add', path: '/opt/kids/z', value: item('z', 1), after: null }])
+    bad([{ op: 'replace', path: '/opt', value: item('o2', 5) }, { op: 'remove', path: '/opt' }])
+  })
+})
+
 describe('applier: identity rules of a batch (a lost identity or a redundant patch is refused)', () => {
   const s0 = root({ a: [item('x1', 1, [item('k1', 2)]), item('x2', 2)], b: [item('y1', 1)], opt: item('o', 0) })
   const bad = (patches: Patch[]): void => expect(() => applyPatches(s0, patches)).toThrow()

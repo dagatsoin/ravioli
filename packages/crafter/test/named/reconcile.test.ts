@@ -203,8 +203,8 @@ describe('a model field given an entry', () => {
     })
     expect(isAlive(old)).toBe(false)
     expect(idOf(root.a)).toBe('ext:9:9')
-    expect(opsOf(batches[0])).toEqual(['remove', 'add'])
-    expect(batches[0].patches[1].value).toEqual({ $id: 'ext:9:9', title: 'N', done: false })
+    expect(opsOf(batches[0])).toEqual(['replace']) // choice 62, section 6: one replace on a model field
+    expect(batches[0].patches[0]).toEqual({ op: 'replace', path: '/a', value: { $id: 'ext:9:9', title: 'N', done: false } })
   })
 
   // 7 (pin)
@@ -220,7 +220,7 @@ describe('a model field given an entry', () => {
     expect(isAlive(old)).toBe(false)
     expect(root.a).toBe(created)
     expect(idOf(root.a)).not.toBe(oldId)
-    expect(opsOf(batches[0])).toEqual(['remove', 'add'])
+    expect(opsOf(batches[0])).toEqual(['replace']) // choice 62, section 6
   })
 
   // 8

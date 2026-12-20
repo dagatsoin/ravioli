@@ -17,6 +17,8 @@ export type OpKind =
   | 'listReverse' | 'listSort'
   // only drawn when the generator option `reconcile` is on (off by default)
   | 'assignEntry'
+  // only drawn when the generator option `instanceAssign` is on (off by default)
+  | 'assignInstance'
   // only drawn when the generator option `transactions` is on (off by default): a nested transaction with its end,
   // and an invalid write caught inside the open transaction (which dooms it)
   | 'nestedTx' | 'badWrite'
@@ -36,6 +38,9 @@ export interface GenOptions {
   /** also draw "assign an entry" on a node place (choice 55, spec/API.md section 5): `a` picks the place, `b` the share of
    * edits, `c` the form (user snapshot or wire form), `d` the seed of the entry */
   reconcile?: boolean
+  /** also draw "assign an instance" on a model field (choice 62, spec/API.md section 5, "Assigning an instance"): `a` picks
+   * the field, `b` the variant (equal content, one leaf changed, every leaf changed), `c` picks the leaf */
+  instanceAssign?: boolean
 }
 
 export interface Op {
@@ -86,8 +91,13 @@ const BOTH_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [...REORDER_WEIGH
 const BIG = 1000000
 
 /** The table of weights: the options only add entries at the end, so the stream of a case without options is untouched. */
-const baseWeightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
+const baseWeightsNoInstance = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
   options.reorder === true ? (options.reconcile === true ? BOTH_WEIGHTS : REORDER_WEIGHTS) : options.reconcile === true ? RECONCILE_WEIGHTS : WEIGHTS
+
+const INSTANCE_WEIGHT: readonly [OpKind, number] = ['assignInstance', 14]
+
+const baseWeightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
+  options.instanceAssign === true ? [...baseWeightsNoInstance(options), INSTANCE_WEIGHT] : baseWeightsNoInstance(options)
 
 // With the option `transactions`, references are written more often (a target gets two `nullify` referrers or more, and the
 // nested operations retarget them) and targets are deleted more often, so that the oracle T10 covers the order of the

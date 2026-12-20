@@ -304,7 +304,31 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
         const parent = descend(root, t.parentSegs)
         const where = '/' + t.parentSegs.join('/')
         const current = child(parent, t.seg, where)
-        if (isNodeWire(current) || isNodeWire(p.value)) fail(`replace never applies to a node (${p.path}); use remove then add`)
+        if (isNodeWire(current) || isNodeWire(p.value)) {
+          // choice 62 (spec/API.md section 6, "Replacing a node"): a node wire replaces the node a MODEL FIELD holds, and nothing else
+          if (!isModelWire(parent) || !isMember(parent, t.seg)) fail(`replace of a node only applies to a model field (${p.path})`)
+          if (!isModelWire(current)) fail(`replace of a node: ${p.path} holds no model node (an empty field takes an add)`)
+          if (!isModelWire(p.value)) fail(`replace of a node: the value is not a model wire (${p.path})`)
+          const live = new Set<string>()
+          idsIn(root, live)
+          for (const w of limbo.values()) idsIn(w, live)
+          const mine = new Set<string>()
+          idsIn(p.value, mine)
+          for (const id of mine) {
+            if (live.has(id)) fail(`replace: id "${id}" is held by an instance alive at that point (${p.path})`)
+            if (removedIds.has(id)) fail(`id "${id}" is removed and added again in one batch (${p.path})`)
+            addedIds.add(id)
+          }
+          const gone = new Set<string>()
+          idsIn(current, gone)
+          for (const id of gone) {
+            if (addedIds.has(id)) fail(`id "${id}" is added and removed in one batch`)
+            removedIds.add(id)
+          }
+          parent[t.seg] = clone(p.value)
+          addedPaths.push(p.path)
+          break
+        }
         if (isModelWire(parent)) {
           if (isMember(parent, t.seg)) parent[t.seg] = clone(p.value)
           else addedCell(parent, t.seg).value = clone(p.value)
