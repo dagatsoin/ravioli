@@ -1137,7 +1137,7 @@ describe('[A21][S5c][C67] KNOWN RED: an action called inside a transaction that 
 })
 
 // ---- A22: a discard from inside a computed read while nothing runs ----------------------------------------------------------------
-describe('[A22][C67] a not-allowed call made from the function of a computed read while idle', () => {
+describe('[A22] a not-allowed call made from the function of a computed read while idle', () => {
   it('[A22] the call throws TRANSACTION_IN_COMPUTED: no record, nothing journaled, lastProposal unchanged, the next call takes seq 1', async () => {
     const run = build(fraktarBase(), { hp: 10, name: 'Fraktar', potions: 0 }) // `drink` is not allowed with no potion
     const { f } = run
@@ -1152,5 +1152,156 @@ describe('[A22][C67] a not-allowed call made from the function of a computed rea
     await f.actions.hit(1)
     expect(run.journal.map(o => o.seq)).toEqual([1])
     expect(f.lastProposal.seq).toBe(1)
+  })
+})
+
+// ---- A23: a discard made while Crafter wakes observers waits its turn (section 13 of the arbitration; S8, S9, S15, S18, S19) ------
+const NO_POTION = { hp: 10, name: 'Fraktar', potions: 0 } // `drink` is not allowed
+
+interface WakeSetting { run: Run; f: any; wake(act: () => void): void }
+
+/** The three wakes that Ravioli did not start: `wake(act)` makes `act` run once, in an observer, in the wake of the write. */
+const WAKES: Array<[string, (opts?: any) => WakeSetting]> = [
+  ['a transaction opened on instance.container (A7 i)', (opts = {}) => {
+    const run = build(fraktarBase(), NO_POTION, opts)
+    const { f } = run
+    return { run, f, wake: act => { onceWhen(f, () => f.model.hp === 7, act); f.container.transaction(() => { f.model.hp = 7 }) } }
+  }],
+  ['applyBatch on a replica (A7 ii)', (opts = {}) => {
+    const factory = fraktarBase()
+    const source = guard(factory.create(NO_POTION))
+    const run = build(factory, NO_POTION, opts)
+    const { f } = run
+    source.container.subscribe((b: any) => f.container.applyBatch(b))
+    return { run, f, wake: act => { onceWhen(f, () => f.model.hp < 10, act); source.actions.hit(1) } }
+  }],
+  ['the first run of an autorun (A7 iv)', (opts = {}) => {
+    const run = build(fraktarBase(), NO_POTION, opts)
+    const { f } = run
+    return { run, f, wake: act => { let runs = 0; f.container.autorun(() => { runs++; if (runs === 1) act() }) } }
+  }],
+]
+
+describe('[A23 a, b][S8][S19] a not-allowed call made while Crafter wakes observers is recorded when the wake ends', () => {
+  it.each(WAKES)('[A23] %s: no throw; inside the wake nothing is recorded; after it the journal and lastProposal hold the one record', async (_label, make) => {
+    const { run, f, wake } = make()
+    let thrown: unknown
+    let promise: Promise<void> | undefined
+    let during: { last: unknown; journaled: number } | undefined
+    wake(() => {
+      try { promise = f.actions.drink() } catch (e) { thrown = e }
+      during = { last: f.lastProposal, journaled: run.journal.length }
+    })
+    expect(thrown).toBeUndefined()
+    expect(during).toEqual({ last: undefined, journaled: 0 })
+    expect(run.journal).toHaveLength(1)
+    expect(f.lastProposal).toBe(run.journal[0])
+    expect(run.journal[0]).toMatchObject({ seq: 1, status: 'discarded', action: 'drink', reason: { code: 'UNAUTHORIZED' } })
+    expect(run.journal[0].step).toBe(f.stepId)
+    await expect(promise).resolves.toBeUndefined()
+  })
+})
+
+describe('[A23 c][S15][S19] an observer of lastProposal that throws on the record of a discard made in a wake', () => {
+  const thrower = (f: any): void => { f.container.autorun(() => { if (f.lastProposal?.status === 'discarded') throw boom }) }
+
+  it.each(WAKES)('[A23 c] %s, without onError: the promise of the call rejects with boom, console.error never receives it', async (_label, make) => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const { f, wake } = make()
+      thrower(f)
+      let promise: Promise<void> | undefined
+      wake(() => { promise = f.actions.drink() })
+      await expect(promise).rejects.toBe(boom)
+      await settle()
+      expect(spy.mock.calls.filter(args => args.includes(boom))).toHaveLength(0)
+    } finally { spy.mockRestore() }
+  })
+
+  it.each(WAKES)('[A23 c] %s, with onError: the spy receives boom once, the promise resolves', async (_label, make) => {
+    const onError = jest.fn()
+    const { f, wake } = make({ onError })
+    thrower(f)
+    let promise: Promise<void> | undefined
+    wake(() => { promise = f.actions.drink() })
+    await expect(promise).resolves.toBeUndefined()
+    await settle()
+    expect(onError.mock.calls.filter(args => args[0] === boom)).toHaveLength(1)
+    expect(receivedPark(onError.mock.calls)).toBe(false)
+  })
+
+  it('[A23 c control] the same call made when nothing runs: without onError the promise rejects with boom, console.error does not receive it', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const { f } = build(fraktarBase(), NO_POTION)
+      thrower(f)
+      await expect(f.actions.drink()).rejects.toBe(boom)
+      expect(spy.mock.calls.filter(args => args.includes(boom))).toHaveLength(0)
+    } finally { spy.mockRestore() }
+  })
+
+  it('[A23 c control] the same call made when nothing runs: with onError the spy receives boom once, the promise resolves', async () => {
+    const onError = jest.fn()
+    const { f } = build(fraktarBase(), NO_POTION, { onError })
+    thrower(f)
+    await expect(f.actions.drink()).resolves.toBeUndefined()
+    expect(onError.mock.calls.filter(args => args[0] === boom)).toHaveLength(1)
+  })
+})
+
+describe('[A23 d][S8][S18] two calls in one wake of a direct transaction, in both orders', () => {
+  const twoCalls = async (first: 'drink' | 'rename'): Promise<{ run: Run; f: any; stepAtWake: number; during: any }> => {
+    const { run, f, wake } = WAKES[0][1]()
+    let stepAtWake = -1
+    let during: any
+    wake(() => {
+      stepAtWake = f.stepId
+      if (first === 'drink') { void f.actions.drink(); void f.actions.rename('x') } else { void f.actions.rename('x'); void f.actions.drink() }
+      during = { journaled: run.journal.length, last: f.lastProposal, name: f.model.name }
+    })
+    await settle()
+    return { run, f, stepAtWake, during }
+  }
+
+  it('[A23 d] drink then rename: [discarded seq 1 with the step of before, stepped seq 2]; nothing recorded inside the wake', async () => {
+    const { run, f, stepAtWake, during } = await twoCalls('drink')
+    expect(during).toEqual({ journaled: 0, last: undefined, name: 'Fraktar' })
+    expect(run.journal.map(o => [o.status, o.seq])).toEqual([['discarded', 1], ['stepped', 2]])
+    expect(run.journal[0].step).toBe(stepAtWake)
+    expect(f.model.name).toBe('x')
+    expect(f.lastProposal).toBe(run.journal[run.journal.length - 1])
+  })
+
+  it('[A23 d] rename then drink: [stepped seq 1, discarded seq 2 with the step of the first]; nothing recorded inside the wake', async () => {
+    const { run, f, during } = await twoCalls('rename')
+    expect(during).toEqual({ journaled: 0, last: undefined, name: 'Fraktar' })
+    expect(run.journal.map(o => [o.status, o.seq])).toEqual([['stepped', 1], ['discarded', 2]])
+    expect(run.journal[1].step).toBe(run.journal[0].step)
+    expect(f.model.name).toBe('x')
+    expect(f.lastProposal).toBe(run.journal[run.journal.length - 1])
+  })
+})
+
+describe('[A23 e][S8][S9] the queue is not stalled by a discard made in a wake', () => {
+  it('[A23 e] a call made once transaction returned is presented at once, with seq 2', async () => {
+    const { run, f, wake } = WAKES[0][1]()
+    wake(() => { void f.actions.drink() })
+    expect(run.journal).toHaveLength(1)
+    const hp = f.model.hp
+    const promise = f.actions.heal(1)
+    expect(f.model.hp).toBe(hp + 1)
+    await promise
+    expect(run.journal.map(o => o.seq)).toEqual([1, 2])
+    expect(run.journal[1].status).toBe('stepped')
+  })
+
+  it('[A23 e] with an onError spy: never called, never with the park token', async () => {
+    const onError = jest.fn()
+    const { f, wake } = WAKES[0][1]({ onError })
+    wake(() => { void f.actions.drink() })
+    await f.actions.heal(1)
+    await settle()
+    expect(onError.mock.calls).toHaveLength(0)
+    expect(receivedPark(onError.mock.calls)).toBe(false)
   })
 })
