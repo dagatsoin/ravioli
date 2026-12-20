@@ -308,9 +308,10 @@ as on any container, and wake after `applyBatch`.
 > stays the name of the clock unit: the step number, which never goes back (D5). The nesting rule is validated
 > (2026-12-20): a refusal at any depth inside a nested transaction undoes that whole transaction, the enclosing work
 > goes on. Its contract and tests come first; the API below keeps `step(fn)` until its code, which comes after the
-> open shape of `observable()`. Ravioli's side of these
-> decisions (acceptors `{ condition, mutator }`, `refuse(reason)`, actions returning a proposal) is in
-> `RAVIOLI-NEXT.md`.
+> open shape of `observable()`. **The contract is the heading "Transactions and nesting" at the end of this section
+> (choice 58)**: where it differs from the text in between, it is the rule of the `transaction` lot. Ravioli's side of
+> these decisions (acceptors `{ condition, mutator }`, `refuse(reason)`, actions returning a proposal, the proposal
+> tree) is in `RAVIOLI-NEXT.md`.
 
 `container.step(fn, options?)` runs `fn(root)` as a root step and returns what `fn` returns.
 
@@ -362,6 +363,181 @@ as on any container, and wake after `applyBatch`.
   An **entry** (plain data) given at the same places is not a move: it is reconciled with the node in place (section
   5, "Assigning an entry"; choice 55).
 - Writing a reference: `inst.ref = target` writes the id (no move). The target must be alive.
+
+### Transactions and nesting (normative for the `transaction` lot; choice 58)
+
+Status: decisions of Daniel of 2026-12-19 and 2026-12-20 (the three notes at the head of this section), contract by the
+design arbiter. A point marked **(arbiter's choice)** was decided by the arbiter, not by Daniel; the ones a user sees
+are asked to Daniel in choice 58. Until the code of this lot lands, the rest of the document describes today's `step`;
+this heading says what replaces it. Everything this heading does not mention is unchanged, with "root transaction"
+read where the text says "root step" and "transaction" where it says "step" as a function.
+
+```ts
+interface Container<M> {
+  transaction<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R   // replaces step(fn, options)
+}
+interface ObservableContainer {
+  transaction<R>(fn: () => R, options?: TransactionOptions): R                    // replaces step(fn, options)
+}
+type TransactionOptions = { key?: string | number }   // replaces StepOptions: the key of the step (section 6, "Ids")
+
+refuse(): Refusal<undefined>
+refuse<T>(reason: T): Refusal<T>
+isRefusal(value: unknown): value is Refusal<unknown>
+interface Refusal<T = unknown> { readonly reason: T }
+```
+
+**Words.** A **transaction** is the atomic unit of work: all its writes are kept, or all are undone. A **root
+transaction** is one opened while no transaction of the container is open; a **nested transaction** is one opened
+while another is open, at any depth. A nested transaction is **kept** or **abandoned**; abandoned means **refused**
+(its function returned a refusal) or **failed** (its function threw, or it was doomed). Its **savepoint** is the
+state of the container when it opened. A **step** is the clock unit and nothing else: a root transaction that commits
+a net change is one step, with one number and one batch; the number never goes back (D5).
+
+**The call.**
+
+- **T1. One name.** `container.step` no longer exists (no alias: D12); `container.transaction` is the only way to
+  open a transaction. The same call is a root transaction or a nested one by where it is made, and by nothing in its
+  arguments: the two differ by a comment at the call site.
+- **T2. It returns what the function returns** (the very value, `Object.is`), root or nested, kept or refused.
+  **(arbiter's choice:** no `{ ok, value }` wrapper; a kept transaction allocates nothing for its result and the
+  values `step` returned are unchanged.**)**
+- **T3. `refuse(reason)` makes a refusal**: a new object at each call, whose `reason` is the value given, as it is
+  (`undefined` when none); Crafter never reads the reason. `isRefusal(v)` is `true` for an object made by `refuse`
+  and `false` for anything else (`{ reason: 'x' }`, `null`, `true`). It is the only thing `refuse` does: it opens
+  nothing, undoes nothing, throws nothing, and may be called outside any transaction. **(arbiter's choice)**
+- **T4. A transaction is refused when its function returns a refusal**, and only then. A refusal that is made and
+  not returned, or returned inside an array, an object or a promise, refuses nothing: the transaction is kept.
+- **T5. A refused transaction returns that refusal and throws nothing**, root or nested.
+- **T6. A refusal goes up by being returned.** `return c.transaction(inner)` refuses the outer transaction when the
+  inner one was refused; a function that reads the refusal and returns something else goes on.
+
+**A nested transaction.**
+
+- **T7. Kept**: its function returned a value that is not a refusal (and it is not doomed, T14). Nothing happens at
+  its close: no commit check, no batch, no number, no wake-up. Its writes belong to the enclosing transaction from
+  then on.
+- **T8. Abandoned**: everything it did is undone before `transaction` returns or throws, and the container is as it
+  was at the savepoint: values, instances and their identity, parents, positions and the order of collections, map
+  and set keys, the reference index, `custom` objects and states (T21), pending types and added keys (T23), the rank
+  of ids (T19), the caches and sources of computed values (T17).
+- **T9. The enclosing work goes on.** After an abandoned transaction the enclosing function reads the state of the
+  savepoint, its later writes are kept, and the root transaction commits as if the abandoned one had not been called.
+- **T10. The oracle.** A root transaction that holds an abandoned transaction gives the same state, the same batch
+  (same patches in the same order), the same inverse, the same `lastBatch`, the same ids for what it creates
+  afterwards and the same wake-ups as the same root transaction without that nested one. Only the number of runs of
+  the function of a computed may differ (once more, never once less: T17).
+- **T11. A kept transaction is undone with the one that encloses it** when that one is abandoned later: keeping
+  merges into the enclosing level, it protects nothing.
+- **T12. Depth.** Each level has its own savepoint: abandoning a level undoes that level and the levels kept inside
+  it, and nothing of the levels that enclose it.
+
+**Errors.**
+
+- **T13. A function that throws.** The transaction is undone, then the error is rethrown as it is (the same object)
+  to the enclosing function. If that function catches it, the enclosing transaction goes on (T9). If nobody catches
+  it, each level it leaves is undone in turn and the root transaction rethrows it with everything rolled back, as
+  today. An exception is the dear path (5.5 to 7 µs against 0.1 µs for a refusal, `ATOMIC-ZONES-ARBITRATION.md`): a
+  refusal that is part of the normal flow is a returned `refuse`.
+- **T14. A failed write dooms the transaction it was made in.** Every error that dooms the root step today (a
+  `CrafterError` raised by a write or by `create`: `INVALID_VALUE`, `CYCLE`, `SCHEMA_ERROR`, `DUPLICATE_ID`, ...)
+  dooms the **innermost open transaction** instead, because the write may be half done. A doomed transaction cannot
+  be kept: **(arbiter's choice)**
+  - its function lets the error out: T13 (undone, that error rethrown);
+  - its function catches the error and returns a value that is not a refusal: the transaction is undone and
+    `transaction` throws `TRANSACTION_DOOMED` in place of returning;
+  - its function catches the error and returns a refusal: it is refused as any other (T5), nothing is thrown;
+  - its function catches the error and throws another one: T13 with that error.
+- **T15. `TRANSACTION_DOOMED` thrown by a nested transaction does not doom the enclosing one**: the faulty level is
+  already undone. The enclosing function may catch it and go on; uncaught, it is an error of that function (T13) and
+  the root transaction ends refused with `TRANSACTION_DOOMED`.
+- **T16. The code `STEP_DOOMED` is replaced by `TRANSACTION_DOOMED`** (what is doomed may be a nested transaction,
+  which is not a step). `WRITE_OUTSIDE_STEP` keeps its name: a write outside any transaction belongs to no step.
+  **(arbiter's choice)**
+
+**Computed values and observers.**
+
+- **T17. An abandoned transaction gives back to every computed value recomputed since it opened the cache, the
+  clock, the sources and the registrations it had at the savepoint** (rule B1 of the arbitration; the rule of a
+  refused step, at the scale of the level). It follows that, after an abandon: `get()` returns the value of the
+  restored state, inside the root transaction and after its commit; the sources of before still wake the readers of
+  the computed; `get()` may run `fn` once more than without the nested transaction, never once less. A computed
+  created inside an abandoned transaction over a node born there throws `DEAD_INSTANCE` at its next `get()`.
+- **T18. Nothing wakes at the close of a nested transaction**, kept or abandoned, and no subscriber is called.
+  Observers wake once, after the commit of the root transaction, on its net change (section 5, "Autorun", and
+  decision W2): a slot written only inside abandoned transactions has no net change, wakes nobody and emits nothing.
+  An autorun or a reaction created inside an abandoned transaction is disposed: it never runs, whatever commits later,
+  and its disposer is harmless. Created inside a kept one, it first runs after the commit of the root transaction.
+
+**Instances and ids.**
+
+- **T19. The ranks of an abandoned transaction are given back**: the next id the root transaction mints takes the
+  rank the abandoned transaction started at, so the ids of a root transaction do not depend on what was abandoned
+  inside it. The key of a nested transaction is ignored, and a kept one shares the counter of the root (unchanged).
+- **T20. Born and removed.** An instance created inside an abandoned transaction is dead as soon as the transaction
+  is abandoned, inside the root transaction: `isAlive` is `false`, any access is `DEAD_INSTANCE`, and no collection
+  holds it. A later instance may take its id (T19): this raises no `DUPLICATE_ID`, and `idOf` of the dead one throws.
+  An instance removed or moved inside an abandoned transaction is alive at its place of the savepoint, the same
+  object with the same id. Nothing dies inside a transaction for another reason: death is decided at the root commit.
+- **T21. `custom`.** An abandon gives each field back the object and the state it held at the savepoint: an object
+  that received a signal there is given its previous state by `hydrate`, an object replaced there is subscribed
+  again and the one that replaced it is released (it may be attached again). These calls are user code: they run
+  last, once the transaction is entirely undone and closed, so what they write is a write of the enclosing
+  transaction, and the signals they emit about the object being hydrated are ignored as in a rollback. A `hydrate`
+  that throws there goes to `onError` and dooms the root transaction, which ends undone by T14 (the state of the
+  object is unknown, the rest of the transaction must not build on it). A date field gets its previous `CrafterDate`
+  object back, with no `hydrate`. What Crafter does not observe (an `opaque` object changed in place, an effect
+  outside the container) is not undone.
+
+**Commit checks, batch, step.**
+
+- **T22. Commit checks are made once, at the end of the root transaction, on its net result** (Daniel, functional
+  question 3). A nested transaction is never refused by `REQUIRED_SLOT_VACATED` or `DANGLING_REFERENCE`: it may leave
+  a required field empty or a reference without target, and the root transaction is accepted if the net result is
+  valid at its end. When it is not, the root call throws the code, never the nested call. A vacancy made inside an
+  abandoned transaction is undone with it.
+- **T23. Open shape** (`observable()`, section 5). A pending type fixed, a kind of `Map` keys fixed, a key added,
+  removed or given another kind inside an abandoned transaction is as it was at the savepoint: a field typed there is
+  pending again and takes a value of another kind afterwards, in the same root transaction.
+- **T24. One step.** The root transaction that commits a net change is the step: one batch, one number, whatever the
+  number of nested transactions and of abandons. A root transaction that is refused (T5), that fails (T13, T14) or
+  whose net change is empty has no batch and consumes no number.
+- **T25. A root transaction is undone for exactly one cause**: its function threw (that error is rethrown), its
+  function returned a refusal (the refusal is returned, nothing is thrown), it is doomed (`TRANSACTION_DOOMED`), or
+  a commit check failed (its code). A refused root transaction leaves no trace, as a refused step: state, identities,
+  ids, batch number, observers, computed caches.
+
+**Other callers.**
+
+- **T26. While observers are waking**, `transaction` is queued as today: it runs after the wake phase as a root
+  transaction and returns `undefined` to its caller. A queued transaction that throws goes to `onError`; one that
+  returns a refusal is undone and says nothing (a refusal is not an error). **(arbiter's choice)**
+- **T27. From the function of a computed.** `transaction` called while the function of a computed is running, when
+  a transaction is already open (the computed was read inside one), throws `TRANSACTION_IN_COMPUTED`: nothing is
+  opened, nothing is written, and the enclosing transaction is not doomed. Outside any transaction it stays what
+  section 5 says of a write from that function: not specified. **(arbiter's choice;** the one case the proof of T17
+  does not cover.**)**
+- **T28. `action(fn)` of `observable()` is `transaction` and nothing more** (section 5, "Observable objects without
+  schema"): the function it returns runs `fn` in `transaction` of its container and returns what `transaction`
+  returns. A root action is a root transaction; an action called inside an action, or inside `transaction` of the
+  same container, is a nested transaction. So: an inner action that throws is undone alone, and the outer action that
+  catches the error goes on and commits its own writes; an action whose function returns `refuse(reason)` is undone
+  and returns the refusal, with no batch and nothing thrown at the root; a refused write dooms the action it was made
+  in (T14). `observable(value)` called inside an action belongs to that transaction: abandoned, it created nothing
+  (the object is dead, the root list is as before, its rank is free). Outside any transaction it is a root
+  transaction of its own, as today. This `action` writes the state directly: it is not a SAM action (note "Who
+  refuses").
+- **T29. Not in this lot.** A module-level `transaction(fn)` bound to the shared container
+  (`sharedContainer().transaction(fn)` and `action(fn)()` say it, and Ravioli exports a `transaction([...])` of its
+  own for proposals: `RAVIOLI-NEXT.md`); MobX's `transaction`, which batches without rollback; `applyBatch` called
+  inside a transaction and a transaction of one container opened inside a transaction of another (not specified);
+  a commit check at the close of a nested transaction; a limit of depth. **(arbiter's choice)**
+
+**Cost** (acceptance of the core lot, not of the tests; `ATOMIC-ZONES-ARBITRATION.md` sections 3.5 and 6.3). With no
+nested transaction: no case of the main bench loses more than 5 % with non-overlapping passes, and the write-dense
+cases stay within 2 % or within the gap of two identical builds. Inside a nested transaction: a first write of a slot
+at most +60 ns with 8 model types and +35 ns with one; an action of 5 writes at most +300 ns; a refusal by return
+value about 0.1 µs. The nested cases are added to the bench before the code.
 
 ## 5. Instances
 
@@ -1093,6 +1269,13 @@ only `custom` an observable object holds is a date, which never signals.)
 > reports it by its return value, and `action` would keep rethrowing what `fn` throws. The tests that pin (2) are
 > named in choice 57. Note (Daniel, 2026-12-19): this `action` is the MobX-like one of `observable()`, which writes
 > the state directly; it is not a SAM action (section 4, "Who refuses").
+>
+> **Decided (2026-12-20; section 4, "Transactions and nesting", rule T28; choice 58).** (1) `action` opens
+> `container.transaction`, and `ObservableContainer.step` becomes `ObservableContainer.transaction`; (2) a nested
+> action is a nested transaction: when it fails it is undone alone, and the outer action that catches the error goes
+> on and commits; (3) an action whose function returns `refuse(reason)` is undone and returns that refusal, and an
+> error thrown by `fn` is still rethrown as it is. Until the code of that lot lands, the lines above
+> ("It is `step` and nothing more") describe today's behaviour.
 
 **`autorun` and `computed`** are `container.autorun` and `container.computed` of section 5 ("Autorun", "Computed"),
 on the shared container, with every rule of that section (at most once per commit, only on a net change, never
@@ -1614,7 +1797,9 @@ woken by the `reorder`.
 | `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
 | `REQUIRED_SLOT_VACATED` | commit: a non-nullable model field left empty by a move |
 | `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
-| `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned |
+| `STEP_DOOMED` | a root step whose nested step or mutator failed, although the outer function returned. **Replaced by `TRANSACTION_DOOMED` with the `transaction` lot** (section 4, "Transactions and nesting", T14 to T16; choice 58) |
+| `TRANSACTION_DOOMED` | (`transaction` lot) a transaction, root or nested, in which a write or `create` failed, and whose function caught the error and returned a value that is not a refusal: the transaction is undone and the call throws this code. Also a root transaction doomed by a `hydrate` that threw while a nested transaction was being undone |
+| `TRANSACTION_IN_COMPUTED` | (`transaction` lot) `transaction` called from the function of a computed that is read inside a transaction: nothing is opened, nothing is doomed (T27) |
 | `BATCH_GAP` | `applyBatch` with an id other than `batchId + 1` |
 | `BAD_PATCH` | `applyBatch` with a patch that does not apply (a `reorder` whose `order` is not exactly the keys of the collection, or whose `path` is not a list, a map or a set, included; a key of a number map that is not the canonical text of a finite number; a `$keys` that disagrees with the schema), or a batch that ends with a dangling reference |
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
@@ -3195,3 +3380,283 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       asked; `action(fn)()` and the disposer returned cover them;
     - a cap on the number of classes: the megamorphic figures are the reference of the bench, and the rule "keys
       not known in advance are a `Map`" is the remedy.
+
+### Added with the nesting rule of Daniel, 2026-12-20: `transaction` (tests: `test/named/transaction.test.ts`, `test/named/transaction-observers.test.ts`, `test/named/transaction-custom.test.ts`, `test/named/transaction-observable.test.ts`, `test/replay/transaction-replay.test.ts`, `test/types/transaction.ts`)
+
+58. **Decided by Daniel, contract by the design arbiter (Fable), 2026-12-20.** **`transaction` is the one atomic unit;
+    a nested transaction is a savepoint, undone alone when it is refused or fails; a refusal is a returned value,
+    never an exception; one step, checked at the root** (section 4, "Transactions and nesting", rules T1 to T29;
+    section 7). Ravioli's side (the proposal tree, the acceptors, the outcome record) is in `RAVIOLI-NEXT.md`.
+
+    **What Daniel decided** (plan, "Reprise samedi" and "Provisional decisions"): one function name, `transaction`,
+    the root and the nested one differing by a comment only; `step` is the clock unit; SQL savepoints, the enclosing
+    work goes on; a nested transaction reports its refusal by its return value; MobX's `transaction` is not exposed;
+    every nested transaction is atomic by default (functional 1); one step, end-of-step checks at the root only
+    (functional 3); `refuse()` serves the acceptors and the mutators of the model, never a SAM action; the `action()`
+    of `observable()` writes directly and is not a SAM action. Decided inside the work, under the standing
+    instruction (plan, atomic zones, decisions 1, 4, 6, 7, 8): undo logs with one mark per level, ranks given back
+    after an abandon, a `hydrate` that throws during an abandon goes to `onError` and dooms the root, user code runs
+    last, rule B1 for computed values.
+
+    **What this contract settles** (each is an arbiter's choice):
+    1. **`transaction` returns what its function returns; a refusal is that value made by `refuse(reason)`, read with
+       `isRefusal`** (T2 to T6). No `{ ok, value }` wrapper: a kept transaction allocates nothing for its result,
+       every value `step` returned is unchanged, and `action` stays "`transaction` and nothing more". A refusal goes
+       up when it is returned, which is how a group of Ravioli is refused whole.
+    2. **An exception is not a refusal** (T13): the transaction is undone and the error is rethrown as it is; caught
+       by the enclosing function, the enclosing work goes on. This is the only change of behaviour for code that
+       never calls `refuse`: a failure caught by the outer function no longer refuses the root.
+    3. **Doom is per transaction** (T14, T15): a failed write dooms the innermost open transaction; caught there and
+       followed by a normal return, that transaction is undone and throws; followed by a returned refusal, it is a
+       plain refusal (the level is undone either way, so nothing unsafe is kept).
+    4. **Codes** (T16, T27): `TRANSACTION_DOOMED` replaces `STEP_DOOMED`; `WRITE_OUTSIDE_STEP` keeps its name; one new
+       code, `TRANSACTION_IN_COMPUTED`.
+    5. **A queued transaction that refuses is silent** (T26); **no module-level `transaction`** in this lot (T29).
+    6. **Sequencing.** The tests to add are written now, in new files, and are red until the code. The tests to
+       change (below) are changed by the test author in the lot of the rename, right before the core author starts:
+       until then the existing files keep `step` and stay green for the open-shape lot, which shares `src/` and
+       `test/`.
+
+    Supersedes: choice 6 for its second half (a refusal may now be a returned value; a failed write dooms its
+    transaction, not always the root), choice 14 (a nested failure no longer dooms the root when it is caught),
+    choice 46 (the ranks of a refused nested transaction are observable, and given back), and the three places named
+    in choice 57 ("Where `transaction` will come").
+
+    **Tests to add** (test author, before the code; all red until the code exists). Rigs: `boardRig()` of
+    `test/named/fixtures.ts` unless said (`name` is `'b'`, `todos` holds `t0`, `t1`, `t2`, `tags` is `['x', 'y']`);
+    `Pair` for the required fields; a `Purse` model `{ gold: num, price: num }` created with `{ gold: 100, price: 60 }`
+    for the computed probes. `c.transaction` everywhere.
+    - `test/named/transaction.test.ts`:
+      1. "transaction returns what the function returns, root and nested; step no longer exists". `c.transaction(r =>
+         r.todos.length)` is 3; a nested call returns the very object its function returns; `c.step` is `undefined`.
+      2. "a root transaction whose function returns refuse(reason) is undone, returns that refusal and throws
+         nothing". Function: `root.name = 'x'`, `root.tags.push('t')`, `root.todos.shift()`, `return refuse('no')`.
+         The result is the object the function returned, `isRefusal` of it is `true`, its `reason` is `'no'`;
+         `name` is `'b'`, the ids and the first instance of `todos` are those of before, `batches` is empty,
+         `batchId` is 0, an autorun reading `name` ran once in all; the next transaction makes batch 1.
+      3. "refuse is a value: not returned, or returned inside an array, it refuses nothing". `c.transaction(() => {
+         root.name = 'x'; refuse('ignored') })` commits one batch; a function that returns `[refuse('a')]` commits
+         and gets its array back; `refuse().reason` is `undefined`; `isRefusal` is `false` for `{ reason: 'x' }`,
+         `null`, `undefined`, `true`; `refuse('a')` called outside any transaction throws nothing.
+      4. "a refused nested transaction is undone alone; the enclosing work goes on and commits". Root: `name = 'a'`;
+         nested: `tags.push('t')`, `todos.pop()`, `return refuse({ code: 'FULL' })`; read right after, inside the
+         root: `tags` is `['x', 'y']` and `todos` has its three instances (the same objects); then `tags.push('n')`.
+         After: one batch, numbered 1, whose patches are exactly `replace /name 'a'` and the `add` of `'n'` (compare
+         by path: `byPath`); the nested call returned the refusal, `reason` equal to `{ code: 'FULL' }`.
+      5. "the oracle: same batch, inverse, hydration and ids as the same root transaction without the refused one".
+         Two rigs, `inverse: true`, same origin and key. A: writes, a nested transaction that creates two todos,
+         moves one, swaps, sets a map key and returns a refusal, then creates one todo. B: the same without the
+         nested call. `batches` are equal (`toEqual`), hydrations equal, the id of the last todo equal.
+      6. "a kept nested transaction is undone with the enclosing one when that one is refused". Root > outer >
+         inner (kept: `name = 'in'`); outer then returns a refusal; inside the root `name` is `'b'`; no batch.
+      7. "returning the refusal of an inner transaction refuses the outer one too". `c.transaction(() => {
+         root.name = 'a'; return c.transaction(() => refuse('deep')) })` is that refusal; `name` is `'b'`; no batch.
+      8. "depth: a refusal three levels down undoes its own level only". Each of three levels writes one field of its
+         own before opening the next; the deepest returns a refusal that the level above does not return: the two
+         outer writes are in the batch, the deepest is not.
+      9. "an error thrown in a nested transaction undoes it and is rethrown as it is; caught, the root commits the
+         rest". Root: `name = 'a'`; nested: `tags.push('t')`, `throw boom`; the caught error is `boom` itself; one
+         batch, `name` is `'a'`, `tags` is `['x', 'y']`.
+      10. "uncaught, the error undoes every level and the root transaction rethrows it". Two levels; `toThrow(boom)`;
+          state, `batchId` (0) and `batches` (empty) untouched; the next transaction makes batch 1.
+      11. "an invalid write left uncaught in a nested transaction and caught by the enclosing one: the enclosing one
+          goes on". Nested: `tags.push('t')`, `root.name = 5`; the error caught outside has code `INVALID_VALUE`;
+          the root commits `name = 'a'` alone.
+      12. "an invalid write caught inside the root transaction dooms it: TRANSACTION_DOOMED, nothing kept". `try {
+          root.name = 5 } catch {}` then `tags.push('t')`: the root call throws `TRANSACTION_DOOMED`; `tags` is
+          `['x', 'y']`; no batch.
+      13. "an invalid write caught inside a nested transaction dooms that one only". Root: `name = 'a'`; nested:
+          `tags.push('t')`, `try { root.name = 5 } catch {}`, `tags.push('u')`, returns normally: the nested call
+          throws `TRANSACTION_DOOMED` to the root function, which catches it, then `tags.push('n')`. One batch:
+          `name` is `'a'`, `tags` is `['x', 'y', 'n']`.
+      14. "TRANSACTION_DOOMED left uncaught by the enclosing function refuses the root with that code". Same as 13
+          without the catch: the root call throws `TRANSACTION_DOOMED`, nothing kept.
+      15. "a doomed transaction whose function returns a refusal is refused as any other". Nested, then root:
+          `try { root.name = 5 } catch {}`, `return refuse('bad')`: the call returns the refusal, throws nothing.
+      16. "a doomed transaction whose function throws rethrows that error, not TRANSACTION_DOOMED".
+      17. "create() of what is not a shape, caught in a nested transaction, dooms that one only". `SCHEMA_ERROR`
+          caught inside, normal return: `TRANSACTION_DOOMED` from the nested call; the root commits its own write.
+      18. "a nested transaction may leave a required field empty: the check is made once, at the end of the root".
+          `Pair`: nested `root.a = root.b` returns without throwing and `root.b` reads `null` in the root; the root
+          then fills `root.b` with a created todo and commits.
+      19. "left empty until the end: REQUIRED_SLOT_VACATED, thrown by the root call, not by the nested one".
+      20. "a vacancy made in a refused nested transaction is undone: the root commits, and b is the same instance".
+      21. "a reference whose target a nested transaction removed is judged at the end of the root". A model with a
+          plain reference: the nested call returns normally; the root call throws `DANGLING_REFERENCE`; when the
+          root puts the target back before its end, it commits.
+      22. "an instance created in an abandoned transaction is dead at once, inside the root". Right after the nested
+          call: `isAlive` is `false`, reading a field is `DEAD_INSTANCE`, `todos` does not hold it.
+      23. "an instance removed in an abandoned transaction is alive and in place, the same object".
+      24. "the ranks of an abandoned transaction are given back". Origin `p`, key `k`: the root creates one todo
+          (`p:k:0`), a nested transaction creates two (`p:k:1`, `p:k:2`) and returns a refusal, the root creates one:
+          its id is `p:k:1`; no `DUPLICATE_ID`; `idOf` of a todo of the refused transaction is `DEAD_INSTANCE`.
+      25. "the same ranks come back after a throw that is caught and after a doom".
+      26. "a move, a swap and a move across lists made in an abandoned transaction: every node is back at its place
+          with its id and its descendants". The hydration read inside the root, after the abandon, equals the one
+          read before the nested call.
+      27. "map and set keys set and deleted in an abandoned transaction are back, in their order".
+      28. "an entry assigned in an abandoned transaction (choice 55) leaves the nodes in place as they were". An
+          entry that keeps one node, removes one and creates one: after the abandon the three are as before, same
+          instances, and the created one is dead.
+      29. "a queued transaction that returns a refusal is undone and silent". Called from an autorun: it returns
+          `undefined`, `onError` is not called, the state is unchanged, no batch; one that throws goes to `onError`.
+      30. "transaction called from the function of a computed read inside a transaction: TRANSACTION_IN_COMPUTED".
+          `get()` throws that code; the enclosing transaction commits its own writes (it is not doomed).
+    - `test/named/transaction-observers.test.ts`:
+      31. "nothing wakes at the close of a nested transaction, kept or abandoned; one wake-up after the root commit".
+          A counter of autorun runs and of batches read inside the root after each nested call does not move.
+      32. "a slot written only in abandoned transactions wakes nobody and emits nothing". The root commits another
+          field: the autorun of the first slot did not run, and the batch holds no patch for it.
+      33. "B1: a computed first read in an abandoned transaction gives the value of the restored state". `Purse`,
+          `canAfford = computed(() => gold >= 50)`, never read. Root: `gold = 90`; nested: `gold = 40`,
+          `canAfford.get()` is `false`, refusal; then `canAfford.get()` is `true` inside the root, and after the
+          commit.
+      34. "B1: the sources of before the transaction still wake the readers". An autorun reads `worth = computed(()
+          => gold >= 50 ? price : 0)` (60). Root: nested: `gold = 40`, `worth.get()` (0), refusal; then `price = 70`.
+          After the commit the autorun has seen 70.
+      35. "a branch that changes inside an abandoned transaction: the value and the wake-ups are those of the
+          restored branch". As 34 with the read made twice, before and after the write of the nested transaction.
+      36. "a computed created in an abandoned transaction over a node born in it: DEAD_INSTANCE at the next get()".
+      37. "a computed recomputed in a kept inner transaction, the outer one abandoned: the value of before the outer
+          one".
+      38. "a root refusal after abandons gives every computed its cache of before the root". The computed is warm
+          before; nested transactions abandon after reading it; the root then throws: the next `get()` returns the
+          value of before and does not run `fn`.
+      39. "a map key and a list position first read inside an abandoned transaction: their readers wake on a later
+          change". A computed over `scores.get('k')` and one over `todos.at(0)`, first read in the abandoned
+          transaction; an autorun over each; a later root transaction changes them: both autoruns run.
+      40. "the value is exact, the number of runs is not pinned". After an abandon, `get()` equals the function
+          applied to the state, and the count of runs of `fn` is the count without the nested transaction, or one
+          more.
+      41. "an autorun created in an abandoned transaction never runs, and its disposer is harmless". Three variants:
+          refusal, throw caught, doom. The root commits a change of what the autorun reads: zero run.
+      42. "an autorun created in a kept nested transaction first runs after the root commit, once".
+      43. "getSnapshot() read in an autorun: a root with an abandoned transaction wakes it once, on the net change".
+    - `test/named/transaction-custom.test.ts` (a `custom` class that records its `hydrate` calls):
+      44. "a signal received in an abandoned transaction: the object is given its previous state by hydrate, after
+          the transaction is undone". `hydrate` is called once with the state of the savepoint; when it is called the
+          other fields the transaction wrote already read their value of before; no patch for the field.
+      45. "an object replaced in an abandoned transaction: the previous one is back and signals again, the new one is
+          released". A signal of the previous object afterwards is a write; the new object can be attached again
+          (no `CUSTOM_ALREADY_ATTACHED`).
+      46. "hydrate throwing during an abandon goes to onError and dooms the root". `onError` gets the error once; the
+          root call throws `TRANSACTION_DOOMED`; the state is the one of before the root.
+      47. "what hydrate writes during an abandon is a write of the enclosing transaction". The `hydrate` of the probe
+          writes a field of the model: the root commits that write.
+      48. "a date written in an abandoned transaction: the field holds its previous CrafterDate object, and no
+          hydrate is called".
+    - `test/named/transaction-observable.test.ts` (the rig of `test/named/observable-rig.ts`):
+      49. "an inner action that throws is undone alone; the outer action that catches the error goes on and
+          commits". `a = observable({ v: 1 })`; inner: `a.v = 2`, throw; outer: `a.v = 5`, then the inner call in a
+          `try`: no throw outside, `a.v` is 5, `rig.batches` has length 2 (the creation, the action).
+      50. "an action whose function returns refuse(reason) is undone and returns the refusal". At the root: no batch,
+          nothing thrown, `isRefusal` of the result.
+      51. "an inner action that returns a refusal is undone alone; the outer one reads the refusal and goes on".
+      52. "an invalid write caught in an inner action dooms that action only: TRANSACTION_DOOMED to the outer one".
+      53. "observable() inside an abandoned inner action creates nothing". The object is dead, `root.length` is as
+          before, and the next `observable()` of the same root action has the id the dead one had.
+      54. "destroy() in an abandoned inner action: the object is back in the root at its place, alive".
+      55. "a key added, removed or given another kind in an abandoned inner action is as before". `keys(o)`, the
+          values and the kinds (a value of the old kind is accepted, of the other kind refused); a reader of
+          `keys(o)` is not woken by the root commit.
+      56. "a pending type fixed in an abandoned inner action is pending again". `o = observable({ v: null })`; inner:
+          `o.v = 5`, refusal; then `o.v = 'x'` is accepted in the same root action.
+      57. "a Map created empty whose first key is set in an abandoned inner action keeps a pending kind of keys".
+          After `set(1, 'a')` abandoned, `set('b', 'x')` is accepted; the batch carries no `keys: 'number'`.
+      58. "a reaction created in an abandoned inner action never evaluates its expression".
+      59. "container.transaction on an observable container is what action opens". `c.transaction(() => { o.n = 2 },
+          { key: 'k' })` makes one batch; `c.step` is `undefined`.
+    - `test/types/transaction.ts`: `c.transaction(() => 5)` is `number`; with a branch that returns `refuse('no')`
+      it is `number | Refusal<string>`, and `isRefusal` narrows it to `Refusal<string>` and to `number`; `refuse()`
+      is `Refusal<undefined>`; `refuse({ code: 'X' }).reason.code` is `string`; `{ key: 'k' }` and `{ key: 1 }` are
+      accepted, `{ key: true }` is not; `action(() => refuse('x'))` returns `() => Refusal<string>`;
+      `ObservableContainer` has `transaction`; negative: `c.step(() => 1)`, `isRefusal()`, a write to
+      `refusal.reason`.
+    - `test/replay/tools/ops.ts`, `exec.ts`, `generator.test.ts`, and a new `test/replay/transaction-replay.test.ts`:
+      a generator option `transactions` (off by default; its entries are added at the end of the table of weights,
+      so the stream of a seed without the option does not change). With it the `nested` operation carries its end,
+      `keep`, `refuse`, `throw` or `doom` (an invalid write caught inside), whether the enclosing function catches
+      it, and nests to depth 3; computed values are read inside nested transactions. The executor keeps a reference
+      copy of the state at each open and takes it back at each abandon. Checks: after each nested call, the state
+      read inside the root equals the reference; a root transaction is refused if and only if its function threw at
+      the root, an error left a nested transaction uncaught, the root itself is doomed, or its net result breaks a
+      commit check; the oracle T10, by running each case a second time with the abandoned nested operations taken
+      out and comparing state, batch, inverse, ids and wake-ups (never the number of runs of a computed).
+
+    That is 59 named tests to add (30, 13, 5 and 11 by file), one file of type tests and the replay.
+
+    **Tests to change** (test author, in the lot of the rename; file, title, new expectation). Everywhere:
+    `.step(` becomes `.transaction(`, `StepOptions` becomes `TransactionOptions` (`test/types/step-key.ts`), and
+    "step" in a title becomes "transaction" where it names the function. Beyond the rename:
+
+    | file | test | change |
+    |---|---|---|
+    | `test/named/steps.test.ts` | "a nested step runs inline: one root step, one batch" | title "a kept nested transaction: one root transaction, one batch"; assertions unchanged |
+    | `test/named/steps.test.ts` | "a failing nested step dooms the root step even if the outer function swallows the error" | title "a failing nested transaction is undone alone when the outer function catches the error"; no throw; one batch whose patches are `[replace /name 'a']`; `name` is `'a'`; `tags` is `['x', 'y']` |
+    | `test/named/steps.test.ts` | "a mutator error swallowed by the function dooms the root step; unswallowed it propagates as is" | the code is `TRANSACTION_DOOMED`; the rest unchanged |
+    | `test/named/lazy-batch.test.ts` | "a doomed step (inner step failed, outer caught it): STEP_DOOMED, nothing kept" | title "an inner transaction failed and the outer caught it: the root commits the rest, in both twins"; the outcome is `'ok'`; `batchId` is 1 on both; `name` is `'kept?'`; `todos` has length 3 |
+    | `test/named/reconcile.test.ts` | 43, "an error caught inside the step dooms it: STEP_DOOMED; outside a step: WRITE_OUTSIDE_STEP" | both codes become `TRANSACTION_DOOMED`; the rest unchanged |
+    | `test/named/shape.test.ts` | "a seal error caught inside the step dooms it: STEP_DOOMED"; "the type given to create must be a shape: SCHEMA_ERROR inside a step, which dooms it" | `TRANSACTION_DOOMED` |
+    | `test/named/shape-equivalence.test.ts` | "create() of a late type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step" | `TRANSACTION_DOOMED` |
+    | `test/named/shared-classes.test.ts` | "a commit-check refusal in A (dangling reference, nested doom) leaves B intact, ids included" | the refusal of A is made by an invalid write caught at the root (`try { r.count = 'x' } catch {}` then `r.count = 5`): `TRANSACTION_DOOMED`; the rest unchanged |
+    | `test/named/deterministic-ids.test.ts` | "a step doomed by a failed nested step leaves no trace either" | title "a nested transaction that failed and was caught gives its ranks back"; the root commits; `first` is `['p:k:0', 'p:k:1']`; one more todo created by the root after the catch has the id `p:k:2`; the last line (the same key replayed) goes: the todos are now live, it would be `DUPLICATE_ID` |
+    | `test/named/deterministic-ids.test.ts` | "a failed nested step dooms the root step and consumes nothing for good: the next step starts again at rank 0" | title "an uncaught failure of a nested transaction refuses the root, which consumes nothing for good"; assertions unchanged |
+    | `test/named/computed.test.ts` | "a refused step that reads the computed in a nested step that fails: same result, cache given back" | title "a computed read in a nested transaction that fails and is caught: the value of the restored state"; the root call does not throw; `runs()` is 2 right after it; `comp.get()` is `'b/2'`; `runs()` is then 2 or 3 (T17) |
+    | `test/named/snapshot-observed.test.ts` | "a failed nested step dooms the root step: refused as a whole, the autorun does not run" | title "a failed nested transaction caught by the root: the autorun runs once, on the net change"; no throw; `seen` has length 2; `seen[1].name` is `'kept'`; `seen[1].tags` is `['x', 'y']` |
+    | `test/named/observers.test.ts` | "created in a nested step of a doomed root step: it never runs either" | title "created in a nested transaction that fails and is caught: it never runs, although the root is accepted"; the root call does not throw; `runs` is 0 after the later change of `name` |
+    | `test/named/observable-actions.test.ts` | "an inner action that fails dooms the root action even if the outer function catches the error" | title "an inner action that fails is undone alone when the outer function catches the error"; no throw; `a.v` is 5; `rig.batches` has length 2 |
+    | `test/named/observable-open-shape.test.ts` | "a doomed root action (an inner action failed, the outer caught it) adds no key" | title "an inner action that failed and was caught adds no key"; no throw; `o.k` is `undefined`; `rig.batches` has length 1 |
+    | `test/named/custom-state-text.test.ts` | "RED: a later signal of that object, valid or not, has no effect on the container (no STEP_DOOMED on an unrelated step)" | the title names `TRANSACTION_DOOMED`; assertions unchanged |
+    | `test/named/computed-sources-in-step.test.ts` | the four tests of "the sources change in a nested step" | rename only (their nested transactions are kept) |
+    | `test/replay/parity.test.ts` | the operation `nestedBad` | its comment: the push is undone, the root goes on; A, B and C must still agree, on an accepted outcome when nothing else refuses |
+    | `test/replay/tools/exec.ts` | header, `case 'nested'`, `expectRefuse`, `wanted` | a nested failure that is caught no longer calls for a refusal: `expectRefuse` and the branch `wanted = 'STEP_DOOMED'` go; the reference state is taken back at the abandon; the header says so |
+    | `test/replay/tools/generator.test.ts`, `shrink.ts` | titles and comments | rename only |
+
+    That is 14 named tests whose expectation changes (5 by the code alone: one in `steps`, one in `reconcile`, two
+    in `shape`, one in `shape-equivalence`; 9 by behaviour), 3 whose title alone changes, the replay executor, and
+    the rename everywhere. The bench (`bench/`) follows the rename in the same lot.
+
+    **Code** (core authors, after the tests and after the open shape):
+    - the bench cases of the arbitration (section 3.5) first: an action of 5 writes in a nested transaction, kept,
+      refused by return and failed by exception, at 1 and 8 model types; a level of 100 first writes; an empty
+      nested transaction; the same for list operations;
+    - `src/core.ts`: the levels (logs per kind of slot with one mark per level, no flag on the model nodes, a flag
+      on cells and collection headers), `open`, `keep`, `abandon`, doom per level, the ranks and the births above the
+      mark, the autoruns above the mark; `src/slots.ts`, `src/colls.ts`: logging inside a level, the fix-up of the
+      key index at an abandon, the `custom` hand-over shared with the rollback; `src/observe.ts`: the level log of
+      computed values (T17), `TRANSACTION_IN_COMPUTED`; `src/observable.ts`: `action` on `transaction`, the pending
+      types and added keys in the logs; `src/schema.ts`, `src/index.ts`: `refuse`, `isRefusal`, `Refusal`, the
+      codes, the rename;
+    - the spec: sections 1, 3, 4, 5, 6 and 7 are rewritten with `transaction` in the same lot (today's `step` text
+      goes), and choices 6, 14 and 46 are marked superseded;
+    - acceptance: the cost paragraph of section 4, by the method of the arbitration (section 6.3).
+
+    **Questions for Daniel** (functional; the contract is written with the recommended answer):
+    - **The form of the result.** `transaction(fn)` returns what `fn` returns, and a refused transaction returns
+      the refusal itself, tested with `isRefusal(result)`, where the plan proposed `{ ok: true, value }` or
+      `{ ok: false, reason }`. Recommended: yes (nothing to unwrap when a transaction never refuses, and `action`
+      keeps returning the value of its function).
+    - **A refusal must be returned.** `refuse(reason)` only makes the value: the transaction is refused when its
+      function returns it (`return refuse(reason)`); called and not returned, it does nothing. Recommended: accept
+      it (it is the price of a refusal that is not an exception).
+    - **A refused write caught inside a transaction** undoes that transaction only, and the call throws
+      `TRANSACTION_DOOMED` to the enclosing function, which may go on. Recommended: yes (already asked as "a mutator
+      error caught inside a sub-step drops that sub-step only").
+    - **The names of the codes.** `TRANSACTION_DOOMED` replaces `STEP_DOOMED`; `WRITE_OUTSIDE_STEP` keeps its name.
+      Recommended: yes.
+    - **A transaction opened from the function of a computed**, read inside a transaction, is an error
+      (`TRANSACTION_IN_COMPUTED`). Recommended: yes (already asked).
+    - **No module-level `transaction(fn)`** beside `action` for `observable()`: `sharedContainer().transaction(fn)`
+      and `action(fn)()` say it. Recommended: yes for this lot.
+
+    Variants set aside:
+    - a verdict object `{ ok, value }` or `{ ok, reason }` for every transaction: one allocation per transaction,
+      root included, every result of today's `step` to unwrap, and `action` could no longer be `transaction`;
+    - a refusal by exception (`refuse()` that throws): 5.5 to 7 µs against 0.1 µs, and Daniel's decision;
+    - an exception turned into a returned refusal: it would hide programming errors in a value nobody has to read;
+    - a failed write that still dooms the root: it contradicts "only its own changes are undone";
+    - a doomed transaction that throws even when its function returns a refusal: the level is undone either way;
+    - ranks burnt by an abandoned transaction: the ids of a root transaction would depend on what failed inside it;
+    - commit checks at the close of each nested transaction: Daniel's functional answer 3, and a cost per close;
+    - `STEP_DOOMED` kept: a nested transaction is not a step;
+    - `step` kept as an alias: D12.

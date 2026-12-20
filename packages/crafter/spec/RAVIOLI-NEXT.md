@@ -1,15 +1,66 @@
-# Ravioli 2.0 (`packages/ravioli-next`): API decisions
+# Ravioli 2.0 (`packages/ravioli-next`): API decisions and the contract of the nesting rule
 
-Status: decisions of Daniel, 2026-12-20. The nesting rule is validated; its spec and tests come first, its code after
-the open shape of `observable()`.
-This file moves to `packages/ravioli-next/spec/` when that package is created (decision A1). Crafter's side of the
-same decisions is in `API.md`, section 4.
+Status: decisions of Daniel, 2026-12-20; contract of the nesting rule by the design arbiter (Fable), same day. The
+tests of the contract come first, by a distinct author; the code comes after the open shape of `observable()`.
+A point marked **(arbiter's choice)** was decided by the arbiter, not by Daniel; the ones a user sees are asked to
+Daniel at the end of this file.
+This file moves to `packages/ravioli-next/spec/` when that package is created (decision A1), with the tests listed
+below. Crafter's side of the same decisions is in `API.md`, section 4, "Transactions and nesting" (rules T1 to T29,
+choice 58).
 
 ## General form
 
-The API of the 2026 Ravioli (1.9) is kept; only renamings may be considered. Ravioli respects the principles of SAM
+The form of the 2026 Ravioli (1.9) is kept; only renamings may be considered. Ravioli respects the principles of SAM
 (an action proposes, the model accepts and writes, the representation is derived, the next action is decided after
 the step); it does not copy an API published for SAM.
+
+Two additions come back from the 2020 Ravioli (Daniel, 2026-12-20):
+
+- **The model is declared by a Crafter schema, and its type is inferred from it.** Where 1.9 takes a type parameter
+  and a plain object (`createContainer<Model>()`, `create(data)`), 2.0 takes a model type of `API.md` section 2; the
+  types of the model seen by the conditions, the mutators and the control state predicates are the ones Crafter
+  infers.
+- **Transformations bound to a control state.** A transformation of the representation may be declared for a control
+  state. Its contract is written with the representation (below, "Representation").
+
+The action shortcut by mutation name (an action declared by the name of a mutation, 1.9's
+`addActions({ setHp: 'setHp' })`) may be taken back in 2.0.
+
+## Declaration: the builder
+
+The chained declaration by dots is kept (Daniel, 2026-12-20): it lets a declaration be split into pieces that are
+exported from several files, and it builds the types layer by layer. Its condition is that a piece can be extended
+without being modified.
+
+Fact checked on 1.9: it does **not** hold there. `packages/ravioli/src/lib/container.ts` returns `this` from
+`addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `addTransformation`, `addStaticTransformation` and
+`addStepReaction` (lines 119 to 228): extending an exported piece changes it for every other file that imports it.
+2.0 copies at each call.
+
+The entry and the methods keep their 1.9 names until a renaming is decided: `createContainer(schema)` returns a
+factory; `addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `addTransformation`,
+`addStaticTransformation`, `addStepReaction` are the builder calls; `create(input, options?)` makes an instance.
+
+- **F1. Each builder call returns a new factory**: for every builder call `m`, `base.m(...) !== base`.
+- **F2. The factory it was called on is unchanged.** An instance created from `base` after `base.addAcceptor('b', B)`
+  was called behaves as one created before: a mutation `b` presented to it is rejected `UNKNOWN_ACCEPTOR`, and an
+  action added by `base.addActions(...)` is not a member of its `actions`. The same holds for a control state, an
+  exclusion, a transformation and a step reaction: none added to the new factory exists on an instance of `base`.
+- **F3. Two extensions of one piece do not see each other.** With `x = base.addAcceptor('b', B)` and
+  `y = base.addAcceptor('c', C)`, an instance of `x` knows the acceptors of `base` and `b` and not `c`; an instance of
+  `y` knows those of `base` and `c` and not `b`.
+- **F4. A factory is immutable**: `Object.isFrozen(factory)` is `true`, and what was given to a builder call is read
+  at the call: adding a member to the record given to `addActions`, or replacing the `mutator` of the object given to
+  `addAcceptor`, after the call, changes no factory and no instance. **(arbiter's choice)**
+- **F5. An instance does not follow a factory**: an instance created before an extension is untouched by it, `create`
+  changes nothing in the factory, and two instances of one factory share no state.
+- **F6. The types are built by layers.** Each call returns a factory type that knows one declaration more; a name a
+  piece does not declare does not compile on its instances (`base.create(input).actions.b` when `b` was added to `x`
+  only).
+- **F7. The cost is at declaration time only.** A builder call copies the tables of the factory, in a time
+  proportional to the size of the declaration; `create` and the steps of an instance pay nothing for it. (Acceptance
+  of the code, by reading; not a test.)
+- Not specified here: declaring one name twice (as 1.9).
 
 ## Actions
 
@@ -18,19 +69,20 @@ the step); it does not copy an API published for SAM.
   refusal and it does not write.
 - Nesting (decided by Daniel, 2026-12-20): the proposal of an action is a tree. `transaction([...])` marks an atomic
   group in it: a refusal at any depth inside the group undoes the whole group. A plain list keeps partial acceptance
-  (decision D3): each of its items is accepted or refused on its own. The detailed contract is written before the
-  tests; the code comes after the open shape of `observable()`.
-- To revisit later: composing the proposals of other actions inside an action by spreading them
-  (`[...payTax(0.1), ...buy()]`) is to be replaced by a `compose` as in 1.9, possibly under another name (proposal:
-  keep `compose`, the partial-acceptance counterpart of `transaction`).
+  (decision D3): each of its items is accepted or refused on its own. The contract is the section "The nesting rule"
+  below.
+- **Composition vocabulary: open, under discussion with Daniel.** Composing the proposals of other actions inside an
+  action is written today by spreading them in a plain list (`[...payTax(0.1), ...buy()]`). A `compose` as in 1.9, or
+  another name, is to replace the spread; nothing is decided, neither the name nor the form. (Proposal on the table:
+  keep `compose`, the partial-acceptance counterpart of `transaction`.) The contract below fixes the tree a proposal
+  is and how it is accepted, not the word an action uses to build the plain-list part of it.
 
 ## Acceptors
 
 - The 1.9 formalism is kept: an acceptor is `{ condition, mutator }`.
 - The condition is typed. It returns `true` to accept, or `refuse(reason)` to refuse with a reason.
-- `refuse(reason)` may also be called inside the mutator; the writes of that acceptor are then undone (its nested
-  transaction rolls back to its savepoint) and the other acceptors go on. (This consequence follows from D3 and the
-  atomic zones arbitration; it is to be confirmed with the nesting rule.)
+- `refuse(reason)` may also be used inside the mutator; the writes of that acceptor are then undone (its nested
+  transaction rolls back to its savepoint) and the other acceptors go on.
 - A refusal is never returned to the action: its reason is published in the representation and journaled (D10).
 
 ## Transactions
@@ -38,12 +90,323 @@ the step); it does not copy an API published for SAM.
 - One function name, `transaction`. The root transaction (the step) and nested transactions differ only by a comment
   at the call site.
 - `step` is the name of the clock unit: the step number, one logical clock that never goes back (D5).
+- In Ravioli the word is met in one place: `transaction([...])`, which builds an atomic group of a proposal (below).
+  The transactions of Crafter (`container.transaction(fn)`, `API.md` section 4) are opened by Ravioli, never by an
+  action, a condition or a mutator. **(arbiter's choice)**
+
+## The nesting rule (normative)
+
+### Types
+
+```ts
+type Mutation<T extends string = string, P = unknown> = { type: T; payload?: P }     // as 1.9
+interface Group<M> { readonly transaction: ReadonlyArray<M> }                         // made by transaction([...])
+type Item<M> = M | Group<M>
+type Proposal<M> = ReadonlyArray<Item<M>>                                             // a plain list
+type Part<M> = M | Group<M> | ReadonlyArray<Part<M>>
+
+transaction<M>(parts: ReadonlyArray<Part<M>>): Group<M>
+// an action returns Proposal<M> | Group<M>
+
+refuse, isRefusal, Refusal                       // those of Crafter (API.md section 4, T3), exported again
+type Reason = { code: string; message?: string; meta?: unknown }                      // as 1.9
+
+type Acceptor<Model, P> = {
+  condition?: (model: Model, payload: P) => true | Refusal<string | Reason>
+  mutator: (model: Model, payload: P) => void | Refusal<string | Reason>
+}
+
+interface ProposalOutcome<M> {
+  seq: number                                    // 1, 2, 3, ...: one per proposal the model examined
+  step: number                                   // the step number once the proposal was examined
+  status: 'stepped' | 'unchanged' | 'rejected'
+  accepted: ReadonlyArray<{ path: number[]; mutation: M }>
+  rejected: ReadonlyArray<{ path: number[]; mutation: M; reason: Reason }>
+}
+```
+
+### The proposal is a tree
+
+- **N1. `transaction(parts)` returns a group**: a frozen plain object `{ transaction: [...] }` whose array holds the
+  mutations of `parts` in order, every list and every group found inside `parts` being replaced, depth first, by its
+  mutations. `transaction([[a, b], transaction([c]), d])` is deeply equal to `transaction([a, b, c, d])`, and the
+  mutation objects are those given, not copies. It is pure: it needs no instance, reads no model and calls no
+  acceptor. **(arbiter's choice:** the group is kept flat, since N11 leaves no meaning to a depth inside a group.**)**
+- **N2. A proposal is plain data, read by its shape.** A mutation is an object whose `type` is a string; a group is
+  an object without a string `type` whose `transaction` is an array. A group that went through
+  `JSON.parse(JSON.stringify(...))` is still a group, and a group written by hand with lists or groups inside is read
+  as N1 would have built it. **(arbiter's choice)**
+- **N3. An action returns a plain list or a group.** A group alone is read as the list of that one group.
+  **(arbiter's choice)**
+- **N4. Paths.** A mutation of a proposal is named by its path: `[i]` for the item at index `i` of the plain list,
+  `[i, j]` for the mutation of rank `j` (in the order of N1) of the group at index `i`.
+- **N5. What is neither a mutation nor a group** is refused with the code `MALFORMED_ITEM`: on its own in a plain
+  list, with its group inside a group. A list placed directly in a plain list is such an item today: how the proposals
+  of several actions are joined in a plain list is the open point of "Actions". **(arbiter's choice)**
+
+### Acceptance
+
+- **N6. One proposal is one root transaction of Crafter**: at most one step, one batch, and one wake-up of the
+  observers of the model, after every item was examined, on the net change (`API.md` T18, T24).
+- **N7. The items of the list are examined in order**, one after the other; a group counts as one item.
+- **N8. A mutation of the plain list** is examined in three stages. (a) No acceptor has its `type`: it is rejected
+  with `UNKNOWN_ACCEPTOR`. (b) The condition is called with the model as the items accepted before it left it, and
+  with the payload; if it does not accept (N15), the mutation is rejected and the mutator is not called. (c) The
+  mutator runs in a nested transaction; if it returns a refusal its writes are undone and the mutation is rejected
+  (N17); otherwise the mutation is accepted and its writes stay.
+- **N9. Partial acceptance (D3).** A rejected item of the plain list changes nothing for the others: the items
+  accepted before it keep their writes, and the items after it are examined, on a model that holds none of its writes.
+- **N10. A group is one nested transaction.** Its mutations are examined in order by the stages of N8, each condition
+  reading the writes of the mutations of the group examined before it. When every one is accepted the group is kept
+  and all its mutations are accepted.
+- **N11. A refusal at any depth inside a group undoes the whole group.** At the first mutation of the group that is
+  refused (unknown acceptor, condition, mutator, malformed item), every write of the group is undone, none of its
+  mutations is accepted, and the next item of the list is examined on the model as it was before the group.
+- **N12. A refused group stops at its first refusal**: the mutations of the group that come after it are not
+  examined, neither their condition nor their mutator is called. **(arbiter's choice)**
+- **N13. There is no partial acceptance inside a group**, at any depth: a list or a group placed inside a group is
+  part of that group (N1).
+- **N14. What the step emits is what the accepted mutations did.** The batch of the step, its inverse and the ids of
+  the nodes it created are those of the same proposal reduced to its accepted mutations (`API.md` T10, T19): a
+  refused mutation and a refused group leave no patch and use no id.
+
+### A refusal in the condition, a refusal in the mutator
+
+- **N15. The condition accepts by returning `true`, and only `true`.** A refusal made by `refuse(reason)` refuses
+  with that reason. Any other value (`false`, nothing, a number) refuses with the code `CONDITION_FAILED`. The type
+  says `true | Refusal`: a condition that returns a `boolean` does not compile, and is written
+  `model.gold >= amount || refuse('GOLD_SHORT')`. An acceptor without condition accepts. **(arbiter's choice** for the
+  other values: what is not an acceptance is a refusal.**)**
+- **N16. The condition reads.** It is called before any write of its mutation, so its refusal has nothing to undo.
+  Writing from a condition is not specified.
+- **N17. The mutator refuses by returning `refuse(reason)`**: every write it made is undone, the mutation is rejected
+  with that reason, and the rest follows N9 in a plain list, N11 in a group. Any other returned value is ignored.
+- **N18. `refuse(reason)` called and not returned refuses nothing**: the mutation is accepted and its writes stay
+  (`API.md` T4). A function called by the mutator hands its refusal up by returning it.
+- **N19. The reason.** A string `s` is published as `{ code: s }`. An object with a string `code` is published with
+  the same content. Anything else, `refuse()` without reason included, is published as `{ code: 'CONDITION_FAILED' }`
+  from a condition and `{ code: 'MUTATOR_REFUSED' }` from a mutator, with the value given as `meta` when there is
+  one. **(arbiter's choice)**
+- **N20. A refusal is never returned to the action.** The function of `instance.actions` returns `undefined`,
+  whatever became of its proposal (as 1.9); the reason is in the outcome record (N23 to N27).
+
+### Faults
+
+- **N21. An exception is not a refusal.** An error thrown by a condition or by a mutator, a mutator that caught a
+  refused write and returned normally (`TRANSACTION_DOOMED`, `API.md` T14) and a commit check that fails at the end of
+  the root transaction (`REQUIRED_SLOT_VACATED`, `DANGLING_REFERENCE`) undo the **whole** proposal, the items already
+  accepted of a plain list included: the model is as before the proposal, the step number does not move, no observer
+  wakes, and the error is rethrown to the caller of the action when the instance was idle. This is the rule of 1.9
+  ("an acceptor which throws writes nothing"). **(arbiter's choice)**
+- **N22. A mutator turns a refused write into a refusal itself**: it catches the error and returns `refuse(reason)`;
+  the mutation is then rejected as by N17 (`API.md` T14, third case).
+- What the journal keeps of a fault, and where the error goes when the proposal waited in the queue (D2), belong to
+  the contract of the representation.
+
+### The outcome record
+
+- **N23. Every mutation of the proposal is in the record once**, in `accepted` or in `rejected`, with its path and
+  the mutation object of the proposal; both arrays are in the order of the proposal.
+- **N24. `status`.** `rejected` when `accepted` is empty (a proposal without any mutation included); `unchanged`
+  when a mutation was accepted and the model has no net change; `stepped` when the model changed. `step` is the step
+  number after the proposal: it is one more than before for `stepped`, and unchanged otherwise. `seq` grows by one
+  for every proposal examined.
+- **N25. A refused group is reported mutation by mutation.** The mutation that refused is in `rejected` with its own
+  reason. Every other mutation of the group, examined before it or not examined after it, is in `rejected` with
+  `{ code: 'TRANSACTION_REFUSED', meta: { cause: <path of the mutation that refused> } }`. None is in `accepted`.
+  **(arbiter's choice)**
+- **N26. The codes Ravioli gives**: `UNKNOWN_ACCEPTOR` and `CONDITION_FAILED` (as 1.9), `MUTATOR_REFUSED`,
+  `TRANSACTION_REFUSED`, `MALFORMED_ITEM`. Every other code is the one an acceptor gave.
+- **N27. Published and journaled (D9, D10).** The record is frozen. It is written once per proposal, after the root
+  transaction, as `lastProposal` of the representation, and appended to the journal. The exact place of both belongs
+  to the contract of the representation; until then the tests read them through their rig only, under the provisional
+  names `instance.lastProposal` and the option `journal: (outcome) => void` of `create`. **(arbiter's choice)**
+
+### Worked example: buying with a tax
+
+```ts
+const Player = model('Player', { gold: num, capacity: num, inventory: list(str) })
+
+const payTax = (rate: number) => [{ type: 'payTax', payload: { rate } }]
+const buy = (item: string, price: number) => [
+  { type: 'pay', payload: { amount: price } },
+  { type: 'store', payload: { item } },
+]
+
+const shop = createContainer(Player)
+  .addAcceptor('payTax', {
+    mutator: (m, { rate }: { rate: number }) => { m.gold -= Math.round(m.gold * rate) },
+  })
+  .addAcceptor('pay', {
+    condition: (m, { amount }: { amount: number }) => m.gold >= amount || refuse('GOLD_SHORT'),
+    mutator: (m, { amount }) => { m.gold -= amount },
+  })
+  .addAcceptor('store', {
+    condition: m => m.inventory.length < m.capacity || refuse('INVENTORY_FULL'),
+    mutator: (m, { item }: { item: string }) => { m.inventory.push(item) },
+  })
+  .addActions({
+    buyTaxedLoose: (item: string, price: number) => [...payTax(0.1), ...buy(item, price)],       // a plain list
+    buyTaxedAtomic: (item: string, price: number) => transaction([payTax(0.1), buy(item, price)]), // all or nothing
+    buyAfterTax: (item: string, price: number) => [...payTax(0.1), transaction(buy(item, price))], // the tax, then all or nothing
+  })
+```
+
+The actions read nothing: they only say what they propose. The player has 100 gold and an inventory that is full
+(`capacity: 1`, `inventory: ['shield']`); the sword costs 50.
+
+| action | what happens | gold | inventory | `status` | `accepted` | `rejected` |
+|---|---|---|---|---|---|---|
+| `buyTaxedLoose('sword', 50)` | tax 100 → 90; pay 90 → 40; store refused | 40 | `['shield']` | `stepped` | `payTax` `[0]`, `pay` `[1]` | `store` `[2]` `INVENTORY_FULL` |
+| `buyTaxedAtomic('sword', 50)` | tax → 90; pay → 40; store refused: the group is undone | 100 | `['shield']` | `rejected` | none | `payTax` `[0, 0]` and `pay` `[0, 1]` `TRANSACTION_REFUSED` (cause `[0, 2]`); `store` `[0, 2]` `INVENTORY_FULL` |
+| `buyAfterTax('sword', 50)` | tax → 90, kept; pay → 40; store refused: the group is undone, gold is 90 again | 90 | `['shield']` | `stepped` | `payTax` `[0]` | `pay` `[1, 0]` `TRANSACTION_REFUSED` (cause `[1, 1]`); `store` `[1, 1]` `INVENTORY_FULL` |
+
+With room in the inventory (`capacity: 2`) the three actions give the same result: gold 40, `['shield', 'sword']`,
+`stepped`, three mutations accepted, none rejected. With 30 gold and room, `buyTaxedAtomic` is refused by the
+condition of `pay` (tax 30 → 27, `GOLD_SHORT`): gold is 30 again, `store` is not examined (N12) and is reported
+`TRANSACTION_REFUSED` like `payTax`.
+
+A refusal in the mutator gives the same lines. With `store` written without condition,
+`mutator: (m, { item }) => { m.inventory.push(item); if (m.inventory.length > m.capacity) return refuse('INVENTORY_FULL') }`,
+the push is undone in the three actions and the table above is unchanged.
+
+In each line the model changed once at most: one step, one batch that holds the net change only (`replace /gold 40`,
+nothing, `replace /gold 90`), and one wake-up of an observer of `gold`.
+
+## Tests: where they live, and the list
+
+**Place: `packages/crafter/spec/ravioli-next/test/`** (and `test/types/` under it), beside this file.
+**(arbiter's choice)** Reasons:
+
+- there is no `packages/ravioli-next` yet, and the root `package.json` declares the workspaces as `packages/*`: a
+  directory under `packages/` without a `package.json` matches that pattern without being a package, which yarn may
+  refuse or warn about depending on its version (not tried here), so nothing is created there before the package
+  itself;
+- `packages/ravioli` is the 1.9, which stays intact (A1) and whose jest would run them;
+- under `packages/crafter/spec/` nothing runs them by accident: Crafter's jest only looks in `<rootDir>/test`
+  (`jest.config.js`, `roots`) and its two `tsconfig` files only include `src`, `test` and `test/types`, so the suites
+  of Crafter stay as they are while these tests are red;
+- they are red by construction: `rig.ts` is the only file that imports the package, by `'../src'`, which does not
+  exist. When `packages/ravioli-next` is created, `spec/` and `test/` move there together and that import is right
+  without a change (`packages/ravioli-next/test/rig.ts` reads `packages/ravioli-next/src`).
+
+`rig.ts` holds the `Player` model and the `shop` factory of the worked example, an instance maker
+(`player({ gold, capacity, inventory })`), and the three accesses that are provisional: the last outcome, the journal,
+and the batches of the model. A test never reaches them otherwise.
+
+- `proposal-tree.test.ts`:
+  1. "transaction([...]) returns a frozen group that holds its mutations in order" (N1).
+  2. "lists and groups inside are replaced by their mutations, depth first; the mutation objects are those given"
+     (N1): `transaction([[a, b], transaction([c]), d])` equals `transaction([a, b, c, d])`, and its first element is
+     `a` itself.
+  3. "transaction is pure: no instance, no acceptor called" (N1).
+  4. "a group that went through JSON, and a group written by hand with a group inside, are accepted as the group
+     transaction() builds" (N2): same model and same outcome for the three.
+  5. "an action that returns a group alone is read as the list of that group" (N3).
+  6. "an item that is neither a mutation nor a group is refused MALFORMED_ITEM: alone in a plain list, with its group
+     in a group; a list placed in a plain list is such an item" (N5).
+  7. "a proposal without any mutation is rejected, with nothing accepted and nothing rejected" (N24): `[]` and
+     `transaction([])`.
+- `acceptance.test.ts`:
+  8. "the items are examined in order, and a condition reads the writes of the items accepted before it" (N7, N8):
+     100 gold, `[pay 60, pay 60]`: the first accepted, the second `GOLD_SHORT`, gold 40.
+  9. "partial acceptance: a refused item changes nothing for the others" (N9): the first line of the table.
+  10. "a refused condition: the mutator is not called" (N8).
+  11. "an acceptor without condition accepts; a condition that returns false or nothing refuses with
+      CONDITION_FAILED" (N15).
+  12. "a mutation without acceptor is rejected UNKNOWN_ACCEPTOR, and the others go on" (N8).
+  13. "a mutator that returns refuse(reason): its writes are undone, the mutation is rejected with the reason, the
+      others go on" (N17): the `store` without condition of the example, in a plain list.
+  14. "refuse called and not returned in a mutator refuses nothing" (N18).
+  15. "the reason: a string becomes { code }, an object with a code is published as it is, anything else takes the
+      default code of its place and goes to meta" (N19): from a condition and from a mutator.
+  16. "the action returns undefined, whatever became of its proposal" (N20): accepted, refused, refused group.
+  17. "one proposal is one step at most" (N6, N24): an observer of `gold` runs once for the first line of the table;
+      the step number grows by one; a proposal refused whole moves neither; `pay 0` is `unchanged`.
+  18. "an error thrown by a mutator undoes the whole proposal, the accepted items of the plain list included, and is
+      rethrown" (N21): `[payTax, boom]`: gold 100, the step number as before, no observer woken.
+  19. "an error thrown by a condition does the same" (N21).
+  20. "a refused write caught by a mutator that returns normally is a fault (TRANSACTION_DOOMED); caught and returned
+      as refuse(reason), it is a refusal of that mutation" (N21, N22).
+  21. "a commit check that fails at the end undoes the whole proposal and is rethrown" (N21): a model with a required
+      node field that a mutator moves away.
+- `transaction-group.test.ts`:
+  22. "a group whose mutations are all accepted gives what the plain list gives" (N10): room in the inventory.
+  23. "a refusal in the condition of its last mutation undoes the whole group" (N11): the second line of the table.
+  24. "a refusal in a mutator undoes the whole group" (N11, N17): the same with the `store` without condition.
+  25. "a refused group stops at its first refusal: the conditions and the mutators after it are not called" (N12):
+      30 gold, spies on `store`.
+  26. "a condition inside a group reads the writes of the mutations of the group before it" (N10):
+      `transaction([pay 60, pay 60])` with 100 gold: `GOLD_SHORT`, gold 100.
+  27. "after a refused group the next item is examined on the model of before the group" (N11):
+      `[transaction([pay 60, store]), pay 60]`, inventory full: gold 40, the last `pay` accepted.
+  28. "a group among the items of a plain list: the tax is kept, the purchase is undone" (N9, N11): the third line of
+      the table.
+  29. "depth: a refusal three levels down undoes the outermost group" (N13):
+      `transaction([payTax(0.1), transaction([pay, [store]])])`: gold 100.
+  30. "a mutation without acceptor inside a group refuses the group" (N11).
+  31. "the batch and the ids are those of the proposal reduced to its accepted mutations" (N14): an acceptor that
+      creates a node, on two instances of the same origin; `[transaction([create, refuseAlways]), create]` against
+      `[create]`: the same patches and the same id.
+  32. "an observer of the model wakes once, on the net change; a proposal whose only group is refused wakes nobody"
+      (N6).
+- `outcome.test.ts`:
+  33. "every mutation is in accepted or in rejected, once, in the order of the proposal, with its path and the
+      mutation object given" (N23, N4): the three lines of the table.
+  34. "a refused group: the mutation that refused carries its reason, the others TRANSACTION_REFUSED with the path of
+      the cause, before it and after it" (N25): 30 gold, `buyTaxedAtomic`.
+  35. "status and numbers: rejected, unchanged, stepped; step moves for stepped only; seq counts every proposal"
+      (N24).
+  36. "the last outcome is published frozen, and every outcome goes to the journal, in order" (N27).
+- `builder.test.ts`:
+  37. "each builder call returns a new factory" (F1): one assertion for each of the seven calls.
+  38. "the factory it was called on is unchanged: its instances do not know what was added" (F2): an acceptor, an
+      action, a control state, a step reaction.
+  39. "two extensions of one piece do not see each other" (F3).
+  40. "a factory is frozen, and what was given to a call is read at the call" (F4).
+  41. "an instance created before an extension is untouched; two instances of one factory share no state" (F5).
+  42. "the model is declared by a Crafter schema: create builds it from an input, and the mutators write a Crafter
+      instance" (General form): an input the schema refuses makes `create` throw the error of `API.md`.
+- `types/proposal.ts`: `transaction([a, [b], transaction([c])])` is a `Group` of the mutations; an action may return
+  a plain list or a group; a condition returning `true | Refusal` compiles, one returning `boolean` or `false` does
+  not; a mutator may return `void` or a refusal; `refuse('X')` and `refuse({ code: 'X' })` are accepted where a
+  reason goes, `refuse(5)` is not; the function of `instance.actions` returns `void`; `ProposalOutcome` has the five
+  members above.
+- `types/builder.ts`: the model type seen by a mutator is the one inferred from the schema (`m.gold` is `number`,
+  `m.inventory` a `List<string>`); each call adds its name to the type of the factory; negative: an action of `x`
+  read on an instance of `base` (F6), a mutation type that no acceptor declares in a typed action.
+
+That is 42 named tests (7, 14, 11, 4 and 6 by file) and two files of type tests.
+
+## Arbiter's choices, and questions for Daniel
+
+Decided by the arbiter (internal, or written with the recommended answer): N1 to N3, N5, N12, N15 for the values that
+are not `true`, N19, N21, N25, N27, F4, the place of the tests, and "the transactions of Crafter are opened by
+Ravioli only".
+
+Questions for Daniel (functional):
+
+- **A refused group stops at its first refusal.** The mutations after it are not examined, so the record gives one
+  reason, the one that refused; the others are marked `TRANSACTION_REFUSED`. Recommended: yes (the alternative
+  examines every condition to list every reason, on a state that is about to be undone).
+- **The record of a refused group**: every mutation of the group is listed as rejected, the cause with its reason and
+  the others with `TRANSACTION_REFUSED` and the path of the cause. Recommended: yes (every mutation of a proposal is
+  then in the record once).
+- **A condition is `true` or `refuse(reason)`, and nothing else is an acceptance**: `false` and a forgotten `return`
+  refuse with `CONDITION_FAILED`, and a condition typed `boolean` does not compile. Recommended: yes.
+- **`refuse(reason)` must be returned by the mutator** (`return refuse(reason)`); called and not returned it does
+  nothing. Recommended: accept it (the same question as in `API.md`, choice 58).
+- **An error is not a refusal**: an exception in an acceptor, or a write that Crafter refuses, undoes the whole
+  proposal and is rethrown, as in 1.9, even in a plain list. Recommended: yes for now; a mutator that wants a refusal
+  catches and returns `refuse(reason)`.
+- **An action may return `transaction([...])` alone**, without wrapping it in a list. Recommended: yes.
 
 ## Representation
 
 - No full recomputation at each step. Ravioli keeps two graphs, the model and its representation, linked by a
   declared transformation (as the transformation of the 2026 Ravioli). The representation is updated by small
   incremental transformations driven by what the step changed.
+- A transformation may be bound to a control state (General form).
 - Name of the declaration: to propose (`transformation`, `view`, `represent`, ...).
 - Incremental update and its cost: under study, no code.
 
