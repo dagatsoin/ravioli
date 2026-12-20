@@ -10,7 +10,7 @@
  * matched by place.
  */
 import {
-  createContainer, custom, frozen, getSnapshot, idOf, isAlive, late, list, map, model, nullable, num, opaque, reference,
+  createContainer, custom, frozen, getSnapshot, idOf, isAlive, lazy, list, map, model, nullable, num, opaque, reference,
   str,
 } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
@@ -1347,8 +1347,8 @@ describe('review findings of the first reconcile code', () => {
 
 // ---- review of the D7 fixes (f6d5e29, 773df25) ------------------------------------------------------------------------
 
-const Carton: any = model('Carton', { name: str, sub: nullable(late(() => Drawer)) })
-const Drawer: any = model('Drawer', { byKey: map(late(() => Carton)) })
+const Carton: any = model('Carton', { name: str, sub: nullable(lazy(() => Drawer)) })
+const Drawer: any = model('Drawer', { byKey: map(lazy(() => Carton)) })
 const Yard = model('Yard', { cab: nullable(Drawer), crates: list(Carton) })
 
 const crate = (name: string): any => ({ name, sub: null })

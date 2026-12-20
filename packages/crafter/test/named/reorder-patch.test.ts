@@ -16,13 +16,13 @@
  * The expectations on the form are written on `patches` and `inverse` exactly, so that a core that keeps the moves
  * form for a bulk change, or that emits a `reorder` for a small change, fails here.
  */
-import { idOf, isAlive, late, list, map, model, num, set, str } from '../../src'
+import { idOf, isAlive, lazy, list, map, model, num, set, str } from '../../src'
 import { applyPatches, escapeSegment, fingerprint } from '../replay/tools/applier'
 import { byPath, copyOf, expectCode, expectSameIdentities, feed, normalizeLimbo, replicaOf, rigOf, wireOf } from './fixtures'
 
 const Item = model('Item', { n: num, label: str })
 const Cell = model('Cell', { items: list(Item) })
-const Nest: any = model('Nest', { items: list(Item), kids: list(late(() => Nest)) })
+const Nest: any = model('Nest', { items: list(Item), kids: list(lazy(() => Nest)) })
 const Bag = model('Bag', {
   items: list(Item),
   more: list(Item),

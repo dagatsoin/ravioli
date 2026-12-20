@@ -48,8 +48,14 @@ date: Type<CrafterDate, { $custom: 'Date'; state: number }, Date | CrafterDate |
 reference<T extends IdentifiedType<any, any, any>>(target: T): Type<Value<T>, { $ref: string }, { $ref: string }>
 reference<T extends IdentifiedType<any, any, any>>(target: T, options: { onDelete: 'nullify' }):
         Type<Value<T> | null, { $ref: string } | null, { $ref: string } | null>
-late<T extends Type>(fn: () => T): T
+lazy<T extends Type>(fn: () => T): T
 ```
+
+> **Decided by Daniel (2026-12-20, functional question 6): `late` is renamed `lazy`.** `lazy` is the most common term
+> in TypeScript (Zod, Yup) and the most exact: the type is resolved at first use. `lazy(() => Model)` is used only
+> inside a model, for a field that refers to itself or to a model declared later; at the root the model itself is
+> passed, and `lazy` at the root is `SCHEMA_ERROR` (choice 54). Pure renaming: no alias for `late` (D12), which is no
+> longer exported.
 
 `Type<V, S, I>` is the base interface (three phantom types, section 8). `Json` is
 `string | number | boolean | null | Json[] | { [k: string]: Json }`. `PrimitiveType` is `str | num | bool`.
@@ -60,9 +66,9 @@ Rules:
   `SCHEMA_ERROR` when the model is built. Props written as a literal with a `__proto__: type` key are not a plain
   object (that key sets the prototype, and the prop would vanish unseen): `SCHEMA_ERROR` when the model is built too
   (choice 54).
-- **List and map items** are a primitive (`str`, `num`, `bool`) or a `model` (or a `late` type that resolves to one).
+- **List and map items** are a primitive (`str`, `num`, `bool`) or a `model` (or a `lazy` type that resolves to one).
   Anything else is a `SCHEMA_ERROR` at runtime (no list of lists, no list of nullable, no list of references in this
-  first version). The compiler does not reject it, so that a `late` annotated as `Type<V, S, I>` is accepted as an item.
+  first version). The compiler does not reject it, so that a `lazy` annotated as `Type<V, S, I>` is accepted as an item.
 - **Set items** are `str`, `num` or `bool` only. Compile-time error otherwise (negative type test).
 - **`reference(target)`**: `target` must be a `model` (the only identified type). A reference is a leaf holding the id of
   its target. Plain `reference(T)` is never null; with `{ onDelete: 'nullify' }` it is `T | null`.
@@ -81,10 +87,10 @@ Rules:
   one (`opaque<'Socket', Socket>('Socket')`, `T` given explicitly, nothing to infer it from), a marker received
   gives `null` if the field is `nullable`, else the field **keeps its local value**, which may differ from one
   instance to another, without error. Declaring an `opaque` without a factory is allowed (no `SCHEMA_ERROR`).
-- **`late(() => T)`**: for recursion, **in a field position only** (a prop of a model, a list or map item, the inside
+- **`lazy(() => T)`** (renamed from `late`, Daniel, 2026-12-20): for recursion, **in a field position only** (a prop of a model, a list or map item, the inside
   of `nullable`, the target of `reference`). TypeScript needs an explicit annotation on the const (section 8). Given
-  as the root of `createContainer` or as the type of `create`, a `late` type is not a shape: `SCHEMA_ERROR` (choice
-  54; the compiler does not catch it, since `late` returns `T`). Pass the model itself: where a container is created
+  as the root of `createContainer` or as the type of `create`, a `lazy` type is not a shape: `SCHEMA_ERROR` (choice
+  54; the compiler does not catch it, since `lazy` returns `T`). Pass the model itself: where a container is created
   or `create` is called, the model exists.
 
 ### Shape API (the entry of the engine; lot E1)
@@ -118,7 +124,7 @@ The correspondence with the typed constructors: `str`, `num`, `bool` are `STR`, 
 (`init`, `eqContent` for `compare: 'content'`); `opaque` is `LOCAL` (`name`, `create`); `custom` is `EXTERN` (`name`,
 `cls`, `create`); `reference(T)` is `REF` with `shape: T`, and `{ onDelete: 'nullify' }` is `nullify: true` together
 with `nullable: true`; a model as a field is `NODE`; `list`, `map`, `set` are `LIST`, `MAP`, `SET`; `nullable` is the
-flag; `late` is a thunk (a field, never a root). `date` is `DATE`, which needs nothing else (the class, the name
+flag; `lazy` is a thunk (a field, never a root). `date` is `DATE`, which needs nothing else (the class, the name
 `Date` of its marker and the way to build it belong to the engine); `map(V, { key: 'number' })` is `MAP` with
 `key: NUM` (choice 56).
 
@@ -164,7 +170,7 @@ no other.
     thrown by the call to `create` and **dooms the root step**, like any `CrafterError` of a mutator (section 4): if
     the function lets it out, `step` rethrows it; if the function catches it, the step is refused with `STEP_DOOMED`.
   - **A shape** is a value returned by `shape()` (so by `model()`), and nothing else: the result of another typed
-    constructor (`str`, `list(...)`, a `late` type), a `FieldSpec`, a thunk, an object that merely has a `name`,
+    constructor (`str`, `list(...)`, a `lazy` type), a `FieldSpec`, a thunk, an object that merely has a `name`,
     `null` and `undefined` are not shapes.
   - A shape that fails is not marked sealed: the next container or `create` raises again. A shape that is never used
     never raises. The seal belongs to the process, not to a container: a shape sealed by a `create` stays sealed when
@@ -848,7 +854,9 @@ lightweight read: a snapshot read in an observer is woken by any change under th
   nothing was written since that read.
 - **Net value**: the value is compared with `Object.is` against the previous one. A reader (autorun, computed)
   of a computed is woken only if the value changed; a computed whose value did not change does not make its
-  dependents re-run nor re-compute.
+  dependents re-run nor re-compute. Validated by Daniel (2026-12-20, functional question 14): a computed that returns
+  a new object wakes its readers — comparison by reference, as MobX. A comparison by content (as MobX
+  `computed.struct`) comes after 2.0 (ROADMAP.md).
 - **Diamond**: with `A -> B, A -> C, B and C -> D`, one commit that writes `A` re-computes each of `B`, `C`, `D`
   once and runs an autorun that reads `D` once.
 - **Rollback**: a refused step gives back the cache and the list of sources that each computed had before the step
@@ -1867,17 +1875,17 @@ would be structurally equal and `reference(PlainAnnotated)` could not be refused
 what the core needs.
 
 A recursive model is annotated `IdentifiedType<V, S, I>` (not `Type<V, S, I>`) when a `reference` must point at it.
-A plain `Type<V, S, I>` annotation is still enough for `late`, lists and nullable fields, but `reference` to it is a
+A plain `Type<V, S, I>` annotation is still enough for `lazy`, lists and nullable fields, but `reference` to it is a
 compile-time error (it is not known to be identified).
 
-Recursion: `late` needs an explicit annotation on the const, as in MobX State Tree:
+Recursion: `lazy` needs an explicit annotation on the const, as in MobX State Tree:
 
 ```ts
 interface TreeValue { name: string; children: List<TreeValue> }
 interface TreeSnapshot { name: string; children: TreeSnapshot[] }
 interface TreeInput { name: string; children?: TreeInput[] }
 const Tree: IdentifiedType<TreeValue, TreeSnapshot, TreeInput> =
-  model('Tree', { name: str, children: list(late((): typeof Tree => Tree)) })
+  model('Tree', { name: str, children: list(lazy((): typeof Tree => Tree)) })
 ```
 
 ## 9. Reserved for later (not tested in this first piece)
@@ -1897,7 +1905,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 3. **Two JSON forms**: the user snapshot has no ids (as the plan says); the **wire form** (hydration, `add` values) carries
    them, with self-describing wrappers (`$id`, `$list`, `$map`, `$set`, `$key`) so the reference applier needs no schema.
    Prop names starting with `$` are reserved.
-4. **List and map items** restricted to primitive or model, checked at runtime (`SCHEMA_ERROR`) so that `late` annotations
+4. **List and map items** restricted to primitive or model, checked at runtime (`SCHEMA_ERROR`) so that `lazy` annotations
    work; **set items** primitive, checked by the compiler and at runtime.
 5. **Move API in a list**: `move(from, to)` and `swap(i, j)`; `push`/`unshift`/`insert`/`splice` of an instance the same
    list already holds throws `ALREADY_IN_LIST`, which removes any ambiguity of index arithmetic. **Revised after the
@@ -2308,28 +2316,30 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 
 54. **Decided by the design arbiter (Fable), 2026-12-19.** **The Shape API raises `SCHEMA_ERROR` at two moments only,
     `shape()` and the seal; in `create` the step is checked before the seal and a schema error dooms the step; the
-    entries of the engine take a shape and nothing else** (section 2: "Shape API", `Props`, `custom`, `late`; section
+    entries of the engine take a shape and nothing else** (section 2: "Shape API", `Props`, `custom`, `lazy`; section
     4; section 7). The section was first written by the author of the code of lot E1 (`9d9ae66`), where the plan
     wanted the contract before the tests. The Opus review found nothing blocking and left six points, settled here.
-    **Point 2 narrows what worked before the lot: to be validated by Daniel.** The five others keep or restore the
+    **Point 2 narrows what worked before the lot: decided by Daniel, 2026-12-20 (functional question 6; the type is
+    named `lazy`, refused at the root).** The five others keep or restore the
     behaviour of before the lot, or turn a `TypeError` or a silence into `SCHEMA_ERROR`.
     1. **`nullify: true` without `nullable: true` is refused**, at the seal. `nullable` alone says whether `null` is a
        value of a field; `nullify` only says what the deletion of the target does. On another kind than `REF`,
        `nullify` is not read. Set aside: `nullify` implies `nullable` (two ways to say that a field takes `null`, and
        every reader of a `FieldSpec` would have to compute `nullable || nullify`); the check at `shape()` (a thunk
        field cannot be read there, and the content of the fields has one moment, the seal).
-    2. **A `late` type is for fields; as a root it is not a shape.** `createContainer(late(() => M))` and
-       `create(late(() => M), input)` are `SCHEMA_ERROR`, at the moment and with the effect of any value that is not
+    2. **A `lazy` type is for fields; as a root it is not a shape** (decided by Daniel, 2026-12-20, functional
+       question 6, with the name `lazy`). `createContainer(lazy(() => M))` and
+       `create(lazy(() => M), input)` are `SCHEMA_ERROR`, at the moment and with the effect of any value that is not
        a shape (point 3). Before lot E1 both worked, with no test and no line of this contract; since the lot the
-       first is `SCHEMA_ERROR` and the second a `TypeError` that does not doom the step. Reason: `late` exists for
+       first is `SCHEMA_ERROR` and the second a `TypeError` that does not doom the step. Reason: `lazy` exists for
        recursion, and at the call of `createContainer` or `create` the model is at hand; the thunk is a field of the
        Shape API, called once by the seal, so that no code of the typed layer runs between the start and the commit
        of a step (`CRAFTER-RAVIOLI-SPLIT.md` 4.4); and after lot B2 `container.create` is the engine's own method,
-       which would have to know an object of the typed layer to unwrap it. The compiler does not catch it (`late`
+       which would have to know an object of the typed layer to unwrap it. The compiler does not catch it (`lazy`
        returns `T`). Set aside: the entries accept a lazy root, a thunk that returns a shape (code of the typed layer
        inside a step, at every `create`, for a call that never needs it); `createContainer` alone unwraps it in the
-       typed layer (one entry accepts what the other refuses); a type marker that removes `late` types from the roots
-       (it would also remove `reference(late(...))`, which section 8 allows).
+       typed layer (one entry accepts what the other refuses); a type marker that removes `lazy` types from the roots
+       (it would also remove `reference(lazy(...))`, which section 8 allows).
     3. **In `create`: the step, then the seal; an error of the seal dooms the step.** Outside a step `create` is
        `WRITE_OUTSIDE_STEP` whatever the type, and seals nothing. Inside a step a type that is not a shape, or a
        shape that fails its seal, is `SCHEMA_ERROR` out of `create`, and the root step is doomed: caught by the
@@ -2416,16 +2426,16 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
         once. Green (pin).
     - `test/named/shape-equivalence.test.ts`, **to add**, new group "shape() against the typed constructors: the
       entries take a model", with `M = model('M', { n: num })` and a container of it:
-      - "a late type is not a root: createContainer(late(() => M)) is SCHEMA_ERROR". Green (pin).
-      - "create() of a late type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step". For
-        `late(() => M)`, `str`, `list(M)`, `nullable(M)`: `c.step(() => c.create(t, { n: 1 }))` is `SCHEMA_ERROR`,
+      - "a lazy type is not a root: createContainer(lazy(() => M)) is SCHEMA_ERROR". Green (pin).
+      - "create() of a lazy type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step". For
+        `lazy(() => M)`, `str`, `list(M)`, `nullable(M)`: `c.step(() => c.create(t, { n: 1 }))` is `SCHEMA_ERROR`,
         caught inside the step it is `STEP_DOOMED`; control in the same test: `c.create(M, { n: 1 })` works. Red
         (`TypeError`).
       - "model() refuses props written with a literal __proto__ key: SCHEMA_ERROR". `model('P', { a: str,
         __proto__: num } as any)`, written as a literal. Red (no error, the prop is lost).
 
     No other existing test changes: the old suites never call `create` with a bad shape outside a step, never give a
-    `late` type as a root, and always give `name` and `cls`.
+    `lazy` type as a root, and always give `name` and `cls`.
 
     **Code** (core author, after the tests; none of the eleven engine files):
     - `src/index.ts`: `ContainerImpl.create` checks the step first, then refuses what is not a shape, then seals; a
@@ -2439,7 +2449,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       `EXTERN` whose `name` is not a string, a `create` that is neither `undefined` nor a function (so that the arity
       test never reads `cls.length` of a missing class); `seal()` no longer returns in silence for what is not a
       shape (or `index.ts` refuses it before the call). The arity test stays where it is.
-    - `src/dsl.ts`: `model()` refuses `props` that are not a plain object. No arity check, nothing for `late`.
+    - `src/dsl.ts`: `model()` refuses `props` that are not a plain object. No arity check, nothing for `lazy`.
     - Measure: reduced, TYPES create only (the one path touched, `create` of a sealed shape); no case may lose.
 
 ### Added with decision D7 of Daniel, 2026-12-19: an assignment reconciles (tests: `test/named/reconcile.test.ts`, `test/replay/reconcile-replay.test.ts`)
@@ -3624,7 +3634,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     | `test/named/lazy-batch.test.ts` | "a doomed step (inner step failed, outer caught it): STEP_DOOMED, nothing kept" | title "an inner transaction failed and the outer caught it: the root commits the rest, in both twins"; the outcome is `'ok'`; `batchId` is 1 on both; `name` is `'kept?'`; `todos` has length 3 |
     | `test/named/reconcile.test.ts` | 43, "an error caught inside the step dooms it: STEP_DOOMED; outside a step: WRITE_OUTSIDE_STEP" | both codes become `TRANSACTION_DOOMED`; the rest unchanged |
     | `test/named/shape.test.ts` | "a seal error caught inside the step dooms it: STEP_DOOMED"; "the type given to create must be a shape: SCHEMA_ERROR inside a step, which dooms it" | `TRANSACTION_DOOMED` |
-    | `test/named/shape-equivalence.test.ts` | "create() of a late type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step" | `TRANSACTION_DOOMED` |
+    | `test/named/shape-equivalence.test.ts` | "create() of a lazy type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step" | `TRANSACTION_DOOMED` |
     | `test/named/shared-classes.test.ts` | "a commit-check refusal in A (dangling reference, nested doom) leaves B intact, ids included" | the refusal of A is made by an invalid write caught at the root (`try { r.count = 'x' } catch {}` then `r.count = 5`): `TRANSACTION_DOOMED`; the rest unchanged |
     | `test/named/deterministic-ids.test.ts` | "a step doomed by a failed nested step leaves no trace either" | title "a nested transaction that failed and was caught gives its ranks back"; the root commits; `first` is `['p:k:0', 'p:k:1']`; one more todo created by the root after the catch has the id `p:k:2`; the last line (the same key replayed) goes: the todos are now live, it would be `DUPLICATE_ID` |
     | `test/named/deterministic-ids.test.ts` | "a failed nested step dooms the root step and consumes nothing for good: the next step starts again at rank 0" | title "an uncaught failure of a nested transaction refuses the root, which consumes nothing for good"; assertions unchanged |

@@ -24,12 +24,18 @@ export const shop = createContainer(Player).addActions({
   bare: (n: number): Mutation[] => [a, b],
 })
 
-// the function of instance.actions returns void
+// the bound function of instance.actions returns Promise<void> (N20): it never carries the outcome
 declare const instance: ReturnType<typeof shop.create>
-export type ActionsReturnVoid = [
-  Expect<Equal<ReturnType<typeof instance.actions.listed>, void>>,
-  Expect<Equal<ReturnType<typeof instance.actions.grouped>, void>>,
+export type ActionsReturnPromiseVoid = [
+  Expect<Equal<ReturnType<typeof instance.actions.listed>, Promise<void>>>,
+  Expect<Equal<ReturnType<typeof instance.actions.grouped>, Promise<void>>>,
+  Expect<Equal<ReturnType<typeof instance.actions.bare>, Promise<void>>>,
 ]
+// there is no `attempt`, no `settled` on the instance or on its actions
+// @ts-expect-error `attempt` is removed
+export const noAttempt = instance.attempt
+// @ts-expect-error `settled` does not exist
+export const noSettled = instance.settled
 
 // a condition returns `true | Refusal`; a mutator returns void or a refusal
 type M = { gold: number }

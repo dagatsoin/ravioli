@@ -112,7 +112,7 @@ describe('schema generator', () => {
     str: { prim: 'str' }, num: { prim: 'num' }, bool: { prim: 'bool' },
     model: rec('model'), list: rec('list'), map: rec('map'), set: rec('set'), nullable: rec('nullable'),
     frozen: rec('frozen'), opaque: rec('opaque'), custom: rec('custom'), reference: rec('reference'),
-    late: (fn: () => any) => ({ late: fn }),
+    lazy: (fn: () => any) => ({ lazy: fn }),
   }
 
   it('same seed, same schema; the schema is plain JSON', () => {
@@ -152,7 +152,7 @@ describe('schema generator', () => {
     }
   })
 
-  it('builds with the constructors in dependency order and resolves late references', () => {
+  it('builds with the constructors in dependency order and resolves lazy references', () => {
     for (let seed = 0; seed < 100; seed++) {
       calls.length = 0
       const schema = genSchema(new Rng(seed))
@@ -160,8 +160,8 @@ describe('schema generator', () => {
       expect(Object.keys(built.types).sort()).toEqual(schema.models.map(m => m.name).sort())
       expect(built.root).toBe(built.types[schema.models[0].name])
       expect(calls.filter(c => c.name === 'model')).toHaveLength(schema.models.length)
-      // every `late` closure resolves once everything is built
-      for (const c of calls) for (const a of c.args) if (a && typeof a.late === 'function') expect(a.late()).toBeDefined()
+      // every `lazy` closure resolves once everything is built
+      for (const c of calls) for (const a of c.args) if (a && typeof a.lazy === 'function') expect(a.lazy()).toBeDefined()
     }
   })
 })

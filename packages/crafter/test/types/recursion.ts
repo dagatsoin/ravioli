@@ -1,15 +1,15 @@
 /**
- * Recursion through `late` needs an explicit annotation (TypeScript limit), as in MobX State Tree.
+ * Recursion through `lazy` needs an explicit annotation (TypeScript limit), as in MobX State Tree.
  *
  * The annotation is `IdentifiedType<V, S, I>` (spec/API.md section 8): a recursive model that a `reference` may point
  * at must be annotated with it, because a bare `Type<V, S, I>` is not known to be identified.
  *
  * Why this is not a tautology: `Instance<typeof Tree>` is TreeValue by the annotation, whatever `model` computes. What
- * checks `model`, `list`, `nullable` and `late` is the ASSIGNMENT of their result to the annotated const (it must be
+ * checks `model`, `list`, `nullable` and `lazy` is the ASSIGNMENT of their result to the annotated const (it must be
  * assignable to the declared V, S and I), and the wrong annotations below, which must be refused.
  */
 import {
-  Container, createContainer, IdentifiedType, Instance, InputOf, late, list, List, model, nullable, num, reference,
+  Container, createContainer, IdentifiedType, Instance, InputOf, lazy, list, List, model, nullable, num, reference,
   SnapshotOf, str, Type,
 } from '../../src'
 import { Equal, Expect } from './helpers'
@@ -33,8 +33,8 @@ interface TreeInput {
 // control: the right annotation compiles (assignment of the model result to the declared types)
 export const Tree: IdentifiedType<TreeValue, TreeSnapshot, TreeInput> = model('Tree', {
   name: str,
-  parent: nullable(late((): typeof Tree => Tree)),
-  children: list(late((): typeof Tree => Tree)),
+  parent: nullable(lazy((): typeof Tree => Tree)),
+  children: list(lazy((): typeof Tree => Tree)),
 })
 
 export type RecursionChecks = [
@@ -52,8 +52,13 @@ interface WrongValue {
 // @ts-expect-error `children` is a list of WrongValue, not of numbers: the assignment fails
 export const WrongTree: IdentifiedType<WrongValue, any, any> = model('WrongTree', {
   name: str,
-  children: list(late((): typeof WrongTree => WrongTree)),
+  children: list(lazy((): typeof WrongTree => WrongTree)),
 })
+
+// `late` is gone (renamed `lazy`, no alias)
+// @ts-expect-error `late` is no longer exported
+import { late } from '../../src'
+export const lateIsGone = late
 
 interface MissingValue {
   name: string

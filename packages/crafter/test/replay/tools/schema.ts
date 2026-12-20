@@ -160,7 +160,7 @@ export function modelOf(schema: SchemaSpec, name: string): ModelSpec {
 
 export function buildSchema(schema: SchemaSpec, api: any): { types: Record<string, any>; root: any } {
   const types: Record<string, any> = {}
-  const lazy = (name: string): any => api.late(() => types[name])
+  const lazy = (name: string): any => api.lazy(() => types[name])
   const prim = (k: Prim): any => api[k]
   const item = (it: ItemSpec): any => (it.k === 'model' ? lazy(it.name) : prim(it.k))
 

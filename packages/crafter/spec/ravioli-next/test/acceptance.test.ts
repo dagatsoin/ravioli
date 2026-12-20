@@ -104,15 +104,58 @@ describe('a refusal in the mutator', () => {
     expect(reasons('mut', refuse())).toEqual({ code: 'MUTATOR_REFUSED' })
   })
 
-  it('16. the action returns undefined, whatever became of its proposal (N20)', () => {
+  it('16. the bound action returns a promise that resolves with undefined once the proposal is processed, whatever became of it (N20)', async () => {
+    // accepted: the promise resolves with undefined, after the step and its reactions
     const accepted = player({ gold: 100, capacity: 2, inventory: ['shield'] })
-    expect(accepted.actions.buyTaxedLoose('sword', 50)).toBeUndefined()
+    const order: string[] = []
+    accepted.instance.container.autorun(() => { void accepted.instance.model.gold; order.push('reaction') })
+    order.length = 0 // the first run of the autorun is not the reaction of the step
+    const promise = accepted.actions.buyTaxedLoose('sword', 50)
+    expect(promise).toBeInstanceOf(Promise)
+    const value = await promise.then((v: unknown) => { order.push('resolved'); return v })
+    expect(value).toBeUndefined()
+    expect(order).toEqual(['reaction', 'resolved']) // the reactions of the step ran before the promise resolved
     expect(accepted.inventory()).toEqual(['shield', 'sword'])
+    expect(accepted.outcome().status).toBe('stepped')
+    // refused: it resolves too, with undefined; the refusal is read in the representation only
     const refused = full()
-    expect(refused.actions.buyTaxedLoose('sword', 50)).toBeUndefined()
+    await expect(refused.actions.buyTaxedLoose('sword', 50)).resolves.toBeUndefined()
+    expect(refused.outcome().rejected.map((x: any) => x.reason.code)).toEqual(['INVENTORY_FULL'])
+    // refused group
     const refusedGroup = full()
-    expect(refusedGroup.actions.buyTaxedAtomic('sword', 50)).toBeUndefined()
+    await expect(refusedGroup.actions.buyTaxedAtomic('sword', 50)).resolves.toBeUndefined()
     expect(refusedGroup.outcome().status).toBe('rejected')
+    // acceptor error: it resolves too; the error is in `failed`, never thrown nor rejected
+    const failing = rich()
+    await expect(failing.actions.raw(tax(0.1), { type: 'boom' })).resolves.toBeUndefined()
+    expect(failing.outcome().failed).toHaveLength(1)
+    // no `attempt`, no `settled` on the instance (the 1.9 `attempt` is removed)
+    expect(accepted.instance.attempt).toBeUndefined()
+    expect(accepted.instance.settled).toBeUndefined()
+    expect(accepted.actions.attempt).toBeUndefined()
+    expect(accepted.actions.settled).toBeUndefined()
+  })
+
+  it('16c. a failed commit check rejects the promise with the error; TRANSACTION_IN_COMPUTED is thrown at the call (N20b)', async () => {
+    const instance = duo()
+    // the commit check fails at the end of the root transaction: the whole proposal is undone, the promise rejects
+    const promise = instance.actions.raw({ type: 'vacate' })
+    expect(promise).toBeInstanceOf(Promise)
+    await expect(promise).rejects.toMatchObject({ code: 'REQUIRED_SLOT_VACATED' })
+    expect(instance.model.a.label).toBe('a')
+    expect(instance.model.b.label).toBe('b')
+    expect(instance.container.batchId).toBe(0)
+    // called from a computed: thrown synchronously at the call, no promise is made
+    const r = rich()
+    const computed = r.instance.container.computed(() => {
+      let made: unknown
+      let thrown: any
+      try { made = r.actions.buyTaxedLoose('sword', 10) } catch (e) { thrown = e }
+      expect(made).toBeUndefined() // no promise was made
+      throw thrown
+    })
+    expect(codeOf(() => computed.get())).toBe('TRANSACTION_IN_COMPUTED')
+    expect(r.step()).toBe(0)
   })
 })
 
@@ -225,9 +268,9 @@ describe('faults: an exception undoes its acceptor only; a failed commit check u
     expect(refused.outcome().accepted.map((x: any) => x.path)).toEqual([[0], [2]])
   })
 
-  it('21. a commit check that fails at the end undoes the whole proposal and is rethrown (N21b)', () => {
+  it('21. a commit check that fails at the end undoes the whole proposal and rejects the promise of the action (N21b, N20b)', async () => {
     const instance = duo()
-    expect(codeOf(() => instance.actions.raw({ type: 'vacate' }))).toBe('REQUIRED_SLOT_VACATED')
+    await expect(instance.actions.raw({ type: 'vacate' })).rejects.toMatchObject({ code: 'REQUIRED_SLOT_VACATED' })
     expect(instance.model.a.label).toBe('a')
     expect(instance.model.b.label).toBe('b')
     expect(instance.container.batchId).toBe(0)

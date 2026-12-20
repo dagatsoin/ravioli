@@ -3,7 +3,7 @@
  * Containers and instances are typed loosely on purpose: typing is the job of test/types/.
  */
 import {
-  bool, createContainer, CrafterError, idOf, isAlive, late, list, map, model, nullable, num, reference, set, str,
+  bool, createContainer, CrafterError, idOf, isAlive, lazy, list, map, model, nullable, num, reference, set, str,
 } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 
@@ -22,7 +22,7 @@ export const Board = model('Board', {
 
 export const Pair = model('Pair', { a: Todo, b: Todo })
 
-export const Tree: any = model('Tree', { name: str, kids: list(late(() => Tree)) })
+export const Tree: any = model('Tree', { name: str, kids: list(lazy(() => Tree)) })
 
 export const todo = (title: string, done = false): { title: string; done: boolean } => ({ title, done })
 

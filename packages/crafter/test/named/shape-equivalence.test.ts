@@ -9,7 +9,7 @@
  * rest of the file compiles and stays green until they exist.
  */
 import {
-  BOOL, createContainer, custom, EXTERN, frozen, idOf, JSON as JSON_SLOT, late, LIST, list, LOCAL, MAP, map, model,
+  BOOL, createContainer, custom, EXTERN, frozen, idOf, JSON as JSON_SLOT, lazy, LIST, list, LOCAL, MAP, map, model,
   NODE, nullable, NUM, num, opaque, REF, reference, SET, set, shape, STR, str,
 } from '../../src'
 import * as Crafter from '../../src'
@@ -331,12 +331,12 @@ describe('shape() against the typed constructors: the entries take a model', () 
   const M = model('EntryM', { n: num })
   const rig = (): any => createContainer(M, { input: { n: 1 } })
 
-  it('a late type is not a root: createContainer(late(() => M)) is SCHEMA_ERROR', () => {
-    expectCode(() => createContainer(late(() => M) as any), 'SCHEMA_ERROR')
+  it('a lazy type is not a root: createContainer(lazy(() => M)) is SCHEMA_ERROR', () => {
+    expectCode(() => createContainer(lazy(() => M) as any), 'SCHEMA_ERROR')
   })
 
-  it('create() of a late type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step', () => {
-    const types: any[] = [late(() => M), str, list(M), nullable(M)]
+  it('create() of a lazy type, or of a type that is not a model, is SCHEMA_ERROR and dooms the step', () => {
+    const types: any[] = [lazy(() => M), str, list(M), nullable(M)]
     for (const t of types) {
       const c = rig()
       expectCode(() => c.step(() => c.create(t, { n: 1 })), 'SCHEMA_ERROR')
