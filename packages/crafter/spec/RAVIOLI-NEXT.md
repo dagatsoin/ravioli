@@ -10,6 +10,11 @@ choice 58).
 
 ## General form
 
+**Errors (decided by Daniel, 2026-12-20, functional question 13): Ravioli throws `CrafterError` too, with its own
+codes** (for example `TRANSACTION_IN_COMPUTED` is Crafter's, `UNKNOWN_ACCEPTOR` or `MALFORMED_ITEM` are Ravioli's).
+A caller has one error type to recognise; the code says which layer and which case. Ravioli's codes are listed in
+its own error table, beside Crafter's (`API.md` section 7), and never reuse a Crafter code for another meaning.
+
 The form of the 2026 Ravioli (1.9) is kept; only renamings may be considered. Ravioli respects the principles of SAM
 (an action proposes, the model accepts and writes, the representation is derived, the next action is decided after
 the step); it does not copy an API published for SAM.
