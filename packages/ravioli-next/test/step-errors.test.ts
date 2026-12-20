@@ -12,6 +12,7 @@
  * there, otherwise the promise rejects. For an error that comes second to the commit check error the contract does not choose the
  * channel, so test 1 asserts "not lost": the user's `onError`, the rejection (`errors` / `AggregateError`) or `console.error`.
  */
+import { inspect } from 'util'
 import { custom, model, num } from '@warfog/crafter'
 import { CrafterError, createContainer, Hero, heroBase, rejection, states } from './step-rig'
 import { Item } from './rig'
@@ -78,6 +79,26 @@ describe('[review 1] an error raised while the root transaction is undone is not
       // the commit check error is still what the caller learns (N21b), alone or at the head of an aggregate
       const codes = [error, ...(Array.isArray(error?.errors) ? error.errors : [])].map((e: any) => e?.code)
       expect(codes).toContain('REQUIRED_SLOT_VACATED')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+describe('[review 1b] the secondary errors of a refused step are visible on the rejection', () => {
+  afterEach(() => { Gadget.armed = false })
+
+  it('[review 1b] with no onError: `errors` is an enumerable property, and inspecting the rejection shows the hydrate error', async () => {
+    const f = rigged()
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      Gadget.armed = true
+      const error = await rejection(f.actions.raw({ type: 'swapGadget' }, { type: 'vacate' }))
+      Gadget.armed = false
+      expect(error?.code).toBe('REQUIRED_SLOT_VACATED')
+      expect(Object.keys(error)).toContain('errors') // not defined non-enumerable: a log or a test report shows it
+      expect(error.errors).toContain(Gadget.fault)
+      expect(inspect(error)).toContain(Gadget.fault.message)
     } finally {
       spy.mockRestore()
     }
