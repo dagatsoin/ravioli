@@ -214,7 +214,7 @@ interface Container<M> {
   subscribe(listener: (batch: Batch) => void): () => void
   applyBatch(batch: Batch): void
   autorun(fn: () => void): () => void         // returns the disposer
-  computed<R>(fn: () => R): Computed<R>       // section 5, "Computed"
+  computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>   // section 5, "Computed" (content: Daniel, 2026-12-20)
   untracked<R>(fn: () => R): R                // section 5, "Observable objects without schema" (lot E7; choice 57)
   tracker(onInvalidate: () => void): Tracker  // an observer driven from outside, same heading (Q7; choice 57)
 }
@@ -855,8 +855,42 @@ lightweight read: a snapshot read in an observer is woken by any change under th
 - **Net value**: the value is compared with `Object.is` against the previous one. A reader (autorun, computed)
   of a computed is woken only if the value changed; a computed whose value did not change does not make its
   dependents re-run nor re-compute. Validated by Daniel (2026-12-20, functional question 14): comparison by reference
-  (`Object.is`) is the default, as MobX. An option comparing by content, chosen per computed (as MobX
-  `computed.struct`), is part of 2.0; its contract and tests come in their own lot.
+  (`Object.is`) is the default, as MobX. The option comparing by content, chosen per computed (as MobX
+  `computed.struct`), is the next bullet.
+- **Compared by content** (decided by Daniel, 2026-12-20, question 14; contract by the test author, to be confirmed
+  by the design arbiter; tests: `test/named/computed-content.test.ts`, `test/types/computed-content.ts`).
+  `container.computed(fn, { compare: 'content' })` (the same name and meaning as `frozen(initial, { compare:
+  'content' })`: choice 12; `'reference'` is the default and says what is done without the option). The second
+  argument is optional; `compare` is `'reference' | 'content'`; any other value, or an options argument that is not
+  a plain object, throws `INVALID_VALUE` at creation (test author's choice). Each rule:
+  - **When it runs**: the comparison happens only when `fn` has just run again and there is a previous value; the
+    first run, and the first run after an error of `fn`, compare nothing. Its cost is O(size of the two values),
+    nothing when nothing re-runs `fn`, and it runs no user code (so it cannot meet `TRANSACTION_IN_COMPUTED`).
+  - **Same content** (test author's choice): both values are walked together. Arrays: same length and each element
+    equal, in order. Plain objects (prototype `Object.prototype` or `null`): the same own enumerable string keys **in
+    the same order** (as `frozen` and `custom`, choice 53: another key order is a change) and each value equal.
+    Any other value is a leaf, compared with `Object.is`: so `NaN` equals `NaN`, `0` and `-0` differ, a model
+    node, a list or a map of a container, a `Date`, a `Map`, a `Set`, a class instance and a function are equal only
+    if they are the same one (a node is compared by identity, not by id: two nodes with one id cannot exist at a
+    time, and a removed node is not its replacement). A cycle in the value is not specified.
+  - **Same content keeps the previous object** (as MobX `struct`): `get()` goes on returning the object it returned
+    before, the new object is dropped, so a reader that kept the reference still holds the current value; the
+    previous object is not mutated.
+  - **Readers**: when the content is the same the value counts as not changed: an autorun or a reaction that reads
+    the computed is not woken, a computed that reads it does not re-run (the net value rule), whether the
+    computed was read inside the step or only at the commit. When the content differs the new object is kept and
+    the readers are woken once.
+  - **Diamonds and chains** follow the net value rule: a content computed in the middle of a diamond that returns
+    the same content stops the wake-up of what lies below it, and one that returns another content wakes the
+    bottom once.
+  - **Per computed**: the option belongs to one computed; a reader of a content computed that is itself by
+    reference compares by reference what it returns.
+  - **Rollback**: a step or a transaction that is refused or abandoned gives back the cache of a content computed
+    as for any computed (the previous object included, T17); the comparison made inside leaves nothing behind.
+  - **Observable objects**: the module `computed(fn, options?)` of `observable()` takes the same option, on the
+    shared container.
+  - Not compared deeper than the value: nothing inside the value is observed through the computed; what `fn`
+    read is its sources, as ever.
 - **Diamond**: with `A -> B, A -> C, B and C -> D`, one commit that writes `A` re-computes each of `B`, `C`, `D`
   once and runs an autorun that reads `D` once.
 - **Rollback**: a refused step gives back the cache and the list of sources that each computed had before the step
@@ -1134,7 +1168,7 @@ observable<T extends object>(value: T): Observed<T>
 update<F extends (...args: any[]) => any>(fn: F): F
 autorun(fn: () => void): () => void
 reaction<T>(expression: () => T, effect: (value: T, previous: T) => void): () => void
-computed<R>(fn: () => R): Computed<R>
+computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>   // section 5, "Compared by content"
 untracked<R>(fn: () => R): R
 tracker(onInvalidate: () => void): Tracker
 interface Tracker { track<R>(fn: () => R): R; dispose(): void }
