@@ -294,6 +294,11 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
   sustained), and against a lazy thenable that makes the promise only when `then` is called. What
   it must keep true: `await` works, and an error that rejects the promise is never swallowed.
+- **A computed compared by content.** In 2.0 a computed that returns a new object wakes its
+  readers: comparison by reference, as MobX (Daniel, 2026-12-20). An option comparing by content,
+  as MobX `computed.struct`, comes after 2.0, on condition that the representation by
+  reconciliation (one function returning a plain object, reconciled field by field into an
+  observable tree, under study in `REPRESENTATION-STUDY.md`) proves the right path for 2.0.
 - **Signed steps against false branches, with peer-to-peer.** From 2.0 a batch is placed by the pair
   (epoch, step), as in Raft: the epoch grows at each revert, pairs compare by epoch then step, a
   higher epoch is the newer branch ((0, 100), revert to the state of step 90, then (1, 91)); and the
