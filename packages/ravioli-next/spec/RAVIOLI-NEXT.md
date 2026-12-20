@@ -4,8 +4,8 @@ Status: decisions of Daniel, 2026-12-20; contract of the nesting rule by the des
 tests of the contract come first, by a distinct author; the code comes after the open shape of `observable()`.
 A point marked **(arbiter's choice)** was decided by the arbiter, not by Daniel; the ones a user sees are asked to
 Daniel at the end of this file.
-This file moves to `packages/ravioli-next/spec/` when that package is created (decision A1), with the tests listed
-below. Crafter's side of the same decisions is in `API.md`, section 4, "Transactions and nesting" (rules T1 to T29,
+This file moved to `packages/ravioli-next/spec/` when that package was created (lot P0, decision A1), with the tests
+listed below (`packages/ravioli-next/test/`). Crafter's side of the same decisions is in `API.md`, section 4, "Transactions and nesting" (rules T1 to T29,
 choice 58).
 
 ## General form
@@ -322,7 +322,8 @@ nothing, `replace /gold 90`), and one wake-up of an observer of `gold`.
 
 ## Tests: where they live, and the list
 
-**Place: `packages/crafter/spec/ravioli-next/test/`** (and `test/types/` under it), beside this file.
+**Place: `packages/ravioli-next/test/`** (and `test/types/` under it), moved there by lot P0 from
+`packages/crafter/spec/ravioli-next/test/`; the paragraph below is the reasoning that held before the move.
 **(arbiter's choice)** Reasons:
 
 - there is no `packages/ravioli-next` yet, and the root `package.json` declares the workspaces as `packages/*`: a

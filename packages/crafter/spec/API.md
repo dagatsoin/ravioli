@@ -226,6 +226,8 @@ interface Computed<R> { get(): R }
 getSnapshot(node): any     // user snapshot of any instance (model, list, map, set), alive
 idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a dead one
 isAlive(node): boolean     // never throws
+pathOf(node): string | undefined   // the place of a model, list, map or set instance: the path its patches carry (section 6, "Place of a node: `pathOf`")
+sameContent(a: unknown, b: unknown): boolean   // the content equality of content computeds, exported (section 5, "Compared by content"; section 6, "Place of a node: `pathOf`")
 class CrafterError extends Error { readonly code: ErrorCode }
 ```
 
@@ -2248,6 +2250,70 @@ is not the canonical text of a finite number (`01`, `1.0`, `-0`, `NaN`, `abc`, t
 so is such a key in `after` or in an `order`. Positions never appear in a path. The temporary
 holding zone is `/$limbo/<n>` (`n` any distinct non-negative integer within one batch); it exists only inside a batch
 and is empty again at its end.
+
+### Place of a node: `pathOf`, and the content equality `sameContent` (normative for lot P0 of the incremental views plan; choice 65)
+
+Two additions to the public entry, outside the write path. Neither takes part in a step, emits a patch, wakes an
+observer or changes a class of the engine. Ravioli 2.0 needs the first to know under which path the patches of a
+collection arrive (and to name a read in its messages), and the second to share with Crafter one equality.
+
+**`pathOf(node): string | undefined`** (a function exported by the package, as `idOf`).
+
+- **What it returns.** The place of the node in its container, as the string that the patches of its container carry
+  for it (section 6, "Paths"): JSON Pointer, each segment the **key of the element** (the prop name in a model, the
+  **id** of the element in a list, the key in a map), `~` and `/` escaped as `~0` and `~1`. **Never a position**: the
+  path of the third element of a list is `/todos/<its id>`, not `/todos/2`, and it does not change when an element
+  before it is removed. So `pathOf(node)` is the `path` of an `add` or a `remove` of that node, and the prefix of the
+  `path` of every patch about something under it. The root instance of a container is `''` (the empty string: the
+  whole document, as in RFC 6901). A list, a map or a set that is the value of a field is `/<field>` (a list of a
+  model nested in another: `/pinned/tags`), as the `path` of a `reorder` of that list.
+- **Which nodes.** A model instance, a list, a map or a set of a container (including the instances of an
+  `observable()` container, where the path starts at the top-level object: `/<id>` and `/<id>/<key>...`, as in the
+  batches of section 5, "Observable objects without schema"). The number-key rule of section 6 applies to a map: the
+  segment is `String(key)`.
+- **Anything else** (a primitive, `null`, `undefined`, a plain object or array that is not a node, a `Date`, a
+  `CrafterDate`, a function, a node of another library) throws `INVALID_VALUE`, as `idOf`.
+- **A dead node throws `DEAD_INSTANCE`**, as `idOf` and every read of a dead instance: a removed node is dead from
+  the commit, with its whole subtree (the descendants of a removed node too).
+- **A detached node returns `undefined`**, and throws nothing: a node that is alive but sits nowhere in the tree
+  of its container, which happens only inside a transaction (an instance made by `create` and not yet attached; a
+  node removed from its place earlier in the same transaction, which is alive until the commit). It is never a path
+  of a limbo, and never the place it had before. After the commit such a node is dead (`DEAD_INSTANCE`) or attached
+  (its path).
+- **Inside a transaction it reads the state of the transaction**, as every read does: a node moved in the
+  transaction answers its new place at once; a nested transaction that is abandoned gives its place back (section 4,
+  "Transactions and nesting"). The answer is the place **now**, not the one of the last batch.
+- **It is not a tracked read.** Inside an autorun or a computed it subscribes to nothing and wakes nothing: it is a
+  tool for routing and for messages, not a value to react to. (A reader that wants to be told when an element moves
+  reads what it needs of the element.) It runs no user code and creates nothing.
+- **Cost.** One walk from the node up to the root, `O(depth)`; no allocation other than the string.
+- **Replica.** The same: a replica answers the paths of the wire forms and patches it received.
+- **Typing.** `pathOf(node: unknown): string | undefined`. The `undefined` is typed, so that a caller must handle a
+  detached node. (The parameter is `unknown`, as the check is made at run time and the node types of the Instance
+  family have no common name.)
+
+**`sameContent(a, b): boolean`** (a function exported by the package; the equality of "Compared by content", section 5,
+exported as it is: **one function, one rule**, shared by `computed(fn)`'s default comparison, by the views of Ravioli
+and by any caller).
+
+- **The rule is the one already written, unchanged**, section 5 "Compared by content": the same reference stops at
+  once (`Object.is`) and nothing is walked; arrays (same length, each element equal in order) and plain objects
+  (same own enumerable string keys in the same order, each value equal) are walked; **any other value is a leaf**,
+  compared by `Object.is` with `0` and `-0` equal; so `NaN` equals `NaN`; **instances by identity**: a model node, a
+  list, a map or a set of a container, a `Date`, a `Map`, a `Set`, a class instance and a function are equal only
+  if they are the same one; a plain object or array with an **accessor** on an own key is a leaf, and the accessor is
+  never called; a **cyclic** value does not overflow the stack and a revisit counts as **different**.
+- **It is symmetric** for every value that holds no accessor, no cycle and no `Proxy` (`sameContent(a, b)` equals
+  `sameContent(b, a)`), and **reflexive** (`sameContent(x, x)` is `true`, for every `x`, a cyclic or accessor
+  one included, by the first rule).
+- **It runs no user code** and writes nothing: it may be called inside a step, a computed or a reader, and it is not a
+  tracked read (it reads plain data, not nodes; the content of a model node is never walked).
+- **Arguments of any kind**: it never throws on a value (a primitive, `null`, `undefined`, a node, a dead node:
+  a dead node is a node, compared by identity, no `DEAD_INSTANCE`). It takes exactly two arguments; the third and the
+  options of a later version do not exist.
+- **It is the function the content computed calls**, not a copy: a test that changes what it answers changes what
+  `computed(fn)` wakes (the same cases give the same answers in both: choice 65).
+- **Typing.** `sameContent(a: unknown, b: unknown): boolean`. It is not a type guard.
 
 ### Patches
 
@@ -5476,3 +5542,50 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 
     **Bench**: none of its own. `replaceAt` is `splice(i, 1, x)`; one case `list replaceAt` is added beside the
     `splice` case of `bench/bench.js`, and must take no more than it (overlapping ranges).
+
+65. **Lot P0 of the incremental views plan (`IVM-2.0-PLAN.md`, section 4, point 2; question 26 of the plan: "these
+    names" recommended). Contract by the test author, to confirm by the arbiter.** Two public additions, `pathOf(node)`
+    and `sameContent(a, b)`; the contract is section 6, "Place of a node: `pathOf`, and the content equality
+    `sameContent`". Tests: `test/named/path-of.test.ts`, `test/named/same-content.test.ts`, `test/types/path-of.ts`.
+    **Choices of the test author where the plan is silent** (the plan names the two functions and says "the place of
+    a node or of a collection" and "the content equality exported as one function"; it gives neither the name of the
+    second, nor the answers below):
+    - **The name `sameContent`** is the name the function already has inside (`observe.ts`); exporting it as it is
+      keeps one name for one thing. The plan does not name it: the arbiter may rename it before the code.
+    - **The form of the answer is the patch path** (JSON Pointer with ids, never positions), because the plan says the
+      batch feed needs it "to know under which path the patches of a collection arrive": the same string, so that a
+      prefix test (`patch.path.startsWith(pathOf(list) + '/')`) is the routing table. The root is `''`.
+    - **A dead node throws `DEAD_INSTANCE`, a detached node answers `undefined`, anything else throws
+      `INVALID_VALUE`**: the first as `idOf`; the second is the only state with no place and it is not an error (a
+      caller in a transaction can meet it), hence typed in the result; the third as `idOf`.
+    - **Not a tracked read**: a place is for routing and for messages. If a reader must wake when a node moves, it
+      has `idOf` and the elements themselves.
+    - **`sameContent` is the function `computed` calls**, so the two cannot drift: a test runs the same table of
+      cases through both.
+
+    **Tests** (the member does not exist yet: every test is red, on its assertion, by a namespace read; none stops
+    the suite from compiling).
+    - `test/named/path-of.test.ts`: 1. the root is `''`; a field model, a field list, a map, a set, a list of lists
+      of a nested model; 2. an element of a list is `/<list>/<id>` and never a position, and the answer does not change
+      when an element before it is removed (the id is the key), nor when the list is reordered; 3. a map value is
+      `/<map>/<key>`, a number key is `String(key)`; 4. escaping: a map key `a/b` and `a~b` give `a~1b` and `a~0b`;
+      5. `pathOf(x)` is the `path` of the `add` that created it, of the `remove` that removed it, and a prefix of the
+      path of every `replace` of a leaf under it, checked on the batches of a container with a subscriber; 6. a
+      dead node (removed, and a descendant of a removed node) throws `DEAD_INSTANCE`; 7. a detached node (created,
+      not attached; removed in the same transaction) answers `undefined`, then after the commit throws or answers
+      the path; 8. inside a transaction a moved node answers its new place at once, and an abandoned nested
+      transaction gives the old place back; 9. a primitive, `null`, `undefined`, a plain object, a `Date` throw
+      `INVALID_VALUE`; 10. not a tracked read: an autorun that calls it is not woken by a move; 11. a replica answers
+      the paths of the source; 12. an `observable()` object: `/<id>` and `/<id>/<key>` for a nested one, equal to the
+      `path` of the `add` it emitted; 13. no patch, no batch, no wake-up and no id minted by a call.
+    - `test/named/same-content.test.ts`: 1. it is exported, a function of two arguments; 2. the rules of "Compared by
+      content": the same reference with no walk (a getter that would throw is never read), arrays, plain objects and
+      their key order, leaves by `Object.is`, `NaN`, `0` and `-0`; 3. instances by identity (a model node, a list, a
+      `Date`, a class instance, a function), a dead node included and with no error; 4. accessors are leaves and
+      never called; 5. a cycle does not overflow, a revisit is different, a value equal to itself is equal;
+      6. no user code runs; 7. symmetry and reflexivity on a table; 8. the table gives the same answer through
+      `computed(fn)`: a computed that returns each `b` after each `a` wakes its reader exactly when
+      `sameContent(a, b)` is `false`.
+    - `test/types/path-of.ts`: `pathOf(node: unknown): string | undefined` (the result is not assignable to a
+      `string` without narrowing), `sameContent(a: unknown, b: unknown): boolean`, two arguments, not a type guard,
+      a third argument is an error.

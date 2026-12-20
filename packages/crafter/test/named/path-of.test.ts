@@ -1,0 +1,255 @@
+/**
+ * `pathOf(node)` (spec/API.md section 6, "Place of a node: `pathOf`, and the content equality `sameContent`"; choice 65, lot
+ * P0 of the incremental views plan): the path the patches of the container carry for a node, JSON Pointer with ids and keys,
+ * never positions; `''` for the root; `DEAD_INSTANCE` for a dead node; `undefined` for a detached one; `INVALID_VALUE` for
+ * anything that is not a node; not a tracked read. Public API only. Written before the code: the function is read through
+ * the namespace, so the file compiles and every test is red on its assertion ("pathOf is not a function") until it exists.
+ */
+import { createContainer, idOf, isAlive, list, map, model, nullable, observable, resetShared, sharedContainer, str, update } from '../../src'
+import * as api from '../../src'
+import { Board, boardRig, expectCode, replicaOf, rigOf, todo, Todo, Tree } from './fixtures'
+
+const pathOf = (node: unknown): string | undefined => (api as unknown as { pathOf: (n: unknown) => string | undefined }).pathOf(node)
+
+const Nest = model('Nest', { label: str, inner: nullable(Todo), tags: list(str) })
+const Deep = model('Deep', { nests: list(Nest), byName: map(Nest) })
+
+describe('choice 65: pathOf, what it answers', () => {
+  it('65.1 the root instance is the empty string; a field model, a list, a map and a set are /<field>', () => {
+    const { c, root } = boardRig()
+    c.transaction(() => { root.pinned = todo('p') })
+    expect(pathOf(root)).toBe('')
+    expect(pathOf(root.todos)).toBe('/todos')
+    expect(pathOf(root.archive)).toBe('/archive')
+    expect(pathOf(root.byKey)).toBe('/byKey')
+    expect(pathOf(root.labels)).toBe('/labels')
+    expect(pathOf(root.tags)).toBe('/tags')
+    expect(pathOf(root.pinned)).toBe('/pinned')
+  })
+
+  it('65.2 an element of a list is /<list>/<id>, never a position; the answer does not change when an element before it goes', () => {
+    const { c, root } = boardRig()
+    const third = root.todos.at(2)
+    expect(pathOf(third)).toBe(`/todos/${idOf(third)}`)
+    expect(pathOf(third)).not.toBe('/todos/2')
+    c.transaction(() => { root.todos.shift() })
+    expect(root.todos.indexOf(third)).toBe(1)
+    expect(pathOf(third)).toBe(`/todos/${idOf(third)}`)
+  })
+
+  it('65.3 a reorder of the list does not change the path of an element; a move to another list changes the list, not the id', () => {
+    const { c, root } = boardRig()
+    const first = root.todos.at(0)
+    c.transaction(() => { root.todos.reverse() })
+    expect(pathOf(first)).toBe(`/todos/${idOf(first)}`)
+    c.transaction(() => { root.archive.push(first) })
+    expect(pathOf(first)).toBe(`/archive/${idOf(first)}`)
+    expect(root.todos.length).toBe(2)
+  })
+
+  it('65.4 a map value is /<map>/<key>, and a key is escaped as in a patch (/ is ~1, ~ is ~0)', () => {
+    const { c, root } = boardRig()
+    c.transaction(() => {
+      root.byKey.set('k', todo('m'))
+      root.byKey.set('a/b', todo('n'))
+      root.byKey.set('a~b', todo('o'))
+    })
+    expect(pathOf(root.byKey.get('k'))).toBe('/byKey/k')
+    expect(pathOf(root.byKey.get('a/b'))).toBe('/byKey/a~1b')
+    expect(pathOf(root.byKey.get('a~b'))).toBe('/byKey/a~0b')
+  })
+
+  it('65.5 nested places: a model inside a model inside a list, a collection under an element', () => {
+    const c: any = createContainer(Deep, {
+      input: { nests: [{ label: 'n0', inner: todo('i0'), tags: ['x'] }], byName: { z: { label: 'nz', inner: null, tags: [] } } } as any,
+    })
+    const root = c.root
+    const n0 = root.nests.at(0)
+    const id = idOf(n0)
+    expect(pathOf(n0)).toBe(`/nests/${id}`)
+    expect(pathOf(n0.inner)).toBe(`/nests/${id}/inner`)
+    expect(pathOf(n0.tags)).toBe(`/nests/${id}/tags`)
+    expect(pathOf(root.byName.get('z'))).toBe('/byName/z')
+    expect(pathOf(root.byName.get('z').tags)).toBe('/byName/z/tags')
+  })
+
+  it('65.6 a tree: the path of a child is the path of its parent, then /kids/<id>', () => {
+    const { root } = rigOf(Tree, { name: 'r', kids: [{ name: 'a', kids: [{ name: 'b', kids: [] }] }] })
+    const a = root.kids.at(0)
+    const b = a.kids.at(0)
+    expect(pathOf(root.kids)).toBe('/kids')
+    expect(pathOf(a)).toBe(`/kids/${idOf(a)}`)
+    expect(pathOf(a.kids)).toBe(`/kids/${idOf(a)}/kids`)
+    expect(pathOf(b)).toBe(`/kids/${idOf(a)}/kids/${idOf(b)}`)
+  })
+})
+
+describe('choice 65: pathOf is the path of the patches', () => {
+  it('65.7 it is the path of the add that created the node, of the remove that took it away, and a prefix of the path of what changes under it', () => {
+    const { c, root, batches } = boardRig()
+    c.transaction(() => { root.todos.push(todo('new')) })
+    const added = root.todos.at(root.todos.length - 1)
+    const place = pathOf(added)
+    expect(batches[batches.length - 1].patches.some((p: any) => p.op === 'add' && p.path === place)).toBe(true)
+    c.transaction(() => { added.title = 'changed' })
+    const replace = batches[batches.length - 1].patches.find((p: any) => p.op === 'replace')
+    expect(replace.path).toBe(`${place}/title`)
+    const old = root.todos.at(0)
+    const oldPlace = pathOf(old)
+    c.transaction(() => { root.todos.shift() })
+    expect(batches[batches.length - 1].patches.some((p: any) => p.op === 'remove' && p.path === oldPlace)).toBe(true)
+  })
+
+  it('65.8 the path of a collection is the prefix of the paths of its patches (the routing of a batch)', () => {
+    const { c, root, batches } = boardRig()
+    c.transaction(() => { root.todos.at(1).done = true; root.todos.push(todo('p')); root.archive.pop() })
+    const todosPlace = pathOf(root.todos)!
+    const mine = batches[batches.length - 1].patches.filter((p: any) => p.path === todosPlace || p.path.startsWith(todosPlace + '/'))
+    expect(mine.length).toBe(2)
+    for (const p of batches[batches.length - 1].patches) {
+      const owner = p.path.startsWith(pathOf(root.todos)! + '/') ? 'todos' : p.path.startsWith(pathOf(root.archive)! + '/') ? 'archive' : '?'
+      expect(owner).not.toBe('?')
+    }
+  })
+
+  it('65.9 a replica answers the paths of its source', () => {
+    const { c, root } = boardRig({ origin: 's' })
+    const replica = replicaOf(Board, c)
+    expect(pathOf(replica.root)).toBe('')
+    expect(pathOf(replica.root.todos)).toBe('/todos')
+    expect(pathOf(replica.root.todos.at(1))).toBe(`/todos/${idOf(root.todos.at(1))}`)
+  })
+})
+
+describe('choice 65: pathOf, the states with no place', () => {
+  it('65.10 a dead node throws DEAD_INSTANCE: a removed element and a descendant of a removed node', () => {
+    const c: any = createContainer(Deep, { input: { nests: [{ label: 'n', inner: todo('i'), tags: ['x'] }], byName: {} } as any })
+    const n = c.root.nests.at(0)
+    const inner = n.inner
+    const tags = n.tags
+    c.transaction(() => { c.root.nests.pop() })
+    expect(isAlive(n)).toBe(false)
+    expectCode(() => pathOf(n), 'DEAD_INSTANCE')
+    expectCode(() => pathOf(inner), 'DEAD_INSTANCE')
+    expectCode(() => pathOf(tags), 'DEAD_INSTANCE')
+  })
+
+  it('65.11 a detached node answers undefined and throws nothing: created and not attached, removed in the same transaction', () => {
+    const { c, root } = boardRig()
+    const kept = root.todos.at(0)
+    c.transaction(() => {
+      const loose = c.create(Todo, todo('loose'))
+      expect(pathOf(loose)).toBeUndefined()
+      const taken = root.todos.pop()
+      expect(isAlive(taken)).toBe(true)
+      expect(pathOf(taken)).toBeUndefined()
+      expect(pathOf(kept)).toBe(`/todos/${idOf(kept)}`)
+    })
+  })
+
+  it('65.12 a detached node that is attached in the same transaction answers its new place; after the commit a detached one is dead', () => {
+    const { c, root } = boardRig()
+    let loose: any
+    c.transaction(() => {
+      loose = c.create(Todo, todo('loose'))
+      expect(pathOf(loose)).toBeUndefined()
+      root.archive.push(loose)
+      expect(pathOf(loose)).toBe(`/archive/${idOf(loose)}`)
+    })
+    expect(pathOf(loose)).toBe(`/archive/${idOf(loose)}`)
+    let gone: any
+    c.transaction(() => { gone = c.create(Todo, todo('never attached')) })
+    expect(isAlive(gone)).toBe(false)
+    expectCode(() => pathOf(gone), 'DEAD_INSTANCE')
+  })
+
+  it('65.13 anything that is not a node throws INVALID_VALUE', () => {
+    for (const v of [undefined, null, 1, 'x', true, {}, [], new Date(), () => 1, Symbol('s')]) {
+      expectCode(() => pathOf(v), 'INVALID_VALUE')
+    }
+  })
+})
+
+describe('choice 65: pathOf inside transactions', () => {
+  it('65.14 inside a transaction it reads the state of the transaction: a moved node answers its new place at once', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(0)
+    c.transaction(() => {
+      expect(pathOf(t)).toBe(`/todos/${idOf(t)}`)
+      root.archive.push(t)
+      expect(pathOf(t)).toBe(`/archive/${idOf(t)}`)
+    })
+    expect(pathOf(t)).toBe(`/archive/${idOf(t)}`)
+  })
+
+  it('65.15 an abandoned nested transaction gives the old place back', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(0)
+    c.transaction(() => {
+      c.transaction(() => { root.archive.push(t); expect(pathOf(t)).toBe(`/archive/${idOf(t)}`); return api.refuse('no') })
+      expect(pathOf(t)).toBe(`/todos/${idOf(t)}`)
+    })
+    expect(pathOf(t)).toBe(`/todos/${idOf(t)}`)
+  })
+
+  it('65.16 a refused root transaction leaves the place as it was', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(0)
+    expect(() => c.transaction(() => { root.archive.push(t); throw new Error('boom') })).toThrow('boom')
+    expect(pathOf(t)).toBe(`/todos/${idOf(t)}`)
+  })
+})
+
+describe('choice 65: pathOf has no effect', () => {
+  it('65.17 it is not a tracked read: an autorun that calls it is not woken by a move or a removal of what it asked about', () => {
+    const { c, root } = boardRig()
+    const t = root.todos.at(1)
+    const place = pathOf(t)
+    let runs = 0
+    let seen: unknown
+    c.autorun(() => { runs++; seen = pathOf(root.todos) })
+    c.autorun(() => { pathOf(t) })
+    expect(runs).toBe(1)
+    c.transaction(() => { root.archive.push(t); root.todos.shift() })
+    expect(runs).toBe(1)
+    expect(seen).toBe('/todos')
+    expect(place).toBe(`/todos/${idOf(t)}`)
+  })
+
+  it('65.18 no patch, no batch, no wake-up, no id minted by a call', () => {
+    const { c, root, batches } = boardRig()
+    let wakes = 0
+    c.autorun(() => { wakes++; root.todos.length })
+    const before = { batches: batches.length, batchId: c.batchId, wakes }
+    for (let i = 0; i < 5; i++) pathOf(root.todos.at(1))
+    expect(() => pathOf(7)).toThrow()
+    expect(batches.length).toBe(before.batches)
+    expect(c.batchId).toBe(before.batchId)
+    expect(wakes).toBe(before.wakes)
+    c.transaction(() => { root.todos.push(todo('after')) })
+    expect(batches.length).toBe(before.batches + 1)
+    expect(c.batchId).toBe(before.batchId + 1)
+  })
+})
+
+describe('choice 65: pathOf on observable()', () => {
+  beforeEach(() => { resetShared({ origin: 'p' }) })
+
+  it('65.19 a top-level object is /<id>, a nested object is /<id>/<key>, and they are the paths of the batches', () => {
+    const got: any[] = []
+    sharedContainer().subscribe((b: any) => got.push(b))
+    const o: any = observable({ n: 1, child: { m: 2 }, items: [{ k: 3 }] })
+    const add = got[got.length - 1].patches.find((p: any) => p.op === 'add')
+    expect(pathOf(o)).toBe(`/${idOf(o)}`)
+    expect(add.path).toBe(pathOf(o))
+    expect(pathOf(o.child)).toBe(`/${idOf(o)}/child`)
+    expect(pathOf(o.items)).toBe(`/${idOf(o)}/items`)
+    expect(pathOf(o.items.at(0))).toBe(`/${idOf(o)}/items/${idOf(o.items.at(0))}`)
+  })
+
+  it('65.20 a destroyed object is dead: DEAD_INSTANCE', () => {
+    const o: any = observable({ n: 1 })
+    update(() => { api.destroy(o) })()
+    expectCode(() => pathOf(o), 'DEAD_INSTANCE')
+  })
+})

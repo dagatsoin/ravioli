@@ -2,7 +2,7 @@
  * Type tests of the builder (spec/RAVIOLI-NEXT.md, F6 and the schema of the General form). Every `@ts-expect-error` has a
  * positive control just above it. Red until the package exists (rig.ts imports '../src').
  */
-import { Equal, Expect } from '../../../../test/types/helpers'
+import { Equal, Expect } from './helpers'
 import { createContainer, List, Player } from '../rig'
 
 const init = { gold: 1, capacity: 1, inventory: [] as string[] }

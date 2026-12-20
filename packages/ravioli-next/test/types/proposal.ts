@@ -2,7 +2,7 @@
  * Type tests of the proposal (spec/RAVIOLI-NEXT.md, "Types" and the list of tests). Checked by `tsc --noEmit` once the
  * package exists. Every `@ts-expect-error` has a positive control just above it. Red until then (rig.ts imports '../src').
  */
-import { Equal, Expect } from '../../../../test/types/helpers'
+import { Equal, Expect } from './helpers'
 import {
   Acceptor, all, compose, createContainer, Group, Mutation, num, list, model, Player, Proposal, ProposalOutcome, Reason, refuse, Refusal, str,
 } from '../rig'

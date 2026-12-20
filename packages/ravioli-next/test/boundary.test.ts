@@ -1,0 +1,51 @@
+/**
+ * Boundary of the package (IVM-2.0-PLAN P0, SPLIT-LOTS B2): Ravioli 2.0 imports Crafter by its public entry
+ * '@warfog/crafter' only, never by a relative path into packages/crafter nor by a deep path.
+ */
+import { readdirSync, readFileSync, statSync } from 'fs'
+import { join } from 'path'
+import { RAVIOLI_NEXT } from '../src'
+
+const walk = (dir: string): string[] =>
+  readdirSync(dir).flatMap(name => {
+    const p = join(dir, name)
+    if (name === 'node_modules' || name === 'dist') return []
+    return statSync(p).isDirectory() ? walk(p) : p.endsWith('.ts') ? [p] : []
+  })
+
+const specifiers = (file: string): string[] => {
+  const out: string[] = []
+  const re = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g
+  const text = readFileSync(file, 'utf8')
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) out.push(m[1])
+  return out
+}
+
+describe('boundary: Crafter is imported by its public entry only', () => {
+  const roots = [join(__dirname, '..', 'src'), __dirname]
+  const files = roots.flatMap(walk)
+
+  it('the skeleton exports its placeholder', () => {
+    expect(RAVIOLI_NEXT).toBe('skeleton')
+  })
+
+  it('sees the sources of the package and of its tests', () => {
+    expect(files.length).toBeGreaterThan(2)
+  })
+
+  it.each(files.map(f => [f.slice(join(__dirname, '..').length + 1), f]))('%s: no path into packages/crafter', (_n, file) => {
+    for (const s of specifiers(file)) {
+      expect(s).not.toMatch(/crafter\/(src|dist|test|bench)/)
+      expect(s).not.toMatch(/^(\.\.\/)+crafter/)
+      if (s.startsWith('@warfog/crafter')) expect(s).toBe('@warfog/crafter')
+    }
+  })
+
+  it('does not import Ravioli 1.9 (@warfog/ravioli) nor mobx', () => {
+    for (const f of files) for (const s of specifiers(f)) {
+      expect(s).not.toBe('@warfog/ravioli')
+      expect(s).not.toMatch(/^mobx/)
+    }
+  })
+})
