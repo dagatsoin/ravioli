@@ -1,0 +1,178 @@
+// Ravioli speed gate, the step cases of `_perf-ravioli/pas.js` (themselves the model of `packages/ravioli/bench/costs.js`),
+// run on Ravioli 1.8.0 or on Ravioli 2.0 (ravioli-next) with the same model, the same actions and the same readers.
+//
+//   node gate.js --lib 18   --pkg <ravioli package folder, with dist/>     [options]
+//   node gate.js --lib next --pkg <build folder holding index.js of ravioli-next> [options]
+//
+// Options: --steps N (default 1000) --sort-steps N (default = steps) --nodes N (default 2000) --json file
+//          --warm N (warm-up steps per case, default 5 as in pas.js) --only "name,name"
+//
+// What is measured is what pas.js measures: one step through the action `live`, which runs the adventure in the acceptor
+// `live`, with one step reaction that does nothing; per case, the mean time of `steps` steps after `warm` steps.
+// 1.8.0: `await hero.attempt.live(fn)`; 2.0: `await hero.actions.live(fn)`, the action proposing the mutation `live`.
+// Differences that the 2.0 API forces, and nothing else: the schema is written as a Crafter schema; a pushed element is
+// made by `container.create`; the Set holds numbers and the case toggles member 7 (Crafter sets hold only str, num, bool;
+// same change for 1.8.0); the reaction is not awaited (R4 is not there).
+const path = require("path");
+const fs = require("fs");
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : fallback;
+};
+const LIB = opt("--lib");
+const PKG = path.resolve(opt("--pkg"));
+const STEPS = Number(opt("--steps", 1000));
+const SORT_STEPS = Number(opt("--sort-steps", STEPS));
+const NODES = Number(opt("--nodes", 2000));
+const WARM = Number(opt("--warm", 5));
+const JSON_OUT = opt("--json", undefined);
+const ONLY = opt("--only", undefined) ? opt("--only").split(",") : undefined;
+if (LIB !== "18" && LIB !== "next") throw new Error("--lib 18 | next");
+
+const now = () => Number(process.hrtime.bigint()) / 1e6;
+const results = {};
+const say = (what, ms) => {
+  results[what] = ms;
+  console.log(`  ${what}: ${ms < 1 ? `${(ms * 1000).toFixed(0)} us` : `${ms.toFixed(2)} ms`}`);
+};
+
+function plainModel(nodes) {
+  const items = Math.max(2, Math.floor(nodes / 4));
+  const toItem = (id) => ({ id, name: `n${id}`, tags: ["a"], meta: { id } });
+  return {
+    list: Array.from({ length: Math.ceil(items / 2) }, (_, id) => toItem(id)),
+    byId: Object.fromEntries(Array.from({ length: Math.floor(items / 2) }, (_, id) => [`k${id}`, toItem(id)])),
+    // pas.js holds objects here and writes a field of member 7; a Crafter Set only holds str, num or bool, so for BOTH
+    // libraries the set holds numbers and the case toggles member 7 (the Crafter bench's own "set member").
+    party: Array.from({ length: Math.min(1000, items) }, (_, id) => id),
+    counter: 0,
+  };
+}
+
+// ---- the two adapters: make(nodes, extras) -> { run(adventure), mk(itemInput) }
+function adapter18() {
+  const { createContainer } = require(path.join(PKG, "dist"));
+  const version = require(path.join(PKG, "package.json")).version;
+  return {
+    version,
+    make(nodes, cs) {
+      const input = plainModel(nodes);
+      input.byId = new Map(Object.entries(input.byId));
+      input.party = new Set(input.party);
+      let f = createContainer()
+        .addAcceptor("live", { mutator: (data, adventure) => adventure(data) })
+        .addActions({ live: "live" })
+        .addStepReaction({ awaited: true, runOnInit: false, do: () => {} });
+      if (cs) {
+        f = f.addControlStatePredicate("EVEN", ({ data }) => data.counter % 2 === 0)
+          .addControlStatePredicate("ODD", ({ data }) => data.counter % 2 === 1)
+          .addControlStatePredicate("BIG", ({ data }) => data.counter > 100);
+      }
+      const hero = f.create(input);
+      return { mk: (x) => x, run: (adventure) => hero.attempt.live(adventure) };
+    },
+  };
+}
+
+function adapterNext() {
+  const R = require(PKG);
+  const C = require(require.resolve("@warfog/crafter", { paths: [PKG] }));
+  const { model, list, map, set, num, str } = C;
+  const Meta = model("Meta", { id: num });
+  const Item = model("Item", { id: num, name: str, tags: list(str), meta: Meta });
+  const Root = model("Root", { counter: num, list: list(Item), byId: map(Item), party: set(num) });
+  return {
+    version: "ravioli-next",
+    make(nodes, cs, exclusion) {
+      const input = plainModel(nodes);
+      let f = R.createContainer(Root)
+        .addAcceptor("live", { mutator: (data, adventure) => { adventure(data); } })
+        .addActions({ live: (adventure) => [{ type: "live", payload: adventure }] })
+        .addStepReaction({ do: () => {} });
+      if (cs) {
+        f = f.addControlState("EVEN", ({ data }) => data.counter % 2 === 0)
+          .addControlState("ODD", ({ data }) => data.counter % 2 === 1)
+          .addControlState("BIG", ({ data }) => data.counter > 100);
+        if (exclusion) f = f.addExclusion(["EVEN", "ODD"]);
+      }
+      const hero = f.create(input);
+      return {
+        mk: (x) => hero.container.create(Item, x),
+        run: (adventure) => hero.actions.live(adventure),
+      };
+    },
+  };
+}
+
+const lib = LIB === "18" ? adapter18() : adapterNext();
+
+async function each(what, rig, adventure, steps = STEPS) {
+  if (ONLY && !ONLY.includes(what)) return;
+  const play = (step) => rig.run((data) => adventure(data, step, rig.mk));
+  for (let step = 0; step < WARM; step++) await play(step);
+  const start = now();
+  for (let step = WARM; step < steps + WARM; step++) await play(step);
+  say(what, (now() - start) / steps);
+}
+
+(async () => {
+  console.info = () => {};
+  console.error = () => {};
+  console.warn = () => {};
+  console.log(`ravioli ${lib.version}, ${NODES} nodes, ${STEPS} steps per case, warm ${WARM}, node ${process.version}`);
+  let start = now();
+  const rig = lib.make(NODES);
+  say("creation", now() - start);
+
+  await each("root field", rig, (data, step) => {
+    data.counter = step;
+  });
+  await each("element field", rig, (data, step) => {
+    data.list[step % Math.min(100, data.list.length)].name = `x${step}`;
+  });
+  await each("push / pop", rig, (data, step, mk) => {
+    if (step % 2) data.list.pop();
+    else data.list.push(mk({ id: -step, name: "new", tags: [], meta: { id: 0 } }));
+  });
+  await each("map value", rig, (data, step) => {
+    data.byId.get(`k${step % Math.min(50, data.byId.size)}`).name = `y${step}`;
+  });
+  await each("set member of 1000 (toggle 7)", rig, (data, step) => {
+    if (step % 2) data.party.delete(7);
+    else data.party.add(7);
+  });
+  await each("step without change", rig, (data) => {
+    data.counter = data.counter;
+  });
+  await each("list sort", rig, (data, step) => {
+    data.list.sort((a, b) => (step % 2 ? a.id - b.id : b.id - a.id));
+  }, SORT_STEPS);
+
+  for (const nodes of [22, 200, 2000]) {
+    const small = lib.make(nodes);
+    await each(`small model of ${nodes} nodes, one field`, small, (data, step) => {
+      data.counter = step;
+    }, STEPS * 20);
+  }
+  // Extras (the review's risk on small cases): three control states, and (2.0 only) one exclusion on top.
+  for (const nodes of [22, 200]) {
+    const small = lib.make(nodes, true);
+    await each(`small model of ${nodes} nodes, one field, 3 control states`, small, (data, step) => {
+      data.counter = step;
+    }, STEPS * 20);
+  }
+  if (LIB === "next") {
+    for (const nodes of [22, 200]) {
+      const small = lib.make(nodes, true, true);
+      await each(`small model of ${nodes} nodes, one field, 3 control states + exclusion`, small, (data, step) => {
+        data.counter = step;
+      }, STEPS * 20);
+    }
+  }
+
+  if (JSON_OUT) {
+    fs.writeFileSync(JSON_OUT, JSON.stringify({ version: lib.version, node: process.version, nodes: NODES, steps: STEPS, results }, null, 2));
+  }
+})().catch((e) => { console.log("FAILED", e); process.exit(1); });
