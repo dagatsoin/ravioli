@@ -87,11 +87,12 @@ export const BuildOps = {
   buildSlot(this: Core, owner: ModelNode, prop: string, r: RT, given: any, has: boolean, bornStep: number): any {
     switch (r.kind) {
       case 'str': case 'num': case 'bool':
-        if (has) {
+        if (!has) throw new CrafterError('SCHEMA_ERROR', `missing "${prop}" in the input`)
+        {
           const w = primVal(r, given)
           if (w !== undefined) return w
         }
-        throw new CrafterError('SCHEMA_ERROR', `missing or invalid "${prop}" in the input`)
+        throw new CrafterError('INVALID_VALUE', `invalid value for "${prop}" in the input (expects a ${r.kind === 'str' ? 'string' : r.kind === 'num' ? 'finite number' : 'boolean'})`)
       case 'model': {
         if (!has) throw new CrafterError('SCHEMA_ERROR', `missing model "${prop}" in the input`)
         if (this.flat && given instanceof ModelNode) {
