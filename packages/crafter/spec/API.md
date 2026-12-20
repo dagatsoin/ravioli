@@ -302,6 +302,13 @@ as on any container, and wake after `applyBatch`.
 > and receives neither verdict nor reason (the reason is published in the representation). In Crafter's simple
 > MobX-like mode (`observable()`, outside SAM), `action()` writes directly to the state, as in MobX: it is not a SAM
 > action, and the shared name is a known source of confusion.
+>
+> **Naming decided** (Daniel, 2026-12-20). There is one function name, `transaction`. The root transaction (what this
+> section calls a step) and a nested transaction differ only by a comment at the call site, not by their name. `step`
+> stays the name of the clock unit: the step number, which never goes back (D5). The API below keeps `step(fn)` until
+> the nesting rule is confirmed by Daniel; no code of `transaction` or `refuse` before that. Ravioli's side of these
+> decisions (acceptors `{ condition, mutator }`, `refuse(reason)`, actions returning a proposal) is in
+> `RAVIOLI-NEXT.md`.
 
 `container.step(fn, options?)` runs `fn(root)` as a root step and returns what `fn` returns.
 
