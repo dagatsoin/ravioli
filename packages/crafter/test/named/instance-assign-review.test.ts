@@ -50,32 +50,31 @@ describe('H8 and H4. a hand-over never lists a source twice: no wake-up is lost'
 })
 
 describe('H8 and H9. a holder of a rune moved inside the old list, in the step that replaces the weapon, is handed over and not released', () => {
-  // The pairing of the two lists under the pair follows the NET state of the old list: after `reverse()` r is at index 0, so its
-  // pair is the rune at index 0 of the new list. The holder (refreshed by a parent reader, as in G2d) follows r through `idx`,
-  // set to r's net position in the step; `watch(() => r.power)` would read a dead instance (DEAD_INSTANCE) after the commit.
+  // The two lists under the pair are paired by position in the state BEFORE the commit (H7 and H5; choice 62, "Arbitration of the
+  // review of the walker", point 4): the `reverse()` in the step plays no part. r, power 3, sat at position 2 before the step, so
+  // its pair is the rune at position 2 of the new list. The parent reads `root.weapon.runes.at(2)` and no index is changed in the
+  // step; the holder is refreshed by that parent reader, as in G2d.
   const run = (powers: number[], later: number | null) => {
     const { c, root } = playerRig()
     const old = root.weapon
-    let idx = 2 // r, power 3, is at index 2
-    const reader = holder(c, () => root.weapon.runes.at(idx), r => r.power)
+    const reader = holder(c, () => root.weapon.runes.at(2), r => r.power)
     c.transaction(() => {
-      old.runes.reverse() // r is now at index 0
-      idx = 0
+      old.runes.reverse() // not seen by the pairing
       root.weapon = c.create(Weapon, weaponInput({ powers }))
     })
     const afterCommit = reader.runs
-    if (later !== null) c.transaction(() => { root.weapon.runes.at(0).power = later })
+    if (later !== null) c.transaction(() => { root.weapon.runes.at(2).power = later })
     return { reader, afterCommit }
   }
 
   it('H9 G4a. the pair of r has the same power: not woken at the commit, woken once by a later write of the new rune', () => {
-    const { reader, afterCommit } = run([3, 2, 1], 42)
+    const { reader, afterCommit } = run([1, 2, 3], 42)
     expect(afterCommit).toBe(1)
     expect([reader.runs, reader.last]).toEqual([2, 42])
   })
 
   it('H9 G4b. the pair of r has another power: woken once at the commit, with the new value', () => {
-    const { reader, afterCommit } = run([9, 2, 1], null)
+    const { reader, afterCommit } = run([1, 2, 9], null)
     expect([afterCommit, reader.last]).toEqual([2, 9])
   })
 })
