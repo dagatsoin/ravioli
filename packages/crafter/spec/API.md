@@ -705,6 +705,8 @@ never an object it was given. A text cannot be changed by anyone, so no publishe
 - **Out: the published state is deep-frozen.** The `state` read in a user snapshot, in `getHydration()`, and in a
   patch value (`replace`, or inside an `add`) of `patches` and of `inverse`, so in `lastBatch` too, is a deep-frozen
   JSON value parsed from the text. A write in it throws a `TypeError` in strict code and changes nothing in any case.
+  **Validated by Daniel (2026-12-20):** to change the state, one goes through the `custom` object, which emits a new
+  signal (`subscribe`); the published state is never a way to write.
   Crafter builds this value at most once per known state, at the first place that publishes it, and may give the same
   frozen object at several places and several times (the patch of a batch, the inverse of the next one, every
   snapshot until the state changes); **whether two places give the same object is not specified**. A published
@@ -2192,8 +2194,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 
 53. **Decided by the design arbiter (Fable), 2026-12-19.** **Crafter owns the known state of a `custom` field as its
     JSON text; what comes in is turned into text at once, `hydrate` gets a copy of its own, what goes out is
-    deep-frozen** (section 5, "Ownership of the state"; section 3, `applyBatch`). To be validated by Daniel: the two
-    points a user can meet are the frozen published `state` and the key order that counts.
+    deep-frozen** (section 5, "Ownership of the state"; section 3, `applyBatch`). The frozen published `state` was
+    **validated by Daniel on 2026-12-20** (a write in it throws; a change goes through the object and its signal);
+    still to be validated by Daniel: the key order that counts.
     Reason: the guard tests (`98dec57`) showed that the core kept the objects it was given. The input state object
     was the known state, so writing in it changed the snapshot with no batch and made the baseline stale; a class that
     keeps what `hydrate` gives it shared its state with Crafter, so an in-place change then a signal gave no batch; on a
