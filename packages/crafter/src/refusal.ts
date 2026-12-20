@@ -11,7 +11,7 @@ export interface Refusal<T = unknown> {
 const MARK = Symbol.for('crafter.refusal')
 
 class RefusalImpl<T> implements Refusal<T> {
-  // no parameter property: the build of the package turns one into an `Object.defineProperty` (236 ns a refusal, 24 with a plain assignment)
+  // no parameter property: a plain assignment is enough (the build of the package has no `useDefineForClassFields`)
   declare readonly reason: T
   constructor(reason: T) {
     ;(this as { reason: T }).reason = reason

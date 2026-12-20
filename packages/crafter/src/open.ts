@@ -7,7 +7,7 @@
  * class reaches it, and the fields of the layout (accessors of the class) never do. The layout of a node is shared by
  * its class (one per signature); the first change that is specific to a node (a pending type fixed, a key added or
  * removed) gives it a private copy of the layout, cloned once per step (`openLayout`). Added keys are fields of that
- * private layout beyond `nf`: they use the slots, the journal and the channels of the fields (`$v`, `$old`, `$touched`,
+ * private layout beyond `nf`: they use the slots, the journal and the channels of the fields (`$v`, `$touched`,
  * `track(n, key)`), plus one channel `$keys` for the set and the order of the keys.
  */
 import { CrafterError, RT } from './schema'
@@ -36,7 +36,13 @@ const ObsProxy: any = new Proxy(Object.create(ModelNode.prototype), {
   },
   set(_t: any, key: string | symbol, value: any, receiver: any): boolean {
     const c: Core | undefined = receiver?.$c
-    if (c === undefined) return false
+    // the node is being built (no core yet): its own `$` fields are plain assignments in the constructor (the build of the
+    // package has no `useDefineForClassFields`), and an assignment of a key that is not yet an own property comes here
+    if (c === undefined) {
+      if (typeof key !== 'string' || key[0] !== '$' || receiver === undefined || receiver === null) return false
+      Object.defineProperty(receiver, key, { value, writable: true, enumerable: true, configurable: true })
+      return true
+    }
     c.writeAdded(receiver, key, value)
     return true
   },

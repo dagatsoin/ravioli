@@ -170,7 +170,9 @@ export const EmitOps = {
     const leaves = this.linkTouched.length === 0 && this.collsTouched.length === 0
     for (const n of this.modelsTouched) {
       const props = n.$t.props
-      for (const prop of n.$touched) {
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
         const ov = D.leaf(n, prop)
         const nv = A.leaf(n, prop)
         if (Object.is(ov, nv)) continue
@@ -200,7 +202,9 @@ export const EmitOps = {
     for (const n of this.modelsTouched) {
       if (!this.pub(A, n)) continue
       let base: string | null = null
-      for (const prop of n.$touched) {
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
         const r = this.fieldOf(n, prop)
         if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
         const ov = D.leaf(n, prop)
@@ -440,7 +444,9 @@ export const EmitOps = {
 
     for (const n of this.modelsTouched) {
       if (!this.pubN(D, n) || !this.pubN(A, n)) continue
-      for (const prop of n.$touched) {
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
         const r = this.fieldOf(n, prop)
         const k = r.kind === 'nullable' ? resolve(r.inner).kind : r.kind
         if (k === 'model' || k === 'list' || k === 'map' || k === 'set') continue

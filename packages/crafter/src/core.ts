@@ -9,7 +9,7 @@
  * prototype at the end of this file.
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
-import { Cell, Chan, Coll, Idx, isModel, ListNode, MapNode, ModelNode, Node, SetNode } from './nodes'
+import { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, Node, SetNode, SlotIdx, touchedAt } from './nodes'
 import { Autorun, Computed, contentOption, NOVAL, Obs, record, TrackerObs } from './observe'
 import { CRec, RRec } from './leaf'
 import { EmitOps } from './emit'
@@ -22,7 +22,6 @@ import { SnapshotOps } from './snapshot'
 import { ReconcileOps } from './reconcile'
 import { OpenOps } from './open'
 import { DescentOps } from './descent'
-import type { Why } from './descent'
 import { isRefusal } from './refusal'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
@@ -94,7 +93,9 @@ class BeforeView implements View {
       : { p: n.$owner, k: n.$prop }
   }
   leaf(n: ModelNode, prop: string): any {
-    return n.$vstep === this.k.stepNo && n.$touched.includes(prop) ? n.$old[prop] : n.$v[prop]
+    if (n.$vstep !== this.k.stepNo) return n.$v[prop]
+    const i = touchedAt(n, prop)
+    return i < 0 ? n.$v[prop] : n.$touched[i + 1]
   }
   cells(c: Coll): Cell[] {
     const s = this.k.stepNo
@@ -274,7 +275,7 @@ export class Core {
   /** Number of `track` calls in progress (an `observable()` made inside one is not refused while waking). */
   tracking = 0
   /**
-   * The notebook of the step: each slot keeps its own old state at its first write (`$old`, `o*` fields of the cells,
+   * The notebook of the step: each slot keeps its own old state at its first write (`$touched` pairs, `o*` fields of the cells,
    * collection header, `$oldParent`, `Chan.ostamp`); these arrays list what was touched, so a rollback costs
    * O(slots touched). All are emptied at commit and after a rollback.
    */
@@ -484,7 +485,7 @@ export class Core {
   // ---- state of the references and of the custom objects (the methods are in slots.ts) --------------
 
   /** Index id -> live instance (identities only). Entries are added at creation and removed at death or rollback. */
-  ids = new Idx<ModelNode>()
+  ids = new SlotIdx<ModelNode>()
   /** References received in the batch being applied, resolved once the whole batch is placed. */
   unresolved: Array<{ n: ModelNode; prop: string; rec: RRec }> = []
 
@@ -653,8 +654,9 @@ export class Core {
       n.$v[prop] = old
       if (fl[i + 3] === true) {
         // first write of the prop in the step: it leaves the notebook (the order of the patches is the oracle's)
-        n.$touched.pop()
-        if (n.$touched.length === 0) {
+        n.$tn -= 2
+        n.$touched[n.$tn + 1] = undefined
+        if (n.$tn === 0) {
           n.$vstep = -1
           this.modelsTouched.pop()
         }
@@ -831,7 +833,7 @@ export class Core {
     this.net = false
     // never carried over from a rollback that threw
     this.emptyKills()
-    if (this.pairN > 0 || this.replColls !== null || this.handMoved !== null) this.forgetPlaces()
+    if (this.pairN > 0 || this.replN > 0 || this.handMoved !== null) this.forgetPlaces()
     if (this.pending.length > 0) this.pending = []
     if (this.unresolved.length > 0) this.unresolved = []
   }
@@ -839,9 +841,11 @@ export class Core {
   /** Places that changed occupant in the commit in progress (descent.ts): triples old node, new node, place; collections that lost an element. */
   pairs: any[] = []
   pairN = 0
-  replColls: Set<Coll> | null = null
-  /** What names the place and the new node, for the message of `DEAD_INSTANCE` of the nodes that a replacement killed (descent.ts). */
-  why: WeakMap<ModelNode, Why> | null = null
+  /** The collections that lost an element: a store kept from step to step (`replN` entries in use), a collection noted once per step (`$rstep`). */
+  replColls: Coll[] = []
+  replN = 0
+  /** Number of the walk in progress (the stamps `pl` and `wk` of the readers, descent.ts). */
+  walkNo = 0
   /** The nodes and collections that died in the commit in progress and have channels, or hold such under them (`kill`; descent.ts). */
   hot: Set<ModelNode | Coll> | null = null
   /** The readers to hand over and the channels that name their new source (gathered before `letGo`, applied at the end of `seal`). */
@@ -893,9 +897,11 @@ export class Core {
     }
     let lost: Coll[] | null = null
     for (const n of this.modelsTouched) {
-      for (const prop of n.$touched) {
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
         const cur = n.$v[prop]
-        const old = n.$old[prop]
+        const old = tl[i + 1]
         if (cur instanceof CRec) this.handOver(cur, old)
         else if (cur !== old && cur instanceof Coll) (lost ||= []).push(cur)
         n.$v[prop] = old
@@ -956,8 +962,10 @@ export class Core {
     // recomputed after a refused step"), and the caches given back above are not touched by a recomputation in `hydrate`.
     for (const n of this.modelsTouched) {
       if (bornSet !== null && bornSet.has(n)) continue
-      for (const prop of n.$touched) {
-        const old = n.$old[prop]
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
+        const old = tl[i + 1]
         if (old instanceof CRec) {
           // the previous object is subscribed again (unless it kept its subscription through a hand-over)
           if (old.unsub === null) {
@@ -1019,7 +1027,9 @@ export class Core {
   /** Commit checks, emission, deaths. May throw: the caller rolls back. */
   prepare(received?: Batch): Batch | null {
     for (const n of this.modelsTouched) {
-      for (const prop of n.$touched) {
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
         if (n.$v[prop] !== null) continue
         if (this.fieldOf(n, prop).kind === 'model' && this.pub(this.afterView, n)) {
           throw new CrafterError('REQUIRED_SLOT_VACATED', `required field "${prop}" was left empty`)
@@ -1163,7 +1173,7 @@ export class Core {
     // the commit cannot fail any more: the places that changed occupant are settled (the readers that hold the old node are
     // woken or handed over to the new one. The readers to move are gathered now, before the nodes that died let go of their
     // channels, and moved after the computed check below, which would undo a hand-over made before it
-    if (this.pairN > 0 || this.replColls !== null) this.settlePlaces(changed)
+    if (this.pairN > 0 || this.replN > 0) this.settlePlaces(changed)
     for (let i = 0; i < this.relN; i++) this.letGo(this.toRelease[i])
     this.emptyKills()
     // computed values with readers that were recomputed inside the step: their sources may be those of an

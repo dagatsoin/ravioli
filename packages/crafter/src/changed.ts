@@ -12,8 +12,10 @@ export const ChangedOps = {
   computeChanged(this: Core): void {
     const changed = this.changed
     for (const n of this.modelsTouched) {
-      for (const prop of n.$touched) {
-        const old = n.$old[prop]
+      const tl = n.$touched
+      for (let i = 0; i < n.$tn; i += 2) {
+        const prop: string = tl[i]
+        const old = tl[i + 1]
         let cur = n.$v[prop]
         // (`typeof` first: a string, a number or a boolean, the common case, is no date and pays no `instanceof`)
         if (old !== cur && typeof cur === 'object' && cur instanceof CrafterDate && old instanceof CrafterDate && old.getTime() === cur.getTime()) {

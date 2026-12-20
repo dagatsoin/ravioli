@@ -20,6 +20,8 @@
 import { Cell, Chan, Coll, ModelNode, sigOfNode } from './nodes'
 import type { Node } from './nodes'
 import { sameLeaf } from './leaf'
+import { resolve } from './schema'
+import type { RT } from './schema'
 import { Autorun, Computed, Obs } from './observe'
 import type { Core } from './core'
 
@@ -41,10 +43,26 @@ export class Why {
 /** The channels handed over are kept flat, four words each: the old channel, then what names the new one (owner, kind, key). */
 interface Walk {
   changed: Set<Chan>
-  woken: Set<Obs>
-  hand: any[]
-  /** The readers of the places themselves: woken by the commit, neither compared nor handed over. */
-  placed: Set<Obs> | null
+  /** The number of the walk: a reader of a place has `pl === w` (woken by the commit, neither compared nor handed over), a reader woken by the walk has `wk === w`. */
+  w: number
+  woken: Set<Obs> | null
+  hand: any[] | null
+}
+
+/** The fields of a declared type that can hold a node or a collection, computed once per type. */
+const NODE_KEYS = new WeakMap<RT, string[]>()
+function nodeKeys(t: RT): string[] {
+  let ks = NODE_KEYS.get(t)
+  if (ks === undefined) {
+    ks = []
+    for (const prop of t.keys as string[]) {
+      let r = resolve(t.props[prop])
+      if (r.kind === 'nullable') r = resolve(r.inner)
+      if (r.kind !== 'num' && r.kind !== 'str' && r.kind !== 'bool') ks.push(prop)
+    }
+    NODE_KEYS.set(t, ks)
+  }
+  return ks
 }
 
 const ADVICE =
@@ -59,18 +77,15 @@ export const DescentOps = {
     // (the owner of a collection that left its slot is a placeholder with no type, open.ts)
     if (n.$t === undefined) return `this collection is dead: it left its slot. ${ADVICE}`
     const head = `the ${typeOf(n)} instance "${n.$id}" is dead: `
-    const why = this.why
-    if (why !== null) {
-      const w = why.get(n)
-      if (w !== undefined) return `${head}${this.placeText(w)}. ${ADVICE}`
-      // a node below a pair died with the node that held it
-      let p: Node | null = n.$parent
-      while (p !== null) {
-        const a: ModelNode = p instanceof ModelNode ? p : p.$owner
-        const wa = why.get(a)
-        if (wa !== undefined) return `${head}it was held by the ${typeOf(a)} instance "${a.$id}", which died: ${this.placeText(wa)}. ${ADVICE}`
-        p = a.$parent
-      }
+    const w: Why | null = n.$why
+    if (w !== null) return `${head}${this.placeText(w)}. ${ADVICE}`
+    // a node below a pair died with the node that held it
+    let p: Node | null = n.$parent
+    while (p !== null) {
+      const a: ModelNode = p instanceof ModelNode ? p : p.$owner
+      const wa: Why | null = a.$why
+      if (wa !== null) return `${head}it was held by the ${typeOf(a)} instance "${a.$id}", which died: ${this.placeText(wa)}. ${ADVICE}`
+      p = a.$parent
     }
     return `${head}it was removed (or it was never published). ${ADVICE}`
   },
@@ -97,28 +112,28 @@ export const DescentOps = {
         this.pairs[this.pairN++] = n.$oldPkey
       }
     } else if (p instanceof Coll && p.$item.kind === 'model') {
-      if (this.replColls === null) this.replColls = new Set()
-      this.replColls.add(p)
+      // a collection is noted once per step (its stamp)
+      if (p.$rstep !== this.stepNo) {
+        p.$rstep = this.stepNo
+        this.replColls[this.replN++] = p
+      }
     }
   },
 
   forgetPlaces(this: Core): void {
-    this.pairs.length = 0
+    for (let i = 0; i < this.pairN; i++) this.pairs[i] = undefined
     this.pairN = 0
-    this.replColls = null
+    for (let i = 0; i < this.replN; i++) this.replColls[i] = undefined as any
+    this.replN = 0
     this.handMoved = null
     this.handChans = null
   },
 
   /** `seal`: the commit stands. Settles every place that changed occupant, before the dead nodes let go of their channels. */
   settlePlaces(this: Core, changed: Set<Chan>): void {
-    const st: Walk = { changed, woken: new Set(), hand: [], placed: null }
+    const st: Walk = { changed, w: ++this.walkNo, woken: null, hand: null }
     const pairs = this.pairs
     const n = this.pairN
-    const colls = this.replColls
-    this.pairs = []
-    this.pairN = 0
-    this.replColls = null
     for (let i = 0; i < n; i += 3) {
       const o = pairs[i] as ModelNode
       const x = pairs[i + 1] as ModelNode
@@ -128,19 +143,29 @@ export const DescentOps = {
         this.settlePair(o, x, new Why(null, key, null, x.$id, typeOf(x)), st)
       }
     }
-    if (colls !== null) for (const c of colls) this.pairColl(c, st)
+    // (the stores are emptied here, not before: a walk does not start another)
+    for (let i = 0; i < n; i++) pairs[i] = undefined
+    this.pairN = 0
+    const colls = this.replColls
+    const m = this.replN
+    for (let i = 0; i < m; i++) {
+      const c = colls[i]
+      colls[i] = undefined as any
+      this.pairColl(c, st)
+    }
+    this.replN = 0
     this.endWalk(st, changed)
   },
 
   /** The readers of a place are woken by the commit: they are not walked for (H21). */
   noteReaders(this: Core, st: Walk, ch: Chan | undefined): void {
     if (ch === undefined || ch.observers === null || ch.observers.size === 0 || !st.changed.has(ch)) return
-    const p = (st.placed ||= new Set())
-    for (const o of ch.observers) p.add(o)
+    const w = st.w
+    for (const o of ch.observers) o.pl = w
   },
 
   settlePair(this: Core, o: ModelNode, x: ModelNode, w: Why, st: Walk): void {
-    ;(this.why ||= new WeakMap()).set(o, w)
+    o.$why = w
     if (this.hot !== null && this.hot.has(o)) this.descend(o, x, st)
   },
 
@@ -216,16 +241,23 @@ export const DescentOps = {
   served(this: Core, ch: Chan, st: Walk): boolean {
     const obs = ch.observers
     if (obs === null || obs.size === 0) return false
-    for (const o of obs) if (!st.woken.has(o) && (st.placed === null || !st.placed.has(o))) return true
+    const w = st.w
+    for (const o of obs) if (o.wk !== w && o.pl !== w) return true
     return false
   },
 
   /** A reader of this channel holds the old node: woken when the thing differs, handed over to `owner`'s channel otherwise. */
   verdict(this: Core, ch: Chan, differs: boolean, st: Walk, owner: ModelNode | Coll, kind: number, key: string | number): void {
     if (differs) {
-      for (const o of ch.observers!) if (st.placed === null || !st.placed.has(o)) st.woken.add(o)
+      const w = st.w
+      for (const o of ch.observers!) {
+        if (o.pl !== w && o.wk !== w) {
+          o.wk = w
+          ;(st.woken ||= new Set()).add(o)
+        }
+      }
     } else {
-      st.hand.push(ch, owner, kind, key)
+      ;(st.hand ||= []).push(ch, owner, kind, key)
     }
   },
 
@@ -272,13 +304,16 @@ export const DescentOps = {
     const D = this.beforeView
     const A = this.afterView
     const hot = this.hot!
-    if (o.$chans !== null) {
-      for (const [name, ch] of o.$chans) {
+    const chans = o.$chans
+    if (chans !== null) {
+      for (const name of chans.keys()) {
+        const ch = chans.get(name)!
         if (!this.served(ch, st)) continue
         this.verdict(ch, this.fieldDiffers(o, x, name), st, x, 0, name)
       }
     }
-    for (const prop of this.layoutIn(D, o).keys as string[]) {
+    // a declared node is entered through its node and collection fields only (no read of a leaf slot)
+    for (const prop of (o.$open ? this.layoutIn(D, o).keys : nodeKeys(o.$t)) as string[]) {
       const bv = D.leaf(o, prop)
       if (bv instanceof ModelNode) {
         if (!hot.has(bv)) continue
@@ -396,14 +431,15 @@ export const DescentOps = {
    */
   endWalk(this: Core, st: Walk, changed: Set<Chan>): void {
     const hand = st.hand
-    if (hand.length > 0) {
+    const w = st.w
+    if (hand !== null) {
       const moved = new Set<Obs>()
       let used: Chan[] | null = null
       for (let i = 0; i < hand.length; i += 4) {
         const ch = hand[i] as Chan
         let any = false
         for (const o of ch.observers!) {
-          if (st.woken.has(o) || (st.placed !== null && st.placed.has(o))) continue
+          if (o.wk === w || o.pl === w) continue
           moved.add(o)
           any = true
         }
@@ -417,11 +453,12 @@ export const DescentOps = {
         this.handChans = used
       }
     }
-    if (st.woken.size > 0) {
+    const woken = st.woken
+    if (woken !== null) {
       // one source that every woken reader lists and that the commit says has changed: the wake phase takes it from there
       const f = new Chan()
-      f.observers = st.woken
-      for (const o of st.woken) {
+      f.observers = woken
+      for (const o of woken) {
         if (o instanceof Autorun) {
           o.srcs.push(f)
           o.seen.push(undefined)

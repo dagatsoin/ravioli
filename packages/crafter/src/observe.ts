@@ -102,6 +102,9 @@ export interface Obs {
   /** Id of the run in progress (or of the last one). */
   runId: number
   dependents?: Set<Obs>
+  /** Number of the walk in which this reader is a reader of a place (`pl`), is woken by the walk (`wk`) (descent.ts). */
+  pl: number
+  wk: number
 }
 
 /** Records a read in the run of `o`, once per run. */
@@ -175,6 +178,8 @@ export class Computed implements Obs {
   srcs: Src[] = []
   seen: any[] = []
   runId = 0
+  pl = 0
+  wk = 0
   /** As a source: run id of the last observer that recorded it, and the flag of `bind`. */
   lastBy = 0
   /** Index in the sources of that observer (for a repeated read). */
@@ -424,6 +429,8 @@ export class Autorun implements Obs {
   srcs: Src[] = []
   seen: any[] = []
   runId = 0
+  pl = 0
+  wk = 0
   disposed = false
   /** Channels that handed-over readers list and that the commit says changed, though what this one saw did not (see `handOver`). */
   deaf: Set<Chan> | null = null

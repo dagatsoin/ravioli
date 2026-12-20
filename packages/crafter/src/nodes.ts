@@ -8,6 +8,7 @@ import type { Obs } from './observe'
 import { CrafterError, RT } from './schema'
 import { isRec, numKeyText, primVal, replacesOccupant } from './leaf'
 import type { Pending, RCtx } from './reconcile'
+import type { Why } from './descent'
 
 export class Chan {
   observers: Set<Obs> | null = null
@@ -33,19 +34,33 @@ export class Chan {
   to: Chan | null = null
 }
 
+/** Index of `prop` in the notebook of the node (its old value is the next word), or -1. Only read while `$vstep` is the step in progress. */
+export function touchedAt(n: ModelNode, prop: string): number {
+  const tl = n.$touched
+  for (let i = 0, e = n.$tn; i < e; i += 2) if (tl[i] === prop) return i
+  return -1
+}
+
 export class ModelNode {
-  $c!: Core
-  $t!: RT
-  $id!: string
+  // (an initialiser on each: every instance takes its properties in one order, and an observable one has them own before its core is set)
+  $c: Core = undefined as any
+  $t: RT = undefined as any
+  $id: string = undefined as any
   /** Resolved type of each field, shared by the instances of a type (filled lazily, see Core.fieldOf). */
   declare $fr: Record<string, RT>
   $parent: Node | null = null
   $pkey: string | null = null
   $live = true
   $v: Record<string, any> = {}
-  $old: Record<string, any> = {}
-  $touched: string[] = []
+  /**
+   * The notebook of the node for step `$vstep`: pairs (prop, value before the step), `$tn` words in use. The array is kept
+   * from step to step: a first write of the node in a step allocates nothing.
+   */
+  $touched: any[] = []
+  $tn = 0
   $vstep = -1
+  /** What names the place and the new node when a replacement killed this node (descent.ts, H12b). */
+  $why: Why | null = null
   $chans: Map<string, Chan> | null = null
   $linkStep = -1
   $oldParent: Node | null = null
@@ -150,7 +165,7 @@ export class Cell {
   /** Serial of the nested transaction in which the state of this cell was last logged (0: never; see Core.logCell). */
   declare lg: number
   constructor(readonly key: string, public v: any) {
-    // a plain assignment: a class field is an `Object.defineProperty` under the build of the package (150 to 200 ns a cell)
+    // a plain assignment, as the other fields are under the build of the package (no `useDefineForClassFields`)
     this.lg = 0
   }
 }
@@ -205,6 +220,46 @@ export class Idx<V = Cell> {
   }
 }
 
+/**
+ * Id -> node index of the core, through a slot number. The Map holds numbers and the nodes sit in an array whose slot is
+ * emptied at the removal (its number goes on a free list): a table that V8 leaves behind when it rehashes the Map after
+ * deletions then retains no dead node. A removal leaves no marker, so a key deleted and set again leaves no chain of holes
+ * in the array either.
+ */
+export class SlotIdx<V> {
+  private m = new Map<string, number>()
+  private a: (V | undefined)[] = []
+  private free: number[] = []
+  get(k: string): V | undefined {
+    const i = this.m.get(k)
+    return i === undefined ? undefined : this.a[i]
+  }
+  has(k: string): boolean {
+    return this.m.has(k)
+  }
+  set(k: string, v: V): this {
+    let i = this.m.get(k)
+    if (i === undefined) {
+      i = this.free.length > 0 ? (this.free.pop() as number) : this.a.length
+      this.m.set(k, i)
+    }
+    this.a[i] = v
+    return this
+  }
+  delete(k: string): boolean {
+    const i = this.m.get(k)
+    if (i === undefined) return false
+    this.m.delete(k)
+    this.a[i] = undefined
+    this.free.push(i)
+    return true
+  }
+  /** Same as `delete`: the interface of `Idx.drop`. */
+  drop(k: string): void {
+    this.delete(k)
+  }
+}
+
 export abstract class Coll {
   $c!: Core
   $kind!: 'list' | 'map' | 'set'
@@ -238,6 +293,8 @@ export abstract class Coll {
   $kch: Map<string, Chan> | null = null
   /** Presence channels (`has(k)` of a map), apart from the key channels: a value replaced at a key does not wake them. */
   $hch: Map<string, Chan> | null = null
+  /** The step in which this collection was noted as having lost an element (descent.ts, `notePlace`). */
+  $rstep = -1
   $pch: Map<number, Chan> | null = null
   /** Highest index of a position channel (a bound for the scans). */
   $pmax = -1

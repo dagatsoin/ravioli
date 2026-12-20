@@ -253,16 +253,27 @@ export const SlotOps = {
 
   /** Writes a slot value (old value kept at the first write of the step, stamp). */
   putSlot(this: Core, n: ModelNode, prop: string, value: any): void {
+    const tl = n.$touched
     if (n.$vstep !== this.stepNo) {
       n.$vstep = this.stepNo
-      n.$old = {}
-      n.$touched = []
+      // the old values of the last step that wrote this node leave the notebook (nothing is retained longer than before)
+      for (let i = n.$tn - 1; i > 0; i -= 2) tl[i] = undefined
+      n.$tn = 0
       this.modelsTouched.push(n)
     }
-    if (!n.$touched.includes(prop)) {
+    let seen = false
+    const tn = n.$tn
+    for (let i = 0; i < tn; i += 2) {
+      if (tl[i] === prop) {
+        seen = true
+        break
+      }
+    }
+    if (!seen) {
       const old = n.$v[prop]
-      n.$old[prop] = old
-      n.$touched.push(prop)
+      tl[tn] = prop
+      tl[tn + 1] = old
+      n.$tn = tn + 2
       if (this.lv !== 0) {
         // inside a nested transaction: the value this write replaces, for an abandon (in line, no call)
         const t = this.fTop
