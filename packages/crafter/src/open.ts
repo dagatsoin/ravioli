@@ -159,7 +159,7 @@ export const OpenOps = {
   },
 
   /** An abandon: the layouts, the pending types, the kinds of keys and the dropped collections the level changed are as they were. */
-  abandonOpen(this: Core, f: { layMark: number; tcMark: number; dropMark: number; fixMark: number; dcMark: number }): void {
+  abandonOpen(this: Core, f: { layMark: number; tcMark: number; dropMark: number; fixMark: number; dcMark: number; ocMark: number }): void {
     const ly = this.layLog
     for (let i = ly.length - 3; i >= f.layMark; i -= 3) {
       const n: ModelNode = ly[i]
@@ -188,7 +188,35 @@ export const OpenOps = {
     const dl = this.dropLog
     for (let i = dl.length - 2; i >= f.dropMark; i -= 2) dl[i].$bs = dl[i + 1]
     if (dl.length > f.dropMark) dl.length = f.dropMark
-    if (this.droppedColls.length > f.dcMark) this.droppedColls.length = f.dcMark
+    if (this.ownLog.length > f.ocMark) this.restoreOwners(f.ocMark)
+    if (this.droppedColls.length > f.dcMark) {
+      this.killDroppedAbandoned(f.dcMark, true)
+      this.droppedColls.length = f.dcMark
+    }
+  },
+
+  /** A rollback gives the collections that `openPut` re-parented their old owner and key back (backwards: the oldest wins). */
+  restoreOwners(this: Core, from: number): void {
+    const o = this.ownLog
+    for (let i = o.length - 3; i >= from; i -= 3) {
+      o[i].$owner = o[i + 1]
+      o[i].$prop = o[i + 2]
+    }
+    o.length = from
+  },
+
+  /**
+   * Collections dropped since `from` in a refused level: the ones the rollback put back in their slot live on, the others (created
+   * in the level and replaced or removed in it) are dead like the last one (`killLostColls`). Rollback path only.
+   */
+  killDroppedAbandoned(this: Core, from: number, nested: boolean): void {
+    const d = this.droppedColls
+    for (let i = from; i < d.length; i++) {
+      const c = d[i]
+      if (c.$owner === DEAD_OWNER || c.$owner.$v[c.$prop] === c) continue
+      if (nested) this.release(c)
+      c.$owner = DEAD_OWNER
+    }
   },
 
   cloneLayout(this: Core, n: ModelNode, old: RT): void {
@@ -700,6 +728,7 @@ export const OpenOps = {
         this.putSlot(parent, seg, item)
       } else if (item instanceof Coll) {
         if (r.kind !== 'nullable' || !isCollKind(inner.kind)) badPatch(`only a node can be placed in field "${seg}"`)
+        this.ownLog.push(item, item.$owner, item.$prop)
         item.$owner = parent
         item.$prop = seg
         this.putSlot(parent, seg, item)
@@ -726,6 +755,7 @@ export const OpenOps = {
     delete lt.fr[seg]
     if (item instanceof ModelNode) this.attach(item, parent, seg, parent)
     else if (item instanceof Coll) {
+      this.ownLog.push(item, item.$owner, item.$prop)
       item.$owner = parent
       item.$prop = seg
     }
@@ -826,6 +856,19 @@ export const OpenOps = {
     }
   },
 
+  /**
+   * Collections an abandon pushed out of their slot (created in the refused level, the old occupant is back): they are dead like
+   * a dropped one (`settleOpen`). A nested level lets go of their channels at `seal`; a refused root step has no `seal`.
+   */
+  killLostColls(this: Core, lost: Coll[], nested: boolean): void {
+    for (const c of lost) {
+      // already dead, or back in its slot (a replica move that was refused): it lives
+      if (c.$owner === DEAD_OWNER || c.$owner.$v[c.$prop] === c) continue
+      if (nested) this.release(c)
+      c.$owner = DEAD_OWNER
+    }
+  },
+
   restoreColls(this: Core, onlyEmpty: boolean): void {
     const k = this.typedColls
     for (let i = k.length - 4; i >= 0; i -= 4) {
@@ -855,6 +898,7 @@ export const OpenOps = {
     this.typedColls.length = 0
     this.numIx = null
     this.droppedColls.length = 0
+    this.ownLog.length = 0
   },
 }
 export type OpenOps = typeof OpenOps

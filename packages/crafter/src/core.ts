@@ -163,6 +163,7 @@ export class Level {
   tfMark = 0
   tcMark = 0
   dcMark = 0
+  ocMark = 0
   /** Open nodes whose layout this level already cloned (once per level). */
   lay: Set<ModelNode> | null = null
 }
@@ -255,6 +256,8 @@ export class Core {
   fBase = 0
   layLog: any[] = []
   dropLog: any[] = []
+  /** (coll, old `$owner`, old `$prop`): a collection that `openPut` re-parented (a replica move); kept to the end of the step like `droppedColls`. */
+  ownLog: any[] = []
   fixLog: any[] = []
   cmpLog: any[] = []
   /**
@@ -554,6 +557,7 @@ export class Core {
     f.tfMark = this.typedFields.length
     f.tcMark = this.typedColls.length
     f.dcMark = this.droppedColls.length
+    f.ocMark = this.ownLog.length
     f.lay = null
     this.lvUsed = true
     this.lv++
@@ -628,6 +632,7 @@ export class Core {
    */
   abandon(f: Level): void {
     let custom: any[] | null = null
+    let lost: Coll[] | null = null
     // inverse index of the references
     const refLog = this.refLog
     for (let i = refLog.length - 3; i >= f.refMark; i -= 3) {
@@ -643,6 +648,8 @@ export class Core {
       const old = fl[i + 2]
       const cur = n.$v[prop]
       if (cur !== old && (cur instanceof CRec || old instanceof CRec)) (custom ||= []).push(n, prop, cur, old)
+      // a collection the refused level created leaves its slot: dead after the abandon (rollback path only)
+      if (cur !== old && cur instanceof Coll) (lost ||= []).push(cur)
       n.$v[prop] = old
       if (fl[i + 3] === true) {
         // first write of the prop in the step: it leaves the notebook (the order of the patches is the oracle's)
@@ -725,7 +732,7 @@ export class Core {
     for (let i = lt.length - 1; i >= f.linkMark; i--) lt[i].$linkStep = -1
     if (lt.length > f.linkMark) lt.length = f.linkMark
     // open shape: layouts, pending types, kinds of keys, dropped collections, changed keys
-    if (this.layLog.length > f.layMark || this.typedColls.length > f.tcMark || this.dropLog.length > f.dropMark || this.fixLog.length > f.fixMark) this.abandonOpen(f)
+    if (this.layLog.length > f.layMark || this.typedColls.length > f.tcMark || this.dropLog.length > f.dropMark || this.fixLog.length > f.fixMark || this.ownLog.length > f.ocMark) this.abandonOpen(f)
     if (this.opn.length > f.opnMark) this.opn.length = f.opnMark
     if (this.typedFields.length > f.tfMark) this.typedFields.length = f.tfMark
     // computed values recomputed since the level opened get their cache, clock, sources and registrations back (B1)
@@ -763,6 +770,7 @@ export class Core {
     else this.fBase = this.levels[this.lv - 1].fMark
     // hand the subscriptions back first (a record held by a dead node may hold R1's), then release the births' (B1)
     if (custom !== null) this.giveBackCustom(custom)
+    if (lost !== null) this.killLostColls(lost, true)
     if (dead !== null) {
       for (const n of dead) {
         for (const prop of n.$t.keys as string[]) {
@@ -862,7 +870,7 @@ export class Core {
       this.lvSerial = 0
       this.clearLevelLogs()
     }
-    if (this.layoutTouched.length > 0 || this.opn.length > 0 || this.typedFields.length > 0 || this.typedColls.length > 0 || this.droppedColls.length > 0) this.clearOpen()
+    if (this.layoutTouched.length > 0 || this.opn.length > 0 || this.typedFields.length > 0 || this.typedColls.length > 0 || this.droppedColls.length > 0 || this.ownLog.length > 0) this.clearOpen()
   }
 
   /** Gives every slot its old state, from what it kept at its first write: O(slots touched). */
@@ -883,15 +891,20 @@ export class Core {
       n.$pkey = n.$oldPkey
       n.$linkStep = -1
     }
+    let lost: Coll[] | null = null
     for (const n of this.modelsTouched) {
       for (const prop of n.$touched) {
         const cur = n.$v[prop]
         const old = n.$old[prop]
         if (cur instanceof CRec) this.handOver(cur, old)
+        else if (cur !== old && cur instanceof Coll) (lost ||= []).push(cur)
         n.$v[prop] = old
       }
       n.$vstep = -1
     }
+    if (this.ownLog.length > 0) this.restoreOwners(0)
+    if (lost !== null) this.killLostColls(lost, false)
+    if (this.droppedColls.length > 0) this.killDroppedAbandoned(0, false)
     for (const c of this.collsTouched) {
       c.$head = c.$oh
       c.$tail = c.$ot
