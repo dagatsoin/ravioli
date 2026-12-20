@@ -4,7 +4,7 @@
  * transaction is entirely undone and closed. A `hydrate` that throws there goes to `onError` and dooms the root. A date
  * field gets its previous CrafterDate object back, with no `hydrate`. Public API only. Red until `transaction` exists.
  */
-import { CrafterDate, createContainer, custom, date, model, refuse, str } from '../../src'
+import { CrafterDate, createContainer, custom, date, list, model, refuse, str } from '../../src'
 import { copyOf, expectCode, rigOf } from './fixtures'
 
 interface State { n: number }
@@ -125,6 +125,70 @@ describe('custom objects and abandoned transactions', () => {
     expect(root.title).toBe('from hydrate')
     expect(batches).toHaveLength(1)
     expect(batches[0].patches).toEqual([{ op: 'replace', path: '/title', value: 'from hydrate' }])
+  })
+})
+
+describe('T20, T21: a custom object of an instance born in an abandoned level', () => {
+  const Shelf = model('Shelf', { panels: list(Panel) })
+
+  function shelfRig(): { c: any; root: any } {
+    const c: any = createContainer(Shelf, { input: { panels: [] } as any, inverse: true })
+    return { c, root: c.root }
+  }
+
+  /** after the root commits: O is released (it reaches nothing), and may be attached again to a live field */
+  function expectReleased(c: any, root: any, o: Gauge, batches: any[]): void {
+    expect(o.listeners.size).toBe(0)
+    batches.length = 0
+    o.set(7) // a later signal reaches nothing
+    expect(batches).toHaveLength(0)
+    expect(root.panels).toHaveLength(0)
+    c.transaction(() => { root.panels.push(c.create(Panel, { title: 'live', a: stateOf(0) })) })
+    expect(() => c.transaction(() => { root.panels.at(0).a = o })).not.toThrow() // no CUSTOM_ALREADY_ATTACHED
+    expect(root.panels.at(0).a).toBe(o)
+    expect(o.listeners.size).toBe(1)
+  }
+
+  // T20, T21 (B1 of the review): born, signalled, then refused by return
+  it('T21. born in a level, signalled there, the level returns refuse(): after the root commits, O is released and can be attached again', () => {
+    const { c, root } = shelfRig()
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    let o!: Gauge
+    c.transaction(() => {
+      c.transaction(() => {
+        const born = c.create(Panel, { title: 'born', a: stateOf(1) })
+        root.panels.push(born)
+        o = born.a
+        o.set(3)
+        return refuse('no')
+      })
+      expect(root.panels).toHaveLength(0) // the level is undone: nothing born is left
+    })
+    expectReleased(c, root, o, batches)
+  })
+
+  // T20, T21: born, signalled, then undone by an exception caught by the enclosing transaction
+  it('T20. born in a level, signalled there, the level throws and the enclosing transaction catches it: O is released and can be attached again', () => {
+    const { c, root } = shelfRig()
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    let o!: Gauge
+    const boom = new Error('boom')
+    c.transaction(() => {
+      try {
+        c.transaction(() => {
+          const born = c.create(Panel, { title: 'born', a: stateOf(1) })
+          root.panels.push(born)
+          o = born.a
+          o.set(3)
+          throw boom
+        })
+      } catch (e) {
+        expect(e).toBe(boom)
+      }
+    })
+    expectReleased(c, root, o, batches)
   })
 })
 
