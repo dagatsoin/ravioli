@@ -1,16 +1,17 @@
 /**
  * The rig of the R3 tests (step lock, intent queue, NAP, cascade limit, async actions). It builds on `step-rig.ts`.
  *
- * PROVISIONAL NAMES (spec/RAVIOLI-NEXT.md does not name them: contract points left open, reported with the tests):
- *  - a step reaction is `fn(args)` or `{ when?(args), do(args), runOnInit?, once?, debugName? }` (1.9 form kept), where `args`
- *    is `{ data, controlStates, outcome, actions }`: the three first are what the R2 code already gives; `actions` is the
- *    1.9 `actions` handed to `do` (what a reaction calls through it is proposed as the NAP, row 47). `delta` of 1.9 is read
- *    as `outcome` (`outcome.accepted[i].mutation`, `outcome.rejected`...), as the R2 tests do;
- *  - at creation (`runOnInit`), `outcome` is `undefined`;
- *  - the reasons STEP_LOCKED, STALE_PROPOSAL, REACTION_THREW, REACTIONS_DID_NOT_SETTLE are the 1.9 codes (row 44), read in
- *    `ReasonCode` under the keys `stepLocked`, `staleProposal`, `reactionThrew`, `reactionsDidNotSettle`;
- *  - how a call that is dropped (locked, stale, not allowed) is reported is OPEN: tests that need it only look for the code in
- *    what the journal received (`mentions`).
+ * The decisions of the R3 arbitration (`_perf-ravioli/R3-ARBITRATION.md`, spec S1-S19; the `[Q n]` tags are its questions to
+ * Daniel, the recommendation applies until he answers):
+ *  - a step reaction is `{ when?(args), do(args), runOnInit?, once?, debugName? }` (1.9 form kept; the short form `fn(args)` is
+ *    [Q 9], unchanged until the answer), where `args` is one frozen object per step,
+ *    `{ data, controlStates, previousControlStates, outcome, actions }`: `data` is the model itself (S11) [Q 4]; `actions` is
+ *    what a reaction calls to propose the NAP (row 47). `delta` of 1.9 is read as `outcome`;
+ *  - at creation (`runOnInit`), `outcome` is `undefined` and `previousControlStates` is empty;
+ *  - the reasons STEP_LOCKED, STALE_PROPOSAL, REACTIONS_DID_NOT_SETTLE are the 1.9 codes (row 44), read in `ReasonCode` under
+ *    the keys `stepLocked`, `staleProposal`, `reactionsDidNotSettle`; REACTION_THREW is not a code of 2.0 (S17);
+ *  - a call that is dropped (locked, stale, not allowed, cut) is a record `status: 'discarded'` with `action` and `reason`, in
+ *    the journal and as `lastProposal` (S17-S19) [Q 1]; `mentions` stays for the negative assertions only.
  */
 import { createContainer, list, model, num, refuse, rejection, ReasonCode, str } from './step-rig'
 

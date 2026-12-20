@@ -47,7 +47,7 @@ describe('[row 49] a runaway cascade is cut after 50 steps', () => {
     expect(f.model.locks).toBe(f.stepId - 3)
   })
 
-  it('[row 49][OPEN][N20b] the cut is told: the promise of the call rejects with REACTIONS_DID_NOT_SETTLE, "did not settle after 50 steps"', async () => {
+  it('[row 49][N20b][Q 8] the cut is told: the promise of the call rejects with REACTIONS_DID_NOT_SETTLE, "did not settle after 50 steps"', async () => {
     const { f } = gate()
     await f.actions.fail()
     await f.actions.fail()
@@ -58,11 +58,16 @@ describe('[row 49] a runaway cascade is cut after 50 steps', () => {
     expect(String(e.message)).toMatch(/did not settle after 50 steps/)
   })
 
-  it('[row 49][OPEN] the cut is in the journal too', async () => {
+  it('[row 49][R3 T6][S13][S17] the cut is in the journal too: the last record is the discarded call of the 51st step, and lastProposal', async () => {
     const { f, journal } = gate()
     await f.actions.fail()
     await f.actions.fail()
     await rejection(f.actions.fail())
+    const last = journal[journal.length - 1]
+    expect(last.status).toBe('discarded')
+    expect(last.action).toBe('lock')
+    expect(last.reason.code).toBe('REACTIONS_DID_NOT_SETTLE')
+    expect(f.lastProposal).toBe(last)
     expect(mentions(journal, ReasonCode.reactionsDidNotSettle)).toBe(true)
   })
 

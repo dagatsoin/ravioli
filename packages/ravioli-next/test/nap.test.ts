@@ -51,7 +51,7 @@ describe('[row 47] what the reactions of a step propose is composed in one next 
     expect(run.steps()).toEqual([['addHP -3'], ['addHP 1', 'setName late']])
   })
 
-  it('[row 47][N5b][OPEN] the composed step is a plain list: partial acceptance, each proposal keeps its own path', () => {
+  it('[row 47][N5b] the composed step is a plain list: partial acceptance, each proposal keeps its own path', () => {
     const run = build(fraktarBase().addStepReaction(blessing({
       do: ({ actions }: any) => { void actions.hit(100); void actions.rename('still') },
     })))
@@ -97,20 +97,29 @@ describe('[row 47] what the reactions of a step propose is composed in one next 
 
 describe('[rows 52, 53, 54, 55] the options of a step reaction', () => {
   it('[row 52] `when` is asked with the data, the control states and the outcome of the step; `do` runs only when it says true', () => {
+    // [R3 T3][S11] `when` records values, not its argument: `data` is the model itself, so a kept argument reads later steps
     const asked: any[] = []
+    const datas: any[] = []
     const ran: number[] = []
     const run = build(fraktarBase().addStepReaction({
       runOnInit: false,
-      when: (args: any) => { asked.push(args); return args.data.hp < 8 },
+      when: (args: any) => {
+        asked.push({ hp: args.data.hp, seq: args.outcome.seq, states: args.controlStates })
+        datas.push(args.data)
+        return args.data.hp < 8
+      },
       do: ({ data }: any) => { ran.push(data.hp) },
     }))
     run.f.actions.hit(1)
     run.f.actions.hit(3)
     expect(asked.length).toBe(2)
-    expect(asked[0].data.hp).toBe(9)
-    expect(asked[0].outcome.seq).toBe(1)
-    expect(asked[1].controlStates).toEqual(['HAS_POTION'])
+    expect(asked[0].hp).toBe(9)
+    expect(asked[0].seq).toBe(1)
+    expect(asked[1].states).toEqual(['HAS_POTION'])
     expect(ran).toEqual([6])
+    // `=== ` and not `toBe`: a failed `toBe` would print the model, a circular structure
+    expect(datas[0] === run.f.model).toBe(true)
+    expect(datas[1] === run.f.model).toBe(true)
   })
 
   it('[row 52] `do` is given the data, the outcome and `actions`', () => {
@@ -155,7 +164,7 @@ describe('[rows 52, 53, 54, 55] the options of a step reaction', () => {
     expect(runs).toBe(3)
   })
 
-  it('[row 54][OPEN] a once reaction of the creation that starts a step runs once, not twice: it is disposed before the step it starts (1.9 ran it twice)', () => {
+  it('[row 54] a once reaction of the creation that starts a step runs once, not twice: it is disposed before the step it starts (1.9 ran it twice)', () => {
     let welcomes = 0
     const run = build(fraktarBase().addStepReaction({
       once: true,
@@ -231,11 +240,14 @@ describe('[row 58] a reaction (not awaited) which throws', () => {
     expect(f.stepId).toBe(2)
   })
 
-  it('[row 58][OPEN] the step is told not settled: the journal carries REACTION_THREW', async () => {
+  it('[row 58][R3 T2][S17] REACTION_THREW is not a code of 2.0: the journal of the step is exactly the outcome of the step', async () => {
     const [run, f] = hero()
     await f.actions.hit(9).catch(() => undefined)
-    expect(ReasonCode.reactionThrew).toBe('REACTION_THREW')
-    expect(mentions(run.journal, ReasonCode.reactionThrew)).toBe(true)
+    expect(run.journal.length).toBe(1)
+    expect(run.journal[0].status).toBe('stepped')
+    expect(run.journal[0]).toBe(f.lastProposal)
+    expect(ReasonCode.reactionThrew).toBeUndefined()
+    expect(mentions(run.journal, 'REACTION_THREW')).toBe(false)
   })
 
   it('[row 58] a reaction that throws something else than an error: it is what the promise rejects with', async () => {

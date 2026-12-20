@@ -60,12 +60,13 @@ export const numberReason: Refusal<string | Reason> = refuse(5)
 
 // the outcome has the five members
 export type OutcomeShape = [
-  Expect<Equal<keyof ProposalOutcome<Mutation>, 'seq' | 'step' | 'status' | 'accepted' | 'rejected' | 'failed'>>,
+  // [R3 A17][Q 1] a `discarded` record adds `action` and `reason`: the six members are there whatever the status
+  Expect<Equal<'seq' | 'step' | 'status' | 'accepted' | 'rejected' | 'failed' extends keyof ProposalOutcome<Mutation> ? true : false, true>>,
   Expect<Equal<ProposalOutcome<Mutation>['failed'][number]['error'], unknown>>,
   Expect<Equal<ProposalOutcome<Mutation>['failed'][number]['message'], string>>,
   Expect<Equal<ProposalOutcome<Mutation>['failed'][number]['path'], number[]>>,
   Expect<Equal<ProposalOutcome<Mutation>['seq'], number>>,
   Expect<Equal<ProposalOutcome<Mutation>['step'], number>>,
-  Expect<Equal<ProposalOutcome<Mutation>['status'], 'stepped' | 'unchanged' | 'rejected'>>,
+  Expect<Equal<ProposalOutcome<Mutation>['status'], 'stepped' | 'unchanged' | 'rejected' | 'discarded'>>,
 ]
 export const modelUnused = model('Unused', { n: num, s: str, l: list(str) })

@@ -12,7 +12,8 @@
  *  - [a refused proposal makes no step] the discarded call moves neither the step number nor the batch number.
  *  - the model listener, the jump and the undo of the row are not covered: a listener of the batches wakes after the commit (it
  *    is an observer, intent-queue.test.ts); the jump and the undo are lots R4/R5.
- * OPEN: how the discarded call is reported (the 1.9 `lastAttempt` is gone); the test marked [OPEN] reads the journal only.
+ * R3 arbitration (spec S4, S5, S5b, S17-S19): the lock is the root transaction only; the call under it is journaled as a
+ * `discarded` record just before the outcome of the step. [Q 1] the `discarded` status is provisional until Daniel answers.
  */
 import { callOf, createContainer, guard, list, mentions, model, num, ReasonCode, refuse, str } from './queue-rig'
 
@@ -142,11 +143,47 @@ describe('[row 45] an action sent from inside the step is discarded', () => {
     expect(f.stepId).toBe(1)
   })
 
-  it('[row 45][OPEN] the discarded call is reported: the journal receives an outcome that carries STEP_LOCKED', () => {
+  it('[row 45][R3 T4][S17-S19] the discarded call is reported: the journal is [discarded, stepped], the second is lastProposal', () => {
     hitPlace = 'mutator'
     const d = drinker()
     d.hit(8)
+    expect(d.journal.map(o => o.status)).toEqual(['discarded', 'stepped'])
+    const [locked, stepped] = d.journal
+    expect(locked).toMatchObject({ seq: 1, step: 0, status: 'discarded', action: 'drink', accepted: [], rejected: [], failed: [] })
+    expect(locked.reason.code).toBe('STEP_LOCKED')
+    expect(Object.isFrozen(locked)).toBe(true)
+    expect(stepped).toMatchObject({ seq: 2, step: 1, status: 'stepped' })
+    expect(d.f.lastProposal).toBe(stepped)
     expect(mentions(d.journal, ReasonCode.stepLocked)).toBe(true)
+  })
+
+  it('[row 45][S19] with no journal sink, a call discarded under the lock is written to console.warn', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      let f: any
+      f = createContainer(Hero)
+        .addAcceptor('addHP', { mutator: (m: any, hp: number) => { m.hp += hp; void f.actions.drink() } })
+        .addAcceptor('drink', { mutator: (m: any) => { m.potions-- } })
+        .addActions({ hit: (hp: number) => [{ type: 'addHP', payload: -hp }], drink: () => [{ type: 'drink' }] })
+        .create({ hp: 10, potions: 3, log: [] })
+      f = guard(f)
+      f.actions.hit(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0].join(' '))).toContain('STEP_LOCKED')
+    } finally { warn.mockRestore() }
+  })
+
+  it('[row 45][S19] with no journal sink, a call that is not allowed is not written to console.warn', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const f = guard(createContainer(Hero)
+        .addAcceptor('drink', { mutator: (m: any) => { m.potions-- } })
+        .addActions({ drink: { isAllowed: () => false, action: () => [{ type: 'drink' }] } })
+        .create({ hp: 10, potions: 3, log: [] }))
+      await f.actions.drink()
+      expect(f.lastProposal.status).toBe('discarded')
+      expect(warn).not.toHaveBeenCalled()
+    } finally { warn.mockRestore() }
   })
 
   it('[row 45][row 44] the code is STEP_LOCKED, and the proposal under way keeps lastProposal', () => {

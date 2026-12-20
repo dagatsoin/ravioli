@@ -151,8 +151,20 @@ describe('[row 33] isAllowed, checked when the action is called', () => {
     expect(f.model.hp).toBe(1)
   })
 
-  // The contract does not say how an unauthorized call is reported: 1.9 reported a `discarded` attempt, UNAUTHORIZED, with
-  // meta { action, controlStates }. The outcome of N24 has three statuses and no `discarded`. Left to the arbiter.
-  it.todo('[row 33] how a call that is not allowed is reported (code UNAUTHORIZED, action name and control states as meta) - OPEN POINT')
-  it.todo('[row 33] isAllowed after the resolve of an async action, and at its turn in the queue - lot R3')
+  it('[row 33][R3 T7][S17][Q 1] a call that is not allowed makes a discarded record: UNAUTHORIZED, seq taken, step unchanged, published, journaled, no batch', async () => {
+    const journal: any[] = []
+    const f = potion().create({ hp: 0, mp: 0 }, { journal: (o: any) => { journal.push(o) } })
+    const batches: any[] = []
+    f.container.subscribe((b: any) => batches.push(b))
+    await f.actions.heal(5)
+    expect(f.lastProposal).toMatchObject({
+      seq: 1, step: 0, status: 'discarded', action: 'heal',
+      reason: { code: 'UNAUTHORIZED', meta: { controlStates: [] } },
+      accepted: [], rejected: [], failed: [],
+    })
+    expect(Object.isFrozen(f.lastProposal)).toBe(true)
+    expect(journal).toEqual([f.lastProposal])
+    expect(f.stepId).toBe(0)
+    expect(batches).toEqual([])
+  })
 })

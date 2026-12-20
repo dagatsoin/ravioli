@@ -78,9 +78,10 @@ describe('[row 46] an action called while the observers wake waits, and is prese
     for (const p of promises) void p.then(() => { at.push(f.stepId) }, () => undefined)
     await Promise.all(promises)
     await settle()
-    // the two waiting ones resolve once their own step (2, 3) is done; the first call resolves once its step and its wake are
-    expect(at).toContain(2)
-    expect(at).toContain(3)
+    // [R3 arbitration T1] the chain is synchronous (S6, S8): the three steps are taken before any `then` runs, so each of the
+    // three promises, resolved undefined, is seen by its `then` after the whole chain, at step 3. "Not before its own turn" is
+    // a property of the awaited write, R4.
+    expect(at).toEqual([3, 3, 3])
     expect(f.stepId).toBe(3)
   })
 

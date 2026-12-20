@@ -13,9 +13,10 @@
  *  - [compose] `instance.compose(...)` of 1.9 is gone (row 38 is the pure `compose` / `all` of the contract, tested in
  *    proposal-tree.test.ts and actions.test.ts; here only what composition adds to the queue).
  * Not covered: the cancel by undo, restore and reset (R4/R5), the awaited write while an action resolves (R4).
- * OPEN: how a dropped action (stale, not allowed) is reported; the tests that need it look at the journal (`mentions`).
+ * R3 arbitration: a dropped action (stale, not allowed, locked) is a `discarded` record (S17), journaled and `lastProposal`
+ * [Q 1]; an action function runs at the call (S1.4), the gate is asked at the call and at the turn (S2).
  */
-import { build, createContainer, deferred, fraktarBase, list, mentions, model, num, ReasonCode, refuse, settle, str } from './queue-rig'
+import { build, createContainer, deferred, fraktarBase, list, model, num, ReasonCode, refuse, settle, str } from './queue-rig'
 
 describe('[rows 40, 41][N20] there is no attempt: the bound action returns a promise that resolves with undefined', () => {
   it('[row 40][N20] no `attempt` on the instance, no `settled`, no `lastAttempt`', () => {
@@ -98,7 +99,7 @@ describe('[rows 40, 41][N20] there is no attempt: the bound action returns a pro
 })
 
 describe('[row 38] composition and the queue', () => {
-  it('[row 38][compose is pure] `instance.compose` of 1.9 is gone: an action composes inside its body, a reaction through its calls (OPEN: the contract names no method)', () => {
+  it('[row 38][compose is pure] `instance.compose` of 1.9 is gone: an action composes inside its body, a reaction through its calls', () => {
     const { f } = build()
     expect(f.compose).toBeUndefined()
   })
@@ -230,15 +231,19 @@ describe('[row 35] a cancelable action is dropped if anything happened since the
     expect(f.stepId).toBe(1)
   })
 
-  it('[row 35][row 44][OPEN] the drop is reported: STALE_PROPOSAL, with the step id the proposal was made at (1.9 meta { proposalStepId })', async () => {
+  it('[row 35][row 44][R3 T5][S17] the drop is reported: a discarded record, STALE_PROPOSAL, with the step id the proposal was made at', async () => {
     const { f, gate, journal } = potion()
     const p = f.actions.gulp(5)
     f.actions.heal(2)
     gate.resolve()
     await p
     expect(ReasonCode.staleProposal).toBe('STALE_PROPOSAL')
-    expect(mentions(journal, ReasonCode.staleProposal)).toBe(true)
-    expect(JSON.stringify(journal)).toContain('"proposalStepId":0')
+    expect(journal.map((o: any) => [o.status, o.seq])).toEqual([['stepped', 1], ['discarded', 2]])
+    const dropped = journal[1]
+    expect(dropped).toMatchObject({ status: 'discarded', action: 'gulp', step: 1, seq: 2, accepted: [], rejected: [], failed: [] })
+    expect(dropped.reason.code).toBe('STALE_PROPOSAL')
+    expect(dropped.reason.meta).toEqual({ proposalStepId: 0 })
+    expect(f.lastProposal).toBe(dropped)
   })
 
   it('[row 35] an action which is not cancelable is presented all the same: the one which presents first does not cancel it', async () => {
@@ -251,7 +256,7 @@ describe('[row 35] a cancelable action is dropped if anything happened since the
     expect(f.stepId).toBe(2)
   })
 
-  it('[row 35][OPEN] a refused proposal while it waits is no step (decision: no step for a refusal): it is not stale', async () => {
+  it('[row 35] a refused proposal while it waits is no step (decision: no step for a refusal): it is not stale', async () => {
     const { f, gate } = potion()
     const p = f.actions.gulp(5)
     f.actions.hit(100) // refused: no step, the clock did not move
