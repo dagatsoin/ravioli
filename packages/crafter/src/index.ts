@@ -1,5 +1,6 @@
 import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from './core'
 import { CrafterError, RT } from './schema'
+import { esc } from './leaf'
 import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
 
@@ -11,6 +12,7 @@ export {
 } from './shape'
 export type { Field, FieldSpec, Shape } from './shape'
 export * from './types'
+export { sameContent } from './observe'
 export { isRefusal, refuse } from './refusal'
 export type { Refusal } from './refusal'
 export type { Batch, Patch } from './core'
@@ -124,6 +126,35 @@ export function idOf(node: any): string {
   // a reader that holds the node says it uses the very node: the descent wakes it at a replacement (H11)
   if ((node.$c as Core).current !== null) (node.$c as Core).track(node, '$id')
   return node.$id
+}
+/**
+ * The place of a node: the path the patches of its container carry for it (spec/API.md section 6, choice 65). One walk
+ * up to the root with the emitter's own `path`; `undefined` for a node that is alive and sits nowhere (a transaction
+ * only). Not a tracked read: it reads the links, never a signal.
+ */
+export function pathOf(node: unknown): string | undefined {
+  if (!(node instanceof ModelNode || node instanceof Coll)) throw new CrafterError('INVALID_VALUE', 'pathOf expects a node')
+  node.$check()
+  const core = node.$c as Core
+  // one walk, the links read as `AFTER_VIEW.link` does; a collection out of its slot (dropped in the step) has no place
+  let s = ''
+  let cur: any = node
+  while (cur !== core.root) {
+    let p: any
+    let k: string | null
+    if (cur instanceof Coll) {
+      p = cur.$owner
+      k = cur.$prop
+      if (p.$v[k] !== cur) return undefined
+    } else {
+      p = cur.$parent
+      k = cur.$pkey
+      if (p === null) return undefined
+    }
+    if (!core.flat || p !== core.root) s = '/' + esc(k!) + s
+    cur = p
+  }
+  return s
 }
 export function isAlive(node: any): boolean {
   return (node instanceof ModelNode || node instanceof Coll) && node.$live

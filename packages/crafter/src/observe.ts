@@ -28,7 +28,7 @@ const isPlainRec = (x: object): boolean => {
  * order, each value equal); any other value is a leaf compared with `Object.is`, `0` and `-0` being the same value
  * (decision D8, choice 60). Runs no user code.
  */
-export function sameContent(a: any, b: any): boolean {
+export function sameContent(a: unknown, b: unknown): boolean {
   return same(a, b, 0)
 }
 
