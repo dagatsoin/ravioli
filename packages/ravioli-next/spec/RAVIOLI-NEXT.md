@@ -508,6 +508,9 @@ processes them one at a time and in order, and is the only writer) and on parity
 points a developer sees are asked to Daniel at the end of this section; until he answers, the recommendation applies.
 Amended the same day after the review of the fix `fe09b75` (S2, S4, S5c, S8, S12b, questions 10 and 11; reasons,
 fix list and tests in section 12 of `R3-ARBITRATION.md`).
+Amended again after the review of lot R2c (the step state on atoms of Crafter): a call that is discarded while
+Crafter wakes observers waits its turn as a proposal does, and a call made from a computed makes no record (S1, S8,
+S15, S19, question 3; reasons, fix list and tests in section 13 of `R3-ARBITRATION.md`).
 Not in this lot: awaited reactions and the undo of a step (R4), jumps, `restore` and `reset` (R5), and what a write
 made outside a step (a batch applied to a replica, a transaction opened directly on `instance.container`) does to the
 step number, the control states and `lastProposal`.
@@ -516,7 +519,8 @@ step number, the control states and `lastProposal`.
 
 - **S1. A function of `instance.actions`, when it is called, does this, in this order**, whatever is running:
   1. from the function of a computed, it throws `TRANSACTION_IN_COMPUTED` ("Transactions"): while a step is built
-     and while observers wake too, before anything else;
+     and while observers wake too, before anything else. The call makes no record, whatever its gate would have
+     said: no number is taken, nothing is journaled, `lastProposal` does not move (S19);
   2. while a step is being built (S4), the call is discarded with `STEP_LOCKED` (S5);
   3. `isAllowed`, when declared, is asked with the control states of the last step. When it says no, the call is
      discarded with `UNAUTHORIZED` and the action function is not run;
@@ -572,6 +576,14 @@ step number, the control states and `lastProposal`.
   returns. Crafter's own deferral (`API.md` T26) tells Ravioli when the wake phase is over, and nothing more: no step
   of Ravioli runs as a transaction queued by Crafter (it would leave the order of S7 and its errors would miss the
   promise). There is no `ACTION_WHILE_WAKING` error.
+  **A call that is discarded waits its turn too.** A call whose gate says no in such a wake (S1.3) is not recorded at
+  the call: until that wake phase ends it has no number, no line in the journal and no record in `lastProposal`, and
+  the observer that made it reads `lastProposal` and the journal as they were before the call. When the wake phase
+  ends its record is made (S19), at its place among the calls that waited in the same wake, in the order of the
+  calls, before the call that started the wake returns. The no of the call stands: the gate is not asked again.
+  It is what the same call does while the observers of a step of Ravioli wake (S7): one rule, whoever woke the
+  observer. (Crafter queues the transaction that publishes a record as it queues the one of a step, `API.md` T26:
+  that queued transaction is the signal, never the publication.)
   **S8 says when the call has its turn, not what the instance may do.** On an instance fed by the batches of another
   (`applyBatch`), a call made in that wake does what the same call does on that instance when nothing runs. Until
   question 11 is answered that is a local step, as any container may take (`API.md`, section 3, "Replica"): it moves
@@ -627,7 +639,9 @@ step number, the control states and `lastProposal`.
 - **S14.** An error that undoes the proposal of a call rejects the promise of that call (N20b), in the queue as
   elsewhere.
 - **S15. Every other error of the chain is told once, and the steps taken stand**: an observer, a journal or a
-  reaction that throws, a step proposed by reactions that is undone whole (N21b), the cut of S13. It goes to
+  reaction that throws, a step proposed by reactions that is undone whole (N21b), the cut of S13. A call that is
+  discarded has a chain too, its record: an observer of `lastProposal` woken by that record, or the journal, that
+  throws is told the same way, in whatever phase the call was made (S19). It goes to
   `onError` when the option is given, and the promise resolves; otherwise it rejects the promise of the call that
   started the chain (an `AggregateError` for several). The promises of the calls made by the reactions resolve. If
   `onError` itself throws, what it threw rejects that promise.
@@ -651,6 +665,16 @@ step number, the control states and `lastProposal`.
   `lastProposal`, as an outcome does. One exception: a call discarded under the lock (S5) is journaled only, just
   before the outcome of the step that was being built, which is `lastProposal`; with no journal sink given, it is
   written to `console.warn`.
+  **The number, `lastProposal` and the journal line of a record are one act, at the turn of the call.** Outside the
+  lock a record never has one without the others: it is numbered and published, the observers of `lastProposal`
+  wake, then it is journaled, as an outcome is, with nothing of the developer running in between but those
+  observers. So the journal never holds a record that `lastProposal` has not shown, the records made under the lock
+  apart. While observers wake, whoever woke them (a step, or a write that was not a step: S7, S8), the turn of a
+  call comes after that wake: the call is not numbered and not journaled while `lastProposal` still shows the
+  record before. The observers of `lastProposal` that the record wakes, and the journal, are the chain of that
+  call: what they throw is told by S15 (S16 at creation), the same in every phase; it is never sent elsewhere
+  because the call was made in a wake. A call that makes no record takes no number: one made from the function of
+  a computed (S1.1), and a record whose publication is undone.
 
 ### Questions for Daniel (lot R3)
 
@@ -663,7 +687,8 @@ step number, the control states and `lastProposal`.
    is dropped before the first `await` of an asynchronous action and presented after it.
 3. **An action called by an observer always waits its turn, whatever woke the observer** (a step, the first run of
    an autorun, `applyBatch`, a direct transaction); `ACTION_WHILE_WAKING` disappears (S8). Recommended: yes: it is D2,
-   one rule for every proposal.
+   one rule for every proposal. A call that is not allowed waits the same way: inside the observer `lastProposal`
+   and the journal have not moved yet; its `discarded` record is there when the wake is over (S8, S19).
 4. **A reaction receives the model itself, not a copy, and `{ data, controlStates, previousControlStates, outcome,
    actions }`** (S11; `outcome` replaces `delta`, `previousControlStates` comes back from 1.9). Recommended: yes: a
    copy costs the size of the model at every step and for every reaction, and without the previous control states a
