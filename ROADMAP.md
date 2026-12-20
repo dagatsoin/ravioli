@@ -305,6 +305,15 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   recompute + reconcile (9.6 vs 10.9 ms); it loses to a plain JS recompute at k = 5 000 (4.2 vs 1.05 ms); needs an
   O(N) index and hand-written operators. Open question for that lot: an item function reads only its item, the rest
   through a declared context (or a tracked mode at three times the memory).
+- **Node state in one class, slots by rank.** Daniel (2026-12-20): `observable()` must not cost declared
+  models more than one more declared model does, and the engine is not duplicated for `observable()`. Today
+  every extra shape (a second field name, a second declared type, an `observable()` family) makes the shared
+  write sites polymorphic: `root field` 0.27 µs alone, 0.49 with a second field name, 0.50 after
+  `observable()`, 0.61 with eight declared types (PC1, `MIXED-PROCESS-DESIGN.md`). A node state held in one
+  object of one class, with fields addressed by rank, measured 275–310 ns per step whatever the types, fields
+  and families in a stand-alone trial (254 alone, 414–652 today), at the price of +37 % on a single-type read.
+  To try in the real core after 2.0, behind a measure; it also removes the ~10 ms transient re-optimisation
+  when a kind of object appears or disappears (accepted for now).
 - **Signed steps against false branches, with peer-to-peer.** From 2.0 a batch is placed by the pair
   (epoch, step), as in Raft: the epoch grows at each revert, pairs compare by epoch then step, a
   higher epoch is the newer branch ((0, 100), revert to the state of step 90, then (1, 91)); and the
