@@ -223,10 +223,15 @@ interface Container<M> {
                                               // transaction, and atoms", below; choice 66; not coded yet)
   createAtom(name: string): Atom              // a source with no value, outside the tree and the batches (same heading; choice 66;
                                               // not coded yet)
+  hold<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R   // a root transaction whose step, if it is one, is
+                                              // held: its batch does not leave, it can be undone ("A held step", below;
+                                              // choice 67; not coded yet)
+  readonly held: HeldStep | undefined         // the step that is held, if any (same heading; choice 67; not coded yet)
 }
 
 interface Computed<R> { get(): R }
 interface Atom { readonly name: string; reportObserved(): void; reportChanged(): void }
+interface HeldStep { readonly id: number; readonly undoable: boolean; release(): void; undo(): boolean }
 
 getSnapshot(node): any     // user snapshot of any instance (model, list, map, set), alive
 idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a dead one
@@ -251,7 +256,8 @@ container's origin.
 
 `subscribe`: the listener is called once per sealed batch, after the commit, before observers wake. A refused
 step calls nobody. Patches may be computed lazily only when a subscriber exists, but **the number advances for
-every non-empty net change even with no subscriber**.
+every non-empty net change even with no subscriber**. While a step is held ("A held step", below; choice 67) no
+listener is called: the batches wait for the release, and the batch of a held step that is undone is never given.
 
 **`alwaysEmit: true`** (choice 51): every step that changes something builds its batch even when nobody subscribes,
 and `container.lastBatch` (read-only) returns the last one: `undefined` before the first batch, replaced at every
@@ -391,6 +397,163 @@ non-empty string throws `INVALID_VALUE`.
   MobX's), MobX's `onBecomeObserved` / `onBecomeUnobserved` arguments, an atom that carries a
   value.
 
+### A held step: `hold`, `release`, `undo` (normative for lots C67a and C67b; choice 67)
+
+For a layer that must not let a step leave before something outside has confirmed it, and must take the step back
+when it has not (Ravioli: an awaited reaction, decision D1 of Daniel: the batch of a step is held until the save has
+finished; if the save fails the step is undone and its number is given back). It is the "journal of a step kept on
+demand, and a function that undoes a kept step" of the plan. **Not coded yet**: until the lots land, the rest of this
+document describes today's core. A container that never calls `hold` runs the code of today: the cost rules are in
+choice 67.
+
+```ts
+interface Container<M> {
+  hold<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
+  readonly held: HeldStep | undefined
+}
+interface HeldStep {
+  readonly id: number          // the batch number the step took
+  readonly undoable: boolean   // HS12
+  release(): void              // the step leaves: HS9
+  undo(): boolean              // the step is taken back whole, or nothing is: HS12, HS13
+}
+```
+
+**Words.** A step is **held** from its commit until it is **released** (its batch leaves the container) or **undone**
+(the container is given the state of before the step, and the number of the step is given back). Its **journal** is
+what the container keeps to undo it. The container is **at rest** when no transaction of it is open, none of its
+observers is waking and no function of one of its computed values is running.
+
+**The call.**
+
+- **HS1. `hold(fn, options)` is a root `transaction(fn, options)`** in everything this heading does not name: what it
+  returns (T2), a refusal (T4, T5), the errors (T13, T14), the nested transactions opened inside it, the commit checks
+  (T22), the key and the ids, `hasNetChange()` read inside it (NC1 to NC6). Called while observers are waking it is
+  queued as `transaction` is (T26: it returns `undefined`; what it held is read at `container.held` once it has run).
+  Called from the function of a computed it throws `TRANSACTION_IN_COMPUTED` (T27).
+- **HS2. It is a root transaction or nothing.** Called while a transaction of the container is open, it throws
+  `HOLD_NOT_AT_REST`: nothing is opened, the function is not run, the open transaction is not doomed. **(arbiter's
+  choice:** a nested transaction has no batch to hold, and running it as a plain nested one would lose the request
+  without a word.**)**
+- **HS3. One step is held at a time.** Called while a step is held, `hold` throws `STEP_HELD` before the function
+  runs, and nothing changes. A queued `hold` that finds a step held when its turn comes fails the same way, and the
+  error goes to `onError` as for any queued transaction that throws (T26).
+- **HS4. Only a step is held.** A root transaction that is refused, that fails, or whose net change is empty holds
+  nothing: `container.held` stays `undefined`, and nothing else differs from `transaction` (no batch, no number; the
+  observers of an atom that changed wake: AT6). When it commits a net change, the step is held: `container.held` is
+  its handle from the commit on (an observer woken by that commit reads it), and `held.id === container.batchId`.
+
+**While the step is held.**
+
+- **HS5. For every local reader the step is a step like any other.** The state, `getSnapshot()`, `batchId` (one
+  more), `lastBatch` (with `alwaysEmit`: the batch of the step), the deaths (an instance the step removed for good
+  is dead: `isAlive` is `false`, any access is `DEAD_INSTANCE`), the hand-over of the readers at a place that
+  changed occupant (choice 62), the computed values and the wake-ups are those of the same transaction committed by
+  `transaction`: the observers wake once, in the wake phase of the commit, on the net change, with the observers of
+  the atoms that changed (AT4). **(arbiter's choice:** the plan of 2026-12-16 postponed the death of the removed
+  instances to the release of the journal; a death postponed would leave the readers that hold the old node of a
+  replaced place neither woken nor handed over. The death is a death at the commit, and the undo takes it back:
+  HS13.**)**
+- **HS6. Nothing leaves.** No listener of `subscribe` is called for the held step, nor for any batch that the
+  container builds or receives while the step is held (HS8): they wait, in order. `getHydration()` throws
+  `STEP_HELD`: a hydration would carry a step that may be undone, and a number that may be given back. The batch of
+  the held step is built at its commit by the rule of every step (a listener is subscribed then, or `alwaysEmit`);
+  a batch that was not built is not built later.
+- **HS7. `subscribe` and its disposer work while a step is held**; who is called at the release is who is
+  subscribed then (HS9).
+- **HS8. Other transactions.** `transaction`, `applyBatch`, the signal of a `custom` object and the queued
+  transactions run while a step is held as they always do: state, observers, and numbers, which go on from the
+  number of the held step. Their batches, built or received, wait behind the batch of the held step. **Any root
+  transaction of the container that ran since the commit of the held step closes its undo for good** (HS12),
+  whether it committed, was refused or changed nothing; an `applyBatch` refused with `BATCH_GAP` opened nothing and
+  is not one. The step stays held until it is released. **(arbiter's choice:** the journal names slots, cells and
+  links as the step left them; only "nothing ran since" keeps that true at no cost on the path of a step.**)**
+
+**Release.**
+
+- **HS9. `release()` lets the step leave.** The batches that waited are given, in order, the batch of the held step
+  first, to the listeners subscribed at that moment: the objects that were built (with `alwaysEmit`, the last one is
+  `lastBatch`), each listener called once per batch, as in the wake phase of a commit (a `transaction` that a
+  listener calls is queued and runs after the release: T26; what a listener throws follows "Autorun errors",
+  section 5: to `onError`, else rethrown to the caller of `release` once every listener was called). No observer
+  wakes: they woke at the commits. The journal is dropped: the values, the removed instances and the readers it
+  kept are garbage if nothing else holds them. `container.held` is `undefined`, `hold` may be called again and
+  `getHydration()` answers.
+- **HS10. The oracle of a release.** A container on which steps were held and released is, after each release, the
+  container on which the same transactions were committed by `transaction`: same state, same ids, same `batchId`
+  and `lastBatch`, and a listener subscribed throughout received the same batches (ids, patches, inverse) in the
+  same order; the observers ran the same number of times with the same values. Only the moment at which the
+  listeners were called differs.
+- **HS11. A handle is spent once its step is released or undone**: `release()` does nothing, `undo()` returns
+  `false`, `undoable` is `false`; `id` keeps its value.
+
+**Undo.**
+
+- **HS12. All or nothing.** `undoable` is `true` while the step is held and no root transaction of the container ran
+  since its commit (HS8). `undo()` on a handle that is not undoable returns `false` and changes nothing: no state is
+  ever given back in part.
+- **HS13. `undo()` gives the container the state of before the held step**, in one act, and returns `true`:
+  - **(a) the tree.** Values, parents, positions and the order of collections, map and set keys, the reference
+    index: every instance that was in the tree before the step is in it again, the same object with the same id, at
+    its place. `opaque` and `frozen` fields hold the very value they held (the same reference), a date field its
+    previous `CrafterDate` object.
+  - **(b) a death that is undone is no death** (as for a refused step, section 4). An instance that the step removed
+    for good is alive again: the same object, with its subtree, its `custom` objects subscribed again, counted again
+    among the referrers of what it references.
+  - **(c) what the step created is dead**, as at any death, and its ids are free: a later instance may take them
+    (T20), with no `DUPLICATE_ID`.
+  - **(d) `custom`.** Each field is given back the object and the state it held, by the rules of T21: the previous
+    object is subscribed again, the one that replaced it is released, and `hydrate(previous state)` (a copy) is
+    called once the tree is entirely back; the signals it emits about the object being hydrated are ignored. A
+    `hydrate` that throws goes to `onError`; the undo stands. **(arbiter's choice:** there is no transaction left to
+    doom, and the rest of the tree is exact.**)**
+  - **(e) the number.** `batchId` is `id - 1` and `lastBatch` is what it was before the held step. The batch of the
+    held step is dropped: no listener ever receives it. The next step takes the number `id` and, by default, the
+    step key `id`.
+  - **(f) the observers wake once, after the whole state is back**, in one wake phase, in the order of their
+    creation, and with no listener called. **A reader wakes when something it read differs between the held state
+    and the state given back**: the net change of the undo is the net change of the step, read the other way; a
+    slot the step wrote and wrote back wakes nobody. An atom that the held step reported changed is reported changed
+    by the undo: its observers wake in that phase (a layer puts its own values back before it calls `undo`). A
+    reader of an instance born in the step is released, as at any death.
+  - **(g) the readers of an instance that comes back** (b), and the readers that the commit of the held step handed
+    over to an instance born in the step (choice 62): **those that have not run since that commit are woken by the
+    undo, once, in that phase, whatever they read.** They run on the instance that came back and are subscribed to
+    it from then on: a later write of what they read wakes them. A reader that ran since has the sources of its
+    last run, and (f) applies to it. **(arbiter's choice:** one run at an undo, which is the path of a failure,
+    against a journal of the sources of every such reader and a second walk of the places; no wake-up is ever
+    lost.**)**
+  - **(h) computed values.** No cache is given back (the held state was read): a computed that read something the
+    undo changes, or an instance that comes back, is out of date, is recomputed at its next read, and its readers
+    wake only when its value differs; from then on it follows the instance that came back.
+  - **(i)** when the observers wake, `container.held` is `undefined` and `batchId` is `id - 1`.
+- **HS14. The oracle of an undo.** After `undo()` the container is, for everything Crafter observes, the container
+  that never ran the held transaction: `getSnapshot()` and `getHydration()` deeply equal, the instances that were
+  there the same objects, `batchId`, `lastBatch`, and every later transaction gives the same batches (ids, patches,
+  inverse) and mints the same ids as on that twin. What happened meanwhile is not undone: the runs of the observers
+  and what they did, what the function of the transaction did outside the container, an autorun created in the held
+  transaction (it ran: it is not disposed), an `opaque` object changed in place.
+- **HS15. `release()` and `undo()` are called at rest.** Called while a transaction of the container is open, while
+  its observers wake or from the function of a computed, they throw `HOLD_NOT_AT_REST` and do nothing. What an
+  observer woken by `undo` throws follows "Autorun errors" (section 5), with the caller of `undo` in the place of the
+  caller of the step.
+- **HS16. A number that left the container never comes back.** `undo` is the only act that lowers `batchId`, and it
+  lowers it by the one number that no batch and no hydration carried out (HS6). For a listener, a replica or a
+  hydration, the numbers only move forward and are consecutive (D5): after an undo the next batch a listener
+  receives has the number of the step that was undone, and `applyBatch` on a replica meets no `BATCH_GAP`.
+- **HS17. Memory.** While a step is held the container keeps, beside the batch: what the root notebook of that step
+  held at its commit (the value before of each field written, the state before of each collection cell and header
+  touched, the link before of each node moved, attached or removed: proportional to what the step touched, never to
+  the number of its writes, of its nested transactions or to the size of the model), the instances the step removed
+  with their subtrees, and the readers they had. Nothing of it outlives the release or the undo. A container that
+  holds every one of its steps keeps one journal at most (HS3).
+- **Not in this lot**: several steps held at once (the optimistic layer: local steps kept until a server confirms
+  them; `release` and `undo` are members of a handle, not of the container, so that it can come without a change of
+  form); `hold` on an `observable()` container (none of
+  these members exists on `ObservableContainer`); a received batch that is held; `hasNetChange()` read from a
+  `hydrate` that an undo calls; a time limit for a hold; the undo of a step that was released (a jump back is a new
+  step: decision D4).
+
 ## 4. Steps
 
 > **Note on the word "transaction"** (Daniel, 2026-12-19; the API below still uses `step(fn)`, its renaming is pending).
@@ -520,7 +683,9 @@ transaction** is one opened while no transaction of the container is open; a **n
 while another is open, at any depth. A nested transaction is **kept** or **abandoned**; abandoned means **refused**
 (its function returned a refusal) or **failed** (its function threw, or it was doomed). Its **savepoint** is the
 state of the container when it opened. A **step** is the clock unit and nothing else: a root transaction that commits
-a net change is one step, with one number and one batch; the number never goes back (D5).
+a net change is one step, with one number and one batch; the number never goes back (D5). (One act lowers `batchId`:
+the undo of a held step, which gives back a number that never left the container; section 3, "A held step", HS16;
+choice 67.)
 
 **The call.**
 
@@ -2682,6 +2847,8 @@ woken by the `reorder`.
 | `CUSTOM_ALREADY_ATTACHED` | a `custom` object already attached to a field is attached to a field (provisional, section 5); the step is refused |
 | `SCHEMA_ERROR` | invalid declaration (reserved prop name, fields that are not a plain object, bad item type, unusable custom class, a field without what its kind needs, a root or a `create` type that is not a shape: section 2, "Shape API"), missing default. Never raised by `observable()` nor by a write to one of its objects, which have no schema: `INVALID_VALUE` there (choice 57) |
 | `CREATE_WHILE_WAKING` | `observable()` called outside a step while observers are waking: no step can run at once there, and the call has to return its object (section 5, "Observable objects without schema"; choice 57) |
+| `STEP_HELD` | (lot C67a) `hold` called while a step is held; `getHydration()` while a step is held (section 3, "A held step", HS3, HS6; choice 67). Nothing changes |
+| `HOLD_NOT_AT_REST` | (lots C67a, C67b) `hold` called while a transaction of the container is open; `release()` or `undo()` of a held step called while a transaction is open, while observers wake or from the function of a computed (HS2, HS15; choice 67). Nothing is opened, nothing changes, nothing is doomed |
 
 A refused step leaves the container usable and unchanged.
 
@@ -2746,6 +2913,8 @@ const Tree: IdentifiedType<TreeValue, TreeSnapshot, TreeInput> =
 
 A step-scoped id generator, a retained carnet kept on request, and an inverse batch "on demand" per call are
 prepared by the plan for the optimistic layer; this contract only offers `inverse: true` on the container.
+(Since choice 67 the journal kept on request has a contract, for one step at a time: section 3, "A held step".
+Several steps kept at once stay reserved.)
 Also out of scope here, kept for later (plan): the **subtree channel** (an observer of a whole subtree) and the
 option "always write the patches" (Ravioli / Jared side). Computed values are in scope since the review of phase 1
 (section 5).
@@ -6113,3 +6282,217 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       that adds a test to `rootStep` and to `wake`: C66 adds none, so C0 is judged against a core whose fixed
       cost per step this lot did not move. A root transaction that only changes atoms is, for the profiler, a step
       kept with no net change that wakes observers.
+
+### Added with the arbitration of lot R4 of Ravioli 2.0, 2026-12-21: a held step, released or undone (tests to write: `test/named/hold.test.ts`, `test/named/hold-undo.test.ts`, `test/named/hold-undo-readers.test.ts`, `test/types/hold.ts`, `test/replay/hold-replay.test.ts`)
+
+67. **Decided by the design arbiter (Fable), 2026-12-21, on decision D1 of Daniel (2026-12-19, validated
+    2026-12-20, functional question 10) and on the R4 tests of Ravioli 2.0 (`cfb309f`).** Three public additions,
+    `container.hold(fn, options?)`, `container.held` and the handle `HeldStep` (`id`, `undoable`, `release()`,
+    `undo()`), and two error codes, `STEP_HELD` and `HOLD_NOT_AT_REST`; the contract is section 3, "A held step"
+    (rules HS1 to HS17). The arbitration, with what Ravioli does of them, is `R4-ARBITRATION.md`. It is the engine
+    lot "journal kept on demand, undo of a kept step" that `SPLIT-LOTS.md` asks of lane E for R4, and point 2 of
+    the plan ("Ce que le coeur prevoit pour la couche optimiste"). Lot C67, in two parts committed and measured
+    apart: **C67a** (`hold`, `held`, `release`: HS1 to HS11, HS15 for `release`, `undoable` always `false`, `undo()`
+    returns `false`), **C67b** (`undo`: HS12 to HS17).
+
+    **Why.** D1: the batch of a step is held until its awaited reactions end; if one fails the step is undone and
+    its number is given back. No public entry of Crafter lets Ravioli do it.
+    1. A committed step is published at once: `seal` calls the listeners of `subscribe` before the observers wake.
+       Ravioli cannot stand between a listener and the container (the listeners subscribe on
+       `instance.container`), and a batch that left cannot be taken back: a replica that applied batch 91 refuses
+       the next 91 and every later number.
+    2. A committed step cannot be undone: the notebook is emptied at the commit, the removed instances are dead,
+       and `batchId` only moves forward. A compensating step (the inverse written back) would be step 92 for a
+       replica that never saw 91 (`BATCH_GAP`), and builds new instances where the step removed some.
+
+    **Choices of the arbiter.**
+    - **A call, `hold(fn)`, not an option of the container and not an option of `transaction`.** An option of the
+      container would hold every step of a container that needs it for some (Ravioli holds a step only when an
+      awaited reaction can run); an option read by `transaction` is one more test on every root transaction, where
+      `step without change` already drifted (choice 66, the hook set aside). A separate entry leaves `transaction`,
+      `rootStep`, `seal` and `wake` as they are: guard G1.
+    - **The names.** `hold`, `held`, `release`, `undo`: one verb for the act, its participle for the state, and
+      the two ways out. `undo` and not `rollback`: `rollback` is what a refused transaction does, before any commit.
+      A handle and not two members of the container, so that several held steps (the optimistic layer) come later
+      without a change of form. For Daniel to confirm (question 1 below).
+    - **One held step at a time** (HS3). It is what D1 needs (Ravioli presents one proposal at a time: D2), and it
+      is what the notebook gives for nothing: see "How it is built". Several at once need the notebook copied out
+      of the nodes at each hold, and an order of undo; reserved (section 9).
+    - **The held step is a step for the local readers, deaths included** (HS5). D1, option (b) of the parity
+      inventory, says it: "observers having already seen the step". The plan of 2026-12-16 kept the removed
+      instances alive until the journal was dropped; it predates the hand-over of choice 62, which settles a place
+      that changed occupant at the commit, on a node that dies there. A held step that would differ from a step
+      for its readers would also break the oracle of a release (HS10). So the death is a death, and the undo
+      takes it back. For Daniel to confirm (question 3 below).
+    - **Any root transaction since closes the undo** (HS8, HS12), not "a transaction that wrote what the step
+      wrote". The notebook keeps the state before on the slots themselves, for the last transaction that wrote
+      them: a later root transaction, even refused, even on other slots of the same node, overwrites it. Knowing
+      that nothing was overwritten needs a mark per slot, on the write path. "No root transaction ran" is read on
+      a counter the kernel already moves (`stepNo`), and is the only state from which an undo is the exact inverse
+      of the step. All or nothing follows: an undo never gives a state that did not exist.
+    - **The batches of the other transactions wait** (HS8) instead of an error. Refusing `transaction` while a step
+      is held is a test in `transaction`; and a write made beside a held step (a `custom` signal, a batch received)
+      is not a fault of its author. A listener still receives consecutive numbers in order.
+    - **`getHydration()` throws while a step is held** (HS6). A hydration is what a replica starts from: it would
+      carry a step that may be undone, under a number that may be given back. The state of before the step could
+      be answered instead while the step is undoable, and not after another transaction ran: a later lot if a
+      need comes. For Daniel to confirm (question 2 below).
+    - **The number is given back** (HS13 e, HS16), as Daniel validated (functional question 10: "no number is
+      skipped nor published for the undone step"). D5 (one clock that never goes back) holds for whoever is
+      outside the container: the number that comes back never left. The ids follow: the instances of the next
+      step are minted under the same step key, and those the undone step minted are dead (T20).
+    - **The readers of what comes back are woken** (HS13 g) rather than subscribed again in silence. The exact
+      rule (a reader that has not run is subscribed as it was and is not woken) needs the sources of each such
+      reader kept and the hand-overs of the commit walked back; the walker is the most delicate part of the core
+      and lot P is changing it. One run of a reader whose values did not change, on the path of a failure, is the
+      price; no wake-up is lost, and nothing changes for a step that is released.
+    - **`undo()` answers `false`, it does not throw**, when the step cannot be undone: it is an expected answer of
+      a layer that then lets the step stand (Ravioli: `STEP_NOT_UNDONE`), not a fault of the call.
+    - Set aside: the inverse batch applied as a step that takes no number (an `opaque` object and a removed
+      instance do not come back through the wire, and it costs the inverse emission at every held step); a
+      compensating step (the gap above); `alwaysEmit` with the forwarding left to Ravioli (the listeners are on the
+      container; the number cannot be given back); deaths postponed to the release (above); an `onCommit` hook in
+      `seal` (a test on every step).
+
+    **How it is built** (read on the code at `075342a`, not run; the path is the one read here, the core author
+    may take another that meets the rules and the guards).
+    - **The journal is the root notebook, not emptied.** The state before a step is kept on the slots it wrote:
+      `$touched` of a node (`slots.ts`, `putSlot`), the `o*` fields of a cell and of a header (`colls.ts`),
+      `$oldParent` and `$oldPkey` (`core.ts`, `setLink`). A commit does not erase them: `clearTouched` only
+      truncates the lists that name them (`modelsTouched`, `linkTouched`, `collsTouched` and their `$cells`,
+      `born`, `refLog`), and they stay true until the next root transaction writes the same node or cell. `hold`
+      copies those lists, the nodes the commit kills (`killed`) and the observers of the channels it releases
+      (`toRelease`), between `prepare` and `seal`: O(what the step touched), on the path of `hold` only. Nothing is
+      copied from the level logs (`fLog`...): they serve the abandons inside the transaction and are emptied at
+      its end as today; a nested transaction, kept or abandoned, leaves the root notebook as T10 says.
+    - **The batch is withheld without a line in `seal` or `wake`.** `prepare` builds the batch by its rule; `hold`
+      keeps it and calls `seal(null)` with `net` set: the number advances, the observers wake, no listener is
+      called. While the step is held the array `subscribers` of the kernel holds one function that queues what it
+      receives, when there is a listener; `subscribe` (in `index.ts`) adds to the real list.
+    - **`undoable` is `stepNo` unchanged**: `begin` moves it for every root transaction, refused ones included, and
+      for nothing else.
+    - **`undo` is cold code of its own** (a file that no engine file imports): the loops of `rollback` over the
+      copied lists, the killed nodes alive again in the index and in the inverse index of the references (the
+      entries of `refLog`, backwards), the nodes born dead; then the channels in the `changed` set of the commit
+      stamped again, the readers copied at the hold added to them, and one `wake(null, [], changed)`; then
+      `hydrate` of the `custom` objects. `batchId` and `lastBatch` are set back.
+    - **What was not followed to the end**: the open-shape lists (`droppedColls`, `ownLog`: not in this lot, a
+      declared container was read as never filling them, to check); the synthetic channel of the walker
+      (`descent.ts`, `endWalk`) and the hand-over stores, which lot P is rewriting: C67b is coded after lot P
+      lands, on its code.
+
+    **Interactions.**
+    - **Nested transactions**: inside `hold` as inside `transaction` (HS1); `hold` itself is never nested (HS2).
+    - **The walker** (choice 62): unchanged at the commit of a held step (HS5); at an undo, HS13 f and g: no walk,
+      the readers concerned are woken.
+    - **References**: the inverse index follows the tree (HS13 a, b); a `nullify` written by the commit of the
+      held step is a write of that step and is undone with it; no commit check runs at an undo (the state given
+      back was a committed state).
+    - **Atoms** (choice 66): a slot of the notebook, undone and woken as a field (HS13 f). A root transaction that
+      only changes atoms is no step and holds nothing (HS4, AT6).
+    - **`hasNetChange()`**: inside `hold`, the answer of NC1 to NC6; `true` as the last act means that the commit,
+      if it succeeds, holds a step.
+    - **Replicas**: a container that holds is the producer, and its replicas see nothing of a hold (HS10, HS16).
+      On a container that applies batches while it holds a local step, HS8 applies: the batch received is applied,
+      waits behind the held one for the listeners, and closes the undo.
+    - **`custom`**: T21 at an undo (HS13 d); a signal emitted while a step is held is a root transaction (HS8).
+    - **Computed values**: HS13 h; the caches of the commit are not given back, since observers read them.
+
+    **Tests to write** (test author, before the code; all red today: the members do not exist; none stops the
+    suite from compiling, by a read through `any`). Rig: the `Board` of the transaction tests; each case with no
+    listener, with one, with `alwaysEmit`, and with `inverse: true` where a batch is read.
+    - `test/named/hold.test.ts` (C67a): 1. `hold` returns what the function returns, a refusal included; a refused,
+      a failed, a doomed and an unchanged one hold nothing and are `transaction` (HS1, HS4). 2. a net change is
+      held: `held.id === batchId`, state, snapshot, `lastBatch`, observers woken once, deaths, as the twin that
+      used `transaction` (HS5). 3. no listener is called before `release()`; at the release each receives the
+      batch once, the object `lastBatch` holds; a listener added while held receives it, a removed one does not
+      (HS6, HS7, HS9). 4. the oracle of a release on a sequence of held and plain steps, against the twin (HS10).
+      5. `getHydration()` throws `STEP_HELD` while held, answers after (HS6). 6. a second `hold` throws `STEP_HELD`
+      and changes nothing; a queued one goes to `onError` (HS3). 7. `hold` inside a transaction throws
+      `HOLD_NOT_AT_REST`, the transaction goes on and commits (HS2); from a computed, `TRANSACTION_IN_COMPUTED`;
+      while observers wake it is queued and holds when it runs (HS1). 8. a `transaction`, an `applyBatch` and a
+      `custom` signal while held: applied, observers woken, numbers consecutive, their batches given after the
+      held one at the release, in order; `undoable` is `false` after each, a refused one included; a `BATCH_GAP`
+      leaves it `true` (HS8). 9. `release()` twice, and on a spent handle: nothing (HS11); inside a transaction,
+      in a wake phase, from a computed: `HOLD_NOT_AT_REST` (HS15). 10. a listener that throws at the release:
+      `onError`, or rethrown after every listener ran; a `transaction` called by a listener runs after (HS9).
+      11. nothing is built when nobody listens and `alwaysEmit` is off: the release calls nobody, a listener added
+      while held receives nothing for that step (HS6). 12. memory: after the release an instance the step removed
+      is collectable (HS9, HS17; the technique of the retention tests of the walker lot).
+    - `test/named/hold-undo.test.ts` (C67b): 13. one row per kind of write (a field; a list push, removal, move,
+      reorder, `replaceAt`; a map and a set; a reference and its retarget; a `nullify` written by the commit; a
+      node moved between two places; an entry that reconciles; an instance assigned; `frozen`, `opaque`, a date;
+      a `custom` signal and a `custom` object replaced): after `undo()` the snapshot and the hydration are those
+      of before, the instances the same objects with the same ids, `opaque` and `frozen` the same references
+      (HS13 a, d). 14. an instance removed is alive again with its subtree, readable, its `custom` object
+      subscribed, a reference to it valid and its referrers counted (a later removal of it nullifies them)
+      (HS13 b). 15. an instance created is dead and its id is taken by the next step with no `DUPLICATE_ID`
+      (HS13 c). 16. `batchId` and `lastBatch` are those of before; no listener received the batch; the next step
+      has the number and the ids of the undone one's place, equal to the twin that never ran it; a replica fed by
+      the listener applies it with no `BATCH_GAP` (HS13 e, HS14, HS16). 17. nested: a held transaction with kept
+      and abandoned nested ones is undone whole (HS1, HS13). 18. all or nothing: after a root transaction
+      (committed, refused, unchanged, an `applyBatch`, a `custom` signal) `undo()` returns `false` and nothing
+      moves; the step is still held and is released (HS12). 19. a spent handle; `undo` inside a transaction, a
+      wake phase, a computed (HS11, HS15). 20. a `hydrate` that throws at an undo goes to `onError`, the undo
+      stands (HS13 d). 21. memory after an undo (HS17). 22. `hold` again right after an undo and after a release.
+    - `test/named/hold-undo-readers.test.ts` (C67b): 23. the readers of what differs wake once, in one phase, in
+      the order of creation, with the state of before and `held === undefined`; a reader of a slot written and
+      written back in the step, and a reader of something else, do not (HS13 f, i). 24. an atom changed in the
+      held step wakes its observers at the undo, in that phase, with the readers of the model: one run for a
+      reader of both (HS13 f). 25. a reader that held a removed instance and has not run since is woken once and
+      then follows the instance: a later write wakes it (HS13 g). 26. a reader handed over to a replacing
+      instance at the commit is woken at the undo and follows the former occupant again (HS13 g). 27. a reader
+      that ran since on an instance born in the step is released; a reader of the place wakes (HS13 f). 28.
+      computed: one that read a changed field, and one that read an instance that comes back, are recomputed at
+      their next read; their reader wakes only when the value differs; a later write of the instance wakes it
+      (HS13 h). 29. an observer that throws at the undo: `onError`, or rethrown to the caller of `undo` (HS15).
+      30. an observer woken by the undo that calls `transaction`: queued, run after the phase, as a step with the
+      number given back.
+    - `test/types/hold.ts`: `hold<R>(fn, options?): R` with the options of `transaction`; `held: HeldStep |
+      undefined`, read-only; `HeldStep` exported with exactly `readonly id: number`, `readonly undoable: boolean`,
+      `release(): void`, `undo(): boolean`; none of them on `ObservableContainer`.
+    - `test/replay/hold-replay.test.ts`: the generator of the replay wraps a random part of its root transactions
+      in `hold`, then releases or undoes them. Oracles: HS10 against the run without `hold`; HS14 against the run
+      without the undone transactions (states, batches, ids, and the wake-ups of the later steps); every
+      existing oracle unchanged. The run fails when no undo met a removed instance, a replaced one and a
+      reference (the oracle is not vacuous).
+
+    **Cost and bench** (acceptance of the core lots; the rule of Daniel on declared models: an addition costs
+    nothing to whoever does not use it, and nothing on the write path).
+    - **G1. The same code where it is hot.** C67a and C67b: every engine file compiled is byte-identical to the
+      parent's (`core.js`, `slots.js`, `colls.js`, `nodes.js`, `leaf.js`, `emit.js`, `changed.js`, `reconcile.js`,
+      `build.js`, `open.js`, `descent.js`, `apply.js`, `snapshot.js`, `observe.js`, `atom.js`). The lot adds one
+      file that no engine file imports and changes `index.ts` (`hold`, `held`, `subscribe`, `getHydration`). No
+      field is added to a node, a cell, a collection, a channel, an observer or the kernel: the held state is on
+      the container object. If the core author finds that a line of an engine file is needed, it is outside
+      `transaction`, `rootStep`, `begin`, `prepare`, `seal`, `wake`, `nested`, `putSlot`, `writeSlot`, `setLink`,
+      the collection writers, `track` and `record`, and it comes back to the arbiter before the code. Checked by
+      the reviewer on the diff, and by comparing the two build folders the judge makes.
+    - **G2. Not used, not paid.** Judge of each part against its parent, the protocol of the plan (alternated
+      passes, one variant per process), every case at 2 000 and 50 000 nodes: no ratio above 1.05 with disjoint
+      ranges; on the six cases where a fixed cost per root step weighs most (`step without change`, `root field`,
+      `applyBatch root field`; `empty`, `flat10`, `action5` of `nested.js`) the ranges overlap and the ratio of
+      the medians lies inside the spread of an A/A run of the parent in the same session; `subscribe` and
+      `getHydration` cases the same. Bytes (`bench.js --bytes`): no byte more per step.
+    - **G3. Used: proportional to the step, never to the model.** New cases in the permanent bench, each against
+      the same transaction by `transaction` with one listener: `root field, held and released`; `writes x200, held
+      and released`; `list reverse, held and released`; `root field, held and undone`; `writes x200, held and
+      undone`; `list item removed, held and undone` (one reader of the item). Criteria: the same ratio at 2 000
+      and at 50 000 nodes (overlapping ranges); held and released at most 1.5 times its transaction on `root
+      field` and 1.15 times on the two others; held and undone at most 2.5 times its transaction. **These
+      thresholds are the arbiter's and have no measure behind them**: the first measure is brought back before
+      the lot is judged, and its figures become the anchors.
+    - **G4. Memory.** Tests 12 and 21; and `bench.js --bytes` on `root field, held and released`: the bytes of the
+      step plus those of the journal, which are garbage after the release (no growth over 100 000 steps).
+    - **Order in lane E.** C67a touches no engine file and runs beside whatever holds the lane. C67b reads the
+      walker and waits for lot P to land; it touches no engine file either, but it is reviewed against the
+      `descent.ts` and `nodes.ts` of that lot.
+
+    **Questions for Daniel** (what a developer sees; until he answers, the recommendation applies).
+    1. **The names: `container.hold(fn)`, `container.held`, `held.release()`, `held.undo()`.** Recommended: yes:
+       explicit words, none shared with Ravioli, and `undo` is not `rollback` (what a refused transaction does).
+    2. **`getHydration()` throws `STEP_HELD` while a step is held.** Recommended: yes: a hydration given during a
+       save would start a replica on a step that may be taken back.
+    3. **While a step is held, an instance it removed is dead at once, as after any step; it is alive again, the
+       same object, if the step is undone.** Recommended: yes: a held step and a plain step are then one thing
+       for whoever reads the model (the plan of 2026-12-16 kept it alive until the release).

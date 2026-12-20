@@ -129,7 +129,7 @@ type Acceptor<Model, P> = {
 interface ProposalOutcome<M> {
   seq: number                                    // 1, 2, 3, ...: one per proposal the model examined
   step: number                                   // the step number once the proposal was examined
-  status: 'stepped' | 'unchanged' | 'rejected'
+  status: 'stepped' | 'unchanged' | 'rejected'   // and 'discarded' (S17), 'undone' (U8), with their own members
   accepted: ReadonlyArray<{ path: number[]; mutation: M }>
   rejected: ReadonlyArray<{ path: number[]; mutation: M; reason: Reason }>
   failed: ReadonlyArray<{ path: number[]; mutation: M; error: unknown; message: string }>  // N21: errors, not refusals
@@ -497,8 +497,10 @@ of "The step lock, the queue and the reactions" below.
 is held until its awaited reactions end (D1). If one fails (e.g. the save of the step), the step is undone entirely:
 at step 90, when the awaited save of the next step fails, the model is as at step 90 and the instance stays at step 90;
 the next accepted step is 91. No number is skipped and none is published for the undone step: its batch never left,
-and no subscriber, replica or journal line names it as a step. (Its outcome, as for every proposal, is published with
-its proposal number `seq`; the form of that outcome belongs to the contract of awaited reactions, to write.)
+and no subscriber, replica or journal line names it as a step. Its outcome, as for every proposal, is published with
+its proposal number `seq`. The contract of awaited reactions, of the held step and of its undo is the section "Awaited
+reactions and the undo of a held step (lot R4)" below (rules U1 to U16); where S10 said that a `stepped` outcome is
+journaled before the reactions run, U5 amends it for a held step, so that the sentence above holds.
 
 ## The step lock, the queue and the reactions (lot R3)
 
@@ -511,7 +513,8 @@ fix list and tests in section 12 of `R3-ARBITRATION.md`).
 Amended again after the review of lot R2c (the step state on atoms of Crafter): a call that is discarded while
 Crafter wakes observers waits its turn as a proposal does, and a call made from a computed makes no record (S1, S8,
 S15, S19, question 3; reasons, fix list and tests in section 13 of `R3-ARBITRATION.md`).
-Not in this lot: awaited reactions and the undo of a step (R4), jumps, `restore` and `reset` (R5), and what a write
+Not in this lot: awaited reactions and the undo of a step (R4: the section that follows this one, which amends S2,
+S10, S12, S17 and S18 where they say so), jumps, `restore` and `reset` (R5), and what a write
 made outside a step (a batch applied to a replica, a transaction opened directly on `instance.container`) does to the
 step number, the control states and `lastProposal`.
 
@@ -533,7 +536,8 @@ step number, the control states and `lastProposal`.
   with `UNAUTHORIZED`. An `isCancelable` action, asynchronous or not, keeps the step number of its call, **read
   before its action function runs** (as 1.9): if a step was taken since, whoever proposed it, it is discarded with
   `STALE_PROPOSAL` and `meta: { proposalStepId }`. A proposal refused or without net change is no step, so it makes
-  nothing stale; neither does the wait itself.
+  nothing stale; neither does the wait itself. **A step that was taken and then undone (U7) is a step taken since**:
+  the step number is the same as at the call, and the proposal is stale all the same (U13).
   **So a cancelable action whose function calls an action that steps is discarded by that step**, the same whether
   the inner call comes before or after an `await`, and whether the action was called when nothing ran or by an
   observer. Ravioli can not tell, after an `await`, that a call comes from the action itself: "any step since the
@@ -599,9 +603,10 @@ step number, the control states and `lastProposal`.
 ### Reactions and the next step
 
 - **S10. After a `stepped` outcome is published and journaled, the reactions run**, in the order of their
-  declaration, not awaited. What they call while they run, through the `actions` they are given or through
-  `instance.actions`, is joined by `compose` (N5b) into **one next step**, presented as soon as they are done, ahead
-  of the queue; the promise of each of these calls resolves once that step is done. A call a reaction makes later
+  declaration, not awaited unless declared `awaited` (U1). **A held step (U4) is published, then its reactions run,
+  then it is journaled: once, when it is released or undone (U5, U8).** What they call while they run, through the
+  `actions` they are given or through `instance.actions`, is joined by `compose` (N5b) into **one next step**,
+  presented as soon as they are done, ahead of the queue; the promise of each of these calls resolves once that step is done. A call a reaction makes later
   (from a timer) is an ordinary call, with a chain of its own.
 - **S11. What a reaction is given**: one frozen object per step, the same for `when` and `do` of every reaction:
   `{ data, controlStates, previousControlStates, outcome, actions }`. `data` is the model itself
@@ -609,8 +614,9 @@ step number, the control states and `lastProposal`.
   `previousControlStates` are frozen lists, `outcome` is the record of the step (what 1.9 called `delta`), `actions`
   is `instance.actions`. Nothing a reaction reads is tracked. The object is built once per step, and not at all when
   no reaction is declared. At creation (`runOnInit`), `outcome` is `undefined` and `previousControlStates` is empty.
-- **S12. Options, as 1.9**: `when`, `do`, `runOnInit` (true by default), `once`, `debugName`. A `once` reaction is
-  spent when its `when` says yes, before `do` runs: nothing it starts runs it again.
+- **S12. Options, as 1.9**: `when`, `do`, `runOnInit` (true by default), `once`, `debugName`, and `awaited` (U1). A
+  `once` reaction is spent when its `when` says yes, before `do` runs: nothing it starts runs it again; the undo of
+  the step it ran in gives its run back (U7).
 - **S12b. The model a reaction receives is read-only for it** (Daniel, 2026-12-20; SAM: a reaction proposes, through
   actions, and never writes). A direct write made in `when` or in `do` (a field, a collection, a key, `remove`,
   `destroy`, `create`) throws Crafter's `WRITE_OUTSIDE_STEP` (`API.md`, section 4: "Writes outside a step throw").
@@ -656,11 +662,13 @@ step number, the control states and `lastProposal`.
   `{ seq, step, status: 'discarded', action, reason, accepted: [], rejected: [], failed: [] }`, where `action` is the
   declared name of the action and `reason` is `{ code, message, meta? }` with the 1.9 codes: `UNAUTHORIZED`
   (`meta: { controlStates }`), `STEP_LOCKED`, `STALE_PROPOSAL` (`meta: { proposalStepId }`),
-  `REACTIONS_DID_NOT_SETTLE`. The action is never written as a mutation. `REACTION_THREW` is not a code of 2.0: a
-  reaction that throws is an error (S15), and the journal has no line for it.
+  `REACTIONS_DID_NOT_SETTLE`, and `PRECEDING_STEP_UNDONE` (`meta: { stepId }`, U10). The action is never written as
+  a mutation. `REACTION_THREW` is not a code of 2.0: a reaction that throws is an error (S15), and the journal has no
+  line for it (an awaited reaction that fails undoes its step, and that step has its line: U8).
 - **S18. One numbering.** `seq` numbers every record, outcomes of proposals and discarded calls together, in the
   order they are made, without gap (N24 said "for every proposal examined"). The journal receives every record, in
-  that order, and `step` never decreases along it.
+  that order, and `step` never decreases along it. The record of a held step takes its number at its commit and is
+  journaled when the step is released or undone; no record is numbered in between (U5), so the order holds.
 - **S19. Published.** A discarded call is recorded at its turn (at once when nothing runs) and its record becomes
   `lastProposal`, as an outcome does. One exception: a call discarded under the lock (S5) is journaled only, just
   before the outcome of the step that was being built, which is `lastProposal`; with no journal sink given, it is
@@ -720,6 +728,139 @@ step number, the control states and `lastProposal`.
     taken back (R4, R5). Because a follower that stops following at its first action is never what is wanted, and
     the developer reads why in `lastProposal`. **Not applied until the answer** (how an instance is declared a
     follower is a public name, with R5): the local step is taken, and S8 says what follows.
+
+## Awaited reactions and the undo of a held step (lot R4)
+
+Status: **arbiter's choices**, 2026-12-21 (design arbiter, Fable; reasons, lots and test changes in
+`_perf-ravioli/R4-ARBITRATION.md`), on D1 (Daniel, 2026-12-19, validated 2026-12-20, functional question 10: the
+paragraph of "Next-action predicate (NAP)" above), on D12 (no deprecated name) and on parity rows 56, 57, 54, 35 and
+44. Tests first, by a distinct author (`cfb309f`: `test/awaited-reactions.test.ts`, `test/undo-step.test.ts`), amended
+as section 6 of the arbitration says. The points a developer sees are asked to Daniel at the end of this section;
+until he answers, the recommendation applies. Crafter's side is `API.md`, section 3, "A held step" (rules HS1 to
+HS17, choice 67): Ravioli adds no mechanism of its own to hold a batch or to undo a step.
+
+**The contradiction settled.** S10 said that a `stepped` outcome is journaled before its reactions run; D1, as Daniel
+validated it, says that no journal line names an undone step as a step. D1 holds, and S10 is amended for the held
+steps only (U5): the journal is something that leaves the instance, and nothing leaves before the save has finished.
+
+### Awaited reactions
+
+- **U1. `awaited: true`** is an option of a step reaction (S12). When the `do` of an awaited reaction returns a
+  thenable (an object or a function whose `then` is a function), the reactions wait for it; any other value is not
+  waited for. What a reaction that is not awaited returns is ignored, a promise included. `awaitAsync`, the name the
+  option had before 1.8, is not an option of 2.0 (D12: the deprecated names are removed, with no compatibility
+  layer): it is read as any unknown member, that is not read.
+- **U2. The reactions of a step run one after the other** (S10): while one is waited for, the ones declared after
+  it have not run, and the instance is busy (S7): a call waits in the queue, a call made by a reaction through
+  `actions` is part of the next step. When the thenable is fulfilled the next reaction runs; when every reaction
+  has run, the next step (S10), then the queue (S7). The promise of the call that started the chain settles when
+  the chain is over, awaited reactions included (N20). **Nothing is waited for when no thenable is returned**: the
+  chain is then done when the call returns, as S6 says.
+- **U3. At creation** the reactions that run at creation are waited for the same way; `create` returns at the first
+  wait, with the instance busy (S16: no promise; the errors go to `onError`, else to `console.error`).
+- **U15. No time limit** (as 1.9): an awaited reaction whose thenable never settles keeps the instance busy and its
+  step held.
+- **U16. Not used, not paid.** An instance none of whose reactions is awaited takes its steps as lot R3 says, by
+  `container.transaction`: it never holds a step, its chain is synchronous, and a call allocates nothing more than
+  before this lot (the speed gate of R3 is the judge, against the parent commit).
+
+### The held step
+
+- **U4. A step is held when an awaited reaction can still run for it**: the instance declares one that is not
+  spent. The proposal is then committed by `container.hold` (`API.md` HS1) in place of `container.transaction`;
+  nothing else differs in the step (N6 to N27, S4). A proposal refused or without net change is no step and holds
+  nothing (HS4). **While it is held the step is a step for whoever reads the instance**: the model, `stepId`, the
+  control states and `lastProposal` (its record, `status: 'stepped'`) show it from its commit, in one wake phase
+  (the observers of the model and of the step state run once), and the reactions receive that record as `outcome`
+  (S11). **Nothing leaves**: no subscriber of `instance.container` receives its batch, the journal has no line for
+  it, and `instance.container.getHydration()` throws `STEP_HELD` (HS6).
+- **U5. Released.** When every reaction of the step has run and no awaited one failed, the step is released
+  (`held.release()`, HS9): its batch leaves, then its record is handed to the journal, once, as it was published.
+  Then the step the reactions proposed is presented, held on its own if an awaited reaction can run for it. So
+  batches leave in the order of the steps, each after its own awaited reactions. No record is numbered between the
+  commit of a held step and its journal line: a call made meanwhile waits (S7), and takes its number at its turn
+  (S19). The records made under the lock of that step (S19) are journaled at its commit, before it, as today.
+  **(arbiter's choice:** released when the pass is over rather than when the last awaited reaction ended: one place,
+  and a reaction declared after the save never runs on a step that its subscribers already have while its journal
+  has not.**)**
+
+### The undo
+
+- **U6. What undoes a step**: the `do` of an awaited reaction that throws, or whose thenable is rejected, while its
+  step is held. Nothing else: the `when` of an awaited reaction that throws, and a reaction that is not awaited and
+  fails, are errors of the chain (S15) and the step stands. An awaited reaction that fails at creation has no step
+  to undo: its error is told by S16, and the steps taken at creation before it stand.
+- **U7. The step is undone whole, in one act** (`held.undo()`, HS13):
+  - the model is as before the step: the same instances with the same ids (HS13, HS14);
+  - the step number is the one of before, and it is **given back**: the next accepted step takes the number the
+    undone step had, and so does its batch (HS13 e, HS16);
+  - the control states are those of before the step, as they were, not computed again from the model;
+  - a `once` reaction that was spent in the reactions of this step is not spent any more: it runs, once, at a later
+    step; the reactions keep the order of their declaration;
+  - `lastProposal` is the record of U8;
+  - the observers of the model and of the step state wake once, in one phase, on the whole return (HS13 f).
+  What the reactions of the step did outside the model stays done.
+- **U8. The record of an undone step** replaces, as `lastProposal`, the record published at the commit, and is the
+  only line the journal receives for that proposal: frozen,
+  `{ seq, step, status: 'undone', accepted, rejected, failed, error, message }`, where `seq` is the number the
+  proposal took, `step` the step number after the undo (the one of before the step), `accepted`, `rejected` and
+  `failed` what the record of the step said, `error` the value the awaited reaction threw or was rejected with
+  (the same object) and `message` its message, as for `failed` (N21). No record with that `seq` and
+  `status: 'stepped'` is ever journaled.
+- **U9. The chain of an undone step is over.** The reactions declared after the one that failed do not run for it,
+  and what its reactions had proposed through `actions` is not presented (U10): they were consequences of a step
+  that did not happen.
+- **U10. What waited behind the undone step is discarded with `PRECEDING_STEP_UNDONE`**: first the calls its
+  reactions made through `actions` (S10), then the calls that waited in the queue at the moment of the undo, in the
+  order of the calls. Each has a `discarded` record (S17) made at once after the record of U8, numbered, published
+  and journaled as S19 says, with `reason: { code: 'PRECEDING_STEP_UNDONE', message, meta: { stepId } }`, `stepId`
+  being the number the undone step had taken. Their promises resolve, as for every discarded call. **A call that
+  arrives once the model is back is an ordinary call**: one made by an observer that the undo wakes is presented
+  after these records, against the state it saw (S8); so is the continuation of an `isAsync` action whose promise
+  resolves later (S2, U13).
+- **U11. The error is told once, as an error of the chain** (S15; S16 at creation): to `onError` when given, and
+  the promise of the call that started the chain resolves; otherwise it rejects that promise, with the very value.
+  The promises of the calls made by the reactions resolve.
+- **U12. All or nothing: `STEP_NOT_UNDONE`.** A step can be undone only if nothing else wrote the container since
+  its commit (`held.undoable`, HS12): a transaction opened directly on `instance.container`, a batch applied to
+  it, the signal of a `custom` object, on whatever field. When something did, nothing is taken back: the step
+  stands as the step it is, the error told (U11) is a `CrafterError` of code `STEP_NOT_UNDONE` whose `cause` is
+  the value the awaited reaction failed with, and the chain goes on as after a reaction that threw (S15): the
+  next reactions run, the step is released and journaled `stepped` (U5), what waited has its turn. (D2: Ravioli
+  is the only writer; such a write is the "write made outside a step" that lot R3 left unruled, and it is not
+  ruled here beyond this.)
+- **U13. Stale after an undo** (S2, parity row 35). An `isCancelable` action is discarded `STALE_PROPOSAL` when a
+  step was taken since its call, undone or not: the instance counts the steps taken and the undos in a counter of
+  its own that never goes back, and that counter is what is compared. `meta.proposalStepId` stays the step number
+  at the call. An action called after the undo is not stale.
+- **U14. The cascade limit** (S13) counts a held step as it counts any step.
+- Not in this lot: the representation (it shows a step once its chain is over, awaited reactions included:
+  "Representation", lot R5), `restore` and `reset` (R5), several held steps and the optimistic layer.
+
+### Questions for Daniel (lot R4)
+
+1. **The outcome of an undone step is a record of a fifth status, `undone`**, with the same `seq`, what the step
+   had accepted, and the error (U8); it replaces `lastProposal` and is the only line of the journal for that
+   proposal, written when the save has ended. Recommended: yes, because N20 sends the developer to `lastProposal`
+   to learn what became of a call, and the journal then never names a step that did not happen.
+2. **While the save runs, the instance shows the step**: the model, `stepId`, the control states and
+   `lastProposal` (`stepped`), and the observers run; if the save fails they run once more, on the whole return
+   (U4, U7). Recommended: yes, as 1.9 and as D1 says ("observers having already seen the step"); the
+   representation shows the step only once it is saved.
+3. **What waited behind an undone step is discarded `PRECEDING_STEP_UNDONE`**, with the number the step had taken,
+   each call with its record: the calls made during the save and what the reactions of the step had proposed; a
+   call made once the model is back is presented (U10). Recommended: yes, as 1.9: they were meant for a state
+   that is gone.
+4. **The error of the save is told as any error of a reaction**: to `onError` when given (the promise of the call
+   resolves), else it rejects the promise of the call that started the chain (U11). Recommended: yes: one rule
+   for every error of a chain (S15).
+5. **A step is not undone when anything else wrote the model during the save** (a direct transaction, a batch
+   applied, on any field): it stands whole, and the error is `STEP_NOT_UNDONE` (U12). Recommended: yes: all or
+   nothing must be certain, and Ravioli is the only writer (D2), so this is a misuse that must be told.
+
+Applied without a question: `awaitAsync` is removed (D12, U1). Crafter's side has three questions of its own
+(`API.md`, choice 67: the names `hold`, `held`, `release`, `undo`; `getHydration()` refused during a save; an
+instance the step removed is dead during the save and alive again after an undo).
 
 ## Set aside
 
