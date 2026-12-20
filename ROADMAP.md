@@ -294,6 +294,14 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
   sustained), and against a lazy thenable that makes the promise only when `then` is called. What
   it must keep true: `await` works, and an error that rejects the promise is never swallowed.
+- **Signed steps against false branches, with peer-to-peer.** From 2.0 a batch is placed by the pair
+  (epoch, step), as in Raft: the epoch grows at each revert, pairs compare by epoch then step, a
+  higher epoch is the newer branch ((0, 100), revert to the state of step 90, then (1, 91)); and the
+  batch format has an optional field for a signed hash of the step and of its parent (HMAC, or a
+  signature per peer) (Daniel, 2026-12-20). Turning it on goes with peer-to-peer, in a later
+  release: who signs, key distribution, what a receiver does with a batch whose hash does not
+  chain to its parent, and the cost of a hash per step (1–5 µs on a small batch, far more on a
+  large one: an option, never the default hot path).
 
 ## Long-running acceptors
 
