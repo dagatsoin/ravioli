@@ -1329,6 +1329,79 @@ describe('choice 59: the open shape of observable() on a replica', () => {
     replaysBothWays(before, hydrationState(), batch)
   })
 
+  // ---- rule 7 through emitOpen: what is written to the moved object after it joined a dropped collection ----
+
+  it('an object moved into a dropped collection then given an added key publishes nothing under the dropped field, and a replica ends equal', () => {
+    const o: any = observable({ xs: null })
+    write(() => { o.xs = [{ a: 1 }] })
+    const t: any = observable({ a: 2 })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    const before = hydrationState()
+    write(() => {
+      const old = o.xs
+      o.xs = null
+      old.push(t)
+      t.extra = 1
+    })
+    const batch = rig.batches[mark]
+    const under = '/' + idOf(o) + '/xs/'
+    expect(batch.patches.some((p: any) => p.path.startsWith(under))).toBe(false)
+    expect(batch.patches.some((p: any) => p.op === 'remove' && p.path === '/' + idOf(o) + '/xs')).toBe(true)
+    follow(replica, mark) // no BAD_PATCH
+    sameHydration(replica)
+    expect(JSON.stringify(replica.getSnapshot())).toBe(JSON.stringify(rig.c.getSnapshot()))
+    replaysBothWays(before, hydrationState(), batch)
+  })
+
+  it('an object moved into a dropped collection then given a field created as null that takes a list publishes nothing under the dropped field', () => {
+    const o: any = observable({ xs: null })
+    write(() => { o.xs = [{ a: 1, ys: null }] })
+    const t: any = observable({ a: 2, ys: null })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    const before = hydrationState()
+    write(() => {
+      const old = o.xs
+      o.xs = null
+      old.push(t)
+      t.ys = [1]
+    })
+    const batch = rig.batches[mark]
+    const under = '/' + idOf(o) + '/xs/'
+    expect(batch.patches.some((p: any) => p.path.startsWith(under))).toBe(false)
+    follow(replica, mark) // no BAD_PATCH
+    sameHydration(replica)
+    expect(JSON.stringify(replica.getSnapshot())).toBe(JSON.stringify(rig.c.getSnapshot()))
+    replaysBothWays(before, hydrationState(), batch)
+  })
+
+  // ---- rules 5 and 11: a Map emptied in the step it was given keys ----
+
+  it('a Map whose keys were fixed to numbers and emptied in the same step is wired with pending keys, and a string key follows', () => {
+    const o: any = observable({ m: null })
+    const replica = replicaOfShared(rig.c)
+    const mark = rig.batches.length
+    write(() => {
+      o.m = new Map()
+      o.m.set(1, 'x')
+      o.m.delete(1)
+    })
+    const added = rig.batches[mark].patches.find((p: any) => p.op === 'add' && p.path === '/' + idOf(o) + '/m')
+    expect(added).toBeDefined()
+    expect(added.value.$keys).toBeUndefined() // pending keys: the step kept no number key
+    expect(added.keys).toBeUndefined()
+    follow(replica, mark)
+    sameHydration(replica)
+
+    const mark2 = rig.batches.length
+    write(() => { o.m.set('a', 'y') })
+    follow(replica, mark2) // the replica accepts a string key, no BAD_PATCH
+    sameHydration(replica)
+    expect(JSON.stringify(replica.getSnapshot())).toBe(JSON.stringify(rig.c.getSnapshot()))
+    expect(o.m.get('a')).toBe('y')
+  })
+
   // ---- rule 9, in the inverse ----
 
   it('the inverse of a list of objects put into a field created as null is one remove', () => {
