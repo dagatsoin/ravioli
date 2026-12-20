@@ -39,6 +39,8 @@ export class RunState<Outcome> {
   get controlStates(): string[] { this.statesAtom.reportObserved(); return this.states.slice() }
   /** The last outcome, a tracked read. */
   get lastProposal(): Outcome | undefined { this.outcomeAtom.reportObserved(); return this.last }
+  /** The step number, not tracked (the engine's own read, made where nothing tracks). */
+  peekStep(): number { return this.stepValue }
   /** The control states, not tracked (the engine's own read). */
   peekStates(): ReadonlyArray<string> { return this.states }
 

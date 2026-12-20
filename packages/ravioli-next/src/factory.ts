@@ -184,6 +184,27 @@ type Verdict =
   | { kind: 'rejected'; reason: Reason }
   | { kind: 'failed'; error: unknown }
 
+/** The verdict of every accepted mutation: one shared object (nobody writes to a verdict). */
+const ACCEPTED: Verdict = Object.freeze({ kind: 'accepted' as const })
+/** The empty list, shared and frozen: what a chain holds until something is added to it (never pushed to, only concatenated). */
+const NONE: unknown[] = Object.freeze([]) as unknown as unknown[]
+const NO_RECORDS: ReadonlyArray<never> = Object.freeze([])
+
+/** `a` then `b`, without a copy when one of them is empty. Neither is written to. */
+const cat = (a: unknown[], b: ReadonlyArray<unknown>): unknown[] => b.length === 0 ? a : a.length === 0 ? b as unknown[] : a.concat(b as unknown[])
+
+const aggregate = (errors: unknown[]): unknown => {
+  const Agg = (globalThis as any).AggregateError
+  return Agg ? new Agg(errors, 'several observers failed') : Object.assign(new Error('several observers failed'), { errors })
+}
+
+/** The entries of an outcome, frozen each and as a list; an empty list is the shared one. */
+const freezeAll = <T extends object>(list: T[]): ReadonlyArray<T> => {
+  if (list.length === 0) return NO_RECORDS
+  for (let i = 0; i < list.length; i++) Object.freeze(list[i])
+  return Object.freeze(list)
+}
+
 /** What one step tells its chain. */
 interface StepReport {
   /** errors that undid the proposal (a failed commit check): the promise of the chain rejects with the first one */
@@ -269,7 +290,7 @@ class Engine {
   // ---- the lock and the queue (lot R3) ------------------------------------------------------------------------------------
 
   /** The step number, read without being tracked. */
-  private get currentStep(): number { return this.quiet(() => this.state.step) }
+  private get currentStep(): number { return this.state.peekStep() }
 
   private isAllowedNow(isAllowed: Entry['isAllowed']): boolean {
     return isAllowed === undefined || isAllowed({ controlStates: this.state.peekStates().slice() })
@@ -305,8 +326,8 @@ class Engine {
 
   /** The records made under the lock, to the journal, in the order they were made. Errors are returned, not thrown. */
   private flushDeferred(): unknown[] {
+    if (this.deferred.length === 0) return NONE
     const errors: unknown[] = []
-    if (this.deferred.length === 0) return errors
     for (const record of this.deferred.splice(0)) this.journalRecord(record, errors)
     return errors
   }
@@ -366,6 +387,9 @@ class Engine {
     if (!this.isAllowedNow(isAllowed)) return this.enqueue({ name, args, discard: this.unauthorized(), waited: false })
     const cancelable = typeof decl === 'object' && decl.isCancelable === true
     if (typeof decl === 'object' && (decl as any).isAsync === true) return this.callAsync(name, args, fn, isAllowed, cancelable)
+    if (isAllowed === undefined && !cancelable) { // nothing to ask again at its turn: whether a step overtook it changes nothing (S2)
+      return this.enqueue({ name, args, proposal: fn(...args), isAllowed: undefined, stamp: undefined, waited: false })
+    }
     const at = this.currentStep // read before the function runs, as 1.9 (S2, question 10)
     const proposal = fn(...args)
     // a step that overtook the proposal while the function ran makes the call wait: the gate and the stamp are asked again (S2)
@@ -394,6 +418,7 @@ class Engine {
     return promise
   }
 
+  /** Its callers (`enqueue` from `bind`, `callAsync`, `resume`) already run untracked: `drain` does not wrap again. */
   private submit(entry: Entry): void {
     if (this.phase !== 'idle' || this.parked) { // while the observers wake: a reaction's calls are the NAP, the others wait (rows 46, 47, 50)
       if (this.nap !== null) this.nap.push(entry)
@@ -420,25 +445,30 @@ class Engine {
    * (S10). Whatever leaves a chain settles its owner and the loop goes on (S9); the error of a step that can not be taken because the
    * call comes from the function of a computed is thrown by the call (N20b).
    */
-  private drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = []): void {
+  private drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = NONE): void {
     this.phase = 'busy'
     let thrown: { error: unknown } | undefined
     try {
-      let next: { owner: Entry | undefined; batch: Entry[] } | undefined = { owner, batch }
+      // every caller of `drain` already runs untracked (`bind`, `callAsync`, `resume`, `runInitialReactions`): no second `quiet` here
+      let at: Entry | undefined = owner
+      let these = batch
       let soft = preset
       let first = true
-      while (next !== undefined && !this.parked) {
+      for (;;) {
+        if (this.parked) break
         try {
-          if (this.quiet(() => this.chain(next!.owner, next!.batch, soft))) break
+          if (this.chain(at, these, soft)) break
         } catch (error) {
           if (first && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') { thrown = { error }; break }
-          if (next.owner?.settle !== undefined) next.owner.settle.reject(error)
+          if (at?.settle !== undefined) at.settle.reject(error)
           else this.report(error)
         }
         first = false
-        soft = []
+        soft = NONE
         const waiting = this.queue.shift()
-        next = waiting === undefined ? undefined : { owner: waiting, batch: [waiting] }
+        if (waiting === undefined) break
+        at = waiting
+        these = [waiting]
       }
     } finally {
       this.phase = 'idle'
@@ -453,9 +483,10 @@ class Engine {
    * Answers true when the first step was parked: the chain is not done, its entries wait at the head of the queue.
    */
   private chain(owner: Entry | undefined, first: Entry[], preset: unknown[]): boolean {
-    const fatal: unknown[] = []
-    const secondary: unknown[] = []
-    const soft: unknown[] = [...preset]
+    // the three lists start as the shared empty one and are only ever concatenated (`cat`), never pushed to
+    let fatal: unknown[] = NONE
+    let secondary: unknown[] = NONE
+    let soft: unknown[] = preset
     let batch = first
     let napSteps = 0
     while (batch.length > 0) {
@@ -468,19 +499,19 @@ class Engine {
         this.parked = true
         return true
       }
-      if (napSteps > 0) soft.push(...report.fatal, ...report.secondary)
-      else { fatal.push(...report.fatal); secondary.push(...report.secondary) }
-      soft.push(...report.soft)
+      if (napSteps > 0) soft = cat(cat(soft, report.fatal), report.secondary)
+      else { fatal = cat(fatal, report.fatal); secondary = cat(secondary, report.secondary) }
+      soft = cat(soft, report.soft)
       for (const entry of batch) if (entry !== owner) entry.settle?.resolve() // a reaction's call is answered; its errors are the owner's
       if (report.nap.length === 0) break
       if (napSteps >= CASCADE_LIMIT) {
         for (const entry of report.nap) {
           const made = this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` })
           if (made === PARKED) throw new Error('[RAVIOLI] internal error: a discard at the cascade cut was parked, nobody wakes there')
-          soft.push(...made)
+          soft = cat(soft, made)
           entry.settle?.resolve()
         }
-        soft.push(ravioliError(RavioliCode.reactionsDidNotSettle, `the reactions did not settle after ${CASCADE_LIMIT} steps`))
+        soft = cat(soft, [ravioliError(RavioliCode.reactionsDidNotSettle, `the reactions did not settle after ${CASCADE_LIMIT} steps`)])
         break
       }
       napSteps++
@@ -504,9 +535,9 @@ class Engine {
    * (creation), nothing is thrown: the error goes to `onError`, else to `console.error` (S16).
    */
   private finish(owner: Entry | undefined, fatal: unknown[], secondary: unknown[], soft: unknown[]): void {
-    const aggregate = (errors: unknown[]): unknown => {
-      const Agg = (globalThis as any).AggregateError
-      return Agg ? new Agg(errors, 'several observers failed') : Object.assign(new Error('several observers failed'), { errors })
+    if (fatal.length === 0 && soft.length === 0) { // a clean chain: nothing to hand on, nothing to tell
+      if (owner !== undefined) owner.settle?.resolve()
+      return
     }
     const thrown: unknown[] = []
     let failure: { error: unknown } | undefined
@@ -566,6 +597,18 @@ class Engine {
 
   /** Gives each entry of `batch` its turn: the records of the discarded ones, in the order of the calls, then one step for the rest. */
   private stepOnce(batch: Entry[]): StepReport {
+    if (batch.length === 1) { // the common case, without the lists of the general one
+      const entry = batch[0]
+      const reason = this.whyNot(entry)
+      if (reason === undefined) {
+        const report = this.step(entry.proposal, entry.name)
+        if (report.parked !== undefined) report.parked = batch
+        return report
+      }
+      const made = this.discardCall(entry.name, reason)
+      if (made === PARKED) return { fatal: [], secondary: [], soft: [], nap: [], parked: batch }
+      return { fatal: [], secondary: [], soft: made, nap: [] }
+    }
     const proposals: unknown[] = []
     const real: Entry[] = []
     const soft: unknown[] = []
@@ -586,6 +629,13 @@ class Engine {
     if (report.parked !== undefined) report.parked = real
     report.soft.unshift(...soft)
     return report
+  }
+
+  /** True when one reaction at least is not spent (a loop, no closure: asked at every step). */
+  private reactionCanRun(): boolean {
+    const reactions = this.reactions
+    for (let i = 0; i < reactions.length; i++) if (!reactions[i].spent) return true
+    return false
   }
 
   private evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): ReadonlyArray<string> {
@@ -611,7 +661,7 @@ class Engine {
     } catch (error) {
       return { kind: 'failed', error }
     }
-    return isRefusal(result) ? { kind: 'rejected', reason: result.reason as Reason } : { kind: 'accepted' }
+    return isRefusal(result) ? { kind: 'rejected', reason: result.reason as Reason } : ACCEPTED
   }
 
   /**
@@ -661,10 +711,13 @@ class Engine {
         if (cancelled) throw PARK
         entered = true
         this.phase = 'locked' // the root transaction is open: an action called now is discarded (row 45, S4)
-        items.forEach((item, i) => {
-          if (!isGroup(item)) return record([i], item, this.examine(item))
+        const n = items.length // read once, as `forEach` does
+        for (let i = 0; i < n; i++) {
+          if (!(i in items)) continue // a hole is skipped, as `forEach` did
+          const item = items[i]
+          if (!isGroup(item)) { record([i], item, this.examine(item)); continue }
           const members = flatten(item.all)
-          if (members.length === 0) return
+          if (members.length === 0) continue
           const verdicts: Verdict[] = []
           let cause = -1
           const kept = this.container.transaction(() => {
@@ -677,11 +730,11 @@ class Engine {
           })
           members.forEach((m, k) => {
             const path = [i, k]
-            if (!isRefusal(kept)) record(path, m, { kind: 'accepted' })
+            if (!isRefusal(kept)) record(path, m, ACCEPTED)
             else if (k === cause) record(path, m, verdicts[k])
             else record(path, m, { kind: 'rejected', reason: { code: ReasonCode.transactionRefused, meta: { cause: [i, cause] } } })
           })
-        })
+        }
         // control states are computed inside the step, for a net change only (rows 65, 66): what a predicate or an exclusion
         // throws here undoes the whole proposal, as a failed commit check (N21b, the test author's reading)
         // The net change is Crafter's own answer, read once after the items: what the commit will do (choice 66).
@@ -699,7 +752,6 @@ class Engine {
         }
         // The last act of the root transaction: the outcome is built and the three values are written, so that no subscriber
         // and no observer woken by this commit reads a mixed pair. Given back by the catch below if the commit is refused.
-        const freezeAll = <T extends object>(list: T[]): ReadonlyArray<T> => Object.freeze(list.map(e => Object.freeze(e)))
         outcome = Object.freeze({
           seq: this.seq + 1, step: net ? before + 1 : before,
           status: accepted.length === 0 ? 'rejected' : net ? 'stepped' : 'unchanged',
@@ -732,23 +784,23 @@ class Engine {
     const published = outcome as unknown as ProposalOutcome<any>
     // after the commit and the wake of the model: the records made under the lock, then the step's own outcome (S18); the reactions. An error of an observer, of the journal or of a reaction does not undo the
     // step: it is kept and handed on at the end.
-    const attempt = (fn: () => void): void => {
-      try { fn() } catch (e) { collected.push(e) }
-    }
-    collected.push(...this.flushDeferred())
-    attempt(() => {
+    if (this.deferred.length > 0) collected.push(...this.flushDeferred())
+    try {
       if (this.options.journal !== undefined) this.options.journal(published)
       else for (const f of failed) (globalThis as any).console.error(`[RAVIOLI] acceptor error at path [${f.path.join(', ')}]:`, f.error)
-    })
+    } catch (e) { collected.push(e) }
     // the reactions run (not awaited, row 51); what they call through `actions` is the NAP, composed in the next step (row 47).
     // The argument is built once, and only for a reaction that can still run (S11); `data` is the model, not a copy.
-    const nap: Entry[] = []
-    if (published.status === 'stepped' && this.reactions.some(r => !r.spent)) {
+    let nap: Entry[] = NONE as Entry[]
+    if (published.status === 'stepped' && this.reactionCanRun()) {
+      nap = []
       const args = Object.freeze({
         data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
       })
       this.nap = nap
-      for (const r of this.reactions) attempt(() => runReaction(r, args))
+      for (const r of this.reactions) {
+        try { runReaction(r, args) } catch (e) { collected.push(e) }
+      }
       this.nap = null
     }
     this.collected = null
