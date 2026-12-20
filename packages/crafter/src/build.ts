@@ -4,7 +4,7 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, ObsNode, SetNode } from './nodes'
-import { canonNum, freezeScanned, esc, GAP, jsonScan, primVal, refNullable, RRec } from './leaf'
+import { canonNum, freezeScanned, esc, GAP, isRec, jsonScan, primVal, refNullable, RRec } from './leaf'
 import type { Waiting } from './infer'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import { OpenList, OpenMap, OpenSet } from './open'
@@ -112,7 +112,13 @@ export const BuildOps = {
       }
       case 'list': case 'map': case 'set': {
         const c = this.newColl(r, owner, prop)
-        if (has) this.fillColl(c, given, bornStep)
+        if (has) {
+          // one shape test per collection field: a list and a set take an array, a map takes plain data
+          if (!(r.kind === 'map' ? isRec(given) : Array.isArray(given))) {
+            throw new CrafterError('INVALID_VALUE', `"${prop}" is a ${r.kind}: give ${r.kind === 'map' ? 'a record' : 'an array'}`)
+          }
+          this.fillColl(c, given, bornStep)
+        }
         return c
       }
       case 'frozen': {
@@ -126,7 +132,8 @@ export const BuildOps = {
       case 'reference': {
         if (!has || given === null) {
           if (refNullable(r)) return null
-          throw new CrafterError('SCHEMA_ERROR', `missing reference "${prop}" in the input`)
+          if (!has) throw new CrafterError('SCHEMA_ERROR', `missing reference "${prop}" in the input`)
+          throw new CrafterError('INVALID_VALUE', `"${prop}" does not accept null`)
         }
         if (typeof given !== 'object' || typeof given.$ref !== 'string') {
           throw new CrafterError('INVALID_VALUE', `"${prop}" expects { $ref: id }`)
@@ -137,14 +144,16 @@ export const BuildOps = {
         return new RRec(t.$id, t)
       }
       case 'date': {
-        if (!has || given === null) throw new CrafterError('SCHEMA_ERROR', `missing date "${prop}" in the input`)
+        if (!has) throw new CrafterError('SCHEMA_ERROR', `missing date "${prop}" in the input`)
+        if (given === null) throw new CrafterError('INVALID_VALUE', `"${prop}" does not accept null`)
         const d = dateOf(given) ?? dateFromForm(given)
         if (d === null) throw new CrafterError('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "${DATE_FORM}", state }`)
         return d
       }
       case 'custom':
-        if (!has || given === null || typeof given !== 'object' || given.$custom !== r.name) {
-          throw new CrafterError('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", state } in the input`)
+        if (!has) throw new CrafterError('SCHEMA_ERROR', `missing custom "${prop}" in the input`)
+        if (given === null || typeof given !== 'object' || given.$custom !== r.name) {
+          throw new CrafterError('INVALID_VALUE', `"${prop}" needs { $custom: "${r.name}", state } in the input`)
         }
         return this.makeCustom(owner, prop, r, given.state)
       default:

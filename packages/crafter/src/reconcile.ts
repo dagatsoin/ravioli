@@ -440,7 +440,7 @@ export const ReconcileOps = {
       case 'reference': {
         if (g === undefined || g === null) {
           if (refNullable(r)) return null
-          this.fail('SCHEMA_ERROR', `missing reference "${prop}" in the entry`)
+          this.fail(g === undefined ? 'SCHEMA_ERROR' : 'INVALID_VALUE', g === undefined ? `missing reference "${prop}" in the entry` : `"${prop}" does not accept null`)
         }
         if (isModel(g)) {
           this.rcCheckTarget(r, g)
@@ -455,13 +455,15 @@ export const ReconcileOps = {
         return this.fail('INVALID_VALUE', `"${prop}" expects { $ref: id } or an instance`)
       }
       case 'date': {
-        if (g === undefined || g === null) this.fail('SCHEMA_ERROR', `missing date "${prop}" in the entry`)
+        if (g === undefined) this.fail('SCHEMA_ERROR', `missing date "${prop}" in the entry`)
+        if (g === null) this.fail('INVALID_VALUE', `"${prop}" does not accept null`)
         const d = dateOf(g) ?? dateFromForm(g)
         if (d === null) this.fail('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "${DATE_FORM}", state }`)
         return d
       }
       case 'custom':
-        if (g === undefined || g === null) this.fail('SCHEMA_ERROR', `"${prop}" needs { $custom: "${r.name}", state } in the entry`)
+        if (g === undefined) this.fail('SCHEMA_ERROR', `missing custom "${prop}" in the entry`)
+        if (g === null) this.fail('INVALID_VALUE', `"${prop}" does not accept null`)
         if (isMarker(g, '$custom', r.name)) return this.makeCustom(n, prop, r, g.state)
         if (typeof g !== 'object' || !(g instanceof r.cls)) this.fail('INVALID_VALUE', `"${prop}" expects an instance of its custom class`)
         return this.wireCustom(n, prop, g, 'null')
@@ -617,14 +619,16 @@ export const ReconcileOps = {
         this.fail('INVALID_VALUE', `"${prop}" expects { $ref: id } or an instance`)
         return
       case 'date': {
-        if (g === undefined || g === null) this.fail('SCHEMA_ERROR', `missing date "${prop}" in the entry`)
+        if (g === undefined) this.fail('SCHEMA_ERROR', `missing date "${prop}" in the entry`)
+        if (g === null) this.fail('INVALID_VALUE', `"${prop}" does not accept null`)
         const d = dateOf(g) ?? dateFromForm(g)
         if (d === null) this.fail('INVALID_VALUE', `"${prop}" expects a Date, a CrafterDate or { $custom: "${DATE_FORM}", state }`)
         this.writeSlot(n, prop, d)
         return
       }
       case 'custom': {
-        if (g === undefined || g === null) this.fail('SCHEMA_ERROR', `missing custom "${prop}" in the entry`)
+        if (g === undefined) this.fail('SCHEMA_ERROR', `missing custom "${prop}" in the entry`)
+        if (g === null) this.fail('INVALID_VALUE', `"${prop}" does not accept null`)
         if (!isMarker(g, '$custom', lt.name)) {
           this.writeSlot(n, prop, g)
           return
