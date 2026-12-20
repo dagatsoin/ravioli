@@ -13,7 +13,7 @@
 import { CrafterError, RT } from './schema'
 import { Coll, ListNode, MapNode, ModelNode, ObsNode, SetNode, sigOfNode } from './nodes'
 import { esc, isRec, leafWire, wlis } from './leaf'
-import { addedOfWire, fieldOfWire, itemTypeOf, itemTypeOfPrim, rtOfLeaf, normValue, Norm, sigOf, Typed, validKey, XTRA } from './infer'
+import { addedOfWire, fieldOfWire, itemTypeOf, itemTypeOfPrim, rtOfLeaf, normValue, Norm, sigOf, Typed, validKey, Waiting, XTRA } from './infer'
 import type { Core, Patch, View } from './core'
 import { resolve } from './schema'
 
@@ -25,7 +25,9 @@ const objectProto = Object.prototype
  * Placed in the chain in place of `Object.prototype`: only a lookup that found nothing reaches it. `delete obj.k` and
  * `key in obj` never reach it (the language gives them no receiver), nor does `Object.keys`.
  */
-const ObsProxy: any = new Proxy(Object.create(objectProto), {
+// The target inherits from `ModelNode.prototype`, so `instanceof ModelNode` crosses the Proxy without calling JavaScript:
+// there is no `getPrototypeOf` trap (choice 57: `instanceof` must not go through the traps).
+const ObsProxy: any = new Proxy(Object.create(ModelNode.prototype), {
   get(_t: any, key: string | symbol, receiver: any): any {
     if (typeof key === 'symbol' || key[0] === '$' || key in objectProto) return Reflect.get(objectProto, key, receiver)
     const c: Core | undefined = receiver?.$c
@@ -36,9 +38,6 @@ const ObsProxy: any = new Proxy(Object.create(objectProto), {
     if (c === undefined) return false
     c.writeAdded(receiver, key, value)
     return true
-  },
-  getPrototypeOf(): object {
-    return ModelNode.prototype
   },
 })
 Object.setPrototypeOf(ObsNode.prototype, ObsProxy)
@@ -116,6 +115,9 @@ const badPatch = (m: string): never => {
 }
 
 interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
+
+/** The owner of a collection that left its place: dead, so the collection is dead (`$live` and `$check` read its owner). */
+const DEAD_OWNER: ModelNode = Object.assign(Object.create(null), { $live: false, $v: {} })
 
 const sameCollType = (a: RT, b: RT): boolean =>
   a.kind === b.kind &&
@@ -204,6 +206,13 @@ export const OpenOps = {
   },
 
   // ---- reads and writes through the Proxy ----------------------------------------------------------------------
+
+  /** The getter of a field of an `observable()` class: an observable object holds no custom object and no reference, so no `instanceof`. */
+  readOpen(this: Core, n: ModelNode, prop: string): any {
+    n.$check()
+    this.track(n, prop)
+    return n.$v[prop]
+  },
 
   /** Reading a key the class does not have: an absent key reads `undefined` and registers the reader on its presence. */
   readAdded(this: Core, n: ModelNode, key: string): any {
@@ -457,8 +466,7 @@ export const OpenOps = {
   // ---- wire form ---------------------------------------------------------------------------------------------------
 
   /** `$nullable` and `$added` of an open node, from its wire form where every key is a member. */
-  openTail(this: Core, n: ModelNode, o: any): any {
-    const t = n.$t
+  openTail(this: Core, t: RT, o: any): any {
     const keys = t.keys as string[]
     const nf: number = t.nf ?? keys.length
     let nullable: string[] | null = null
@@ -598,25 +606,25 @@ export const OpenOps = {
   },
 
   /** The node, collection or leaf that an `add` at a key of an open object brings. */
-  openBuild(this: Core, parent: ModelNode, seg: string, wire: any): any {
+  openBuild(this: Core, parent: ModelNode, seg: string, wire: any, wt: Waiting, path: string): any {
     if (wire === null || wire === undefined) badPatch('an add brings a value')
     if (has(parent.$t.props, seg)) {
       let r = this.fieldOf(parent, seg)
       if (r.kind === 'nullable' && r.inner.kind === 'pending') {
-        this.fixField(parent, seg, fieldOfWire(wire))
+        this.fixField(parent, seg, fieldOfWire(wire, false, wt, path))
         r = this.fieldOf(parent, seg)
       }
       const inner = r.kind === 'nullable' ? r.inner : r
       if (inner.kind === 'model') return this.fromWire(inner, wire, this.stepNo)
       if (r.kind === 'nullable' && isCollKind(inner.kind)) {
-        const rt = fieldOfWire(wire)
+        const rt = fieldOfWire(wire, false, wt, path)
         if (!sameCollType(inner, rt)) badPatch(`"${seg}" holds another kind of collection`)
         return this.slotFromWire(parent, seg, rt, wire, this.stepNo)
       }
       return badPatch(`only a node can be added to field "${seg}"`)
     }
     if (!validKey(seg)) badPatch(`"${seg}" is not a name an added key can take`)
-    return this.slotFromWire(parent, seg, fieldOfWire(wire), wire, this.stepNo)
+    return this.slotFromWire(parent, seg, fieldOfWire(wire, false, wt, path), wire, this.stepNo)
   },
 
   /** A node, collection or leaf takes a key of an open object: a slot that was empty, or a new added key after `after`. */
@@ -629,7 +637,9 @@ export const OpenOps = {
       const inner = r.kind === 'nullable' ? r.inner : r
       if (parent.$v[seg] !== null) badPatch(`field "${seg}" is not empty`)
       if (item instanceof ModelNode) {
-        if (inner.kind !== 'model' || sigOfNode(item) !== inner) badPatch('wrong node type for this field')
+        // a field created as null takes the type of the object that a move brings (choice 59, rule 4)
+        if (inner.kind === 'pending') this.fixField(parent, seg, sigOfNode(item))
+        else if (inner.kind !== 'model' || sigOfNode(item) !== inner) badPatch('wrong node type for this field')
         this.attach(item, parent, seg, parent)
         this.putSlot(parent, seg, item)
       } else if (item instanceof Coll) {
@@ -676,14 +686,8 @@ export const OpenOps = {
     const v = parent.$v[seg]
     const i = keys.indexOf(seg)
     if (i >= nf) {
-      const lt = this.openLayout(parent)
-      ;(lt.keys as string[]).splice(i, 1)
-      delete lt.props[seg]
-      delete lt.fr[seg]
       if (v instanceof ModelNode) this.setLink(v, null, null)
-      this.putSlot(parent, seg, undefined)
-      this.bump(parent, '$keys')
-      this.opn.push(parent)
+      this.vacateKey(parent, seg)
       return { v }
     }
     if (v instanceof ModelNode) {
@@ -697,6 +701,21 @@ export const OpenOps = {
       return { v }
     }
     return badPatch(`cannot remove or move "${seg}" (a leaf uses replace)`)
+  },
+
+  /** An added key goes away from the layout of its object (nothing when `key` is a field of the layout): true when it went. */
+  vacateKey(this: Core, n: ModelNode, key: string): boolean {
+    const keys = n.$t.keys as string[]
+    const i = keys.indexOf(key)
+    if (i < (n.$t.nf ?? keys.length)) return false
+    const lt = this.openLayout(n)
+    ;(lt.keys as string[]).splice(i, 1)
+    delete lt.props[key]
+    delete lt.fr[key]
+    this.putSlot(n, key, undefined)
+    this.bump(n, '$keys')
+    this.opn.push(n)
+    return true
   },
 
   /** `reorder` at the path of an open object: the order of its added keys. */
@@ -743,7 +762,12 @@ export const OpenOps = {
       }
     }
     this.restoreColls(true)
-    for (const c of this.droppedColls) if (c.$owner.$v[c.$prop] !== c) this.release(c)
+    for (const c of this.droppedColls) {
+      if (c.$owner.$v[c.$prop] === c) continue
+      // a collection that left its place is dead (choice 59, rule 7): its owner becomes a dead node, `$check` and `$live` keep their code
+      this.release(c)
+      c.$owner = DEAD_OWNER
+    }
   },
 
   restoreColls(this: Core, onlyEmpty: boolean): void {

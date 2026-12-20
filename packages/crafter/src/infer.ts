@@ -10,6 +10,7 @@
 import { CrafterError, RT } from './schema'
 import { CrafterDate, dateOf } from './date'
 import { ModelNode, sigOfNode } from './nodes'
+import { esc } from './leaf'
 
 const PSTR: RT = { kind: 'str' }
 const PNUM: RT = { kind: 'num' }
@@ -54,12 +55,26 @@ export function sigOf(r: RT): string {
     case 'pending': return '_'
     case 'nullable': return sigOf(r.inner) + '?'
     case 'model': return r.name
-    case 'list': return '[' + sigOf(r.item) + ']'
-    case 'map': return (r.num ? 'M#{' : r.kpend ? 'M?{' : 'M{') + sigOf(r.item) + '}'
-    case 'set': return 'S' + sigOf(r.item)
+    // a collection is its kind only: the kind of its items and of its keys belong to the instance (choice 59, rule 1)
+    case 'list': return '[]'
+    case 'map': return 'M'
+    case 'set': return 'S'
     default: return invalid('unsupported layout')
   }
 }
+
+/** The collection types of a layout: the kind only, items and keys pending (fixed per instance). */
+const CL_LIST: RT = { kind: 'list', item: PEND, num: false }
+const CL_MAP: RT = { kind: 'map', item: PEND, num: false, kpend: true }
+const CL_SET: RT = { kind: 'set', item: PEND, num: false }
+
+/** The type a field has in the class: a collection is its kind, a field created as `null` (whatever it holds) is pending. */
+const classOfField = (r: RT): RT =>
+  r.kind === 'list' ? CL_LIST : r.kind === 'map' ? CL_MAP : r.kind === 'set' ? CL_SET : r.kind === 'nullable' ? PFIELD : r
+
+/** A collection given with elements is typed by its first element, for this instance: its type goes with the value. */
+const isColl = (r: RT): boolean => r.kind === 'list' || r.kind === 'map' || r.kind === 'set'
+const collValue = (f: Norm): any => (isColl(f.rt) && f.rt.item.kind !== 'pending' ? new Typed(f.rt, f.v) : f.v)
 
 function modelOf(names: string[], props: Record<string, RT>): RT {
   const parts: string[] = []
@@ -89,9 +104,8 @@ const primOf = (x: unknown): RT | null =>
 
 /** Is the slot of the layout pending (a field created as `null`)? */
 const pendingField = (r: RT): boolean => r.kind === 'nullable' && r.inner.kind === 'pending'
-/** Is the collection type of the layout still open (items or key kind pending)? */
-const pendingColl = (r: RT): boolean =>
-  (r.kind === 'list' || r.kind === 'map' || r.kind === 'set') && (r.item.kind === 'pending' || r.kpend === true)
+const isPlainValue = (x: unknown): boolean =>
+  x !== null && typeof x === 'object' && !Array.isArray(x) && !(x instanceof Date) && !(x instanceof CrafterDate) && !(x instanceof ModelNode) && isPlain(x as object)
 
 /** The value of a plain object, copied once (a getter is read once), with its layout. `mine`: the container of the objects it may hold. */
 export function normObject(o: any, mine: unknown): Norm {
@@ -104,8 +118,8 @@ export function normObject(o: any, mine: unknown): Norm {
     if (x === undefined) continue
     const f = normField(x, mine)
     names.push(k)
-    props[k] = f.rt
-    copy[k] = f.v
+    props[k] = classOfField(f.rt)
+    copy[k] = collValue(f)
   }
   return { rt: modelOf(names, props), v: copy }
 }
@@ -121,15 +135,24 @@ function conform(L: RT, o: any, mine: unknown): any {
     if (k[0] === '$' || k === '__proto__') invalid(`"${k}" is not a valid key`)
     const x = o[k]
     if (x === undefined) continue
-    const f = normField(x, mine)
     const lr = L.props[k]
+    // a nested object follows the layout of the same field of the first item, at every depth
+    if (lr !== undefined && lr.kind === 'model' && isPlainValue(x)) {
+      copy[k] = conform(lr, x, mine)
+      continue
+    }
+    const f = normField(x, mine)
     if (lr === undefined) {
       if (f.v === null) invalid('an added key never takes null')
       ;(extra ||= []).push([k, f])
       continue
     }
-    if (lr === f.rt || sigOf(lr) === sigOf(f.rt)) copy[k] = f.v
-    else if (pendingField(lr) || (pendingColl(lr) && lr.kind === f.rt.kind)) copy[k] = new Typed(f.rt, f.v)
+    if (isColl(lr)) {
+      // each collection is typed on its own, by its first element
+      if (lr.kind !== f.rt.kind) invalid(`"${k}" is of another kind than in the first item`)
+      copy[k] = collValue(f)
+    } else if (lr === f.rt || sigOf(lr) === sigOf(f.rt)) copy[k] = f.v
+    else if (pendingField(lr) && f.v !== null) copy[k] = new Typed(f.rt, f.v)
     else invalid(`"${k}" is of another kind than in the first item`)
   }
   for (const k of L.keys as string[]) if (!(k in copy)) invalid(`an item lacks the key "${k}" of the first one`)
@@ -182,13 +205,13 @@ function normField(x: any, mine: unknown): Norm {
     return { rt: PDATE, v: d }
   }
   if (Array.isArray(x)) {
-    if (x.length === 0) return { rt: { kind: 'list', item: PEND, num: false }, v: [] }
+    if (x.length === 0) return { rt: CL_LIST, v: [] }
     const out: any[] = []
     const item = normItems(x, mine, out)
     return { rt: { kind: 'list', item, num: false }, v: out }
   }
   if (x instanceof Map) {
-    if (x.size === 0) return { rt: { kind: 'map', item: PEND, num: false, kpend: true }, v: Object.create(null) }
+    if (x.size === 0) return { rt: CL_MAP, v: Object.create(null) }
     const rec: any = Object.create(null)
     let num: boolean | null = null
     const vals: unknown[] = []
@@ -207,7 +230,7 @@ function normField(x: any, mine: unknown): Norm {
     return { rt: { kind: 'map', item, num: num === true }, v: rec }
   }
   if (x instanceof Set) {
-    if (x.size === 0) return { rt: { kind: 'set', item: PEND, num: false }, v: [] }
+    if (x.size === 0) return { rt: CL_SET, v: [] }
     const out: any[] = []
     let item: RT | null = null
     for (const e of x) {
@@ -256,41 +279,53 @@ export const itemTypeOfPrim = (x: unknown): RT | null => primOf(x)
 
 // ---- from a wire form --------------------------------------------------------------------------------
 
-export function itemOfWire(x: any): RT {
+/**
+ * Where a batch brings the object that a `null` of an `add` waits for (choice 59, rule 4): the class of the object
+ * found by the `move` out of the limbo that places it at `path`, or null when no such `move` follows.
+ */
+export interface Waiting { rtAt(path: string): RT | null }
+
+export function itemOfWire(x: any, wt?: Waiting, at = ''): RT {
   const p = primOf(x)
   if (p !== null) return p
-  if (x !== null && typeof x === 'object' && typeof x.$id === 'string') return rtOfWire(x)
+  if (x !== null && typeof x === 'object' && typeof x.$id === 'string') return rtOfWire(x, wt, at)
   return badWire('invalid collection item')
 }
 
 /** The type of a leaf or collection wire form (`nullable`: the field is named by `$nullable`). */
-export function fieldOfWire(x: any, nullable = false): RT {
-  if (x === null) return nullable ? PFIELD : badWire('null where it is not allowed')
-  const r = typeOfWire(x)
+export function fieldOfWire(x: any, nullable = false, wt?: Waiting, at = ''): RT {
+  if (x === null) {
+    if (nullable) return PFIELD
+    // a null that $nullable does not name is a field that waits for its object: the object of the move that places it
+    return (wt && wt.rtAt(at)) || badWire('null where it is not allowed')
+  }
+  const r = typeOfWire(x, wt, at)
   return nullable ? { kind: 'nullable', inner: r } : r
 }
 
-function typeOfWire(x: any): RT {
+function typeOfWire(x: any, wt?: Waiting, at = ''): RT {
   const p = primOf(x)
   if (p !== null) return p
   if (typeof x !== 'object') return badWire('a value an observable cannot hold')
   if (x.$custom === 'Date') return PDATE
-  if (typeof x.$id === 'string') return rtOfWire(x)
+  if (typeof x.$id === 'string') return rtOfWire(x, wt, at)
   if (Array.isArray(x.$list)) {
-    return { kind: 'list', item: x.$list.length === 0 ? PEND : itemOfWire(x.$list[0]?.value), num: false }
+    const c = x.$list[0]
+    return { kind: 'list', item: c === undefined ? PEND : itemOfWire(c?.value, wt, at + '/' + esc(String(c?.$id))), num: false }
   }
   if (Array.isArray(x.$map)) {
     const num = x.$keys === 'number'
     if (x.$keys !== undefined && !num) badWire('$keys is "number" or absent')
-    return x.$map.length === 0
+    const c = x.$map[0]
+    return c === undefined
       ? { kind: 'map', item: PEND, num, kpend: !num }
-      : { kind: 'map', item: itemOfWire(x.$map[0]?.value), num }
+      : { kind: 'map', item: itemOfWire(c?.value, wt, at + '/' + esc(String(c?.$key))), num }
   }
   if (Array.isArray(x.$set)) return { kind: 'set', item: x.$set.length === 0 ? PEND : itemOfWire(x.$set[0]), num: false }
   return badWire('a wire form an observable cannot read')
 }
 
-export function rtOfWire(w: any): RT {
+export function rtOfWire(w: any, wt?: Waiting, at = ''): RT {
   if (w === null || typeof w !== 'object' || typeof w.$id !== 'string') badWire('a model needs a string $id')
   const names: string[] = []
   const props: Record<string, RT> = {}
@@ -302,7 +337,8 @@ export function rtOfWire(w: any): RT {
   for (const k of Object.keys(w)) {
     if (k[0] === '$') continue
     names.push(k)
-    props[k] = fieldOfWire(w[k], nullable !== null && nullable.has(k))
+    // the class holds what every wire form shows: a field named by $nullable is pending, a collection is its kind
+    props[k] = classOfField(fieldOfWire(w[k], nullable !== null && nullable.has(k), wt, at + '/' + esc(k)))
   }
   if (nullable !== null) for (const k of nullable) if (typeof k !== 'string' || !Object.prototype.hasOwnProperty.call(props, k)) badWire('$nullable names a name that is not a field')
   if (w.$added !== undefined) addedOfWire(w, props)

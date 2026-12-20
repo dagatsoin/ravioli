@@ -5,7 +5,7 @@ import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, sigOfNode } from './nodes'
 import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateFromForm } from './date'
-import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire } from './infer'
+import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire, Waiting } from './infer'
 import type { Batch, Core, Patch } from './core'
 
 export const ApplyOps = {
@@ -111,17 +111,37 @@ export const ApplyOps = {
       return false
     }
 
-    const build = (parent: Node, seg: string, wire: any): any => {
+    /** Where the object that a `null` of an `add` waits for comes from (choice 59, rule 4): the moves out of the limbo, by destination. */
+    let moveTo: Map<string, string> | null = null
+    let wt: Waiting | null = null
+    const waiting = (): Waiting =>
+      (wt ||= {
+        rtAt: (path: string): RT | null => {
+          if (moveTo === null) {
+            moveTo = new Map()
+            for (const q of patches) if (q.op === 'move' && typeof q.from === 'string' && q.from.startsWith('/$limbo/')) moveTo.set(q.path, q.from.slice(8))
+          }
+          const slot = moveTo.get(path)
+          const held = slot === undefined ? undefined : limbo.get(slot)
+          return held !== undefined && held.v instanceof ModelNode ? sigOfNode(held.v) : null
+        },
+      })
+
+    const build = (parent: Node, seg: string, wire: any, path: string): any => {
       if (parent instanceof ModelNode) {
-        if (parent.$t.open === true) return this.openBuild(parent, seg, wire)
+        if (parent.$t.open === true) return this.openBuild(parent, seg, wire, waiting(), path)
         const rr = modelRT(parent, seg)
         if (!rr) return bad(`only a node can be added to field "${seg}"`)
         return this.fromWire(rr, wire, this.stepNo)
       }
-      if (parent.$item.kind === 'pending') this.fixItem(parent, itemOfWire(wire))
-      if (parent.$item.kind === 'model') return this.fromWire(parent.$item.dyn === true ? rtOfWire(wire) : parent.$item, wire, this.stepNo)
-      if (primVal(parent.$item, wire) === undefined) bad('invalid value')
-      return wire
+      const item = parent.$item
+      if (item.kind === 'model') return this.fromWire(item.dyn === true ? rtOfWire(wire, waiting(), path) : item, wire, this.stepNo)
+      if (primVal(item, wire) !== undefined) return wire
+      if (item.kind !== 'pending') return bad('invalid value')
+      // the branch that refuses a declared collection: the first value of a collection whose type is pending fixes it
+      if ((parent as any).$kp === true) this.fixKeys(parent, false)
+      this.fixItem(parent, itemOfWire(wire, waiting(), path))
+      return build(parent, seg, wire, path)
     }
 
     const put = (parent: Node, seg: string, item: any, after: string | null | undefined): void => {
@@ -135,7 +155,6 @@ export const ApplyOps = {
         this.putSlot(parent, seg, item)
         return
       }
-      if ((parent as any).$kp === true) this.fixKeys(parent, false)
       if (parent.$kind === 'map' && (parent as MapNode).$num && !canonNum(seg)) bad(`"${seg}" is not the text of a finite number: a key of a number map`)
       if (parent.$idx.has(seg)) bad(`element "${seg}" already exists`)
       if (after === undefined) bad('"after" is required when inserting into a collection')
@@ -150,7 +169,13 @@ export const ApplyOps = {
         if (parent.$kind === 'list' && item.$id !== seg) bad(`id mismatch: path says "${seg}", node says "${item.$id}"`)
         this.attach(item, parent, seg, parent.$owner)
       } else {
-        if (primVal(parent.$item, item) === undefined) bad('invalid value')
+        if (primVal(parent.$item, item) === undefined) {
+          // the branch that refuses a declared collection: a node that arrives by a move types a pending collection (choice 59, rule 4)
+          if (parent.$item.kind !== 'pending' || !(item instanceof ModelNode)) bad('invalid value')
+          if ((parent as any).$kp === true) this.fixKeys(parent, false)
+          this.fixItem(parent, sigOfNode(item))
+          return put(parent, seg, item, after)
+        }
         if (parent.$kind === 'set' && String(item) !== seg) bad('set value does not match its segment')
       }
       this.insertCell(parent, seg, item, afterCell)
@@ -190,7 +215,7 @@ export const ApplyOps = {
           if (t.limbo) bad('add into the limbo')
           const parent = descend(t.parentSegs)
           if ((p as any).keys !== undefined) this.openKeysFlag(parent, (p as any).keys)
-          const item = build(parent, t.seg, p.value)
+          const item = build(parent, t.seg, p.value, p.path)
           for (const id of idsOfItem(item)) {
             if (removedIds.has(id)) bad(`id "${id}" is removed and added again in one batch (use a move)`)
             addedIds.add(id)
@@ -222,8 +247,14 @@ export const ApplyOps = {
           } else taken = take(descend(f.parentSegs), f.seg)
           if (t.limbo) {
             if (limbo.has(t.seg)) bad(`limbo slot ${t.seg} is already used`)
+            if ((p as any).keys !== undefined) bad('"keys" is only for the patch that brings a key into a map')
             limbo.set(t.seg, taken)
-          } else put(descend(t.parentSegs), t.seg, taken.v, p.after)
+          } else {
+            const parent = descend(t.parentSegs)
+            // the move that brings the first key of a map says it is a number map (choice 59, rule 5)
+            if ((p as any).keys !== undefined) this.openKeysFlag(parent, (p as any).keys)
+            put(parent, t.seg, taken.v, p.after)
+          }
           if (fromLimbo) carved.add(p.path)
           break
         }

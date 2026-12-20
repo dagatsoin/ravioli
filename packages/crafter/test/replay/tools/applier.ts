@@ -12,7 +12,7 @@ export type Patch =
   | { op: 'add'; path: string; value: Wire; after?: string | null; keys?: 'number' }
   | { op: 'remove'; path: string }
   | { op: 'replace'; path: string; value: Wire }
-  | { op: 'move'; from: string; path: string; after?: string | null }
+  | { op: 'move'; from: string; path: string; after?: string | null; keys?: 'number' }
   | { op: 'reorder'; path: string; order: string[] }
 
 export class PatchError extends Error {}
@@ -219,6 +219,15 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
     place(descend(root, t.parentSegs), t.seg, value, after, '/' + t.parentSegs.join('/'))
   }
 
+  /** choice 57 and 59: the first patch that brings a key into a map fixes number keys; the map must have neither element nor `$keys`. */
+  const fixNumberKeys = (p: { op: string; path: string; keys?: unknown }): void => {
+    if (p.keys !== 'number') fail(`unknown keys kind "${String(p.keys)}"`)
+    const target = descend(root, split(p.path).parentSegs)
+    if (!isMapWire(target)) fail(`keys: 'number' on a ${p.op} that is not into a map (${p.path})`)
+    if (target.$map.length > 0 || target.$keys !== undefined) fail(`keys: 'number' on a map that already has elements or a kind (${p.path})`)
+    target.$keys = 'number'
+  }
+
   const takeAt = (path: string): Wire => {
     const t = split(path)
     if (t.limbo) {
@@ -266,15 +275,7 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
           if (removedIds.has(id)) fail(`id "${id}" is removed and added again in one batch (use a move)`)
           addedIds.add(id)
         }
-        if (p.keys !== undefined) {
-          // choice 57: the add that fixes number keys; the map must have neither element nor `$keys`
-          if (p.keys !== 'number') fail(`unknown keys kind "${String(p.keys)}"`)
-          const tk = split(p.path)
-          const target = descend(root, tk.parentSegs)
-          if (!isMapWire(target)) fail(`keys: 'number' on an add that is not into a map (${p.path})`)
-          if (target.$map.length > 0 || target.$keys !== undefined) fail(`keys: 'number' on a map that already has elements or a kind (${p.path})`)
-          target.$keys = 'number'
-        }
+        if (p.keys !== undefined) fixNumberKeys(p)
         putAt(p.path, clone(p.value), p.after)
         addedPaths.push(p.path)
         break
@@ -291,7 +292,9 @@ export function applyPatches(wire: Wire, patches: readonly Patch[]): Wire {
         break
       }
       case 'move': {
-        putAt(p.path, takeAt(p.from), p.after)
+        const taken = takeAt(p.from)
+        if (p.keys !== undefined) fixNumberKeys(p)
+        putAt(p.path, taken, p.after)
         if (fromLimbo) carved.push(p.path)
         break
       }

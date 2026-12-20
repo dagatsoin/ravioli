@@ -394,6 +394,8 @@ export const SlotOps = {
 
   vacate(this: Core, node: ModelNode, p: Node): void {
     if (p instanceof ModelNode) {
+      // the object of an added key leaves: the key goes away (choice 59, rule 8), as `openTake` does for a `move`
+      if (p.$open === true && this.vacateKey(p, node.$pkey!)) return
       this.putSlot(p, node.$pkey!, null)
     } else {
       const cell = p.$idx.get(node.$pkey!)

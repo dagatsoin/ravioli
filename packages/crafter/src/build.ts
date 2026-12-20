@@ -27,11 +27,16 @@ export const BuildOps = {
     Object.defineProperty(cls.prototype, '$fr', { value: {}, writable: true, configurable: true })
     const open = t.open === true
     for (const prop of t.keys as string[]) {
+      // in an observable class `nullable` means "created as null": only those fields go through `writeOpen`
       Object.defineProperty(cls.prototype, prop, {
-        get(this: ModelNode) {
-          return this.$c.readSlot(this, prop)
-        },
-        set: open
+        get: open
+          ? function (this: ModelNode) {
+              return this.$c.readOpen(this, prop)
+            }
+          : function (this: ModelNode) {
+              return this.$c.readSlot(this, prop)
+            },
+        set: open && t.props[prop].kind === 'nullable'
           ? function (this: ModelNode, v: any) {
               this.$c.writeOpen(this, prop, v)
             }
@@ -140,7 +145,8 @@ export const BuildOps = {
   },
 
   newColl(this: Core, r: RT, owner: ModelNode, prop: string): Coll {
-    const c: Coll = this.flat
+    // an `Open*` class only for a collection that has something pending (items or keys): a typed one runs the declared code
+    const c: Coll = this.flat && (r.kpend === true || resolve(r.item).kind === 'pending')
       ? r.kind === 'list' ? new OpenList() : r.kind === 'map' ? new OpenMap() : new OpenSet()
       : r.kind === 'list' ? new ListNode() : r.kind === 'map' ? new MapNode() : new SetNode()
     c.$bs = this.stepNo

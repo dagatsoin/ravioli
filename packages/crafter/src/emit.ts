@@ -223,13 +223,15 @@ export const EmitOps = {
     }
     const wire = (n: ModelNode): any => {
       const o: any = { $id: n.$id }
-      for (const prop of n.$t.keys as string[]) {
+      // the object as the view sees it: for the inverse, its layout before the step (choice 59, rule 11); observable() only
+      const t = this.flat ? this.layoutIn(A, n) : n.$t
+      for (const prop of t.keys as string[]) {
         const v = A.leaf(n, prop)
         if (v instanceof Coll) o[prop] = wireColl(v)
         else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
-        else o[prop] = leafWire(n.$t.props[prop], v)
+        else o[prop] = leafWire(t.props[prop], v)
       }
-      return n.$t.open === true ? this.openTail(n, o) : o
+      return t.open === true ? this.openTail(t, o) : o
     }
     // an object that is added at a key of an open object says where: after the key at its left (fields never count)
     const keyPlace = (lp: any, k: string): { coll: number; ord: number; after: string | null } | null => {
@@ -260,19 +262,24 @@ export const EmitOps = {
             ord: kp !== null ? kp.ord : lp instanceof Coll ? ordIn(lp, la.k!) : 0,
             patch: () => {
               const p: any = { op: 'move', from: `/$limbo/${slot}`, path: this.path(A, m) }
-              if (lp instanceof Coll) p.after = afterOf(lp, la.k!)
-              else if (kp !== null) p.after = kp.after
+              if (lp instanceof Coll) {
+                p.after = afterOf(lp, la.k!)
+                // the move that brings the first number key into a map says so (choice 59, rule 5); observable() only
+                if (this.flat && (lp as MapNode).$num) numFlag(lp, p)
+              } else if (kp !== null) p.after = kp.after
               return p
             },
           })
         } else {
           // implied by the removal of its parent; if the parent stays in the tree (even moved), the removal is its own
-          const gone = ld.p !== null && !this.pub(A, ld.p)
+          // (or by the removal of its collection, which leaves its slot in this step: one patch for the collection, choice 59)
+          const gone = (ld.p !== null && !this.pub(A, ld.p)) || (this.droppedColls.length > 0 && ld.p instanceof Coll && ld.p.$bs === this.stepNo)
           if (!gone) detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
         }
       } else if (pa && !pd) {
         const own = ownerOf(m)
-        if (this.pub(D, own)) {
+        // (an item of a collection that comes in this step is carried by the wire form of its slot: one patch, choice 59)
+        if (this.pub(D, own) && !(this.flat && la.p instanceof Coll && la.p.$bs === this.stepNo)) {
           const lp = la.p
           const kp = keyPlace(lp, la.k!)
           attach.push({

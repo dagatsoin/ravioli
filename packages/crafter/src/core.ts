@@ -30,10 +30,10 @@ function escapeId(s: string): string {
 }
 
 export type Patch =
-  | { op: 'add'; path: string; value: any; after?: string | null }
+  | { op: 'add'; path: string; value: any; after?: string | null; keys?: 'number' }
   | { op: 'remove'; path: string }
   | { op: 'replace'; path: string; value: any }
-  | { op: 'move'; from: string; path: string; after?: string | null }
+  | { op: 'move'; from: string; path: string; after?: string | null; keys?: 'number' }
   | { op: 'reorder'; path: string; order: string[] }
 export interface Batch { id: number; origin: string; patches: Patch[]; inverse?: Patch[] }
 
