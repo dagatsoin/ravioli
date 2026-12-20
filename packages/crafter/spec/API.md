@@ -4713,10 +4713,13 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          or link the level touched, plus 60 ns per cell it created or removed (was a flat 0.2 µs for every case,
          which no undo can meet for a level of 500 cells: giving back 500 cells is at least 2 500 field writes and
          4 000 words read, while keeping costs nothing per cell; the two figures come from the prototype of the
-         fix, and the code as measured misses them on a reversal and on a map). An abandon moves
-         the indexes of a cell only when the cell changes sides, and does not keep a cell the level created. A
-         reference retargeted away from a target with 10 000 referrers is reported, not judged, until the inverse
-         index is fixed (outside this lot).
+         fix, and the code as measured misses them on a reversal and on a map). **Validated by Daniel
+         (2026-12-20)**: a refusal costs in proportion to the cells it undoes; refusals are rare and about 5 µs in
+         the worst measured case is acceptable; the two per-cell figures stand once the confirmation measure finds
+         them. An abandon moves the indexes of a cell only when the cell changes sides, and does not keep a cell
+         the level created. A reference retargeted away from a target with 10 000 referrers is judged by the
+         criterion like every case: the exemption first written here is withdrawn (Daniel, 2026-12-20), the inverse
+         index being fixed (`454ff1c`, writing a reference O(1) amortised whatever the number of referrers).
        - An empty nested transaction stays at +90 ns at most (measured 85 to 88: met, at its limit; raising it
          would only give room to the measured figure, so it is not raised).
        - A kept nested transaction that creates is compared with the same body at the root of the same build (was:
