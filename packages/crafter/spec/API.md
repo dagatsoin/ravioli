@@ -573,11 +573,14 @@ a net change is one step, with one number and one batch; the number never goes b
 **Cost** (acceptance of the core lot, not of the tests; `ATOMIC-ZONES-ARBITRATION.md` sections 3.5 and 6.3). With no
 nested transaction: no case of the main bench loses more than 5 % with non-overlapping passes, and the write-dense
 cases stay within 2 % or within the gap of two identical builds. Inside a nested transaction: a first write of a slot
-at most +60 ns with 8 model types and +35 ns with one; an update of 5 writes at most +300 ns; a refusal by return
-value about 0.1 µs. The nested cases are added to the bench before the code. Bytes allocated per step with no nested
-transaction: those of before the lot, plus one field (8 bytes on 64-bit Node) for each cell, each collection and each
-computed value the step creates (the level number each carries: arbitration, 5.2), and nothing else; a step that
-creates none allocates the same bytes as before. The list of the nested cases and their criteria: choice 61.
+at most +60 ns with 8 model types and +35 ns with one; an update of 5 writes at most +300 ns; an empty nested
+transaction at most +90 ns; a refusal by return value at most 0.2 µs over the same transaction kept, whatever it wrote
+or created. The nested cases are in the bench (`bench/nested.js`). Bytes allocated per step with no nested
+transaction: those of before the lot, plus, for each cell, each collection and each computed value the step creates,
+the level number it carries (8 bytes at rest on 64-bit Node; arbitration, 5.2) and what one more class field
+allocates at creation under the build of the package (measured: 56 bytes of garbage, one property descriptor), and
+nothing else; a step that creates none allocates the same bytes as before. The list of the nested cases and their
+criteria, as amended after the measure: choice 61, points 4 and 5.
 
 ## 5. Instances
 
@@ -4368,6 +4371,34 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        header or link first touched in the level, a cost per element that does not grow with the number of
        elements, a cost that does not depend on the number of referrers; the removal of a target with 1 000 or
        10 000 `nullify` referrers at most 20 % slower than before the lot.
+    5. **Amended after the measure (design arbiter, Fable, 2026-12-20).** The cases of point 4 were measured on PC2
+       (`bench/results/pc2/NESTED.md`) and the criterion was not met; the arbitration (`NESTED-ARBITRATION.md`, beside
+       the plan) measured fix prototypes and builds commit by commit, and rules as follows. None of it is functional.
+       - Two budgets were wrong and change: an empty nested transaction, at most +90 ns (was 60: a level takes 17
+         marks, the spike that gave 60 took 3); the bytes of a created cell, collection or computed value, 8 bytes at
+         rest plus 56 bytes of garbage at creation (was 8: one more class field is one more property descriptor
+         under the build of the package). With it `branch replace` (10 cells, 1 list) is +616 bytes per step, the
+         cases that create one cell every other step +28.
+       - The other budgets stay, each reached by a prototype: first write of a slot 35 / 60 ns, an update of 5
+         writes 300 ns, a later write of one slot 20 ns, a refusal by return value 0.2 µs over the same transaction
+         kept (now for every case, creations included: it replaces "refused at most three times kept"), 120 ns per
+         cell, header or link first touched in the level (a cell or a header counts once per level; the counts of
+         each case are written in the bench; 70 ns of level are taken off first), the removal of a target with
+         1 000 or 10 000 `nullify` referrers 20 %, the proposal of Ravioli as its formula.
+       - "A cost that does not depend on the number of referrers" reads: the extra cost of the level for a reference
+         written to a target is the same with 10 and with 10 000 referrers. The write itself costs more on the
+         larger target in every build, the one of before the lot included (the inverse index, outside this lot).
+       - **The order of the `nullify` writes (point 1) is unchanged where it shows: in the patches.** A commit that
+         writes no patch (no subscriber and no `alwaysEmit`) may write these fields in any order: no order exists to
+         observe there (stamps are compared to clocks, observers wake by their sequence number), and a later commit
+         depends on the state alone, as before. When a referrer is not `nullify`, the code `DANGLING_REFERENCE` is
+         the contract; the field named in its message is not.
+       - The fixes these budgets ask of the core, with their lines and the bench case that proves each: section 4
+         of the arbitration (the truncations of an abandon, the making of a refusal, the entry of the field log
+         written in line, the logs keeping their stores, the id index keeping a removed id under a marker, no sort
+         of the referrers when no patch is written). The cost of the lot is accepted after them and one measure,
+         not before. The bytes of `computed chain` and those of the steps that kill a node belong to the computed
+         lots (`0283ffa`, `02a307b`), not to this one.
 
     **Tests to add** (test author, before the code; numbered after the 59 of choice 58):
     - `test/named/transaction.test.ts`:
