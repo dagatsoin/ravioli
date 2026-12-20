@@ -457,6 +457,13 @@ Questions for Daniel (functional):
 The 1.9 API is taken back: step reactions and their options. It is more formal than a free function, so less prone
 to errors.
 
+**An awaited reaction that fails (D1; validated by Daniel, 2026-12-20, functional question 10).** The batch of a step
+is held until its awaited reactions end (D1). If one fails (e.g. the save of the step), the step is undone entirely:
+at step 90, when the awaited save of the next step fails, the model is as at step 90 and the instance stays at step 90;
+the next accepted step is 91. No number is skipped and none is published for the undone step: its batch never left,
+and no subscriber, replica or journal line names it as a step. (Its outcome, as for every proposal, is published with
+its proposal number `seq`; the form of that outcome belongs to the contract of awaited reactions, to write.)
+
 ## Set aside
 
 View and render: no main use case for now.
