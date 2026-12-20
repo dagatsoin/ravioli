@@ -1454,7 +1454,7 @@ describe('choice 59: the open shape of observable() on a replica', () => {
       use()
       expect(nodes().map(dollarKeys)).toEqual(before)
     }
-    const modelNames = ['$c', '$chans', '$id', '$live', '$old', '$parent', '$pkey', '$t', '$touched', '$v', '$vstep']
+    const modelNames = ['$c', '$chans', '$id', '$live', '$parent', '$pkey', '$t', '$tn', '$touched', '$v', '$vstep', '$why']
     const collNames = ['$c', '$chans', '$head', '$idx', '$len', '$owner', '$prop', '$tail']
 
     it('a leaf', () => {
