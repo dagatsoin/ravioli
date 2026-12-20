@@ -515,6 +515,102 @@ describe('choice 65: pathOf on observable(), a collection dropped in the transac
     expect(item.k).toBe(1)
   })
 
+  const replicaNow = (): any => createObservableContainer({ hydration: JSON.parse(JSON.stringify(sharedContainer().getHydration())), origin: 'r' })
+  const batchOf = (r: any, patches: any[]): any => ({ id: r.batchId + 1, origin: 'p', patches })
+  const BAD = { op: 'remove', path: '/nowhere/nope' }
+
+  /** S1: added keys. A.k = [1, 2] committed; the replica holds the same. */
+  const addedKeys = (): { r: any; a: any; b: any; x: any; A: string; B: string } => {
+    const a: any = observable({})
+    const b: any = observable({})
+    update(() => { a.k = [1, 2] })()
+    const r = replicaNow()
+    const ra: any = r.root.at(0)
+    const rb: any = r.root.at(1)
+    return { r, a: ra, b: rb, x: ra.k, A: idOf(ra), B: idOf(rb) }
+  }
+
+  const stillInPlace = (x: any, place: string): void => {
+    expect(isAlive(x)).toBe(true)
+    expect(pathOf(x)).toBe(place)
+    expect(x.toArray()).toEqual([1, 2])
+  }
+
+  it('65.37 S1 a refused batch that moved an added-key collection to another object restores it alive and in place', () => {
+    const { r, a, b, x, A, B } = addedKeys()
+    expectCode(() => r.applyBatch(batchOf(r, [{ op: 'move', from: `/${A}/k`, path: `/${B}/k2`, after: null }, { op: 'remove', path: `/${A}/nope` }])), 'BAD_PATCH')
+    expect(a.k).toBe(x)
+    expect(b.k2).toBeUndefined()
+    stillInPlace(x, `/${A}/k`)
+  })
+
+  it('65.38 S1 the same, moved to another key of the same object', () => {
+    const { r, a, x, A } = addedKeys()
+    expectCode(() => r.applyBatch(batchOf(r, [{ op: 'move', from: `/${A}/k`, path: `/${A}/k2`, after: null }, { op: 'remove', path: `/${A}/nope` }])), 'BAD_PATCH')
+    expect(a.k).toBe(x)
+    expect(a.k2).toBeUndefined()
+    stillInPlace(x, `/${A}/k`)
+  })
+
+  it('65.39 S1 the same, through the limbo (two moves, then the bad patch)', () => {
+    const { r, a, b, x, A, B } = addedKeys()
+    expectCode(() => r.applyBatch(batchOf(r, [
+      { op: 'move', from: `/${A}/k`, path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: `/${B}/k2`, after: null },
+      { op: 'remove', path: `/${A}/nope` },
+    ])), 'BAD_PATCH')
+    expect(a.k).toBe(x)
+    expect(b.k2).toBeUndefined()
+    stillInPlace(x, `/${A}/k`)
+  })
+
+  it('65.40 S1 control: the batches without the bad patch are applied, the collection is alive at its new path', () => {
+    const one = addedKeys()
+    one.r.applyBatch(batchOf(one.r, [{ op: 'move', from: `/${one.A}/k`, path: `/${one.B}/k2`, after: null }]))
+    expect(one.b.k2).toBe(one.x)
+    expect(one.a.k).toBeUndefined()
+    stillInPlace(one.x, `/${one.B}/k2`)
+    const two = addedKeys()
+    two.r.applyBatch(batchOf(two.r, [{ op: 'move', from: `/${two.A}/k`, path: `/${two.A}/k2`, after: null }]))
+    expect(two.a.k2).toBe(two.x)
+    stillInPlace(two.x, `/${two.A}/k2`)
+    const three = addedKeys()
+    three.r.applyBatch(batchOf(three.r, [
+      { op: 'move', from: `/${three.A}/k`, path: '/$limbo/0' },
+      { op: 'move', from: '/$limbo/0', path: `/${three.B}/k2`, after: null },
+    ]))
+    expect(three.b.k2).toBe(three.x)
+    stillInPlace(three.x, `/${three.B}/k2`)
+  })
+
+  /** S2: nullable collection fields. A.list = [1], B.list = [2] then B.list = null (its type is fixed by the first commit). */
+  const nullableFields = (): { r: any; a: any; b: any; x: any; A: string; B: string } => {
+    const a: any = observable({ list: null })
+    const b: any = observable({ list: null })
+    update(() => { a.list = [1, 2]; b.list = [2] })()
+    update(() => { b.list = null })()
+    const r = replicaNow()
+    const ra: any = r.root.at(0)
+    const rb: any = r.root.at(1)
+    return { r, a: ra, b: rb, x: ra.list, A: idOf(ra), B: idOf(rb) }
+  }
+
+  it('65.41 S2 a refused batch that moved a nullable-field collection to another null field restores it alive and in place', () => {
+    const { r, a, b, x, A, B } = nullableFields()
+    expectCode(() => r.applyBatch(batchOf(r, [{ op: 'move', from: `/${A}/list`, path: `/${B}/list` }, { op: 'remove', path: `/${A}/nope` }])), 'BAD_PATCH')
+    expect(a.list).toBe(x)
+    expect(b.list).toBeNull()
+    stillInPlace(x, `/${A}/list`)
+  })
+
+  it('65.42 S2 control: the move alone is itself refused on a replica ("only a node can be placed in field"), so 65.41 passes through that refusal, not through a rollback; nothing changes', () => {
+    const { r, a, b, x, A, B } = nullableFields()
+    expectCode(() => r.applyBatch(batchOf(r, [{ op: 'move', from: `/${A}/list`, path: `/${B}/list` }])), 'BAD_PATCH')
+    expect(a.list).toBe(x)
+    expect(b.list).toBeNull()
+    stillInPlace(x, `/${A}/list`)
+  })
+
   it('65.24 after the commit, the dropped collection is dead: DEAD_INSTANCE', () => {
     const o = withItems()
     const l = o.items
