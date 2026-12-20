@@ -60,7 +60,7 @@ describe('the atom itself', () => {
     comp.get()
     c.transaction(() => { root.name = 'y'; comp.get() })
     expect(batches).toHaveLength(2)
-    expect(seen.size).toBe(7)
+    expect(seen.size).toBe(6)
     // creating atoms alone writes nothing
     const before = c.batchId
     c.createAtom('alone')
@@ -353,12 +353,14 @@ describe('computed values, trackers, disposers', () => {
     // its reader wakes only when the value differs
     const seen: number[] = []
     c.autorun(() => { seen.push(comp.get()) })
-    expect(seen).toEqual([4])
-    c.transaction(() => { a.reportChanged() }) // recomputes to 4: same value
-    expect(seen).toEqual([4])
+    expect(seen).toEqual([3]) // the computed is still valid after the undone transaction (AT7): the cached 3
+    c.transaction(() => { a.reportChanged() }) // ext is 4 now: the computed recomputes to 4, which differs
+    expect(seen).toEqual([3, 4])
+    c.transaction(() => { a.reportChanged() }) // ext unchanged: recomputes to 4, same value, the reader sleeps
+    expect(seen).toEqual([3, 4])
     ext = 5
     c.transaction(() => { a.reportChanged() })
-    expect(seen).toEqual([4, 5])
+    expect(seen).toEqual([3, 4, 5])
   })
 
   it('10. a tracker whose tracked function called reportObserved() is invalidated once by a committed change', () => {
