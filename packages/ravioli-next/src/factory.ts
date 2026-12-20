@@ -344,17 +344,19 @@ class Engine {
     if (!this.isAllowedNow(isAllowed)) return this.enqueue({ name, args, discard: this.unauthorized(), waited: false })
     const cancelable = typeof decl === 'object' && decl.isCancelable === true
     if (typeof decl === 'object' && (decl as any).isAsync === true) return this.callAsync(name, args, fn, isAllowed, cancelable)
+    const at = this.currentStep // read before the function runs, as 1.9 (S2, question 10)
     const proposal = fn(...args)
-    return this.enqueue({ name, args, proposal, isAllowed, stamp: cancelable ? this.currentStep : undefined, waited: false })
+    // a step that overtook the proposal while the function ran makes the call wait: the gate and the stamp are asked again (S2)
+    return this.enqueue({ name, args, proposal, isAllowed, stamp: cancelable ? at : undefined, waited: this.currentStep !== at })
   }
 
   /** An asynchronous action: its function runs now; the proposal it resolves with takes its turn then (rows 34, 35). */
   private callAsync(
     name: string, args: unknown[], fn: (...args: any[]) => unknown, isAllowed: Entry['isAllowed'], cancelable: boolean,
   ): Promise<void> {
+    const stamp = cancelable ? this.currentStep : undefined // read before the function runs (S2, question 10)
     let pending: Promise<unknown>
     try { pending = Promise.resolve(fn(...args)) } catch (error) { return Promise.reject(error) }
-    const stamp = cancelable ? this.currentStep : undefined
     return new Promise<void>((resolve, reject) => {
       pending.then(proposal => {
         const entry: Entry = { name, args, proposal, isAllowed, stamp, waited: true, settle: { resolve, reject } }
