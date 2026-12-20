@@ -34,30 +34,16 @@ export const SlotOps = {
   /** Records the slot in the inverse index of its target (journaled). */
   linkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
     const s = this.refSlot(n, prop)
-    if (t.$refs !== null && t.$refs.has(s)) return
-    if (this.lv !== 0) this.snapRefs(t)
     const set = (t.$refs ||= new Set())
+    if (set.has(s)) return
     set.add(s)
     if (this.depth > 0) this.refLog.push(t, s, true)
   },
 
   unlinkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
     const s = this.refSlot(n, prop)
-    if (!t.$refs || !t.$refs.has(s)) return
-    if (this.lv !== 0) this.snapRefs(t)
-    t.$refs.delete(s)
+    if (!t.$refs || !t.$refs.delete(s)) return
     if (this.depth > 0) this.refLog.push(t, s, false)
-  },
-
-  /**
-   * Inside a nested transaction, once per level and target: the inverse index as it was, in its order (the commit walks it,
-   * and what it writes comes out in that order: an abandon gives the same order back, not only the same members).
-   */
-  snapRefs(this: Core, t: ModelNode): void {
-    const f = this.levels[this.lv - 1]
-    if (f.rs !== null && f.rs.has(t)) return
-    ;(f.rs ||= new Set()).add(t)
-    this.refSnap.push(t, t.$refs === null ? null : Array.from(t.$refs))
   },
 
   /** Writes a reference field (target or null) as a write of the step: slot, inverse index, channel. */
@@ -111,7 +97,10 @@ export const SlotOps = {
     if (n.$dstep === this.stepNo) return
     n.$dstep = this.stepNo
     if (n.$refs && n.$refs.size > 0) {
-      for (const s of Array.from(n.$refs)) {
+      // a fixed order, by the state alone: the ids of the referrers then the field names (code units, never locale)
+      const refs = Array.from(n.$refs)
+      if (refs.length > 1) refs.sort((a, b) => (a.n.$id < b.n.$id ? -1 : a.n.$id > b.n.$id ? 1 : a.prop < b.prop ? -1 : a.prop > b.prop ? 1 : 0))
+      for (const s of refs) {
         if (!this.pub(this.afterView, s.n)) continue
         if (received || leafType(s.n.$t.props[s.prop]).options?.onDelete !== 'nullify') {
           throw new CrafterError('DANGLING_REFERENCE', `"${s.prop}" points at a node that is removed`)
@@ -284,6 +273,7 @@ export const SlotOps = {
     const len = log.length
     if (!first && len > this.levels[this.lv - 1].fMark && log[len - 4] === n && log[len - 3] === prop) return
     log.push(n, prop, n.$v[prop], first)
+    if (len + 4 - this.levels[this.lv - 1].fMark > 4 * this.fLimit) this.compactFields()
   },
 
   writeSlot(this: Core, n: ModelNode, prop: string, value: any): void {

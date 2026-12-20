@@ -7,9 +7,13 @@ export interface Refusal<T = unknown> {
   readonly reason: T
 }
 
+/** The mark of a refusal, shared by every copy of the package (T3). */
+const MARK = Symbol.for('crafter.refusal')
+
 class RefusalImpl<T> implements Refusal<T> {
   constructor(readonly reason: T) {}
 }
+Object.defineProperty(RefusalImpl.prototype, MARK, { value: true })
 
 /** A refusal with `reason` as it is (`undefined` when none), a new object at each call. It opens nothing, undoes nothing, throws nothing. */
 export function refuse(): Refusal<undefined>
@@ -20,5 +24,10 @@ export function refuse(reason?: unknown): Refusal<unknown> {
 
 /** True for an object made by `refuse`, false for anything else. */
 export function isRefusal(value: unknown): value is Refusal<unknown> {
-  return value instanceof RefusalImpl
+  if (typeof value !== 'object' || value === null) return false
+  try {
+    return (value as any)[MARK] === true
+  } catch {
+    return false
+  }
 }

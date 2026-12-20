@@ -158,9 +158,6 @@ export class Level {
   dcMark = 0
   /** Open nodes whose layout this level already cloned (once per level). */
   lay: Set<ModelNode> | null = null
-  /** Targets whose inverse index this level already kept (once per level). */
-  rs: Set<ModelNode> | null = null
-  snapMark = 0
 }
 
 export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps {}
@@ -228,8 +225,14 @@ export class Core {
   dropLog: any[] = []
   fixLog: any[] = []
   cmpLog: any[] = []
-  /** (target, its inverse index in order, or null): see `snapRefs`. */
-  refSnap: any[] = []
+  /**
+   * Compaction of `fLog` (guard 4): when the part of the innermost level passes `fLimit` entries it keeps the oldest entry of
+   * each slot; `fLimit` doubles when more than half survives, and is reset when the logs are emptied. `lkLog` has no such
+   * bound (a documented gap): 3 words per link change inside nested transactions, until the outermost one closes.
+   */
+  fLimit = 4096
+  /** A nested transaction was opened in this step: the logs are emptied at its end (the single test of `clearTouched`). */
+  lvUsed = false
   waking = false
   draining = false
   current: Obs | null = null
@@ -491,9 +494,8 @@ export class Core {
     f.tfMark = this.typedFields.length
     f.tcMark = this.typedColls.length
     f.dcMark = this.droppedColls.length
-    f.snapMark = this.refSnap.length
     f.lay = null
-    f.rs = null
+    this.lvUsed = true
     this.lv++
     this.lvSerial = f.serial
     this.doomed = false
@@ -505,10 +507,39 @@ export class Core {
     this.lv--
     this.lvSerial = f.outerSerial
     this.doomed = f.outerDoomed
+    if (f.lay !== null) f.lay = null
     if (this.lv === 0) this.clearLevelLogs()
+    else if (this.fLog.length - this.levels[this.lv - 1].fMark > 4 * this.fLimit) this.compactFields()
+  }
+
+  /** Keeps, in the part of the innermost level, the oldest entry of each (node, prop): all an abandon reads (the `first` entries are the oldest, so they stay, in order). */
+  compactFields(): void {
+    const log = this.fLog
+    const mark = this.lv === 0 ? 0 : this.levels[this.lv - 1].fMark
+    const len = log.length
+    const seen = new Map<ModelNode, Set<string>>()
+    let w = mark
+    for (let r = mark; r < len; r += 4) {
+      const n: ModelNode = log[r]
+      const prop: string = log[r + 1]
+      let s = seen.get(n)
+      if (s === undefined) seen.set(n, (s = new Set()))
+      if (s.has(prop)) continue
+      s.add(prop)
+      if (w !== r) {
+        log[w] = n
+        log[w + 1] = prop
+        log[w + 2] = log[r + 2]
+        log[w + 3] = log[r + 3]
+      }
+      w += 4
+    }
+    log.length = w
+    if ((w - mark) > 2 * this.fLimit) this.fLimit *= 2
   }
 
   clearLevelLogs(): void {
+    this.fLimit = 4096
     if (this.fLog.length > 0) this.fLog.length = 0
     if (this.cLog.length > 0) this.cLog.length = 0
     if (this.hLog.length > 0) this.hLog.length = 0
@@ -517,7 +548,6 @@ export class Core {
     if (this.dropLog.length > 0) this.dropLog.length = 0
     if (this.fixLog.length > 0) this.fixLog.length = 0
     if (this.cmpLog.length > 0) this.cmpLog.length = 0
-    if (this.refSnap.length > 0) this.refSnap.length = 0
   }
 
   /**
@@ -535,14 +565,6 @@ export class Core {
       else refLog[i].$refs.add(refLog[i + 1])
     }
     refLog.length = f.refMark
-    const rsn = this.refSnap
-    for (let i = rsn.length - 2; i >= f.snapMark; i -= 2) {
-      const t: ModelNode = rsn[i]
-      const was: any[] | null = rsn[i + 1]
-      if (was === null) t.$refs = null
-      else t.$refs = new Set(was)
-    }
-    rsn.length = f.snapMark
     // fields
     const fl = this.fLog
     for (let i = fl.length - 4; i >= f.fMark; i -= 4) {
@@ -650,6 +672,7 @@ export class Core {
     this.lv--
     this.lvSerial = f.outerSerial
     this.doomed = f.outerDoomed
+    if (f.lay !== null) f.lay = null
     if (this.lv === 0) this.clearLevelLogs()
     // hand the subscriptions back first (a record held by a dead node may hold R1's), then release the births' (B1)
     if (custom !== null) this.giveBackCustom(custom)
@@ -729,7 +752,8 @@ export class Core {
     if (this.refLog.length > 0) this.refLog.length = 0
     if (this.compLog.length > 0) this.compLog.length = 0
     if (this.keepStamp.length > 0) this.keepStamp.length = 0
-    if (this.lv !== 0 || this.fLog.length > 0 || this.cLog.length > 0 || this.hLog.length > 0 || this.lkLog.length > 0 || this.cmpLog.length > 0 || this.refSnap.length > 0) {
+    if (this.lvUsed) {
+      this.lvUsed = false
       this.lv = 0
       this.lvSerial = 0
       this.clearLevelLogs()
