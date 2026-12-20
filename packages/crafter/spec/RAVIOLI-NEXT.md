@@ -241,7 +241,9 @@ interface ProposalOutcome<M> {
 - **N24. `status`.** `rejected` when `accepted` is empty (a proposal without any mutation included); `unchanged`
   when a mutation was accepted and the model has no net change; `stepped` when the model changed. `step` is the step
   number after the proposal: it is one more than before for `stepped`, and unchanged otherwise. `seq` grows by one
-  for every proposal examined.
+  for every proposal examined. **Validated by Daniel (2026-12-20):** a proposal entirely refused, or without net
+  change, creates no step: the clock does not move and no batch leaves; its outcome (with the reason) is published in
+  the representation and the journal with its proposal number `seq` (consistent with D5 and the 1.9 `unchanged`).
 - **N25. A refused group is reported mutation by mutation.** The mutation that refused is in `rejected` with its own
   reason. Every other mutation of the group, examined before it or not examined after it, is in `rejected` with
   `{ code: 'TRANSACTION_REFUSED', meta: { cause: <path of the mutation that refused> } }`. None is in `accepted`.
