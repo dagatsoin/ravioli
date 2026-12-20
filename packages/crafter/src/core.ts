@@ -10,7 +10,7 @@
  */
 import { CrafterError, ErrorCode, resolve, RT } from './schema'
 import { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, Node, SetNode } from './nodes'
-import { Autorun, Computed, contentOption, Obs, record, TrackerObs } from './observe'
+import { Autorun, Computed, contentOption, NOVAL, Obs, record, TrackerObs } from './observe'
 import { CRec, RRec } from './leaf'
 import { EmitOps } from './emit'
 import { ChangedOps } from './changed'
@@ -311,7 +311,11 @@ export class Core {
     return ch
   }
 
-  /** The reader registers the source; it is registered at the source when the observer ends (see observe.ts). */
+  /**
+   * The reader registers the source; it is registered at the source when the observer ends (see observe.ts). Same as
+   * `record` for a channel (which passes `NOVAL`: no value to overwrite on a repeated read, so no `lastIdx` kept
+   * here); keep in sync.
+   */
   track(owner: { $chans: Map<string, Chan> | null }, name: string): void {
     const o = this.current
     if (o) {
@@ -336,7 +340,7 @@ export class Core {
       ch.kind = 1
       ch.hkey = key
     }
-    record(o, ch, undefined)
+    record(o, ch, NOVAL)
   }
 
   /** Reads the occupant of a position (list): its own channel, kept by index, apart from the keyed ones. */
@@ -354,7 +358,7 @@ export class Core {
       ch.hkey = i
       if (i > c.$pmax) c.$pmax = i
     }
-    record(o, ch, undefined)
+    record(o, ch, NOVAL)
   }
 
   // ---- registration of the observers at their sources -----------------------------------------------
@@ -381,13 +385,15 @@ export class Core {
     const cand = this.freeCand
     if (cand.length === 0) return
     this.freeCand = []
+    let dropped = false
     for (const ch of cand) {
       if (ch.listed && ch.watch === 0 && (!ch.observers || ch.observers.size === 0)) {
         ch.owner!.$drop(ch)
-        // a computed value that read this channel is stale now, with no move of the clock
-        this.vtick++
+        dropped = true
       }
     }
+    // a computed value that read a freed channel is stale now, with no move of the clock
+    if (dropped) this.vtick++
   }
 
   bump(owner: { $chans: Map<string, Chan> | null }, name: string): void {
@@ -720,6 +726,8 @@ export class Core {
         this.onError(e)
         this.rootDoomed = true
       }
+      // a computed value read by `hydrate` saw a half-restored state: the field moves again, so it recomputes once
+      this.bump(n, prop)
     }
   }
 
@@ -732,6 +740,9 @@ export class Core {
     this.doomed = false
     this.rootDoomed = false
     this.net = false
+    // never carried over from a rollback that threw
+    if (this.killed.length > 0) this.killed.length = 0
+    if (this.toRelease.length > 0) this.toRelease.length = 0
     if (this.pending.length > 0) this.pending = []
     if (this.unresolved.length > 0) this.unresolved = []
   }
@@ -808,6 +819,35 @@ export class Core {
     // a refused step gives the previous custom objects back and hydrates them with the state they had before
     // (a node born in the step dies with it: its objects are not subscribed again)
     const bornSet = this.born.length > 0 ? new Set<ModelNode>(this.born) : null
+    // a commit that failed while it killed nodes: they live again before any user code runs (`hydrate` may read them;
+    // the births among them die further down), their custom objects subscribed again, their channels untouched
+    // (`release` is deferred to `seal`)
+    this.toRelease.length = 0
+    if (this.killed.length > 0) {
+      for (let i = this.killed.length - 1; i >= 0; i--) {
+        const n = this.killed[i]
+        n.$live = true
+        if (!this.ids.has(n.$id)) this.ids.set(n.$id, n)
+      }
+      for (let i = this.killed.length - 1; i >= 0; i--) {
+        const n = this.killed[i]
+        if (bornSet !== null && bornSet.has(n)) continue
+        for (const prop of n.$t.keys as string[]) {
+          const v = n.$v[prop]
+          if (v instanceof CRec && v.unsub === null) {
+            try {
+              this.subscribeRec(v, n, prop)
+            } catch (e) {
+              this.onError(e)
+            }
+          }
+        }
+      }
+      this.killed.length = 0
+    }
+    // No bump of the stamps of the custom fields after `hydrate` here (unlike an abandoned nested level, see
+    // `giveBackCustom`): a refused root step must leave every computed as it was (the replay oracle "a computed was
+    // recomputed after a refused step"), and the caches given back above are not touched by a recomputation in `hydrate`.
     for (const n of this.modelsTouched) {
       if (bornSet !== null && bornSet.has(n)) continue
       for (const prop of n.$touched) {
@@ -921,10 +961,15 @@ export class Core {
     return batch
   }
 
+  /** Nodes killed by the commit in progress (given back to life if it is rolled back), and the owners to release at `seal`. */
+  killed: ModelNode[] = []
+  toRelease: any[] = []
+
   kill(n: ModelNode): void {
     if (!n.$live) return
     n.$live = false
     if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
+    this.killed.push(n)
     this.release(n)
     for (const prop of n.$t.keys as string[]) {
       const v = n.$v[prop]
@@ -939,8 +984,15 @@ export class Core {
     }
   }
 
-  /** A node dies: its channels let go of their observers (O(channels of the node)). */
+  /**
+   * A node dies: its channels let go of their observers (O(channels of the node)). The commit can still fail after
+   * this (a user `onError` that rethrows), so nothing is done here: `seal` does it (`letGo`), a rollback forgets it.
+   */
   release(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
+    this.toRelease.push(o)
+  }
+
+  private letGo(o: { $chans: Map<string, Chan> | null; $kch?: Map<string, Chan> | null; $pch?: Map<number, Chan> | null }): void {
     const let_go = (ch: Chan): void => {
       // a computed value that read the node keeps the source: its stamp moves, so the next read recomputes and meets
       // the dead node (DEAD_INSTANCE) instead of returning the cached value; nobody is woken for that
@@ -959,6 +1011,12 @@ export class Core {
   seal(batch: Batch | null): void {
     const pending = this.pending
     const changed = this.changed
+    // the commit cannot fail any more: the nodes that died let go of their channels
+    if (this.toRelease.length > 0) {
+      for (const o of this.toRelease) this.letGo(o)
+      this.toRelease.length = 0
+    }
+    if (this.killed.length > 0) this.killed.length = 0
     // computed values with readers that were recomputed inside the step: their sources may be those of an
     // intermediate state, so their readers are woken as candidates and the values are revalidated on the net state
     if (this.compLog.length > 0) {

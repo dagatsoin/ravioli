@@ -15,6 +15,9 @@ import { CrafterError } from './schema'
 /** Marks, in a reader's sources, a computed value that was failing when read. */
 const FAILED = Symbol('failed')
 
+/** Passed to `record` by a channel: it sees no value, so a repeated read keeps nothing. */
+export const NOVAL: any = Symbol('noval')
+
 const isPlainRec = (x: object): boolean => {
   const p = Object.getPrototypeOf(x)
   return p === Object.prototype || p === null
@@ -26,11 +29,41 @@ const isPlainRec = (x: object): boolean => {
  * (decision D8, choice 60). Runs no user code.
  */
 export function sameContent(a: any, b: any): boolean {
+  return same(a, b, 0)
+}
+
+/** Depth from which the objects on the path are remembered, to meet a cycle (a revisit counts as different). */
+const PATH_DEPTH = 32
+/** Objects of `a` on the path being compared, from depth `PATH_DEPTH` (balanced: empty between two calls). */
+const path = new Set<object>()
+
+/** True when an own enumerable property of `o` is an accessor: the object is then a leaf (reading it would run user code). */
+function hasAccessor(o: any, keys: string[]): boolean {
+  for (let i = 0; i < keys.length; i++) {
+    const d = Object.getOwnPropertyDescriptor(o, keys[i])!
+    if (d.get !== undefined || d.set !== undefined) return true
+  }
+  return false
+}
+
+function same(a: any, b: any, depth: number): boolean {
   if (Object.is(a, b) || (a === 0 && b === 0)) return true
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (depth < PATH_DEPTH) return sameIn(a, b, depth)
+  if (path.has(a)) return false
+  path.add(a)
+  try {
+    return sameIn(a, b, depth)
+  } finally {
+    path.delete(a)
+  }
+}
+
+function sameIn(a: any, b: any, depth: number): boolean {
+  const d = depth + 1
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) if (!sameContent(a[i], b[i])) return false
+    for (let i = 0; i < a.length; i++) if (!same(a[i], b[i], d)) return false
     return true
   }
   if (Array.isArray(b) || !isPlainRec(a) || !isPlainRec(b)) return false
@@ -38,7 +71,9 @@ export function sameContent(a: any, b: any): boolean {
   const kb = Object.keys(b)
   if (ka.length !== kb.length) return false
   for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return false
-  for (let i = 0; i < ka.length; i++) if (!sameContent(a[ka[i]], b[ka[i]])) return false
+  // an accessor would run user code: such an object is a leaf, compared by identity (already known to differ)
+  if (hasAccessor(a, ka) || hasAccessor(b, kb)) return false
+  for (let i = 0; i < ka.length; i++) if (!same(a[ka[i]], b[ka[i]], d)) return false
   return true
 }
 
@@ -73,15 +108,20 @@ export interface Obs {
 export function record(o: Obs, s: Src, v: any): void {
   if (s.lastBy !== o.runId) {
     s.lastBy = o.runId
+    s.lastIdx = o.srcs.length
     o.srcs.push(s)
     o.seen.push(v)
+  } else if (v !== NOVAL && o.srcs[s.lastIdx] === s) {
+    // a repeated read: the observer keeps the last value it saw (a channel passes `NOVAL`: nothing to keep; a computed
+    // may well see `undefined`). The check on `srcs` guards a tracker whose `srcs` was replaced in the middle of a run.
+    o.seen[s.lastIdx] = v
   }
 }
 
 /**
- * End of a run: removes the duplicates of `o.srcs`, then (de)registers only the sources that appear or disappear
- * against `old`, in three passes over arrays, with no hashing (the `diffValue` of MobX). `dv` is 0 on every source at
- * rest, and `add` / `del` do not throw.
+ * End of a run: removes the duplicates of `o.srcs` (the last value seen wins), then (de)registers only the sources that
+ * appear or disappear against `old`, in three passes over arrays, with no hashing (the `diffValue` of MobX). `dv` is 0 on
+ * every source at rest (`j + 1`, the place kept, in pass 1), and is given back to 0 even if `add` / `del` throw.
  */
 function bind(o: Obs, old: Src[], add: (s: Src) => void, del: (s: Src) => void): void {
   const ns = o.srcs
@@ -90,29 +130,35 @@ function bind(o: Obs, old: Src[], add: (s: Src) => void, del: (s: Src) => void):
   for (let i = 0; i < ns.length; i++) {
     const s = ns[i]
     if (s.dv === 0) {
-      s.dv = 1
+      s.dv = j + 1
       if (j !== i) {
         ns[j] = s
         nv[j] = nv[i]
       }
       j++
-    }
+    } else nv[s.dv - 1] = nv[i]
   }
   if (j !== ns.length) {
     ns.length = j
     nv.length = j
   }
-  for (let i = 0; i < old.length; i++) {
-    const s = old[i]
-    if (s.dv === 0) del(s)
-    s.dv = 0
-  }
-  for (let i = 0; i < j; i++) {
-    const s = ns[i]
-    if (s.dv === 1) {
+  try {
+    for (let i = 0; i < old.length; i++) {
+      const s = old[i]
+      if (s.dv === 0) del(s)
       s.dv = 0
-      add(s)
     }
+    for (let i = 0; i < j; i++) {
+      const s = ns[i]
+      if (s.dv !== 0) {
+        s.dv = 0
+        add(s)
+      }
+    }
+  } catch (e) {
+    for (let i = 0; i < j; i++) ns[i].dv = 0
+    for (let i = 0; i < old.length; i++) old[i].dv = 0
+    throw e
   }
 }
 
@@ -131,6 +177,8 @@ export class Computed implements Obs {
   runId = 0
   /** As a source: run id of the last observer that recorded it, and the flag of `bind`. */
   lastBy = 0
+  /** Index in the sources of that observer (for a repeated read). */
+  lastIdx = 0
   dv = 0
   dependents = new Set<Obs>()
   has = false
@@ -143,7 +191,7 @@ export class Computed implements Obs {
   /** Serial of the nested transaction in which the state of this value was last logged (0: never; see recompute). */
   clv = 0
   private computing = false
-  constructor(private c: Core, private fn: () => any, private content = false) {}
+  constructor(private c: Core, private fn: () => any, private content = true) {}
 
   private stale(): boolean {
     if (!this.has) return true
@@ -378,7 +426,9 @@ export class Autorun implements Obs {
     } finally {
       this.c.current = prev
       // even when it throws, the sources read before the error stay subscribed; the others are released
-      bind(this, old, s => this.register(s), s => this.deregister(s))
+      bind(this, old, s => { if (!this.disposed) this.register(s) }, s => this.deregister(s))
+      // disposed inside its own run: what it read after the disposal must not stay registered
+      if (this.disposed) this.unsubscribe()
     }
   }
 
@@ -447,7 +497,8 @@ export class TrackerObs extends Autorun {
     } finally {
       c.tracking--
       c.current = prev
-      bind(this, old, s => this.register(s), s => this.deregister(s))
+      bind(this, old, s => { if (!this.disposed) this.register(s) }, s => this.deregister(s))
+      if (this.disposed) this.unsubscribe()
     }
   }
 }

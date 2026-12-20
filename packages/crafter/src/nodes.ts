@@ -26,6 +26,8 @@ export class Chan {
   dead = false
   /** Run id of the last observer that recorded this channel, and the flag of the binding at the end of a run (observe.ts). */
   lastBy = 0
+  /** Index in the sources of that observer (a repeated read of a computed value; unused by a channel, which sees nothing). */
+  lastIdx = 0
   dv = 0
 }
 
