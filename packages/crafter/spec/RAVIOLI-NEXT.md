@@ -199,8 +199,17 @@ interface ProposalOutcome<M> {
   the same content. Anything else, `refuse()` without reason included, is published as `{ code: 'CONDITION_FAILED' }`
   from a condition and `{ code: 'MUTATOR_REFUSED' }` from a mutator, with the value given as `meta` when there is
   one. **(arbiter's choice)**
-- **N20. A refusal is never returned to the action.** The function of `instance.actions` returns `undefined`,
-  whatever became of its proposal (as 1.9); the reason is in the outcome record (N23 to N27).
+- **N20. A refusal is never returned to the action** (decided by Daniel, 2026-12-20, functional question 11). A
+  function of `instance.actions` (an action bound to the instance: `shop.actions.buy()`) returns a `Promise<void>`
+  that resolves, with `undefined`, once the proposal has been processed — its step, or its refusal, and the reactions
+  of that step, awaited ones included (D1) — whatever became of it: it never carries the outcome, so
+  `await shop.actions.buy()` waits and nothing more. The outcome is read in the representation (`lastProposal`) and the
+  journal, the normal way (N23 to N27). There is no `settled(seq)`, and the 1.9 `attempt` is removed. The pure
+  action functions given to `addActions` keep returning their proposal; only the bound functions return the promise.
+- **N20b. Errors and the promise (arbiter's choice, to confirm with Daniel).** An error thrown at the call itself
+  (`TRANSACTION_IN_COMPUTED`) is thrown synchronously, no promise is made. An error that undoes the whole proposal
+  (N21b) rejects the promise with that error; it is never swallowed (a caller that does not await sees an unhandled
+  rejection). A refusal or an acceptor error (N21) resolves the promise normally.
 
 ### Faults
 
@@ -227,8 +236,8 @@ interface ProposalOutcome<M> {
   replaces the 1.9 rule "an acceptor which throws undoes the whole proposal".
 - **N21b. A commit check that fails at the end of the root transaction** (`REQUIRED_SLOT_VACATED`,
   `DANGLING_REFERENCE`) has no sub-transaction to stop at: it undoes the **whole** proposal, the items already accepted
-  included: the model is as before the proposal, the step number does not move, no observer wakes, and the error is
-  rethrown to the caller of the action when the instance was idle. **(arbiter's choice)**
+  included: the model is as before the proposal, the step number does not move, no observer wakes, and the promise
+  returned by the bound action rejects with the error (N20b). **(arbiter's choice)**
 - **N22. A mutator turns a refused write into a refusal itself**: it catches the error and returns `refuse(reason)`;
   the mutation is then rejected as by N17 (`API.md` T14, third case).
 - What the journal keeps of a fault, and where the error goes when the proposal waited in the queue (D2), belong to
@@ -354,7 +363,11 @@ and the batches of the model. A test never reaches them otherwise.
   14. "refuse called and not returned in a mutator refuses nothing" (N18).
   15. "the reason: a string becomes { code }, an object with a code is published as it is, anything else takes the
       default code of its place and goes to meta" (N19): from a condition and from a mutator.
-  16. "the action returns undefined, whatever became of its proposal" (N20): accepted, refused, refused group.
+  16. "the bound action returns a promise that resolves with undefined once the proposal is processed, whatever
+      became of it" (N20): accepted, refused, refused group, acceptor error; it resolves after the step's reactions,
+      awaited ones included; no `attempt`, no `settled` on the instance.
+  16c. "a failed commit check rejects the promise with the error; TRANSACTION_IN_COMPUTED is thrown at the call"
+      (N20b).
   16b. "an action called from the function of a computed throws TRANSACTION_IN_COMPUTED; nothing is proposed, queued
       or written" (Transactions).
   17. "one proposal is one step at most" (N6, N24): an observer of `gold` runs once for the first line of the table;
@@ -413,13 +426,13 @@ and the batches of the model. A test never reaches them otherwise.
   `Proposal`; an action may return
   a plain list or a group; a condition returning `true | Refusal` compiles, one returning `boolean` or `false` does
   not; a mutator may return `void` or a refusal; `refuse('X')` and `refuse({ code: 'X' })` are accepted where a
-  reason goes, `refuse(5)` is not; the function of `instance.actions` returns `void`; `ProposalOutcome` has the six
+  reason goes, `refuse(5)` is not; the function of `instance.actions` returns `Promise<void>`; `ProposalOutcome` has the six
   members above (`failed` included).
 - `types/builder.ts`: the model type seen by a mutator is the one inferred from the schema (`m.gold` is `number`,
   `m.inventory` a `List<string>`); each call adds its name to the type of the factory; negative: an action of `x`
   read on an instance of `base` (F6), a mutation type that no acceptor declares in a typed action.
 
-That is 45 named tests (8, 16, 11, 4 and 6 by file) and two files of type tests.
+That is 46 named tests (8, 17, 11, 4 and 6 by file) and two files of type tests.
 
 ## Arbiter's choices, and questions for Daniel
 
