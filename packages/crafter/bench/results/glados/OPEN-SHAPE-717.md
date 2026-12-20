@@ -6,7 +6,7 @@ Machine: GLaDOS, node v22.23.4, every process under `flock ~/crafter.lock nice -
 
 | part | state |
 |---|---|
-| 1. Declared models only, `cf8da0a` (= `c2f15bd^`) against `717d51b`, judge, 10 passes | running (`~/crafter-judge/op717`); PROVISIONAL verdict on 5 passes below (section "Declared-only judge"), final at pass 10 |
+| 1. Declared models only, `cf8da0a` (= `c2f15bd^`) against `717d51b`, judge, 10 passes | done (`~/crafter-judge/op717`, 10 passes): 3 LOSS, `frozen write` confirmed on 14 passes and traced to `a3d5def`; see "Declared-only judge" (the 5-pass provisional verdict is kept there for comparison) |
 | 2. Mixed process (warm-up, interleaved), hydration, `--trace-deopt` | done, 6 passes per mode; conclusion corrected by Fable's study (section "Corrected reading") |
 | 3. Observable against MobX | done, 5 passes (no subscriber), 3 passes (one subscriber) |
 
@@ -159,4 +159,37 @@ Reading: reads beat MobX (cheaper than the Proxy traps); writes, structure steps
 
 Watched cases (5 passes, none is a LOSS): leaf step `root field` 0.97 to 1.04 us (1.068x, ranges overlap) at n = 2 000 and 1.37 to 1.39 (1.017x) at 50 000; `sub-main root field` 1.028x; `inv-main root field` 0.853x; push / pop 0.936x and 1.045x (n = 50 000); `set member (rotating)` 1.010x (n = 2 000) and 1.119x (n = 50 000, overlap: the known bimodal case); `applyBatch` all ok except `map value` 1.079x (overlap); `world creation` 1.157x at n = 2 000 (overlap), 0.996x at 50 000; `main insert at head` 1.241x at n = 2 000 and 1.098x at 50 000 (both overlap). Not done yet: the 14-pass rerun of the LOSS sets and the bisection among `c2f15bd`, `43df84b`, `a8ad713`, `717d51b`; both after pass 10 (GLaDOS is busy with the judge).
 
-The final verdict at pass 10 is added in a later commit.
+### FINAL verdict, 10 passes (`op717`, full table `open-shape-717/judge-10-passes.md`)
+
+LOSS (3, none in the reorder bench any more; 0 gain; witnesses within 9 %: session valid):
+
+| case | n | before | after | ratio |
+|---|---|---|---|---|
+| frozen write | 50 000 | 1.40 us | 1.59 us | 1.132x |
+| sub-branch: branch replace one field changed | 2 000 | 184.03 us | 194.64 us | 1.058x |
+| sub-branch: branch replace one field changed | 50 000 | 185.55 us | 197.44 us | 1.064x |
+
+Against the 5-pass provisional verdict: `frozen write` n = 2 000 (1.083x) and the other `sub-branch` and `sub-main insert at head` cells fell back to overlapping ranges; the two reorder LOSS (`map full r=1024 m=1024 step default`, `list partial r=6250 m=8 apply default`) disappeared; `frozen write` n = 50 000 and `sub-branch replace one field changed` stayed. 76 cells are above 1.05 with overlapping ranges (not a loss by the rule). Watched cases on 10 passes, none a LOSS: `root field` 1.061x (n = 2 000, overlap), 1.031x (n = 50 000); `sub-main root field` 1.007x; `inv-main root field` 0.894x; push / pop 0.973x and 1.033x; `set member (rotating)` 1.033x and 1.081x (50 000, overlap, bimodal); world creation 1.028x and 0.998x; `applyBatch` and hydration-related cases `ok`.
+
+### Rerun alone, 14 passes (`op717-rerun`, sets `frozen` and `sub-branch`, `open-shape-717/rerun-14-passes.md`)
+
+| case | n | before | after | ratio | verdict |
+|---|---|---|---|---|---|
+| frozen write | 2 000 | 1.44 us | 1.60 us | 1.110x | LOSS |
+| frozen write | 50 000 | 1.38 us | 1.59 us | 1.157x | LOSS |
+| branch replace one field changed | 2 000 | 184.36 us | 194.35 us | 1.054x | LOSS |
+| branch replace one field changed | 50 000 | 186.58 us | 196.25 us | 1.052x | slow? (overlap) |
+| branch replace all changed | 2 000 | 185.97 us | 193.40 us | 1.040x | ok |
+| branch replace all changed | 50 000 | 185.50 us | 195.90 us | 1.056x | LOSS |
+
+`frozen write` is a **confirmed LOSS**, +0.16 to +0.21 us on 1.4 us, stable at both n. The `branch replace` cells (the rebuild family, `c.create` instance assigned, with a subscriber) are at +4 to +6 %, +7 to +10 us on 185: borderline, the LOSS or not by the rule flips between cells.
+
+### Bisection (`cf8da0a` before; one build after; 10 passes for `frozen`, 6 for `sub-branch`)
+
+`frozen write` (n = 2 000 / 50 000): `c2f15bd` 1.005x / 1.019x ok; `43df84b` 1.031x / 1.019x ok; `a8ad713` 0.957x / 1.013x ok; `717d51b` 1.110x / 1.157x LOSS (14 passes). Between `a8ad713` and `717d51b` there is one code commit besides the tip's own observable-only fixes, `a3d5def`:
+- `a8ad713` to `a3d5def`, 14 passes: 1.079x (overlap) / **1.111x LOSS** (n = 50 000).
+- `a3d5def` to `717d51b`, 14 passes: 1.012x / 0.976x, ok.
+
+**The guilty commit of `frozen write` is `a3d5def`** (D7/D8 choice 60: `-0` stored as `0` at every entry point, including the normalised copy of a frozen value; a Myers diff for scalar lists). Not `717d51b`.
+
+`branch replace` (before `cf8da0a`, n = 2 000 / 50 000, one field changed; all changed): `c2f15bd` 1.046x / 1.029x and 1.020x / 1.023x; `43df84b` 1.007x / 1.039x and 1.006x / 1.037x; `a8ad713` 1.042x / **1.062x LOSS** and 1.049x / 1.046x; tip (14 passes) 1.054x / 1.052x and 1.040x / 1.056x. No jump at one commit: a drift of about +2 to +5 % that is already there at `c2f15bd`, `43df84b` and `a8ad713`, so it comes from the open-shape lot (groundwork and rounds 1 to 2) as a whole, not from the third round, and not from one commit. Not confirmed as a loss attributable to one change; reported as a diffuse +4 % on the rebuild path with a subscriber.
