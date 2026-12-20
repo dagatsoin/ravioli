@@ -465,17 +465,20 @@ describe('a list of models given instances or $id: by identity', () => {
 
 describe('lists of primitives, maps, sets', () => {
   // 23
-  it('a list of primitives given an array: by position, the cells keep their ids', () => {
+  // Changed by decision D7 final (choice 60, 2026-12-20): scalars are matched by value with a Myers diff, no longer by
+  // position. The cell of 'x' is kept; 'y' leaves; 'z' and 'w' are new cells (a change of value is a removal and an
+  // insertion, never a replace).
+  it('a list of primitives given an array: matched by value (Myers), the kept cells keep their ids, a changed value is a new cell', () => {
     const { c, root, batches } = boardRig({ inverse: true })
-    const [, idY] = c.getHydration().state.tags.$list.map((x: any) => x.$id)
+    const [idX, idY] = c.getHydration().state.tags.$list.map((x: any) => x.$id)
     c.step(() => { root.tags = ['x', 'z', 'w'] })
     expect(byPath(batches[0].patches)).toEqual(byPath([
-      { op: 'replace', path: `/tags/${idY}`, value: 'z' },
-      { op: 'add', path: '/tags/o:1:0', value: 'w', after: idY },
+      { op: 'remove', path: `/tags/${idY}` },
+      { op: 'add', path: '/tags/o:1:0', value: 'z', after: idX },
+      { op: 'add', path: '/tags/o:1:1', value: 'w', after: 'o:1:0' },
     ]))
     expect(root.tags.toArray()).toEqual(['x', 'z', 'w'])
-    expect(c.getHydration().state.tags.$list[1].$id).toBe(idY)
-    expect(c.getHydration().state.tags.$list[2].$id).toBe('o:1:0')
+    expect(c.getHydration().state.tags.$list.map((x: any) => x.$id)).toEqual([idX, 'o:1:0', 'o:1:1'])
   })
 
   // 24

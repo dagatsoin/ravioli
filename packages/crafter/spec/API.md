@@ -564,8 +564,13 @@ value, a set member, a map key) is `INVALID_VALUE`; in an Input or an entry, a k
 key. A number is finite wherever a number goes (a `num` field, an item of a list, a map or a set, a number inside a
 `frozen` value, a key of a number map): `NaN`, `Infinity` and `-Infinity` are `INVALID_VALUE`. **The empty value is
 `null`**, and only where the type says so (`nullable`, a `nullify` reference, an `opaque`). This is the rule the core
-already had: the decision confirms it and changes nothing. `-0` in a `num` field is outside the decision and stays as
-it is: accepted, and distinct from `0` (`Object.is`), although JSON writes it `0` (a question for Daniel, choice 56).
+already had: the decision confirms it and changes nothing. **`-0` is stored as `0`** (decision of Daniel, 2026-12-20, D8, final; choice 60): wherever a number goes (a `num`
+field, an item of a list, a value of a map, a member of a set, a number inside a `frozen` value, an `Input`, an entry,
+the value of a patch received by `applyBatch`), `-0` is accepted and read back as `0` (`Object.is(x, 0)`). There is no
+difference between `0` and `-0` in the model, the patches, the snapshot, the hydration or any comparison: writing `-0`
+where `0` is held (or the reverse) is not a change (no batch, no wake-up), and a patch never carries `-0` (JSON
+writes it `0`, so a producer and its replica hold the same value). Number map keys already read so (`-0` is the key
+`0`).
 
 **List<T>**:
 
@@ -878,7 +883,8 @@ lightweight read: a snapshot read in an observer is woken by any change under th
   - **Same content** (test author's choice): both values are walked together. Arrays: same length and each element
     equal, in order. Plain objects (prototype `Object.prototype` or `null`): the same own enumerable string keys **in
     the same order** (as `frozen` and `custom`, choice 53: another key order is a change) and each value equal.
-    Any other value is a leaf, compared with `Object.is`: so `NaN` equals `NaN`, `0` and `-0` differ, a model
+    Any other value is a leaf, compared with `Object.is`, except that `0` and `-0` are the same value (decision of Daniel, 2026-12-20; choice
+    60): so `NaN` equals `NaN`, `0` and `-0` are equal, a model
     node, a list or a map of a container, a `Date`, a `Map`, a `Set`, a class instance and a function are equal only
     if they are the same one (a node is compared by identity, not by id: two nodes with one id cannot exist at a
     time, and a removed node is not its replacement). A cycle in the value is not specified.
@@ -1047,9 +1053,24 @@ id. Then:
 
 An empty array empties the list either way.
 
-**A list of primitives.** An array is read by position: cell `i` keeps its id and takes value `i` (the same value:
-nothing; another: a `replace` in place, as `set(i, v)`), the values beyond the old length are new cells appended (ids
-minted in order), the cells beyond the new length leave. The `$list` form is read by cell id: a cell of the list with
+**A list of primitives.** (Decision of Daniel, 2026-12-20, D7, final; choice 60. It replaces the reading "by
+position" of choice 55 for scalars.) An array, whose items have no id yet, is matched with the cells in place **by
+value, with a Myers diff** (the shortest script of insertions and deletions between the old values and the new ones;
+two values match when they are the same value, `NaN` being refused and `-0` being `0`). A cell that the diff keeps
+keeps its id and has no patch; a cell the diff deletes leaves (`remove`); an item the diff inserts is a **new cell**,
+its id minted in the order of the new array (left to right). So `[1, 2, 3]` given `[0, 1, 2, 3]` is one insertion
+(`add` of `0` at the front) and the three other cells keep their ids. **A change of value is a deletion and an
+insertion**, never a `replace`: `['x', 'y']` given `['x', 'z']` removes the cell of `y` and adds a new cell for `z`
+(another id). **A move of a scalar is also a deletion and an insertion** (Myers knows no move): `[1, 2, 3]` given
+`[2, 3, 1]` removes the cell of `1` and adds a new cell for `1` after the cell of `3`; the cells of `2` and `3` keep
+their ids. **Duplicates** match in order, the earliest occurrences first: `[x, x]` given `[x]` removes the second
+cell; `[x]` given `[x, x]` adds a cell after the first. The same array is an empty step (no batch). **The cost is
+proportional to the number of differences** (`O((n + m) * d)` comparisons for `n` cells, `m` items and `d`
+insertions plus deletions; an identical array is read once, `O(n + m)`). The patches are the removals and the
+insertions of the differences and nothing else (an `add` carries `after`, the cell before it in the new array, as at
+any insertion; the rule of "Emission rule" nets the step as usual). What a plain **object** without `$id` does in a
+list of models is not changed: by position (see "A list of models"). In the model, **every item of a list always has
+a stable id** from the deterministic generator (section 6, "Ids"). The `$list` form is read by cell id: a cell of the list with
 that id is kept and takes the value, an unknown id is a new cell with that id, the cells not named leave, and the list
 reads in the order of the entry (the same id twice: `INVALID_VALUE`).
 
@@ -2897,9 +2918,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     1. **Refused values.** Daniel's decision confirms the core: `undefined` and `NaN` are never in the model (neither
        exists in JSON, `NaN` breaks comparison), the infinities go with `NaN` (a number is finite), and the empty
        value is `null` where the type allows it. Nothing changes in the code; the tests below pin it. `-0` in a
-       `num` field is not part of the decision and is left as it is (accepted, distinct from `0`): **question for
-       Daniel**, recommended answer: store `0` (JSON writes `-0` as `0`, so a producer that holds `-0` and its replica
-       that received the batch through JSON do not hold the same value, and `toEqual` tells them apart).
+       `num` field was left as it was (accepted, distinct from `0`) with a question for Daniel; **answered
+       2026-12-20 (choice 60): `-0` is stored as `0`.**
     2. **Date.** Daniel's decision: dates go through `custom`, the first custom type built in; immutable, replaced
        and not modified, compared on the value, rebuilt by `hydrate`. Settled here:
        - **the class**: `CrafterDate`, a wrapper that keeps the milliseconds out of reach, with `getTime`, `valueOf`,
@@ -3916,3 +3936,29 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - refusing the move out of an added key: the replica already removes the key when it applies that `move`, and
       the empty state of an added key is its absence;
     - a dropped collection that stays writable: its writes were published at a path that no longer holds it.
+
+### Added with the four final decisions of Daniel, 2026-12-20, D7 and D8 (tests: `test/named/d7-d8-final.test.ts`, plus `test/named/reconcile.test.ts` and `test/named/computed-content.test.ts` changed)
+
+60. **Decided by Daniel, 2026-12-20.** Four decisions, written into section 5 (the paragraphs "A list of
+    primitives", "Values the model refuses", "Compared by content" and the "Date" section):
+    1. **A plain array without ids given to a list field is matched by value for scalars, with a Myers diff; plain
+       objects without `$id` stay matched by position.** Kept cells keep their id and have no patch; a changed or
+       moved scalar is a removal plus an insertion (a new id, no `replace`, no `move`); duplicates match in order,
+       the earliest first; an identical array is no batch; the cost is `O((n + m) * d)`. Every item of a list always
+       has a stable id from the generator. This replaces the provisional reading "a list without ids is read by
+       position" for scalars (choice 55, "A list of primitives"; test 23 of `reconcile.test.ts` changed).
+    2. **`-0` is stored as `0`**, with no difference in the model, the patches, the snapshot and every comparison:
+       `num` fields, items of lists, values of maps, members of sets, numbers inside a `frozen` value (compared by
+       content or not), `Input`s, entries, patches received by `applyBatch`, the content comparison of a computed
+       (`computed(fn, { compare: 'content' })`: `0` and `-0` are equal there, which changes choice 69eda45 where
+       they differed), the text of a `custom` state (JSON already writes `0`), number map keys and `CrafterDate`
+       (which already said so).
+    3. **A date has no time zone.** A `Date` built from a text with an offset gives the UTC instant, and the
+       snapshot is the same under every `TZ` of the process (already in section 5, "Date", `b786b18`; tested under
+       `TZ=UTC` and `TZ=Pacific/Auckland` in two child processes).
+    4. **`new CrafterDate()` is an empty date, never the present moment** (already in section 5, `0cb3535`). Nothing
+       in Crafter reads the clock: neither `Date.now()` nor `new Date()` without argument, in any step, replay,
+       rollback, reception or snapshot; tested with both stubbed to throw.
+
+    Tests for the four, in `d7-d8-final.test.ts` (names are the rules). Item 3 and item 4 are expected green from the
+    start (the code already follows the documentation); items 1 and 2 are red.

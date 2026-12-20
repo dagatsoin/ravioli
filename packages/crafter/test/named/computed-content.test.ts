@@ -177,7 +177,8 @@ describe('computed content: another content', () => {
 })
 
 describe('computed content: what is a leaf', () => {
-  it('NaN equals NaN, 0 and -0 differ (Object.is)', () => {
+  // Changed by decision D8 final (choice 60, 2026-12-20): 0 and -0 are the same value.
+  it('NaN equals NaN, 0 and -0 are equal (Object.is, but no difference between 0 and -0)', () => {
     const { c, root } = worldRig()
     const nan = watched(c, root, () => [NaN], CONTENT)
     c.step(() => { root.tick = 1 })
@@ -186,7 +187,7 @@ describe('computed content: what is a leaf', () => {
     const { c: c2, root: root2 } = worldRig()
     const zero = watched(c2, root2, t => [t === 0 ? 0 : -0], CONTENT)
     c2.step(() => { root2.tick = 1 })
-    expect(zero.seen).toHaveLength(2)
+    expect(zero.seen).toHaveLength(1)
   })
 
   it('model nodes inside the result are compared by identity: the same nodes are the same content', () => {
