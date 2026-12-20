@@ -315,6 +315,72 @@ describe('[R2 test 9] an action called from a tracker is not read by it', () => 
   })
 })
 
+describe('[R2 test 11] a tracker that is not a wake phase: what the reaction, the action function and a discard read is not tracked', () => {
+  const READS = (f: any): void => { void f.stepId; void f.controlStates; void f.lastProposal }
+
+  const setup = (): { f: any; invalidated(): number; tracker: any } => {
+    let f: any
+    let invalidated = 0
+    f = createContainer(Hero)
+      .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+      .addControlState('WOUNDED', ({ data }: any) => data.hp < 5)
+      .addActions({
+        setHP: (hp: number) => [{ type: 'setHP', payload: hp }],
+        peek: () => { READS(f); return [{ type: 'setHP', payload: 9 }] },
+        never: { isAllowed: () => false, action: () => [{ type: 'setHP', payload: 1 }] },
+      })
+      .addStepReaction({ runOnInit: false, do: () => { READS(f) } })
+      .create({ hp: 10, mp: 0 })
+    const tracker = f.container.tracker(() => { invalidated++ })
+    return { f, invalidated: () => invalidated, tracker }
+  }
+
+  it('[R2 test 11] a reaction that reads stepId, controlStates and lastProposal: the tracker that called the action is not invalidated', async () => {
+    const { f, invalidated, tracker } = setup()
+    tracker.track(() => { void f.actions.setHP(7) })
+    expect(f.stepId).toBe(1)
+    await f.actions.setHP(3)
+    await f.actions.setHP(8)
+    expect(invalidated()).toBe(0)
+    tracker.dispose()
+  })
+
+  it('[R2 test 11] an action function that reads them: not tracked either', async () => {
+    const { f, invalidated, tracker } = setup()
+    tracker.track(() => { void f.actions.peek() })
+    expect(f.stepId).toBe(1)
+    await f.actions.setHP(3)
+    await f.actions.setHP(8)
+    expect(invalidated()).toBe(0)
+    tracker.dispose()
+  })
+
+  it('[R2 test 11] a not-allowed call (a discard) inside track: the discard is made, the tracker is not invalidated', async () => {
+    const { f, invalidated, tracker } = setup()
+    tracker.track(() => { void f.actions.never() })
+    expect(f.lastProposal.status).toBe('discarded')
+    await f.actions.setHP(3)
+    await f.actions.setHP(8)
+    expect(invalidated()).toBe(0)
+    tracker.dispose()
+  })
+})
+
+describe('[R2 test 12] an observer of the control states alone', () => {
+  it('[R2 test 12] a step whose recomputed list is equal does not wake it; a step that changes the list does', async () => {
+    const f = heroWatched()
+    let runs = 0
+    f.container.autorun(() => { runs++; void f.controlStates })
+    expect(runs).toBe(1)
+    await f.actions.setHP(9) // hp 10 to 9: WOUNDED is false before and after
+    expect(f.stepId).toBe(1)
+    expect(runs).toBe(1)
+    await f.actions.setHP(3)
+    expect(states(f)).toEqual(['WOUNDED'])
+    expect(runs).toBe(2)
+  })
+})
+
 describe('[R2 test 10] an observer that throws when woken by a step', () => {
   const boom = new Error('the observer broke')
 

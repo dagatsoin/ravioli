@@ -107,7 +107,7 @@ describe('[review 1b] the secondary errors of a refused step are visible on the 
 
 // ---- 2. the gate, the action function and the reactions run untracked -----------------------------------------------------
 describe('[review 2] an action called by an autorun is not read by it', () => {
-  /** An autorun of the facade that calls the action once (its first run) and reads nothing else. */
+  /** An autorun of the instance's container that calls the action once (its first run) and reads nothing else. */
   const callOnce = (f: () => any, call: (f: any) => void): { runs(): number } => {
     let runs = 0
     const fi = f()

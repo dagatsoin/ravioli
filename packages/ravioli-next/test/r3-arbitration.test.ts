@@ -211,7 +211,7 @@ describe('[A7][S8][Q 3] an action called by an observer waits its turn, whatever
     await expect(Promise.all(promises)).resolves.toEqual([undefined, undefined])
   })
 
-  it('[A7 iv] an action called in the first run of an autorun is presented when autorun returns (green on the facade: it guards R2c)', () => {
+  it('[A7 iv] an action called in the first run of an autorun is presented when autorun returns (green: it guards R2c)', () => {
     const run = build()
     const { f } = run
     let runs = 0
@@ -539,7 +539,7 @@ const receivedPark = (calls: ReadonlyArray<ReadonlyArray<unknown>>): boolean =>
 
 // ---- A7 (v), (vi): the first run of an autorun that throws, the user's onError ---------------------------------------------------
 describe('[A7 v, vi][S8, S9, S15] the first run of an autorun that throws, the onError of the developer', () => {
-  it('[A7 v][S8][S9] the first run calls an action then throws: autorun throws, the call is presented, a later call is not stalled (green on the facade: guards R2c, needs K1 of Crafter after it)', async () => {
+  it('[A7 v][S8][S9] the first run calls an action then throws: autorun throws, the call is presented, a later call is not stalled (green: guards R2c, needs K1 of Crafter after it)', async () => {
     const run = build()
     const { f } = run
     let promise: Promise<void> | undefined
@@ -927,7 +927,7 @@ describe('[A20][S12b] the model is read-only for a reaction: a direct write thro
       onceWhen(f, () => f.model.hp < 10, () => { promise = f.actions.rename('after') })
       return { run, fire: () => { source.actions.hit(1) }, promise: () => promise }
     }],
-    ['the first run of an autorun (A7 iv, on the facade)', (reaction, opts) => {
+    ['the first run of an autorun (A7 iv)', (reaction, opts) => {
       const run = build(shelfBase().addStepReaction(reaction), shelfInput, opts)
       const { f } = run
       let promise: Promise<void> | undefined
@@ -1109,5 +1109,48 @@ describe('[A21][S5c][C67] KNOWN RED: an action called inside a transaction that 
     expect(f.model.hp).toBe(10)
     expect(f.model.potions).toBe(5)
     expect(f.stepId).toBe(0)
+  })
+
+  it('[A21][C67] the outer function throws after the call: the transaction is undone, and stepId, control states and lastProposal are those of before', async () => {
+    const run = build()
+    const { f } = run
+    await f.actions.hit(1)
+    const before = { stepId: f.stepId, states: f.controlStates, last: f.lastProposal }
+    expect(before.stepId).toBe(1)
+    expect(before.last).toBeDefined()
+    let thrown: unknown
+    try {
+      f.container.transaction(() => {
+        f.model.potions = 0
+        void callOf(() => f.actions.rename('x'))
+        throw boom
+      })
+    } catch (e) { thrown = e }
+    await settle()
+    expect(thrown).toBe(boom)
+    expect(f.model.potions).toBe(1)
+    expect(f.model.name).toBe('Fraktar')
+    expect(f.stepId).toBe(before.stepId)
+    expect(f.controlStates).toEqual(before.states)
+    expect(f.lastProposal).toBe(before.last)
+  })
+})
+
+// ---- A22: a discard from inside a computed read while nothing runs ----------------------------------------------------------------
+describe('[A22][C67] a not-allowed call made from the function of a computed read while idle', () => {
+  it('[A22] the call throws TRANSACTION_IN_COMPUTED: no record, nothing journaled, lastProposal unchanged, the next call takes seq 1', async () => {
+    const run = build(fraktarBase(), { hp: 10, name: 'Fraktar', potions: 0 }) // `drink` is not allowed with no potion
+    const { f } = run
+    let call: { promise?: Promise<void>; thrown?: any } | undefined
+    const c = f.container.computed(() => { call = callOf(() => f.actions.drink()); return 1 })
+    c.get()
+    await settle()
+    expect(call?.thrown?.code).toBe('TRANSACTION_IN_COMPUTED')
+    expect(run.journal).toEqual([])
+    expect(f.lastProposal).toBeUndefined()
+    expect(f.stepId).toBe(0)
+    await f.actions.hit(1)
+    expect(run.journal.map(o => o.seq)).toEqual([1])
+    expect(f.lastProposal.seq).toBe(1)
   })
 })
