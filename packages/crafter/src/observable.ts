@@ -35,6 +35,7 @@ export interface RootList extends Iterable<object> {
   readonly length: number
   at(index: number): object | undefined
   indexOf(obj: object): number
+  getById(id: string): object | undefined
   toArray(): object[]
 }
 
@@ -61,6 +62,7 @@ class RootListImpl implements RootList {
   get length(): number { return this.l.length }
   at(i: number): object | undefined { return this.l.at(i) }
   indexOf(o: object): number { return this.l.indexOf(o) }
+  getById(id: string): object | undefined { return this.l.getById(id) }
   toArray(): object[] { return this.l.toArray() }
   [Symbol.iterator](): Iterator<object> { return this.l[Symbol.iterator]() }
 }

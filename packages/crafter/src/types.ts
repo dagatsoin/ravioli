@@ -41,6 +41,8 @@ export interface List<T> extends Iterable<T> {
   insert(index: number, ...items: T[]): void
   splice(start: number, deleteCount?: number, ...items: T[]): T[]
   set(index: number, item: T): void
+  replaceAt(index: number, item: T): T
+  getById(id: string): T | undefined
   move(from: number, to: number): void
   swap(i: number, j: number): void
   reverse(): void

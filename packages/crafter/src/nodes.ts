@@ -220,6 +220,26 @@ export class ListNode extends Coll {
     c.trackPos(this, i)
     return c.cellAt(this, i)?.v
   }
+  /**
+   * The element of this list that has this id (choice 63): one lookup in the id index. The reader is subscribed to the key
+   * channel of the id (the same channel as a map's key: it is created by this read only, so a list nobody reads by id pays
+   * nothing on its writes), woken when a cell of that id arrives or leaves, never by a move or by another element.
+   */
+  getById(id: any): any {
+    const c = this.rd()
+    if (typeof id !== 'string') return undefined
+    c.trackKey(this, id)
+    const v = this.$idx.get(id)?.v
+    return isModel(v) ? v : undefined
+  }
+  /** `splice(index, 1, item)` said plainly (choice 64): checked index, the same instance is no change. */
+  replaceAt(index: number, item: any): any {
+    const c = this.wr()
+    this.range(c, index, this.$len - 1)
+    const cur = c.cellAt(this, index)!
+    if (isModel(item) && cur.v === item) return item
+    return this.splice(index, 1, item)[0]
+  }
   indexOf(x: any): number {
     const c = this.rd()
     c.track(this, 'order')
