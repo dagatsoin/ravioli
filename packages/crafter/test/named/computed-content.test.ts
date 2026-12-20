@@ -408,10 +408,20 @@ describe('computed content: visibleEnemies, 2 000 enemies (the use case of quest
 
   it('then the same step again (the enemy stays visible) wakes nobody', () => {
     const b = battlefield()
+    // a reader that depends ONLY on what the computed gives (the list itself, not the enemies' x)
+    const sleeper = { wakes: 0 }
+    b.c.autorun(() => { sleeper.wakes++; b.visibleEnemies.get() })
+    expect(sleeper.wakes).toBe(1)
     b.c.step(() => { b.root.enemies.at(1500).x = 25 })
+    expect(sleeper.wakes).toBe(2) // the enemy became visible: the content changed
+    const listNow = b.visibleEnemies.get()
     b.c.step(() => { b.root.enemies.at(1500).x = 26 })
     b.c.step(() => { b.root.tick = 1 })
-    expect(b.nap.wakes).toBe(2)
-    expect(b.display).toHaveLength(3) // xs reads 26 instead of 25: its own content changed (by reference)
+    expect(b.visibleEnemies.get() === listNow).toBe(true) // same content: the old object is kept
+    expect(sleeper.wakes).toBe(2) // ...and the reader that depends only on the computed is not woken
+    // nap and xs read e.x themselves: they depend on the moved enemy's x and legitimately wake (25 -> 26)
+    expect(b.nap.wakes).toBe(3)
+    expect(b.nap.xs).toEqual([0, 10, 20, 30, 40, 50, 26])
+    expect(b.display).toHaveLength(3)
   })
 })
