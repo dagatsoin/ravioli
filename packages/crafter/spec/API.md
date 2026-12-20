@@ -854,9 +854,9 @@ lightweight read: a snapshot read in an observer is woken by any change under th
   nothing was written since that read.
 - **Net value**: the value is compared with `Object.is` against the previous one. A reader (autorun, computed)
   of a computed is woken only if the value changed; a computed whose value did not change does not make its
-  dependents re-run nor re-compute. Validated by Daniel (2026-12-20, functional question 14): a computed that returns
-  a new object wakes its readers — comparison by reference, as MobX. A comparison by content (as MobX
-  `computed.struct`) comes after 2.0 (ROADMAP.md).
+  dependents re-run nor re-compute. Validated by Daniel (2026-12-20, functional question 14): comparison by reference
+  (`Object.is`) is the default, as MobX. An option comparing by content, chosen per computed (as MobX
+  `computed.struct`), is part of 2.0; its contract and tests come in their own lot.
 - **Diamond**: with `A -> B, A -> C, B and C -> D`, one commit that writes `A` re-computes each of `B`, `C`, `D`
   once and runs an autorun that reads `D` once.
 - **Rollback**: a refused step gives back the cache and the list of sources that each computed had before the step
