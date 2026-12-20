@@ -65,6 +65,30 @@ export const EmitOps = {
     return false
   },
 
+  /**
+   * `pub`, for the emission of a step that dropped collections (observable() only): what hangs under a collection that
+   * left its slot is not in the tree after the step, whatever its links say (rule 7). Only the after view is concerned.
+   */
+  pubN(this: Core, v: View, n: Node): boolean {
+    if (!this.pub(v, n)) return false
+    if (this.droppedColls.length === 0 || v !== this.afterView) return true
+    let cur: Node = n
+    while (cur !== this.root) {
+      if (cur instanceof Coll && cur.$owner.$v[cur.$prop] !== cur) return false
+      cur = v.link(cur).p!
+    }
+    return true
+  },
+
+  /** Are the keys of a map numbers in this view? (before the step: as they were when the step began) */
+  numIn(this: Core, v: View, c: Coll): boolean {
+    if (v === this.beforeView) {
+      const k = this.typedColls
+      for (let i = 0; i < k.length; i += 4) if (k[i] === c) return k[i + 2] === true
+    }
+    return (c as MapNode).$num === true
+  },
+
   path(this: Core, v: View, n: Node): string {
     let s = ''
     let cur: Node = n
@@ -212,12 +236,13 @@ export const EmitOps = {
     }
     const wireColl = (v: Coll): any => {
       const cs = A.cells(v)
-      const waiting = (t: Cell): boolean => isModel(A.val(t)) && this.pub(D, A.val(t))
+      const waiting = (t: Cell): boolean => isModel(A.val(t)) && this.pubN(D, A.val(t))
       if (v.$kind === 'list') {
         return { $list: cs.filter(t => !waiting(t)).map(t => ({ $id: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
       } else if (v.$kind === 'map') {
         const entries = cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) }))
-        return (v as MapNode).$num ? { $map: entries, $keys: 'number' } : { $map: entries }
+        // the kind of the keys in this view: for the inverse, the one before the step (choice 59, rule 11)
+        return this.numIn(A, v) ? { $map: entries, $keys: 'number' } : { $map: entries }
       }
       return { $set: cs.map(t => A.val(t)) }
     }
@@ -228,7 +253,7 @@ export const EmitOps = {
       for (const prop of t.keys as string[]) {
         const v = A.leaf(n, prop)
         if (v instanceof Coll) o[prop] = wireColl(v)
-        else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
+        else if (v instanceof ModelNode) o[prop] = this.pubN(D, v) ? null : wire(v)
         else o[prop] = leafWire(t.props[prop], v)
       }
       return t.open === true ? this.openTail(t, o) : o
@@ -245,8 +270,8 @@ export const EmitOps = {
     }
 
     for (const m of this.linkTouched) {
-      const pd = this.pub(D, m)
-      const pa = this.pub(A, m)
+      const pd = this.pubN(D, m)
+      const pa = this.pubN(A, m)
       const ld = D.link(m)
       const la = A.link(m)
       const changed = ld.p !== la.p || ld.k !== la.k
@@ -273,13 +298,14 @@ export const EmitOps = {
         } else {
           // implied by the removal of its parent; if the parent stays in the tree (even moved), the removal is its own
           // (or by the removal of its collection, which leaves its slot in this step: one patch for the collection, choice 59)
-          const gone = (ld.p !== null && !this.pub(A, ld.p)) || (this.droppedColls.length > 0 && ld.p instanceof Coll && ld.p.$bs === this.stepNo)
+          // (in the inverse too: the collection that this step brought is removed as a whole, without a `droppedColls` guard)
+          const gone = (ld.p !== null && !this.pubN(A, ld.p)) || (this.flat && ld.p instanceof Coll && ld.p.$bs === this.stepNo)
           if (!gone) detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'remove', path: this.path(D, m) }) })
         }
       } else if (pa && !pd) {
         const own = ownerOf(m)
         // (an item of a collection that comes in this step is carried by the wire form of its slot: one patch, choice 59)
-        if (this.pub(D, own) && !(this.flat && la.p instanceof Coll && la.p.$bs === this.stepNo)) {
+        if (this.pubN(D, own) && !(this.flat && la.p instanceof Coll && la.p.$bs === this.stepNo)) {
           const lp = la.p
           const kp = keyPlace(lp, la.k!)
           attach.push({
@@ -300,7 +326,7 @@ export const EmitOps = {
     }
 
     for (const c of this.collsTouched) {
-      if (c.$bs === this.stepNo || !this.pub(D, c) || !this.pub(A, c)) continue
+      if (c.$bs === this.stepNo || !this.pubN(D, c) || !this.pubN(A, c)) continue
       const prim = c.$item.kind !== 'model'
       const base = this.path(D, c)
       const baseA = this.path(A, c)
@@ -389,7 +415,7 @@ export const EmitOps = {
     }
 
     for (const n of this.modelsTouched) {
-      if (!this.pub(D, n) || !this.pub(A, n)) continue
+      if (!this.pubN(D, n) || !this.pubN(A, n)) continue
       for (const prop of n.$touched) {
         const r = this.fieldOf(n, prop)
         const k = r.kind === 'nullable' ? resolve(r.inner).kind : r.kind

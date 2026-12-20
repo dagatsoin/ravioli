@@ -22,8 +22,9 @@ import { resolve } from './schema'
 const objectProto = Object.prototype
 
 /**
- * Placed in the chain in place of `Object.prototype`: only a lookup that found nothing reaches it. `delete obj.k` and
- * `key in obj` never reach it (the language gives them no receiver), nor does `Object.keys`.
+ * Placed in the chain in place of `Object.prototype`: only a read that found nothing (`get`) and a write of a key that
+ * is not an own property (`set`) are served. `delete obj.k` and `key in obj` are not (no trap: the language gives them
+ * no receiver, so a trap could not tell which object is asked), nor is `Object.keys`.
  */
 // The target inherits from `ModelNode.prototype`, so `instanceof ModelNode` crosses the Proxy without calling JavaScript:
 // there is no `getPrototypeOf` trap (choice 57: `instanceof` must not go through the traps).
@@ -117,7 +118,8 @@ const badPatch = (m: string): never => {
 interface Item { depth: number; coll: number; ord: number; patch: () => Patch }
 
 /** The owner of a collection that left its place: dead, so the collection is dead (`$live` and `$check` read its owner). */
-const DEAD_OWNER: ModelNode = Object.assign(Object.create(null), { $live: false, $v: {} })
+const DEAD_OWNER: ModelNode = new ModelNode()
+DEAD_OWNER.$live = false
 
 const sameCollType = (a: RT, b: RT): boolean =>
   a.kind === b.kind &&
@@ -369,28 +371,28 @@ export const OpenOps = {
   },
 
   /** The content of a node of an open type from its wire form: the fields (pending ones typed by their value), the added keys. */
-  openFromWire(this: Core, n: ModelNode, t: RT, w: any, bornStep: number): void {
+  openFromWire(this: Core, n: ModelNode, t: RT, w: any, bornStep: number, wt?: Waiting, at = ''): void {
     for (const prop of t.keys as string[]) {
       let r = resolve(t.props[prop])
       const x = w[prop]
       if (x !== null && x !== undefined) {
         if (r.kind === 'nullable' && r.inner.kind === 'pending') {
-          this.fixField(n, prop, fieldOfWire(x))
+          this.fixField(n, prop, fieldOfWire(x, false, wt, at + '/' + esc(prop)))
           r = this.fieldOf(n, prop)
-        } else if (isCollKind(r.kind) && (r.item.kind === 'pending' || r.kpend === true)) r = fieldOfWire(x)
+        } else if (isCollKind(r.kind) && (r.item.kind === 'pending' || r.kpend === true)) r = fieldOfWire(x, false, wt, at + '/' + esc(prop))
       }
-      n.$v[prop] = this.slotFromWire(n, prop, r, x, bornStep)
+      n.$v[prop] = this.slotFromWire(n, prop, r, x, bornStep, wt, at)
     }
-    if (w.$added !== undefined) this.openWireExtras(n, t, w, bornStep)
+    if (w.$added !== undefined) this.openWireExtras(n, t, w, bornStep, wt, at)
   },
 
   /** The added keys of a wire form, once the fields are built. */
-  openWireExtras(this: Core, n: ModelNode, t: RT, w: any, bornStep: number): void {
-    for (const [key, rt, wire] of addedOfWire(w, t.props)) {
+  openWireExtras(this: Core, n: ModelNode, t: RT, w: any, bornStep: number, wt?: Waiting, at = ''): void {
+    for (const [key, rt, wire] of addedOfWire(w, t.props, wt, at)) {
       const t = this.openLayout(n)
       ;(t.keys as string[]).push(key)
       t.props[key] = rt
-      n.$v[key] = this.slotFromWire(n, key, resolve(rt), wire, bornStep)
+      n.$v[key] = this.slotFromWire(n, key, resolve(rt), wire, bornStep, wt, at)
     }
   },
 
@@ -615,16 +617,16 @@ export const OpenOps = {
         r = this.fieldOf(parent, seg)
       }
       const inner = r.kind === 'nullable' ? r.inner : r
-      if (inner.kind === 'model') return this.fromWire(inner, wire, this.stepNo)
+      if (inner.kind === 'model') return this.fromWire(inner, wire, this.stepNo, wt, path)
       if (r.kind === 'nullable' && isCollKind(inner.kind)) {
         const rt = fieldOfWire(wire, false, wt, path)
         if (!sameCollType(inner, rt)) badPatch(`"${seg}" holds another kind of collection`)
-        return this.slotFromWire(parent, seg, rt, wire, this.stepNo)
+        return this.slotFromWire(parent, seg, rt, wire, this.stepNo, wt, path.slice(0, path.lastIndexOf('/')))
       }
       return badPatch(`only a node can be added to field "${seg}"`)
     }
     if (!validKey(seg)) badPatch(`"${seg}" is not a name an added key can take`)
-    return this.slotFromWire(parent, seg, fieldOfWire(wire, false, wt, path), wire, this.stepNo)
+    return this.slotFromWire(parent, seg, fieldOfWire(wire, false, wt, path), wire, this.stepNo, wt, path.slice(0, path.lastIndexOf('/')))
   },
 
   /** A node, collection or leaf takes a key of an open object: a slot that was empty, or a new added key after `after`. */

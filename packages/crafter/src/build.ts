@@ -4,7 +4,8 @@
  */
 import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, ObsNode, SetNode } from './nodes'
-import { canonNum, deepFreeze, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
+import { canonNum, deepFreeze, esc, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
+import type { Waiting } from './infer'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
 import { OpenList, OpenMap, OpenSet } from './open'
 import type { Core } from './core'
@@ -36,13 +37,18 @@ export const BuildOps = {
           : function (this: ModelNode) {
               return this.$c.readSlot(this, prop)
             },
-        set: open && t.props[prop].kind === 'nullable'
+        // three literals, so that a declared model and an observable one never share a setter (and its feedback vector)
+        set: !open
           ? function (this: ModelNode, v: any) {
-              this.$c.writeOpen(this, prop, v)
-            }
-          : function (this: ModelNode, v: any) {
               this.$c.writeSlot(this, prop, v)
-            },
+            }
+          : t.props[prop].kind === 'nullable'
+            ? function (this: ModelNode, v: any) {
+                this.$c.writeOpen(this, prop, v)
+              }
+            : function (this: ModelNode, v: any) {
+                this.$c.writeSlot(this, prop, v)
+              },
         enumerable: true,
         configurable: true,
       })
@@ -222,8 +228,11 @@ export const BuildOps = {
     }
   },
 
-  /** Builds a model node from a wire form (ids kept). With `bornStep >= 0` the node is born in that step (strict). */
-  fromWire(this: Core, t: RT, w: any, bornStep = -1): ModelNode {
+  /**
+   * Builds a model node from a wire form (ids kept). With `bornStep >= 0` the node is born in that step (strict).
+   * `wt` and `at` (observable() replicas only): where a `null` that waits for its object comes from, and the path of `w`.
+   */
+  fromWire(this: Core, t: RT, w: any, bornStep = -1, wt?: Waiting, at = ''): ModelNode {
     const Cls = this.classOf(t)
     if (w === null || typeof w !== 'object' || typeof w.$id !== 'string') throw new CrafterError('BAD_PATCH', 'a model needs a string $id')
     const n: ModelNode = new Cls()
@@ -238,7 +247,7 @@ export const BuildOps = {
       this.born.push(n)
     }
     if (t.open === true) {
-      this.openFromWire(n, t, w, bornStep)
+      this.openFromWire(n, t, w, bornStep, wt, at)
       return n
     }
     for (const prop of t.keys as string[]) {
@@ -248,19 +257,19 @@ export const BuildOps = {
     return n
   },
 
-  slotFromWire(this: Core, owner: ModelNode, prop: string, r: RT, x: any, bornStep: number): any {
+  slotFromWire(this: Core, owner: ModelNode, prop: string, r: RT, x: any, bornStep: number, wt?: Waiting, at = ''): any {
     const strict = bornStep >= 0
     switch (r.kind) {
       case 'model': {
         // a newborn's required field that will receive a waiting node is null in its `add` (checked at the end of the batch)
         if (x === null && strict) return null
-        const child = this.fromWire(r, x, bornStep)
+        const child = this.fromWire(r, x, bornStep, wt, wt === undefined ? '' : at + '/' + esc(prop))
         child.$parent = owner
         child.$pkey = prop
         return child
       }
       case 'nullable':
-        return x === null ? null : this.slotFromWire(owner, prop, resolve(r.inner), x, bornStep)
+        return x === null ? null : this.slotFromWire(owner, prop, resolve(r.inner), x, bornStep, wt, at)
       case 'list': case 'map': case 'set': {
         const c = this.newColl(r, owner, prop)
         const val = (key: string, y: any): any => {
@@ -268,7 +277,7 @@ export const BuildOps = {
             if (strict && primVal(c.$item, y) === undefined) throw new CrafterError('BAD_PATCH', `invalid value at "${prop}"`)
             return y
           }
-          const m = this.fromWire(c.$item, y, bornStep)
+          const m = this.fromWire(c.$item, y, bornStep, wt, wt === undefined ? '' : at + '/' + esc(prop) + '/' + esc(key))
           m.$parent = c
           m.$pkey = key
           return m

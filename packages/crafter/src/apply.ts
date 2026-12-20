@@ -8,6 +8,25 @@ import { dateFromForm } from './date'
 import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire, Waiting } from './infer'
 import type { Batch, Core, Patch } from './core'
 
+/**
+ * Where the object that a `null` of an `add` waits for comes from (choice 59, rule 4): the moves out of the limbo, by
+ * destination. Built on the first need of an observable() container.
+ */
+function waitingOf(patches: Patch[], limbo: Map<string, { v: any }>): Waiting {
+  let moveTo: Map<string, string> | null = null
+  return {
+    rtAt: (path: string): RT | null => {
+      if (moveTo === null) {
+        moveTo = new Map()
+        for (const q of patches) if (q.op === 'move' && typeof q.from === 'string' && q.from.startsWith('/$limbo/')) moveTo.set(q.path, q.from.slice(8))
+      }
+      const slot = moveTo.get(path)
+      const held = slot === undefined ? undefined : limbo.get(slot)
+      return held !== undefined && held.v instanceof ModelNode ? sigOfNode(held.v) : null
+    },
+  }
+}
+
 export const ApplyOps = {
   // ---- replica: applying a received batch ---------------------------------------------------------
 
@@ -111,36 +130,27 @@ export const ApplyOps = {
       return false
     }
 
-    /** Where the object that a `null` of an `add` waits for comes from (choice 59, rule 4): the moves out of the limbo, by destination. */
-    let moveTo: Map<string, string> | null = null
+    // created on the first need, in an observable() container only (nothing is allocated for a declared one)
     let wt: Waiting | null = null
-    const waiting = (): Waiting =>
-      (wt ||= {
-        rtAt: (path: string): RT | null => {
-          if (moveTo === null) {
-            moveTo = new Map()
-            for (const q of patches) if (q.op === 'move' && typeof q.from === 'string' && q.from.startsWith('/$limbo/')) moveTo.set(q.path, q.from.slice(8))
-          }
-          const slot = moveTo.get(path)
-          const held = slot === undefined ? undefined : limbo.get(slot)
-          return held !== undefined && held.v instanceof ModelNode ? sigOfNode(held.v) : null
-        },
-      })
 
     const build = (parent: Node, seg: string, wire: any, path: string): any => {
       if (parent instanceof ModelNode) {
-        if (parent.$t.open === true) return this.openBuild(parent, seg, wire, waiting(), path)
+        if (parent.$t.open === true) return this.openBuild(parent, seg, wire, (wt ||= waitingOf(patches, limbo)), path)
         const rr = modelRT(parent, seg)
         if (!rr) return bad(`only a node can be added to field "${seg}"`)
         return this.fromWire(rr, wire, this.stepNo)
       }
       const item = parent.$item
-      if (item.kind === 'model') return this.fromWire(item.dyn === true ? rtOfWire(wire, waiting(), path) : item, wire, this.stepNo)
+      if (item.kind === 'model') {
+        if (!this.flat) return this.fromWire(item, wire, this.stepNo)
+        const w = (wt ||= waitingOf(patches, limbo))
+        return this.fromWire(item.dyn === true ? rtOfWire(wire, w, path) : item, wire, this.stepNo, w, path)
+      }
       if (primVal(item, wire) !== undefined) return wire
       if (item.kind !== 'pending') return bad('invalid value')
       // the branch that refuses a declared collection: the first value of a collection whose type is pending fixes it
       if ((parent as any).$kp === true) this.fixKeys(parent, false)
-      this.fixItem(parent, itemOfWire(wire, waiting(), path))
+      this.fixItem(parent, itemOfWire(wire, (wt ||= waitingOf(patches, limbo)), path))
       return build(parent, seg, wire, path)
     }
 

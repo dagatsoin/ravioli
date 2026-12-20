@@ -341,12 +341,12 @@ export function rtOfWire(w: any, wt?: Waiting, at = ''): RT {
     props[k] = classOfField(fieldOfWire(w[k], nullable !== null && nullable.has(k), wt, at + '/' + esc(k)))
   }
   if (nullable !== null) for (const k of nullable) if (typeof k !== 'string' || !Object.prototype.hasOwnProperty.call(props, k)) badWire('$nullable names a name that is not a field')
-  if (w.$added !== undefined) addedOfWire(w, props)
+  if (w.$added !== undefined) addedOfWire(w, props, wt, at)
   return modelOf(names, props)
 }
 
 /** The added keys of a wire form, checked: `[key, type, wire]` in order. `fields`: the fields of the layout. */
-export function addedOfWire(w: any, fields: Record<string, RT>): Array<[string, RT, any]> {
+export function addedOfWire(w: any, fields: Record<string, RT>, wt?: Waiting, at = ''): Array<[string, RT, any]> {
   const out: Array<[string, RT, any]> = []
   if (w.$added === undefined) return out
   if (!Array.isArray(w.$added) || w.$added.length === 0) badWire('$added is a non-empty list of { $key, value }')
@@ -355,7 +355,7 @@ export function addedOfWire(w: any, fields: Record<string, RT>): Array<[string, 
     if (c === null || typeof c !== 'object' || !validKey(c.$key)) badWire('an added key needs a valid $key')
     if (Object.prototype.hasOwnProperty.call(fields, c.$key) || seen.has(c.$key)) badWire(`the added key "${c.$key}" is a field or comes twice`)
     seen.add(c.$key)
-    out.push([c.$key, fieldOfWire(c.value, false), c.value])
+    out.push([c.$key, fieldOfWire(c.value, false, wt, at + '/' + esc(c.$key)), c.value])
   }
   return out
 }
