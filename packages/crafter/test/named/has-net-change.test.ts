@@ -11,7 +11,7 @@
  * (test 7 reads them as the last act of the root function).
  */
 import {
-  createContainer, createObservableContainer, custom, date, frozen, idOf, list, map, model, nullable, num,
+  createContainer, createObservableContainer, custom, date, frozen, idOf, isAlive, list, map, model, nullable, num,
   opaque, reference, refuse, resetShared, set, sharedContainer, str,
 } from '../../src'
 import { Counter } from '../replay/tools/schema'
@@ -637,5 +637,492 @@ describe('queued transactions, and atoms', () => {
     expect(seen).toEqual([false, true, false])
     expect(batches).toHaveLength(0)
     expect(c.batchId).toBe(0)
+  })
+})
+
+// ---- the amendment of 2026-12-20: NC4 holds, a nullify reference to a node out of the tree counts as null (8b to 8h, 9c) --
+
+const Grp = model('Grp', { boss: Person })
+const Sub = model('Sub', { name: str, lead: reference(Person, { onDelete: 'nullify' }), second: reference(Person, { onDelete: 'nullify' }) })
+const NTeam = model('NTeam', {
+  title: str,
+  people: list(Person),
+  groups: list(Grp),
+  subs: list(Sub),
+  mentors: list(Mentor),
+  lead: reference(Person, { onDelete: 'nullify' }),
+  second: reference(Person, { onDelete: 'nullify' }),
+  maybe: nullable(reference(Person)),
+})
+
+interface NetRig {
+  c: any
+  root: any
+  batches: any[]
+  bob: any
+  /** runs of an autorun that reads `lead` and the list of people */
+  runs: { n: number }
+}
+
+function netRig(variant: Variant): NetRig {
+  const c: any = createContainer(NTeam, {
+    input: { title: 't', people: [{ name: 'ann' }, { name: 'bob' }, { name: 'cy' }], subs: [{ name: 's0' }, { name: 's1' }] } as any,
+    origin: 'o',
+    inverse: variant === 'inverse',
+    alwaysEmit: variant === 'alwaysEmit',
+  } as any)
+  const batches: any[] = []
+  if (variant === 'subscriber' || variant === 'inverse') c.subscribe((b: any) => batches.push(b))
+  const runs = { n: 0 }
+  c.autorun(() => { runs.n++; void c.root.lead; void c.root.people.length })
+  return { c, root: c.root, batches, bob: c.root.people.at(1), runs }
+}
+
+/** The batch the commit of the last transaction gave, where the variant lets one read it. */
+function batchOf(r: NetRig, variant: Variant): any {
+  if (variant === 'subscriber' || variant === 'inverse') return r.batches[r.batches.length - 1]
+  if (variant === 'alwaysEmit') return r.c.lastBatch
+  return undefined
+}
+
+const plain = (v: any): any => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
+
+/** The four ways of leaving a node born in the transaction out of the tree (8b). `withRef` false: the reference is not written. */
+interface Born {
+  name: string
+  make: (root: any, c: any, withRef: boolean) => any
+}
+const BORN: Born[] = [
+  {
+    name: '(i) created, pushed, lead = t, popped',
+    make: (root, c, w) => { const t = c.create(Person, { name: 't' }); root.people.push(t); if (w) root.lead = t; root.people.pop(); return t },
+  },
+  {
+    name: '(ii) created, lead = t, never attached',
+    make: (root, c, w) => { const t = c.create(Person, { name: 't' }); if (w) root.lead = t; return t },
+  },
+  {
+    name: '(iii) people.push({ name }), lead = people.at(-1), people.pop()',
+    make: (root, c, w) => {
+      root.people.push({ name: 't' })
+      const t = root.people.at(root.people.length - 1)
+      if (w) root.lead = t
+      root.people.pop()
+      return t
+    },
+  },
+  {
+    name: '(iv) under a node born in the transaction, attached then removed',
+    make: (root, c, w) => {
+      const g = c.create(Grp, { boss: { name: 't' } })
+      const t = g.boss
+      root.groups.push(g)
+      if (w) root.lead = t
+      root.groups.pop()
+      return t
+    },
+  },
+]
+
+interface NetRow {
+  name: string
+  expected: boolean
+  setup?: (r: NetRig) => void
+  act: (r: NetRig) => void
+}
+
+const NET_TEAM_ROWS: NetRow[] = [
+  ...BORN.map(b => ({ name: `8b ${b.name}`, expected: false, act: (r: NetRig) => { b.make(r.root, r.c, true) } })),
+  ...BORN.map(b => ({ name: `8c ${b.name}, with a title written`, expected: true, act: (r: NetRig) => { b.make(r.root, r.c, true); r.root.title = 'x' } })),
+  ...BORN.map(b => ({
+    name: `8d ${b.name}, lead was bob`,
+    expected: true,
+    setup: (r: NetRig) => { r.root.lead = r.bob },
+    act: (r: NetRig) => { b.make(r.root, r.c, true) },
+  })),
+]
+
+describe('choice 66 amended: the answer is the commit\'s, a nullify reference to a node out of the tree counts as null', () => {
+  // 7 (the rows of 8b, 8c and 8d)
+  it.each(NET_TEAM_ROWS.map(r => [r.name, r] as const))('7. read as the last act, then committed: %s', (_name, row) => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      if (row.setup) r.c.transaction(() => row.setup!(r))
+      const idBefore = r.c.batchId
+      const batchesBefore = r.batches.length
+      const lastBefore = r.c.lastBatch
+      const runsBefore = r.runs.n
+      let answer: boolean | undefined
+      r.c.transaction(() => { row.act(r); answer = r.c.hasNetChange() })
+      expect([row.name, variant, answer]).toEqual([row.name, variant, row.expected])
+      if (answer) {
+        expect(r.c.batchId).toBe(idBefore + 1)
+        if (variant === 'subscriber' || variant === 'inverse') expect(r.batches).toHaveLength(batchesBefore + 1)
+      } else {
+        expect(r.c.batchId).toBe(idBefore)
+        expect(r.batches).toHaveLength(batchesBefore)
+        expect(r.c.lastBatch).toBe(lastBefore)
+        expect(r.runs.n).toBe(runsBefore)
+      }
+    }
+  })
+
+  // 8b
+  it.each(BORN.map(b => [b.name, b] as const))('8b. a nullify reference, null before, given a node born and out of the tree: false, and the commit is no step: %s', (_name, born) => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      const idBefore = r.c.batchId
+      const lastBefore = r.c.lastBatch
+      const runsBefore = r.runs.n
+      let t: any
+      let answer: boolean | undefined
+      let leadIsNode: boolean | undefined
+      let alive: boolean | undefined
+      r.c.transaction(() => {
+        t = born.make(r.root, r.c, true)
+        answer = r.c.hasNetChange()
+        leadIsNode = r.root.lead === t
+        alive = isAlive(t)
+      })
+      expect([variant, answer, leadIsNode, alive]).toEqual([variant, false, true, true])
+      expect(r.root.lead).toBeNull()
+      expect(r.c.batchId).toBe(idBefore)
+      expect(r.c.lastBatch).toBe(lastBefore)
+      expect(r.batches).toHaveLength(0)
+      expect(r.runs.n).toBe(runsBefore)
+    }
+  })
+
+  // 8c
+  it.each(BORN.map(b => [b.name, b] as const))('8c. the same with another change: true, and the batch carries the other change only: %s', (_name, born) => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      let answer: boolean | undefined
+      r.c.transaction(() => { born.make(r.root, r.c, true); r.root.title = 'x'; answer = r.c.hasNetChange() })
+      expect([variant, answer]).toEqual([variant, true])
+      expect(r.c.batchId).toBe(1)
+      expect(r.root.lead).toBeNull()
+      const twin = netRig(variant)
+      twin.c.transaction(() => { born.make(twin.root, twin.c, false); twin.root.title = 'x' })
+      const got = batchOf(r, variant)
+      const want = batchOf(twin, variant)
+      if (variant !== 'none') {
+        expect(got).toBeDefined()
+        expect(plain(got.patches)).toEqual(plain(want.patches))
+        expect(plain(got.inverse)).toEqual(plain(want.inverse))
+        expect(JSON.stringify(got.patches)).not.toContain('/lead')
+      }
+      if (variant === 'inverse') expect(got.inverse.length).toBeGreaterThan(0)
+    }
+  })
+
+  // 8d
+  it.each(BORN.map(b => [b.name, b] as const))('8d. the field held another node before: true: %s', (_name, born) => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      r.c.transaction(() => { r.root.lead = r.bob })
+      const idBefore = r.c.batchId
+      let answer: boolean | undefined
+      r.c.transaction(() => { born.make(r.root, r.c, true); answer = r.c.hasNetChange() })
+      expect([variant, answer]).toEqual([variant, true])
+      expect(r.c.batchId).toBe(idBefore + 1)
+      expect(r.root.lead).toBeNull()
+      const b = batchOf(r, variant)
+      if (variant !== 'none') {
+        expect(b).toBeDefined()
+        expect(plain(b.patches)).toEqual([{ op: 'replace', path: '/lead', value: null }])
+      }
+      if (variant === 'inverse') expect(plain(b.inverse)).toEqual([{ op: 'replace', path: '/lead', value: { $ref: idOf(r.bob) } }])
+    }
+  })
+
+  // 8e
+  it.each([0, 1].map(i => [BORN[i].name, BORN[i]] as const))('8e. the call judges nothing: the node attached after a false, then removed after a true: %s', (_name, born) => {
+    for (const variant of VARIANTS) {
+      const run = (calls: boolean): any => {
+        const r = netRig(variant)
+        const answers: boolean[] = []
+        let t: any
+        r.c.transaction(() => {
+          t = born.make(r.root, r.c, true)
+          if (calls) answers.push(r.c.hasNetChange())
+          r.root.people.push(t)
+          if (calls) answers.push(r.c.hasNetChange())
+        })
+        const b = batchOf(r, variant)
+        return {
+          answers,
+          leadIsNode: r.root.lead === t,
+          alive: isAlive(t),
+          id: idOf(t),
+          batchId: r.c.batchId,
+          patches: b === undefined ? undefined : plain(b.patches),
+          inverse: b === undefined ? undefined : plain(b.inverse),
+        }
+      }
+      const withCalls = run(true)
+      const without = run(false)
+      expect([variant, withCalls.answers]).toEqual([variant, [false, true]])
+      expect(withCalls.leadIsNode).toBe(true)
+      expect(withCalls.alive).toBe(true)
+      expect(withCalls.batchId).toBe(1)
+      const { answers: _a, ...rest } = withCalls
+      const { answers: _b, ...restWithout } = without
+      expect(rest).toEqual(restWithout)
+    }
+  })
+
+  it('8e. and the other way: after a true (the node attached, lead given) the node is removed: false, no step', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      const answers: boolean[] = []
+      r.c.transaction(() => {
+        const t = r.c.create(Person, { name: 't' })
+        r.root.people.push(t)
+        r.root.lead = t
+        answers.push(r.c.hasNetChange())
+        r.root.people.pop()
+        answers.push(r.c.hasNetChange())
+      })
+      expect([variant, answers]).toEqual([variant, [true, false]])
+      expect(r.c.batchId).toBe(0)
+      expect(r.batches).toHaveLength(0)
+      expect(r.root.lead).toBeNull()
+    }
+  })
+
+  // 8f
+  it('8f. several slots: two nullify fields of one node and two holders, all null before and all given nodes born and out of the tree: false', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      let answer: boolean | undefined
+      r.c.transaction(() => {
+        const born = (): any => r.c.create(Person, { name: 'x' })
+        r.root.lead = born()
+        r.root.second = born()
+        r.root.subs.at(0).lead = born()
+        r.root.subs.at(1).second = born()
+        answer = r.c.hasNetChange()
+      })
+      expect([variant, answer]).toEqual([variant, false])
+      expect(r.c.batchId).toBe(0)
+      expect(r.batches).toHaveLength(0)
+      expect(r.root.lead).toBeNull()
+      expect(r.root.second).toBeNull()
+      expect(r.root.subs.at(0).lead).toBeNull()
+      expect(r.root.subs.at(1).second).toBeNull()
+    }
+  })
+
+  it('8f. the same with one of them that held a node before: true, one more number, one patch', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      r.c.transaction(() => { r.root.second = r.bob })
+      let answer: boolean | undefined
+      r.c.transaction(() => {
+        const born = (): any => r.c.create(Person, { name: 'x' })
+        r.root.lead = born()
+        r.root.second = born()
+        r.root.subs.at(0).lead = born()
+        r.root.subs.at(1).second = born()
+        answer = r.c.hasNetChange()
+      })
+      expect([variant, answer]).toEqual([variant, true])
+      expect(r.c.batchId).toBe(2)
+      expect(r.root.second).toBeNull()
+      const b = batchOf(r, variant)
+      if (variant !== 'none') {
+        expect(b).toBeDefined()
+        expect(plain(b.patches)).toEqual([{ op: 'replace', path: '/second', value: null }])
+      }
+    }
+  })
+
+  // 8g
+  it('8g. nested (a): the node created, the reference written and the node removed inside a kept nested transaction: false inside after the removal and after it', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      const answers: boolean[] = []
+      r.c.transaction(() => {
+        r.c.transaction(() => {
+          const t = r.c.create(Person, { name: 't' })
+          r.root.people.push(t)
+          r.root.lead = t
+          r.root.people.pop()
+          answers.push(r.c.hasNetChange())
+        })
+        answers.push(r.c.hasNetChange())
+      })
+      expect([variant, answers]).toEqual([variant, [false, false]])
+      expect(r.c.batchId).toBe(0)
+      expect(r.batches).toHaveLength(0)
+      expect(r.root.lead).toBeNull()
+    }
+  })
+
+  it('8g. nested (b): the same, read in a nested transaction still open', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      const answers: boolean[] = []
+      r.c.transaction(() => {
+        const t = r.c.create(Person, { name: 't' })
+        r.root.lead = t
+        r.c.transaction(() => {
+          r.root.people.push(t)
+          r.root.people.pop()
+          answers.push(r.c.hasNetChange())
+          r.c.transaction(() => { answers.push(r.c.hasNetChange()) })
+        })
+      })
+      expect([variant, answers]).toEqual([variant, [false, false]])
+      expect(r.c.batchId).toBe(0)
+      expect(r.batches).toHaveLength(0)
+      expect(r.root.lead).toBeNull()
+    }
+  })
+
+  it('8g. nested (c): the node created and the reference written in an abandoned nested transaction: lead reads null at once, false', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      const seen: any[] = []
+      r.c.transaction(() => {
+        r.c.transaction(() => {
+          const t = r.c.create(Person, { name: 't' })
+          r.root.lead = t
+          return refuse('no')
+        })
+        seen.push(r.root.lead)
+        seen.push(r.c.hasNetChange())
+      })
+      expect([variant, seen]).toEqual([variant, [null, false]])
+      expect(r.c.batchId).toBe(0)
+      expect(r.batches).toHaveLength(0)
+    }
+  })
+
+  it('8g. nested (d): the node created and lead given in the root, the node attached in an abandoned nested transaction: out of the tree again, false', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      const answers: boolean[] = []
+      r.c.transaction(() => {
+        const t = r.c.create(Person, { name: 't' })
+        r.root.lead = t
+        r.c.transaction(() => {
+          r.root.people.push(t)
+          answers.push(r.c.hasNetChange()) // attached for now: the push and the reference are a change
+          return refuse('no')
+        })
+        answers.push(r.c.hasNetChange())
+      })
+      expect([variant, answers]).toEqual([variant, [true, false]])
+      expect(r.c.batchId).toBe(0)
+      expect(r.batches).toHaveLength(0)
+      expect(r.root.lead).toBeNull()
+    }
+  })
+
+  // 8h
+  it('8h. a holder born, its nullify field on a node born and out of the tree, then pushed: true, the add has the field null', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      let answer: boolean | undefined
+      r.c.transaction(() => {
+        const s = r.c.create(Sub, { name: 's' })
+        s.lead = r.c.create(Person, { name: 't' })
+        r.root.subs.push(s)
+        answer = r.c.hasNetChange()
+      })
+      expect([variant, answer]).toEqual([variant, true])
+      expect(r.c.batchId).toBe(1)
+      expect(r.root.subs.at(2).lead).toBeNull()
+      const b = batchOf(r, variant)
+      if (variant !== 'none') {
+        expect(b).toBeDefined()
+        expect(b.patches.some((p: any) => p.op === 'add' && JSON.stringify(p.value).includes('"lead":null'))).toBe(true)
+      }
+    }
+  })
+
+  it('8h. a holder that was in the tree, given such a node, then removed: true, one more number', () => {
+    for (const variant of VARIANTS) {
+      const r = netRig(variant)
+      let answer: boolean | undefined
+      r.c.transaction(() => {
+        const s = r.root.subs.at(0)
+        s.lead = r.c.create(Person, { name: 't' })
+        r.root.subs.shift()
+        answer = r.c.hasNetChange()
+      })
+      expect([variant, answer]).toEqual([variant, true])
+      expect(r.c.batchId).toBe(1)
+      expect(r.root.subs.length).toBe(1)
+    }
+  })
+
+  // 9c
+  it('9c. a plain reference given a node born and out of the tree: true inside, DANGLING_REFERENCE, false after', () => {
+    for (const variant of VARIANTS) {
+      for (const field of ['who', 'maybe']) {
+        const r = netRig(variant)
+        r.c.transaction(() => { r.root.mentors.push(r.c.create(Mentor, { who: { $ref: idOf(r.root.people.at(0)) } })) })
+        const idBefore = r.c.batchId
+        const batchesBefore = r.batches.length
+        let inside: boolean | undefined
+        expectCode(() => r.c.transaction(() => {
+          const t = r.c.create(Person, { name: 't' })
+          if (field === 'who') r.root.mentors.at(0).who = t
+          else r.root.maybe = t
+          inside = r.c.hasNetChange()
+        }), 'DANGLING_REFERENCE')
+        expect([variant, field, inside]).toEqual([variant, field, true])
+        expect(r.c.hasNetChange()).toBe(false)
+        expect(r.c.batchId).toBe(idBefore)
+        expect(r.batches).toHaveLength(batchesBefore)
+      }
+    }
+  })
+
+  // 10 (extended: the second pass of the call is run)
+  it.each([false, true])('10. no effect, the second pass included (a nullify reference given a node born and out of the tree, a call, the node attached); a title written first: %s', (withTitle) => {
+    for (const variant of VARIANTS) {
+      const run = (calls: boolean): any => {
+        const r = netRig(variant)
+        const read = (): void => { if (calls) r.c.hasNetChange() }
+        const ids: string[] = []
+        r.c.transaction(() => {
+          read()
+          if (withTitle) { r.root.title = 'x'; read() }
+          const t = r.c.create(Person, { name: 't' })
+          ids.push(idOf(t))
+          read()
+          r.root.lead = t
+          read() // false or true: the discount is made here, the second pass runs
+          const ghost = r.c.create(Person, { name: 'ghost' })
+          r.root.second = ghost
+          ids.push(idOf(ghost))
+          read()
+          r.root.people.push(t)
+          read()
+          r.root.second = null
+          read()
+          r.c.transaction(() => { r.root.groups.push(r.c.create(Grp, { boss: { name: 'g' } })); read(); return refuse('no') })
+          read()
+        })
+        const next = (): string => { let id = ''; r.c.transaction(() => { const x = r.c.create(Person, { name: 'n' }); r.root.people.push(x); id = idOf(x) }); return id }
+        const b = batchOf(r, variant)
+        return {
+          ids: ids.concat([next()]),
+          batchId: r.c.batchId,
+          patches: b === undefined ? undefined : plain(b.patches),
+          inverse: b === undefined ? undefined : plain(b.inverse),
+          last: plain(r.c.lastBatch),
+          runs: r.runs.n,
+          hydration: wireNow(r.c),
+          leadIsT: r.root.lead !== null,
+        }
+      }
+      const without = run(false)
+      expect([variant, run(true)]).toEqual([variant, without])
+    }
   })
 })

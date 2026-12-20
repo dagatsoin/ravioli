@@ -22,6 +22,9 @@ export type OpKind =
   // only drawn when the generator option `transactions` is on (off by default): a nested transaction with its end,
   // and an invalid write caught inside the open transaction (which dooms it)
   | 'nestedTx' | 'badWrite'
+  // only drawn when the generator option `netChange` is on (off by default): a `hasNetChange()` read at a random point (also
+  // inside nested transactions), and a `nullify` reference given a node created in this root transaction (choice 66, amended)
+  | 'readNet' | 'refBorn'
 
 /** How a nested transaction of the option `transactions` ends (spec/API.md section 4, rules T4 to T15). */
 export type TxEnd = 'keep' | 'refuse' | 'throw' | 'doom'
@@ -41,6 +44,12 @@ export interface GenOptions {
   /** also draw "assign an instance" on a model field (choice 62, spec/API.md section 5, "Assigning an instance"): `a` picks
    * the field, `b` the variant (equal content, one leaf changed, every leaf changed), `c` picks the leaf */
   instanceAssign?: boolean
+  /** also draw `readNet` (a `hasNetChange()` read at a random point, nested levels included) and `refBorn` (a `nullify`
+   * reference, `null` or not, given a node created in the same root transaction: `a` picks the field, `b` the fate of the
+   * node: never attached, attached then removed at once, attached and kept (a later `deleteTarget` may remove it),
+   * `c` picks the place, `d` the map key). The executor then also reads
+   * `hasNetChange()` as the last act of every root function (choice 66, NC4; spec/API.md). */
+  netChange?: boolean
 }
 
 export interface Op {
@@ -73,6 +82,8 @@ export interface Case {
   steps: Step[]
   /** drawn with the option `transactions`: the executor runs `transaction`, with the nesting rule of choice 58 */
   transactions?: boolean
+  /** drawn with the option `netChange`: the executor reads `hasNetChange()` (NC4 postcondition); a twin run without the reads must give the same everything */
+  netChange?: boolean
 }
 
 const WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [
@@ -105,8 +116,12 @@ const baseWeightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, nu
 const TX_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [['nestedTx', 14], ['badWrite', 3], ['refSet', 12], ['refNull', 4], ['deleteTarget', 6]]
 const TX_ENDS: ReadonlyArray<readonly [TxEnd, number]> = [['keep', 4], ['refuse', 4], ['throw', 3], ['doom', 2]]
 
-const weightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> =>
-  options.transactions === true ? [...baseWeightsFor(options), ...TX_WEIGHTS] : baseWeightsFor(options)
+const NET_WEIGHTS: ReadonlyArray<readonly [OpKind, number]> = [['readNet', 8], ['refBorn', 14]]
+
+const weightsFor = (options: GenOptions): ReadonlyArray<readonly [OpKind, number]> => {
+  const withTx = options.transactions === true ? [...baseWeightsFor(options), ...TX_WEIGHTS] : baseWeightsFor(options)
+  return options.netChange === true ? [...withTx, ...NET_WEIGHTS] : withTx
+}
 
 /** Deepest level of a nested transaction (the root transaction is level 0). */
 export const MAX_TX_DEPTH = 3
@@ -144,5 +159,6 @@ export function genCase(seed: number, stepCount: number, options: GenOptions = {
   const schema = genSchema(rng)
   const init = rng.int(BIG)
   const steps = Array.from({ length: stepCount }, () => genStep(rng, options))
-  return options.transactions === true ? { seed, schema, init, steps, transactions: true } : { seed, schema, init, steps }
+  const base: Case = options.transactions === true ? { seed, schema, init, steps, transactions: true } : { seed, schema, init, steps }
+  return options.netChange === true ? { ...base, netChange: true } : base
 }

@@ -40,6 +40,15 @@
  *  - oracle T10: `runCase` runs the case a second time with the abandoned nested operations taken out of the accepted
  *    steps and compares, step by step, the state, the ids, the batch with its inverse and the number of runs of every
  *    autorun (never the number of runs of a computed value).
+ * With the case flag `netChange` (generator option `netChange`, choice 66 as amended on 2026-12-20, lot C66a):
+ *  - `readNet` reads `container.hasNetChange()` at a random point (nested transactions included), and the executor reads it as the
+ *    last act of every root function; when the commit succeeds the last read is `true` exactly when `batchId` moved, and the
+ *    subscriber received one batch exactly then (NC4, both ways);
+ *  - `refBorn` gives a `nullify` reference (null or not) a node created in the same root transaction, never attached, attached then
+ *    removed, or kept: the family where the commit writes a null (NC1); `deleteTarget` removes such kept nodes later;
+ *  - the same case is run again without any read (NC5): states, ids, batches with their inverse and wake-ups must be the same;
+ *  - the run counts (`ReplayStats.nullifyOutOfTree`) the root transactions that commit with a last read `false` while a nullify
+ *    reference of a node in the tree pointed, at that read, at a node out of the tree: the replay test fails when it is 0.
  * Not generated, for want of a contract: an `autorunDispose` inside a nested transaction (what an abandon does to it is not
  * specified).
  */
@@ -311,9 +320,19 @@ export interface ReplayStats {
   abandoned: Record<string, number>
   /** nested transactions kept (`transactions` only) */
   kept: number
+  /** `netChange` only (choice 66): the last reads of committed root transactions, by answer */
+  lastReads: { true: number; false: number }
+  /** `netChange` only: `nullify` references given a node created in the root transaction (operation `refBorn`) */
+  bornRefs: number
+  /** `netChange` only: root transactions that commit with a last read `false` while a `nullify` reference of a node in the
+   * tree pointed, at that read, at a node out of the tree (the case of the amendment; 0 over the seeds: the postcondition is vacuous) */
+  nullifyOutOfTree: number
 }
 
-export const newStats = (): ReplayStats => ({ steps: 0, accepted: 0, batches: 0, refused: {}, reorders: 0, entries: 0, uneditedEntries: 0, abandoned: {}, kept: 0 })
+export const newStats = (): ReplayStats => ({
+  steps: 0, accepted: 0, batches: 0, refused: {}, reorders: 0, entries: 0, uneditedEntries: 0, abandoned: {}, kept: 0,
+  lastReads: { true: 0, false: 0 }, bornRefs: 0, nullifyOutOfTree: 0,
+})
 
 /** What a run saw, step by step: the oracle T10 compares two of them. */
 export interface RunTrace {
@@ -348,7 +367,28 @@ export function runCase(c: Case, api: any, stats?: ReplayStats): string | null {
   } catch (e: any) {
     return `unexpected exception outside the checks: ${e && e.stack ? e.stack : e}`
   }
-  if (failure !== null || c.transactions !== true) return failure
+  if (failure !== null) return failure
+  if (c.netChange === true) {
+    // the reads change nothing (NC5): the same case without any read gives the same states, ids, batches and wake-ups
+    const bare = newTrace()
+    try {
+      const other = run(c, api, undefined, bare, false)
+      if (other !== null) return `the case without the hasNetChange reads fails: ${other}`
+    } catch (e: any) {
+      return `unexpected exception outside the checks, in the case without the reads: ${e && e.stack ? e.stack : e}`
+    }
+    if (first.steps.length !== bare.steps.length) return `NC5: ${first.steps.length} steps, then ${bare.steps.length} without the reads`
+    for (let i = 0; i < first.steps.length; i++) {
+      const a = first.steps[i]
+      const b = bare.steps[i]
+      if (a.accepted !== b.accepted) return `NC5, step ${i}: accepted ${a.accepted}, then ${b.accepted} without the reads`
+      if (a.state !== b.state) return `NC5, step ${i}: the state differs without the reads`
+      if (a.ids !== b.ids) return `NC5, step ${i}: the ids differ without the reads\nwith:    ${a.ids}\nwithout: ${b.ids}`
+      if (a.batch !== b.batch) return `NC5, step ${i}: the batch or its inverse differs without the reads\nwith:    ${a.batch}\nwithout: ${b.batch}`
+      if (JSON.stringify(a.runs) !== JSON.stringify(b.runs)) return `NC5, step ${i}: the wake-ups differ without the reads (${JSON.stringify(a.runs)} against ${JSON.stringify(b.runs)})`
+    }
+  }
+  if (c.transactions !== true) return null
   // oracle T10: the same case without its abandoned nested transactions gives the same everything
   const second = newTrace()
   const twin = withoutAbandoned(c, first)
@@ -388,7 +428,9 @@ function predictCommit(schema: SchemaSpec, root: any): string[] | null {
   return codes.length > 0 ? codes : null
 }
 
-function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string | null {
+/** `reads` false: the case of the option `netChange` is run without any `hasNetChange()` read (the writes of `refBorn` stay). */
+function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace, reads = true): string | null {
+  const net = c.netChange === true && reads
   resetOpaque()
   resetIdentities()
   const schema = c.schema
@@ -1032,6 +1074,38 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
         }
         break
       }
+      case 'readNet': {
+        // a read at a random point, nested levels included (choice 66, NC1, NC5): only its type is known here, the answer is
+        // judged where the commit is known (the last read of the root function)
+        if (net) check(typeof primary.hasNetChange() === 'boolean', 'readNet: hasNetChange() did not return a boolean')
+        break
+      }
+      case 'refBorn': {
+        // a `nullify` reference, null or not, given a node created in this root transaction, then left out of the tree (never
+        // attached, or attached and removed at once) or attached and kept: the commit writes a null for the first two (NC1, NC4)
+        const fields = col.models.flatMap(m => m.spec.fields.filter(f => f.spec.k === 'ref' && f.spec.nullify).map(f => ({ m, f })))
+        const t = pickBy(fields, op.a)
+        if (!t) break
+        const targetName = (t.f.spec as any).target as string
+        const born = make(col, targetName, rng)
+        t.m.inst[t.f.name] = born
+        check(t.m.inst[t.f.name] === born, `refBorn: reference ${t.f.name} does not resolve to the node created in the step`)
+        if (stats) stats.bornRefs++
+        const fate = op.b % 3
+        const place = pickBy(col.slots.filter(s => (s.kind === 'list' || s.kind === 'map') && s.target === targetName), op.c)
+        if (fate === 0 || !place) break // never attached
+        if (place.kind === 'list') {
+          place.coll.push(born)
+          check(place.coll.at(place.coll.length - 1) === born, 'refBorn: the node is not at the end of the list')
+          if (fate === 1) place.coll.pop()
+        } else {
+          const key = `b${op.d % 3}`
+          place.coll.set(key, born)
+          check(place.coll.get(key) === born, 'refBorn: the node is not under its key')
+          if (fate === 1) place.coll.delete(key)
+        }
+        break
+      }
       case 'nestedTx': {
         if (!tx) failures.push('nestedTx: the case does not carry the flag `transactions`')
         else runTx(op, path, op.end || 'keep', op.catches !== false)
@@ -1257,6 +1331,8 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
     if (trace) trace.abandoned.push(abandonedNow)
     let error: any = null
     let predicted: string[] | null = null // the commit refusals that the final state of the step function calls for
+    let finalRead: boolean | null = null // `netChange`: hasNetChange() as the last act of the root function (null: not read)
+    let nullifyOutOfTree = false // at that read, a nullify reference of a node in the tree pointed at a node out of the tree
     try {
       open(primary, () => {
         try {
@@ -1266,6 +1342,18 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
           throw e
         }
         predicted = predictCommit(schema, primary.root)
+        if (net) {
+          const col = collect(schema, primary.root)
+          const published = new Set(col.models.map(m => m.inst))
+          nullifyOutOfTree = col.models.some(m =>
+            m.spec.fields.some(f => {
+              if (f.spec.k !== 'ref' || !f.spec.nullify) return false
+              const target = m.inst[f.name]
+              return target !== null && target !== undefined && !published.has(target)
+            }),
+          )
+          finalRead = primary.hasNetChange()
+        }
         for (let i = 0; i < aliveBefore; i++) if (autoruns[i].runs !== runsBefore[i]) failures.push(`autorun ${i} ran during a step`)
       })
     } catch (e) {
@@ -1355,6 +1443,20 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace): string |
     if (batches.length > 1) return `${at}: ${batches.length} batches for one root step`
     if (changed && batches.length === 0) return `${at}: the state changed but no batch was emitted`
     if (!changed && batches.length === 1) return `${at}: nothing changed but a batch was emitted: ${JSON.stringify(batches[0].patches)}`
+
+    // choice 66, NC4, checked both ways: the last read of a root function that commits is `true` exactly when the commit is a
+    // step (one more batch number, one batch for the subscriber)
+    const read = finalRead as boolean | null
+    if (read !== null) {
+      const moved = primary.batchId !== before.batch
+      if (read && !moved) return `${at}: the last hasNetChange() read was true but the commit is no step (batchId ${primary.batchId} did not move; NC4)`
+      if (!read && moved) return `${at}: the last hasNetChange() read was false but the commit is a step (batchId ${before.batch} to ${primary.batchId}; NC4)`
+      if (read !== (batches.length === 1)) return `${at}: the last hasNetChange() read was ${read} and the subscriber received ${batches.length} batch(es) (NC4)`
+      if (stats) {
+        stats.lastReads[read ? 'true' : 'false']++
+        if (!read && nullifyOutOfTree) stats.nullifyOutOfTree++
+      }
+    }
 
     if (batches.length === 1) {
       if (stats) stats.batches++
