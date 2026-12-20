@@ -175,3 +175,169 @@ describe('choice 65: sameContent is the equality of computeds', () => {
     expect(sameContent(first, [{ n: 1 }, { n: 2 }])).toBe(true)
   })
 })
+
+/**
+ * Pins before the one-pass rewrite of the object comparison (perf fix: accessors checked while the values are compared).
+ * "Spec" = API.md section 6, "Place of a node: `pathOf`, and the content equality `sameContent`" (and section 5, "Compared by
+ * content"). "Pin" = the spec is silent, today's behaviour is written down.
+ */
+describe('choice 65: sameContent with accessors and odd objects (pins)', () => {
+  const boom = (): never => { throw new Error('getter called') }
+
+  it('65.34 spec: an accessor on an own key makes the object a leaf, never called: getter on one side only', () => {
+    let reads = 0
+    const g = { get x() { reads++; return 1 } }
+    expect(sameContent(g, { x: 1 })).toBe(false)
+    expect(sameContent({ x: 1 }, g)).toBe(false)
+    expect(sameContent({ a: 1, x: 1 }, { a: 1, get x() { reads++; return 1 } })).toBe(false)
+    expect(reads).toBe(0)
+  })
+
+  it('65.35 spec: a getter on both sides is a leaf, even when both return the same value; the same object is still equal', () => {
+    let reads = 0
+    const mk = () => ({ a: 1, get x() { reads++; return 1 } })
+    expect(sameContent(mk(), mk())).toBe(false)
+    const m = mk()
+    expect(sameContent(m, m)).toBe(true)
+    expect(sameContent({ k: m }, { k: m })).toBe(true)
+    expect(reads).toBe(0)
+  })
+
+  it('65.36 spec: a getter that throws is never called, whatever the position of the accessor or of a difference', () => {
+    const mk = (a: number) => ({ a, get t(): number { return boom() }, z: 1 })
+    expect(() => sameContent(mk(1), mk(1))).not.toThrow()
+    expect(sameContent(mk(1), mk(1))).toBe(false)
+    expect(sameContent(mk(1), mk(2))).toBe(false)
+    const mkLast = (z: number) => ({ z, get t(): number { return boom() } })
+    expect(sameContent(mkLast(1), mkLast(2))).toBe(false)
+    expect(sameContent(mkLast(1), mkLast(1))).toBe(false)
+    expect(sameContent([mk(1)], [mk(1)])).toBe(false)
+    expect(sameContent({ deep: { deeper: mk(1) } }, { deep: { deeper: mk(1) } })).toBe(false)
+  })
+
+  it('65.37 spec: a setter-only accessor is an accessor too (a leaf)', () => {
+    const mk = () => ({ set x(_v: number) {} })
+    expect(sameContent(mk(), mk())).toBe(false)
+    const m = mk()
+    expect(sameContent(m, m)).toBe(true)
+  })
+
+  it('65.38 spec: an accessor object differs from a plain one at any depth, and a plain sibling does not rescue it', () => {
+    const acc = () => ({ get x() { return 1 } })
+    expect(sameContent({ p: { n: 1 }, q: acc() }, { p: { n: 1 }, q: acc() })).toBe(false)
+    expect(sameContent([{ n: 1 }, acc()], [{ n: 1 }, acc()])).toBe(false)
+    const s = acc()
+    expect(sameContent([{ n: 1 }, s], [{ n: 1 }, s])).toBe(true)
+  })
+
+  it('65.39 pin (spec silent on non-enumerable keys beyond "own enumerable string keys"): a non-enumerable own property is not part of the content, accessor or not', () => {
+    const hide = (v: number) => Object.defineProperty({ a: 1 }, 'h', { value: v, enumerable: false })
+    expect(sameContent(hide(1), hide(2))).toBe(true)
+    expect(sameContent(hide(1), { a: 1 })).toBe(true)
+    let reads = 0
+    const hiddenGetter = () => Object.defineProperty({ a: 1 }, 'g', { get() { reads++; return 1 }, enumerable: false })
+    expect(sameContent(hiddenGetter(), hiddenGetter())).toBe(true)
+    expect(sameContent(hiddenGetter(), { a: 1 })).toBe(true)
+    expect(reads).toBe(0)
+    expect(sameContent(hide(1), { a: 2 })).toBe(false)
+  })
+
+  it('65.40 pin (spec: "string keys" only): symbol keys are not compared, accessor or not, and never read', () => {
+    const s = Symbol('s')
+    expect(sameContent({ a: 1, [s]: 1 }, { a: 1, [s]: 2 })).toBe(true)
+    expect(sameContent({ a: 1, [s]: 1 }, { a: 1 })).toBe(true)
+    let reads = 0
+    const g = () => ({ a: 1, get [s]() { reads++; return 1 } })
+    expect(sameContent(g(), g())).toBe(true)
+    expect(reads).toBe(0)
+    expect(sameContent({ a: 1, [s]: 1 }, { a: 2, [s]: 1 })).toBe(false)
+  })
+
+  it('65.41 spec (plain object = prototype Object.prototype or null, 65.24): prototype-less objects are walked, with and without an accessor', () => {
+    const nul = (o: Record<string, unknown>) => Object.assign(Object.create(null), o)
+    expect(sameContent(nul({ a: 1, b: [1] }), nul({ a: 1, b: [1] }))).toBe(true)
+    expect(sameContent(nul({ a: 1 }), nul({ a: 2 }))).toBe(false)
+    expect(sameContent(nul({ a: 1 }), { a: 1 })).toBe(true)
+    expect(sameContent({ a: 1 }, nul({ a: 1 }))).toBe(true)
+    expect(sameContent(nul({}), {})).toBe(true)
+    const g = () => Object.create(null, { x: { get: () => 1, enumerable: true } })
+    expect(sameContent(g(), g())).toBe(false)
+    expect(sameContent(g(), { x: 1 })).toBe(false)
+    expect(sameContent({ x: 1 }, g())).toBe(false)
+  })
+
+  it('65.42 pin (spec silent on holes): an array hole reads as undefined, so a hole equals an explicit undefined, and holes on both sides are equal', () => {
+    // eslint-disable-next-line no-sparse-arrays
+    const holey = (): any[] => [1, , 3]
+    expect(sameContent(holey(), holey())).toBe(true)
+    expect(sameContent(holey(), [1, undefined, 3])).toBe(true)
+    expect(sameContent([1, undefined, 3], holey())).toBe(true)
+    expect(sameContent(holey(), [1, 2, 3])).toBe(false)
+    expect(sameContent(new Array(3), new Array(3))).toBe(true)
+    expect(sameContent(new Array(3), new Array(2))).toBe(false)
+    expect(sameContent(new Array(2), [undefined, undefined])).toBe(true)
+  })
+
+  it('65.43 pin (spec silent): extra own properties on an array are not compared', () => {
+    const a: any = [1, 2]
+    a.extra = 1
+    expect(sameContent(a, [1, 2])).toBe(true)
+  })
+
+  it('65.44 spec: 0 and -0 are the same value, NaN equals NaN, also beside accessors and as sole content', () => {
+    expect(sameContent({ x: -0, y: NaN }, { x: 0, y: NaN })).toBe(true)
+    expect(sameContent({ x: 0 }, { x: -0 })).toBe(true)
+    expect(sameContent([[-0], NaN], [[0], NaN])).toBe(true)
+    expect(sameContent({ x: NaN }, { x: 0 })).toBe(false)
+    expect(sameContent({ x: -0, get y() { return 1 } }, { x: 0, get y() { return 1 } })).toBe(false)
+  })
+
+  it('65.45 spec: model instances by identity as values of an object next to plain content and an accessor', () => {
+    const { root } = boardRig()
+    const a = root.todos.at(0)
+    const b = root.todos.at(1)
+    expect(sameContent({ n: a, k: 1 }, { n: a, k: 1 })).toBe(true)
+    expect(sameContent({ n: a, k: 1 }, { n: b, k: 1 })).toBe(false)
+    expect(sameContent({ n: a, get g() { return 1 } }, { n: a, get g() { return 1 } })).toBe(false)
+    expect(sameContent({ n: a, k: 1 }, { n: a, k: 2 })).toBe(false)
+  })
+
+  it('65.46 spec: a cycle through a plain object or array does not overflow, and a getter on the cycle changes nothing', () => {
+    expect(sameContent(cyc(), cyc())).toBe(false)
+    const withGet = (): any => { const o: any = { n: 1, get g() { return 1 } }; o.self = o; return o }
+    expect(() => sameContent(withGet(), withGet())).not.toThrow()
+    expect(sameContent(withGet(), withGet())).toBe(false)
+    const one = withGet()
+    expect(sameContent(one, one)).toBe(true)
+    // a cycle deeper than the depth from which the path is remembered
+    const deep = (): any => { let h: any = { end: true }; const root = h; for (let i = 0; i < 100; i++) { h.next = { i }; h = h.next }; h.back = root; return root }
+    expect(() => sameContent(deep(), deep())).not.toThrow()
+    expect(sameContent(deep(), deep())).toBe(false)
+  })
+
+  it('65.47 spec: the answer is symmetric for objects without accessor, whatever the pair', () => {
+    const s = Symbol('s')
+    const table: any[] = [
+      { a: 1 }, { a: 1, [s]: 1 }, { a: -0 }, { a: 0 }, { a: NaN }, { a: [1, , 3] }, { a: [1, undefined, 3] },
+      Object.create(null, { a: { value: 1, enumerable: true } }), Object.defineProperty({ a: 1 }, 'h', { value: 1 }), { b: 1, a: 1 }, [], {},
+    ]
+    for (const a of table) for (const b of table) expect(sameContent(a, b)).toBe(sameContent(b, a))
+  })
+
+  it('65.48 spec: through computed(fn), accessor objects wake their reader exactly when sameContent says they differ', () => {
+    const Doc = model('DocAcc', { tick: num })
+    const shared = { get x() { return 1 } }
+    const cases: [unknown, unknown][] = [
+      [{ get x() { return 1 } }, { get x() { return 1 } }], [shared, shared], [{ a: 1, get x() { return 1 } }, { a: 1, x: 1 }],
+      [{ h: Object.defineProperty({}, 'n', { value: 1, enumerable: false }) }, { h: {} }], [[1, , 3], [1, undefined, 3]],
+    ]
+    for (const [a, b] of cases) {
+      const c: any = createContainer(Doc, { input: { tick: 0 } as any })
+      let wakes = 0
+      const cmp = c.computed(() => (c.root.tick === 0 ? a : b), { compare: 'content' })
+      c.autorun(() => { wakes++; cmp.get() })
+      c.transaction(() => { c.root.tick = 1 })
+      expect({ pair: [a, b], woke: wakes === 2 }).toEqual({ pair: [a, b], woke: !sameContent(a, b) })
+    }
+  })
+})
