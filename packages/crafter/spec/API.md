@@ -528,8 +528,8 @@ a net change is one step, with one number and one batch; the number never goes b
   transaction of its own, as today. This `action` writes the state directly: it is not a SAM action (note "Who
   refuses").
 - **T29. Not in this lot.** A module-level `transaction(fn)` bound to the shared container
-  (`sharedContainer().transaction(fn)` and `action(fn)()` say it, and Ravioli exports a `transaction([...])` of its
-  own for proposals: `RAVIOLI-NEXT.md`); MobX's `transaction`, which batches without rollback; `applyBatch` called
+  (`sharedContainer().transaction(fn)` and `action(fn)()` say it; Ravioli builds the groups of a proposal with `all(...)`
+  and joins parts with `compose(...)`, decided by Daniel 2026-12-20: `RAVIOLI-NEXT.md`); MobX's `transaction`, which batches without rollback; `applyBatch` called
   inside a transaction and a transaction of one container opened inside a transaction of another (not specified);
   a commit check at the close of a nested transaction; a limit of depth. **(arbiter's choice)**
 

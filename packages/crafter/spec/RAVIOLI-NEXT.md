@@ -67,15 +67,15 @@ factory; `addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `addTra
 - The declaration of actions and their simple composition are kept as in 1.9.
 - An action is pure: from its input it computes a proposal and returns it. It does not read the model to decide a
   refusal and it does not write.
-- Nesting (decided by Daniel, 2026-12-20): the proposal of an action is a tree. `transaction([...])` marks an atomic
-  group in it: a refusal at any depth inside the group undoes the whole group. A plain list keeps partial acceptance
+- Nesting (decided by Daniel, 2026-12-20): the proposal of an action is a tree. `all(...)` marks an atomic group in
+  it: a refusal at any depth inside the group undoes the whole group. A plain list keeps partial acceptance
   (decision D3): each of its items is accepted or refused on its own. The contract is the section "The nesting rule"
   below.
-- **Composition vocabulary: open, under discussion with Daniel.** Composing the proposals of other actions inside an
-  action is written today by spreading them in a plain list (`[...payTax(0.1), ...buy()]`). A `compose` as in 1.9, or
-  another name, is to replace the spread; nothing is decided, neither the name nor the form. (Proposal on the table:
-  keep `compose`, the partial-acceptance counterpart of `transaction`.) The contract below fixes the tree a proposal
-  is and how it is accepted, not the word an action uses to build the plain-list part of it.
+- **Composition vocabulary (decided by Daniel, 2026-12-20): `compose` and `all`.** `compose(...)` assembles
+  independent parts: the result is a plain list, with partial acceptance. `all(...)` makes an atomic group: all or
+  nothing, as `Promise.all`. They replace the spread of other actions' proposals (`[...payTax(0.1), ...buy()]` becomes
+  `compose(payTax(0.1), buy())`). `transaction` stays the name of the primitive on the model's side and in Crafter
+  (`container.transaction(fn)`); it is not the builder of a group in a proposal.
 
 ## Acceptors
 
@@ -90,8 +90,8 @@ factory; `addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `addTra
 - One function name, `transaction`. The root transaction (the step) and nested transactions differ only by a comment
   at the call site.
 - `step` is the name of the clock unit: the step number, one logical clock that never goes back (D5).
-- In Ravioli the word is met in one place: `transaction([...])`, which builds an atomic group of a proposal (below).
-  The transactions of Crafter (`container.transaction(fn)`, `API.md` section 4) are opened by Ravioli, never by an
+- A proposal does not use the word: its atomic group is built by `all(...)` (Daniel, 2026-12-20). Ravioli runs each
+  group as one nested transaction of Crafter. The transactions of Crafter (`container.transaction(fn)`, `API.md` section 4) are opened by Ravioli, never by an
   action, a condition or a mutator. **(arbiter's choice)**
 
 ## The nesting rule (normative)
@@ -100,12 +100,13 @@ factory; `addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `addTra
 
 ```ts
 type Mutation<T extends string = string, P = unknown> = { type: T; payload?: P }     // as 1.9
-interface Group<M> { readonly transaction: ReadonlyArray<M> }                         // made by transaction([...])
+interface Group<M> { readonly all: ReadonlyArray<M> }                                 // made by all(...)
 type Item<M> = M | Group<M>
 type Proposal<M> = ReadonlyArray<Item<M>>                                             // a plain list
 type Part<M> = M | Group<M> | ReadonlyArray<Part<M>>
 
-transaction<M>(parts: ReadonlyArray<Part<M>>): Group<M>
+all<M>(...parts: ReadonlyArray<Part<M>>): Group<M>         // atomic group: all or nothing
+compose<M>(...parts: ReadonlyArray<Part<M>>): Proposal<M>  // independent parts: partial acceptance
 // an action returns Proposal<M> | Group<M>
 
 refuse, isRefusal, Refusal                       // those of Crafter (API.md section 4, T3), exported again
@@ -127,13 +128,14 @@ interface ProposalOutcome<M> {
 
 ### The proposal is a tree
 
-- **N1. `transaction(parts)` returns a group**: a frozen plain object `{ transaction: [...] }` whose array holds the
-  mutations of `parts` in order, every list and every group found inside `parts` being replaced, depth first, by its
-  mutations. `transaction([[a, b], transaction([c]), d])` is deeply equal to `transaction([a, b, c, d])`, and the
-  mutation objects are those given, not copies. It is pure: it needs no instance, reads no model and calls no
+- **N1. `all(...parts)` returns a group**: a frozen plain object `{ all: [...] }` whose array holds the mutations of
+  `parts` in order, every list and every group found inside `parts` being replaced, depth first, by its mutations.
+  `all([a, b], all(c), d)` is deeply equal to `all(a, b, c, d)`, and the mutation objects are those given, not copies.
+  The parts are given as arguments (variadic), as `compose`; a part may be a list (what another action returns).
+  **(arbiter's choice:** variadic, so that `all(payTax(0.1), buy())` reads like `compose(...)`.**)** It is pure: it needs no instance, reads no model and calls no
   acceptor. **(arbiter's choice:** the group is kept flat, since N11 leaves no meaning to a depth inside a group.**)**
 - **N2. A proposal is plain data, read by its shape.** A mutation is an object whose `type` is a string; a group is
-  an object without a string `type` whose `transaction` is an array. A group that went through
+  an object without a string `type` whose `all` is an array. A group that went through
   `JSON.parse(JSON.stringify(...))` is still a group, and a group written by hand with lists or groups inside is read
   as N1 would have built it. **(arbiter's choice)**
 - **N3. An action returns a plain list or a group.** A group alone is read as the list of that one group.
@@ -141,8 +143,13 @@ interface ProposalOutcome<M> {
 - **N4. Paths.** A mutation of a proposal is named by its path: `[i]` for the item at index `i` of the plain list,
   `[i, j]` for the mutation of rank `j` (in the order of N1) of the group at index `i`.
 - **N5. What is neither a mutation nor a group** is refused with the code `MALFORMED_ITEM`: on its own in a plain
-  list, with its group inside a group. A list placed directly in a plain list is such an item today: how the proposals
-  of several actions are joined in a plain list is the open point of "Actions". **(arbiter's choice)**
+  list, with its group inside a group. A list placed directly in a plain list is such an item: the proposals of
+  several actions are joined by `compose` (N5b). **(arbiter's choice)**
+- **N5b. `compose(...parts)` returns a plain list**: a frozen array of the items of `parts` in order, every list found
+  among the parts (or inside a list part, depth first) being replaced by its items; a group stays one item, a mutation
+  stays one item. `compose([a, b], all(c, d), e)` is deeply equal to `[a, b, all(c, d), e]`, and is accepted exactly as
+  that plain list (N7–N9). It is pure, as `all`. **(arbiter's choice:** flattening lists, not groups, since a group is
+  the unit of atomicity.**)**
 
 ### Acceptance
 
@@ -246,9 +253,9 @@ const shop = createContainer(Player)
     mutator: (m, { item }: { item: string }) => { m.inventory.push(item) },
   })
   .addActions({
-    buyTaxedLoose: (item: string, price: number) => [...payTax(0.1), ...buy(item, price)],       // a plain list
-    buyTaxedAtomic: (item: string, price: number) => transaction([payTax(0.1), buy(item, price)]), // all or nothing
-    buyAfterTax: (item: string, price: number) => [...payTax(0.1), transaction(buy(item, price))], // the tax, then all or nothing
+    buyTaxedLoose: (item: string, price: number) => compose(payTax(0.1), buy(item, price)),    // a plain list
+    buyTaxedAtomic: (item: string, price: number) => all(payTax(0.1), buy(item, price)),       // all or nothing
+    buyAfterTax: (item: string, price: number) => compose(payTax(0.1), all(buy(item, price))), // the tax, then all or nothing
   })
 ```
 
@@ -295,18 +302,19 @@ nothing, `replace /gold 90`), and one wake-up of an observer of `gold`.
 and the batches of the model. A test never reaches them otherwise.
 
 - `proposal-tree.test.ts`:
-  1. "transaction([...]) returns a frozen group that holds its mutations in order" (N1).
+  1. "all(...) returns a frozen group that holds its mutations in order" (N1).
   2. "lists and groups inside are replaced by their mutations, depth first; the mutation objects are those given"
-     (N1): `transaction([[a, b], transaction([c]), d])` equals `transaction([a, b, c, d])`, and its first element is
-     `a` itself.
-  3. "transaction is pure: no instance, no acceptor called" (N1).
+     (N1): `all([a, b], all(c), d)` equals `all(a, b, c, d)`, and its first element is `a` itself.
+  3. "all and compose are pure: no instance, no acceptor called" (N1, N5b).
   4. "a group that went through JSON, and a group written by hand with a group inside, are accepted as the group
-     transaction() builds" (N2): same model and same outcome for the three.
+     all() builds" (N2): same model and same outcome for the three.
+  4b. "compose(...) returns a frozen plain list: lists are flattened, groups and mutations stay one item each, and it
+     is accepted as that plain list" (N5b): `compose([a, b], all(c, d), e)` equals `[a, b, all(c, d), e]`.
   5. "an action that returns a group alone is read as the list of that group" (N3).
   6. "an item that is neither a mutation nor a group is refused MALFORMED_ITEM: alone in a plain list, with its group
      in a group; a list placed in a plain list is such an item" (N5).
   7. "a proposal without any mutation is rejected, with nothing accepted and nothing rejected" (N24): `[]` and
-     `transaction([])`.
+     `all()`.
 - `acceptance.test.ts`:
   8. "the items are examined in order, and a condition reads the writes of the items accepted before it" (N7, N8):
      100 gold, `[pay 60, pay 60]`: the first accepted, the second `GOLD_SHORT`, gold 40.
@@ -330,23 +338,23 @@ and the batches of the model. A test never reaches them otherwise.
       as refuse(reason), it is a refusal of that mutation" (N21, N22).
   21. "a commit check that fails at the end undoes the whole proposal and is rethrown" (N21): a model with a required
       node field that a mutator moves away.
-- `transaction-group.test.ts`:
+- `all-group.test.ts`:
   22. "a group whose mutations are all accepted gives what the plain list gives" (N10): room in the inventory.
   23. "a refusal in the condition of its last mutation undoes the whole group" (N11): the second line of the table.
   24. "a refusal in a mutator undoes the whole group" (N11, N17): the same with the `store` without condition.
   25. "a refused group stops at its first refusal: the conditions and the mutators after it are not called" (N12):
       30 gold, spies on `store`.
   26. "a condition inside a group reads the writes of the mutations of the group before it" (N10):
-      `transaction([pay 60, pay 60])` with 100 gold: `GOLD_SHORT`, gold 100.
+      `all(pay 60, pay 60)` with 100 gold: `GOLD_SHORT`, gold 100.
   27. "after a refused group the next item is examined on the model of before the group" (N11):
-      `[transaction([pay 60, store]), pay 60]`, inventory full: gold 40, the last `pay` accepted.
+      `compose(all(pay 60, store), pay 60)`, inventory full: gold 40, the last `pay` accepted.
   28. "a group among the items of a plain list: the tax is kept, the purchase is undone" (N9, N11): the third line of
       the table.
   29. "depth: a refusal three levels down undoes the outermost group" (N13):
-      `transaction([payTax(0.1), transaction([pay, [store]])])`: gold 100.
+      `all(payTax(0.1), all(pay, [store]))`: gold 100.
   30. "a mutation without acceptor inside a group refuses the group" (N11).
   31. "the batch and the ids are those of the proposal reduced to its accepted mutations" (N14): an acceptor that
-      creates a node, on two instances of the same origin; `[transaction([create, refuseAlways]), create]` against
+      creates a node, on two instances of the same origin; `compose(all(create, refuseAlways), create)` against
       `[create]`: the same patches and the same id.
   32. "an observer of the model wakes once, on the net change; a proposal whose only group is refused wakes nobody"
       (N6).
@@ -367,7 +375,8 @@ and the batches of the model. A test never reaches them otherwise.
   41. "an instance created before an extension is untouched; two instances of one factory share no state" (F5).
   42. "the model is declared by a Crafter schema: create builds it from an input, and the mutators write a Crafter
       instance" (General form): an input the schema refuses makes `create` throw the error of `API.md`.
-- `types/proposal.ts`: `transaction([a, [b], transaction([c])])` is a `Group` of the mutations; an action may return
+- `types/proposal.ts`: `all(a, [b], all(c))` is a `Group` of the mutations; `compose(a, [b], all(c))` is a
+  `Proposal`; an action may return
   a plain list or a group; a condition returning `true | Refusal` compiles, one returning `boolean` or `false` does
   not; a mutator may return `void` or a refusal; `refuse('X')` and `refuse({ code: 'X' })` are accepted where a
   reason goes, `refuse(5)` is not; the function of `instance.actions` returns `void`; `ProposalOutcome` has the five
@@ -376,7 +385,7 @@ and the batches of the model. A test never reaches them otherwise.
   `m.inventory` a `List<string>`); each call adds its name to the type of the factory; negative: an action of `x`
   read on an instance of `base` (F6), a mutation type that no acceptor declares in a typed action.
 
-That is 42 named tests (7, 14, 11, 4 and 6 by file) and two files of type tests.
+That is 43 named tests (8, 14, 11, 4 and 6 by file) and two files of type tests.
 
 ## Arbiter's choices, and questions for Daniel
 
@@ -399,7 +408,7 @@ Questions for Daniel (functional):
 - **An error is not a refusal**: an exception in an acceptor, or a write that Crafter refuses, undoes the whole
   proposal and is rethrown, as in 1.9, even in a plain list. Recommended: yes for now; a mutator that wants a refusal
   catches and returns `refuse(reason)`.
-- **An action may return `transaction([...])` alone**, without wrapping it in a list. Recommended: yes.
+- **An action may return `all(...)` alone**, without wrapping it in a list. Recommended: yes.
 
 ## Representation
 
