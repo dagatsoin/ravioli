@@ -463,12 +463,23 @@ Questions for Daniel (functional):
 
 ## Representation
 
-- No full recomputation at each step. Ravioli keeps two graphs, the model and its representation, linked by a
-  declared transformation (as the transformation of the 2026 Ravioli). The representation is updated by small
-  incremental transformations driven by what the step changed.
+- Ravioli keeps two graphs, the model and its representation, linked by a declared transformation (as the
+  transformation of the 2026 Ravioli).
+- **2.0: representation by reconciliation (decided by Daniel, 2026-12-20).** The transformation is one function that
+  returns a plain object; Crafter reconciles it, by id, into an observable representation container (the mechanism
+  of D7, choice 55); only the readers of what really differs wake. The function runs in full at each step that
+  changes the model; only the second graph changes by small differences. Measured (`REPRESENTATION-STUDY.md`): about
+  3 ms per step at 2 000 items for a representation of another shape, holding under 5 ms to ~3 000–4 000 items;
+  85 ms at 50 000 (not its range). Incremental operators (`each`, `count`, `sum`…) and a module of incremental views
+  come after 2.0 (`ROADMAP.md`).
+- **When (decided by Daniel, 2026-12-20):** the representation shows a step once it is finished, its step reactions
+  included (awaited ones too), as in 1.9: a view never shows a step that could still be undone (D1).
+- **Item ids (decided by Daniel, 2026-12-20):** an item of a list in the representation is identified by `$id`, the
+  name Crafter uses everywhere; without `$id`, items are followed by position (plain objects) or by value (scalars,
+  Myers, choice 60). `id` stays an ordinary field of the application.
 - A transformation may be bound to a control state (General form).
-- Name of the declaration: to propose (`transformation`, `view`, `represent`, ...).
-- Incremental update and its cost: under study, no code.
+- Names: `transformation` for the declaration and `representation` for the result, as in 1.9 (Daniel's rule: the
+  2026 API is kept, renamings only; decided by the session).
 
 ## Next-action predicate (NAP)
 

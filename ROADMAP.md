@@ -294,6 +294,17 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
   sustained), and against a lazy thenable that makes the promise only when `then` is called. What
   it must keep true: `await` works, and an error that rejects the promise is never swallowed.
+- **Incremental operators and incremental views for the representation.** 2.0 ships the representation by
+  reconciliation only (Daniel, 2026-12-20): one function, its result reconciled by id; it holds under 5 ms to
+  ~3 000–4 000 items and costs 85 ms per step at 50 000 (`REPRESENTATION-STUDY.md`). After 2.0: operators driven by
+  the step's batch (`each`, `count`, `sum`, `where`, `orderBy`; names to submit to Daniel), 7.6–9.0 µs per step at
+  2 000 and 50 000 in the study (a sorted view 153 µs per changed key at 50 000); and a module of incremental views
+  (DBSP / Materialize style) fed by batches — IVM spike (`IVM-SPIKE.md`, GLaDOS, 50 000 moving units, 1 reader, ms
+  per step at k = 1 / 100 / 5 000 moved): incremental 0.009 / 0.41 / 25.5, recompute + reconcile 5.9 / 10.8 / 30.8,
+  full recompute by reference 53 / 57 / 78 (MobX 28 / 29 / 49); a moving player removes its advantage over
+  recompute + reconcile (9.6 vs 10.9 ms); it loses to a plain JS recompute at k = 5 000 (4.2 vs 1.05 ms); needs an
+  O(N) index and hand-written operators. Open question for that lot: an item function reads only its item, the rest
+  through a declared context (or a tracked mode at three times the memory).
 - **Signed steps against false branches, with peer-to-peer.** From 2.0 a batch is placed by the pair
   (epoch, step), as in Raft: the epoch grows at each revert, pairs compare by epoch then step, a
   higher epoch is the newer branch ((0, 100), revert to the state of step 90, then (1, 91)); and the
