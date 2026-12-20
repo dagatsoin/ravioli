@@ -95,3 +95,11 @@ node bench/reorder/reorder-tables.js list.jsonl
 ```
 
 To compare two versions, use `judge/judge.sh` (above): it runs this bench for both builds, alternated, and judges each figure.
+
+## Nested transactions (choice 61 of `spec/API.md`)
+
+`nested.js` is the driver of the nested cases (fields, lists, maps, sets, links, references, computed values, a proposal, the guard of
+the log) and of the `nullify` removal; `bench.js --bytes` gives the bytes allocated per step. `nested-run.sh <folder> <passes> <build>...`
+runs the whole series for several builds, alternated, under `flock ~/crafter.lock nice -n 10`; `nested-extra-run.sh` runs a few cases
+alone; `nested-agg.js <out folder>` prints the tables and the criteria of the review. A build without `transaction` (before the lot) runs
+the kept cases inline through `c.step`. Report and figures of PC2: `results/pc2/NESTED.md`.

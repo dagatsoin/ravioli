@@ -4,7 +4,7 @@
 //        [--variants mobx,crafter,crafterSub]
 //        [--readers 0,1000] [--only "root field,list reverse"] [--sort-steps N]
 //        [--crafter <build folder or its index.js>] [--no-stop] [--stop-ratio 2]
-//        [--warm 6] [--windows 1] [--rotate]
+//        [--warm 6] [--windows 1] [--rotate] [--bytes]
 //
 // Two protocols, same code:
 //   cold (default)  --warm 6 --windows 1, variants always in the same order: the historical protocol,
@@ -92,6 +92,11 @@ const WARMUP = Number(opt("--warm", 6)); // even: the first measured step is a p
 const WINDOWS = Math.max(1, Number(opt("--windows", 1)));
 const ROTATE = has("--rotate");
 const GC = typeof global.gc === "function" ? () => global.gc() : () => {};
+// --bytes: the figure of a case is the bytes allocated per step (heapUsed before and after a window, after a forced gc),
+// not the time. Run node with --expose-gc --min-semi-space-size=128 so that no scavenge runs inside a window (a window
+// that allocates more than the semi-space gives a negative figure: lower --steps). The wake counts and the keys are unchanged;
+// the console prints the figure with a time unit (an "ms" is a byte), the JSON holds the plain number.
+const BYTES = has("--bytes");
 const TYPE_COUNTS = [1, 4, 8, 16];
 const READS = 100; // reads per operation of the "read (100)" cases
 const typeInput = (i, s) => ({ v: s, name: `t${s}`, [`p${i}`]: s });
@@ -139,7 +144,14 @@ const rootInput = (nodes) => {
 function loadCrafter() {
   if (LIBS === "mobx" || (!wants("crafter") && !wants("crafterSub") && !wants("crafterInv"))) return undefined;
   try {
-    return require(CRAFTER_PATH);
+    const C = require(CRAFTER_PATH);
+    // A build from before the `transaction` lot (e.g. c0d72c8) has `step` only: give its container the same method, at the same
+    // call depth (container -> core), so that the cases below run on it unchanged.
+    const probe = C.createContainer(C.model("ShimProbe", { x: C.num }), { input: { x: 0 } });
+    if (typeof probe.transaction !== "function") {
+      Object.getPrototypeOf(probe).transaction = function (fn, o) { return this.core.step(fn, o); };
+    }
+    return C;
   } catch (e) {
     console.log(`crafter not loaded (${CRAFTER_PATH}): ${String(e.message).split("\n")[0]}`);
     return undefined;
@@ -574,6 +586,12 @@ function warmUp(rig, op) {
 function window_(rig, op, steps) {
   GC();
   rig.wakes.n = 0;
+  if (BYTES) {
+    const h0 = process.memoryUsage().heapUsed;
+    const end0 = rig.step + steps;
+    for (; rig.step < end0; rig.step++) op(rig.h, rig.step);
+    return { ms: (process.memoryUsage().heapUsed - h0) / steps, wakes: rig.wakes.n };
+  }
   const start = now();
   const end = rig.step + steps;
   for (; rig.step < end; rig.step++) op(rig.h, rig.step);
