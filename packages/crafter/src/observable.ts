@@ -1,6 +1,6 @@
 /**
  * `observable()` and the MobX-like interface of Crafter (choice 57): objects without a schema, one container shared
- * by the process, `action`, `autorun`, `reaction`, `computed`, `untracked`. Everything is built on the engine: an
+ * by the process, `update`, `autorun`, `reaction`, `computed`, `untracked`. Everything is built on the engine: an
  * observable object is a model node whose descriptor is deduced from its value (infer.ts); the container's root is a
  * hidden model whose one list holds the top-level objects (`core.flat` hides it from the paths and the wire form).
  */
@@ -43,7 +43,7 @@ export interface ObservableContainer {
   readonly batchId: number
   readonly lastBatch: Batch | undefined
   observable: typeof observable
-  action: typeof action
+  update: typeof update
   autorun: typeof autorun
   reaction: typeof reaction
   computed: typeof computed
@@ -164,7 +164,7 @@ class ObsContainer {
     core.setLink(obj, null, null)
   }
 
-  action<F extends (...args: any[]) => any>(fn: F): F {
+  update<F extends (...args: any[]) => any>(fn: F): F {
     const core = this.core
     return function (this: any, ...args: any[]) {
       return core.step(() => fn.apply(this, args))
@@ -206,7 +206,7 @@ export function createObservableContainer(options: ObservableContainerOptions = 
 }
 
 export function observable<T extends object>(value: T): Observed<T> { return sh().observable(value) }
-export function action<F extends (...args: any[]) => any>(fn: F): F {
+export function update<F extends (...args: any[]) => any>(fn: F): F {
   return function (this: any, ...args: any[]) {
     return sh().core.step(() => fn.apply(this, args))
   } as unknown as F
@@ -225,13 +225,16 @@ const modelOrFail = (obj: unknown, what: string): ModelNode => {
 /** The fields of the layout in order (the added keys follow them: open shape). */
 export function keys(obj: object): string[] {
   const n = modelOrFail(obj, 'keys()')
+  if (n.$t.open !== true) throw new CrafterError('INVALID_VALUE', 'keys() takes an observable object')
+  n.$c.track(n, '$keys')
   return (n.$t.keys as string[]).slice()
 }
 export function remove<T extends object>(obj: T, key: OptionalKeyOf<T>): boolean {
   const n = modelOrFail(obj, 'remove()')
+  if (n.$t.open !== true) throw new CrafterError('INVALID_VALUE', 'remove() takes an observable object')
   n.$c.assertStep()
-  if ((n.$t.keys as string[]).includes(key as string)) n.$c.fail('INVALID_VALUE', 'a field of the layout cannot be removed')
-  return false
+  if (typeof key !== 'string') n.$c.fail('INVALID_VALUE', 'the key of remove() is a string')
+  return n.$c.removeKey(n, key as string)
 }
 export interface Tracker { track<R>(fn: () => R): R; dispose(): void }
 export function tracker(onInvalidate: () => void): Tracker { return sh().tracker(onInvalidate) }

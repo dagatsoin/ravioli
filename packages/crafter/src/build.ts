@@ -6,6 +6,7 @@ import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isModel, isPrimRT, ListNode, MapNode, ModelNode, ObsNode, SetNode } from './nodes'
 import { canonNum, deepFreeze, GAP, jsonOk, primVal, refNullable, RRec } from './leaf'
 import { dateOf, dateFromForm, DATE_FORM } from './date'
+import { OpenList, OpenMap, OpenSet } from './open'
 import type { Core } from './core'
 
 /**
@@ -24,14 +25,19 @@ export const BuildOps = {
     cls = t.open === true ? class extends ObsNode {} : class extends ModelNode {}
     // defined, not assigned: an assignment would walk the chain to the Proxy of an observable class
     Object.defineProperty(cls.prototype, '$fr', { value: {}, writable: true, configurable: true })
+    const open = t.open === true
     for (const prop of t.keys as string[]) {
       Object.defineProperty(cls.prototype, prop, {
         get(this: ModelNode) {
           return this.$c.readSlot(this, prop)
         },
-        set(this: ModelNode, v: any) {
-          this.$c.writeSlot(this, prop, v)
-        },
+        set: open
+          ? function (this: ModelNode, v: any) {
+              this.$c.writeOpen(this, prop, v)
+            }
+          : function (this: ModelNode, v: any) {
+              this.$c.writeSlot(this, prop, v)
+            },
         enumerable: true,
         configurable: true,
       })
@@ -55,6 +61,10 @@ export const BuildOps = {
       this.born.push(n)
     }
     if (input === null || typeof input !== 'object') throw new CrafterError('INVALID_VALUE', `input of "${t.name}" must be an object`)
+    if (t.open === true) {
+      this.openInput(n, t, input, bornStep)
+      return n
+    }
     for (const prop of t.keys as string[]) {
       const r = resolve(t.props[prop])
       const given = input[prop]
@@ -130,7 +140,11 @@ export const BuildOps = {
   },
 
   newColl(this: Core, r: RT, owner: ModelNode, prop: string): Coll {
-    const c: Coll = r.kind === 'list' ? new ListNode() : r.kind === 'map' ? new MapNode() : new SetNode()
+    const c: Coll = this.flat
+      ? r.kind === 'list' ? new OpenList() : r.kind === 'map' ? new OpenMap() : new OpenSet()
+      : r.kind === 'list' ? new ListNode() : r.kind === 'map' ? new MapNode() : new SetNode()
+    c.$bs = this.stepNo
+    if (r.kpend === true) (c as OpenMap).$kp = true
     c.$c = this
     c.$kind = r.kind as 'list' | 'map' | 'set'
     c.$item = resolve(r.item)
@@ -138,7 +152,7 @@ export const BuildOps = {
     c.$prop = prop
     if (r.num === true) (c as MapNode).$num = true
     const k = c.$item.kind
-    if (r.kind !== 'set' && !(isPrimRT(c.$item) || k === 'model')) {
+    if (r.kind !== 'set' && !(isPrimRT(c.$item) || k === 'model' || k === 'pending')) {
       throw new CrafterError('SCHEMA_ERROR', 'collection items must be primitives or models')
     }
     return c
@@ -216,6 +230,10 @@ export const BuildOps = {
       n.$linkStep = this.stepNo
       this.linkTouched.push(n)
       this.born.push(n)
+    }
+    if (t.open === true) {
+      this.openFromWire(n, t, w, bornStep)
+      return n
     }
     for (const prop of t.keys as string[]) {
       const r = resolve(t.props[prop])

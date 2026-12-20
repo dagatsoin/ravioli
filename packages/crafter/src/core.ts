@@ -20,6 +20,7 @@ import { ApplyOps } from './apply'
 import { SlotOps } from './slots'
 import { SnapshotOps } from './snapshot'
 import { ReconcileOps } from './reconcile'
+import { OpenOps } from './open'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
 export type { Node }
@@ -127,7 +128,7 @@ export interface CoreOptions {
   alwaysEmit?: boolean
 }
 
-export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps {}
+export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps {}
 
 export class Core {
   root!: ModelNode
@@ -176,6 +177,14 @@ export class Core {
   collsTouched: Coll[] = []
   modelsTouched: ModelNode[] = []
   born: ModelNode[] = []
+  /** Open shape (open.ts): nodes that got a private layout in the step, nodes whose keys or collection slots changed, ... */
+  layoutTouched: ModelNode[] = []
+  opn: ModelNode[] = []
+  /** Flat triples (node, prop, type before) of the pending fields typed in the step. */
+  typedFields: any[] = []
+  /** Flat quadruples (collection, item, num, kp) before a type was fixed in the step. */
+  typedColls: any[] = []
+  droppedColls: Coll[] = []
   pending: Autorun[] = []
   queue: Array<() => void> = []
   subscribers: Array<(b: Batch) => void> = []
@@ -379,6 +388,7 @@ export class Core {
     if (this.refLog.length > 0) this.refLog.length = 0
     if (this.compLog.length > 0) this.compLog.length = 0
     if (this.keepStamp.length > 0) this.keepStamp.length = 0
+    if (this.layoutTouched.length > 0 || this.opn.length > 0 || this.typedFields.length > 0 || this.typedColls.length > 0 || this.droppedColls.length > 0) this.clearOpen()
   }
 
   /** Gives every slot its old state, from what it kept at its first write: O(slots touched). */
@@ -456,6 +466,7 @@ export class Core {
       n.$live = false
       if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
     }
+    if (this.layoutTouched.length > 0 || this.typedColls.length > 0) this.rollbackOpen()
     this.clearTouched()
     this.changed.clear()
     this.unresolved = []
@@ -526,6 +537,7 @@ export class Core {
         this.net = true
       }
     }
+    if (this.typedFields.length > 0 || this.typedColls.length > 0 || this.droppedColls.length > 0) this.settleOpen()
     for (const n of this.linkTouched) {
       if (n.$live && !this.pub(this.afterView, n)) this.kill(n)
     }
@@ -707,4 +719,4 @@ export class Core {
   }
 }
 
-Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps)
+Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps)

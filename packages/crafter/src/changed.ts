@@ -22,13 +22,16 @@ export const ChangedOps = {
         }
         const ch = n.$chans?.get(prop)
         if (!ch) continue
-        if (!sameLeaf(n.$t.props[prop], old, cur)) changed.add(ch)
+        const rt = n.$t.props[prop]
+        // (a key removed from an open object has no type any more: it changed if it held something)
+        if (rt === undefined ? !Object.is(old, cur) : !sameLeaf(rt, old, cur)) changed.add(ch)
         else if (old !== cur && cur instanceof CRec && old instanceof CRec && old.obj !== cur.obj) {
           // a custom object replaced by one of the same state wakes nobody, but a computed must not keep the old one
           this.keepStamp.push(ch)
         }
       }
     }
+    if (this.opn.length > 0) this.keysChanged()
     for (const c of this.collsTouched) {
       if (c.$kch) {
         // keyed channels: straight to the cells that were touched

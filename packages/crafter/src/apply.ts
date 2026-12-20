@@ -5,7 +5,7 @@ import { CrafterError, resolve, RT } from './schema'
 import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, sigOfNode } from './nodes'
 import { canonNum, CRec, deepFreeze, jsonOk, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateFromForm } from './date'
-import { ROOT_PROP, rtOfWire } from './infer'
+import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire } from './infer'
 import type { Batch, Core, Patch } from './core'
 
 export const ApplyOps = {
@@ -113,10 +113,12 @@ export const ApplyOps = {
 
     const build = (parent: Node, seg: string, wire: any): any => {
       if (parent instanceof ModelNode) {
+        if (parent.$t.open === true) return this.openBuild(parent, seg, wire)
         const rr = modelRT(parent, seg)
         if (!rr) return bad(`only a node can be added to field "${seg}"`)
         return this.fromWire(rr, wire, this.stepNo)
       }
+      if (parent.$item.kind === 'pending') this.fixItem(parent, itemOfWire(wire))
       if (parent.$item.kind === 'model') return this.fromWire(parent.$item.dyn === true ? rtOfWire(wire) : parent.$item, wire, this.stepNo)
       if (primVal(parent.$item, wire) === undefined) bad('invalid value')
       return wire
@@ -124,6 +126,7 @@ export const ApplyOps = {
 
     const put = (parent: Node, seg: string, item: any, after: string | null | undefined): void => {
       if (parent instanceof ModelNode) {
+        if (parent.$t.open === true) return this.openPut(parent, seg, item, after)
         const rr = modelRT(parent, seg)
         if (!rr) return bad(`only a node can be placed in field "${seg}"`)
         if (parent.$v[seg] !== null) bad(`field "${seg}" is not empty`)
@@ -132,6 +135,7 @@ export const ApplyOps = {
         this.putSlot(parent, seg, item)
         return
       }
+      if ((parent as any).$kp === true) this.fixKeys(parent, false)
       if (parent.$kind === 'map' && (parent as MapNode).$num && !canonNum(seg)) bad(`"${seg}" is not the text of a finite number: a key of a number map`)
       if (parent.$idx.has(seg)) bad(`element "${seg}" already exists`)
       if (after === undefined) bad('"after" is required when inserting into a collection')
@@ -154,6 +158,7 @@ export const ApplyOps = {
 
     const take = (parent: Node, seg: string): { v: any } => {
       if (parent instanceof ModelNode) {
+        if (parent.$t.open === true) return this.openTake(parent, seg)
         if (!hasField(parent, seg)) bad(`no field "${seg}"`)
         const v = parent.$v[seg]
         if (!(v instanceof ModelNode)) return bad(`cannot remove or move "${seg}" (a leaf uses replace)`)
@@ -184,6 +189,7 @@ export const ApplyOps = {
           const t = split(p.path)
           if (t.limbo) bad('add into the limbo')
           const parent = descend(t.parentSegs)
+          if ((p as any).keys !== undefined) this.openKeysFlag(parent, (p as any).keys)
           const item = build(parent, t.seg, p.value)
           for (const id of idsOfItem(item)) {
             if (removedIds.has(id)) bad(`id "${id}" is removed and added again in one batch (use a move)`)
@@ -197,6 +203,7 @@ export const ApplyOps = {
           const t = split(p.path)
           if (t.limbo) bad('remove from the limbo')
           const taken = take(descend(t.parentSegs), t.seg)
+          if (taken.v instanceof Coll) this.dropColl(taken.v)
           for (const id of idsOfItem(taken.v)) {
             if (addedIds.has(id)) bad(`id "${id}" is added and removed in one batch`)
             removedIds.add(id)
@@ -224,6 +231,10 @@ export const ApplyOps = {
           const t = split(p.path)
           if (t.limbo) bad('reorder in the limbo')
           const target = descend(t.segs)
+          if (target instanceof ModelNode && target.$t.open === true) {
+            this.openReorder(target, p.order)
+            break
+          }
           if (!(target instanceof Coll)) return bad('reorder applies to a list, a map or a set')
           const order: unknown = p.order
           if (!Array.isArray(order) || order.length !== target.$len) bad('order must hold exactly the keys of the collection')
@@ -246,8 +257,17 @@ export const ApplyOps = {
           const parent = descend(t.parentSegs)
           if (parent instanceof ModelNode) {
             if (!hasField(parent, t.seg)) bad(`no field "${t.seg}"`)
-            const r = resolve(parent.$t.props[t.seg])
-            const inner = leafType(r)
+            let r = resolve(parent.$t.props[t.seg])
+            let inner = leafType(r)
+            if (inner.kind === 'pending') {
+              // a field created as null takes the type of the first value it gets
+              if (p.value === null) break
+              const rt = fieldOfWire(p.value)
+              if (!(isPrimRT(rt) || rt.kind === 'date')) bad('replace does not apply to a node')
+              this.fixField(parent, t.seg, rt)
+              r = resolve(parent.$t.props[t.seg])
+              inner = leafType(r)
+            }
             if (inner.kind === 'reference') {
               const cur = parent.$v[t.seg]
               if (p.value === null) {

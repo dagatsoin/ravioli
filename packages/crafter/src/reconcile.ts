@@ -123,7 +123,7 @@ export const ReconcileOps = {
    * written, so no name needs reading: each `$id` stands at the node that holds it, and no node can be named twice.
    */
   rcSame(this: Core, n: ModelNode, e: any): boolean {
-    if (!isRec(e)) return false
+    if (!isRec(e) || n.$t.open === true) return false
     const id = e.$id
     if (id !== undefined && id !== n.$id) return false
     const keys = n.$t.keys as string[]
@@ -190,6 +190,7 @@ export const ReconcileOps = {
   /** `n.prop = entry` where the field holds a collection: the collection stays, its content is reconciled. */
   assignColl(this: Core, c: Coll, value: any): void {
     if (value === c) return
+    if (c.$item.kind === 'pending' || (c as any).$kp === true) this.fixCollFromEntry(c, value)
     const ctx = newCtx()
     if (c.$item.kind === 'model') this.rcNamesColl(ctx, c.$kind, c.$item, value)
     this.rcColl(ctx, c, value)
@@ -349,6 +350,7 @@ export const ReconcileOps = {
   // ---- a node that is new -------------------------------------------------------------------------------
 
   rcFill(this: Core, ctx: RCtx, n: ModelNode, e: any): void {
+    if (n.$t.open === true) return this.rcFillOpen(ctx, n, e)
     if (!isRec(e)) this.fail('INVALID_VALUE', 'an entry is plain data')
     const keys = n.$t.keys as string[]
     for (let i = 0; i < keys.length; i++) {
@@ -458,6 +460,7 @@ export const ReconcileOps = {
 
   /** The node takes the content of the entry: what differs is written, the rest is only read. */
   rcKept(this: Core, ctx: RCtx, n: ModelNode, e: any): void {
+    if (n.$t.open === true) return this.rcKeptOpen(ctx, n, e)
     if (!isRec(e)) this.fail('INVALID_VALUE', 'an entry is plain data')
     const keys = n.$t.keys as string[]
     for (let i = 0; i < keys.length; i++) {

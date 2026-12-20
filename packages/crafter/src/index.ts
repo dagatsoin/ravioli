@@ -123,7 +123,7 @@ export function isAlive(node: any): boolean {
 
 export { CrafterError } from './schema'
 export {
-  action, autorun, computed, createObservableContainer, destroy, keys, observable, reaction, remove, resetShared,
+  update, autorun, computed, createObservableContainer, destroy, keys, observable, reaction, remove, resetShared,
   sharedContainer, tracker, untracked,
 } from './observable'
 export type { ObservableContainer, ObservableContainerOptions, Observed, RootList, Tracker } from './observable'

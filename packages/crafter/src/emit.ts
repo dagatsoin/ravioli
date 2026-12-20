@@ -16,7 +16,7 @@ import type { Core, Patch, View } from './core'
  * m = 384 (a list): the step goes from 5.48 to 3.82 ms, `applyBatch` from 4.44 to 2.57 ms, the batch grows by 32 %
  * (52 506 to 69 488 bytes). It was 8; 16 is the largest ratio at which no measured axis gets worse than about a third.
  */
-const REORDER_RATIO = 16
+export const REORDER_RATIO = 16
 
 /**
  * The order after of a collection whose change of order is certain to take the `reorder` form (choice 52), or null.
@@ -91,6 +91,8 @@ export const EmitOps = {
    * exactly when `emit` would return at least one patch (same cases, no strings, no objects).
    */
   hasNet(this: Core, D: View, A: View): boolean {
+    // keys added or removed, collections put in or taken out of a slot (open objects): the patches say
+    if (this.opn.length > 0) return this.emit(D, A).length > 0
     if (this.linkTouched.length > 0) {
       for (const m of this.linkTouched) {
         const pd = this.pub(D, m)
@@ -109,7 +111,7 @@ export const EmitOps = {
       }
     }
     for (const c of this.collsTouched) {
-      if (!this.pub(D, c) || !this.pub(A, c)) continue
+      if (c.$bs === this.stepNo || !this.pub(D, c) || !this.pub(A, c)) continue
       const prim = c.$item.kind !== 'model'
       for (const t of c.$cells) {
         const inD = D.live(t)
@@ -141,6 +143,7 @@ export const EmitOps = {
           const r = this.fieldOf(n, prop)
           if ((r.kind === 'nullable' ? resolve(r.inner).kind : r.kind) === 'model') continue
         }
+        // (a collection slot of an open object: `opn` answered above)
         if (!sameLeaf(props[prop], ov, nv)) return true
       }
     }
@@ -148,7 +151,7 @@ export const EmitOps = {
   },
 
   emit(this: Core, D: View, A: View): Patch[] {
-    return this.linkTouched.length === 0 && this.collsTouched.length === 0 ? this.emitLeaves(D, A) : this.emitTree(D, A)
+    return this.linkTouched.length === 0 && this.collsTouched.length === 0 && this.opn.length === 0 ? this.emitLeaves(D, A) : this.emitTree(D, A)
   },
 
   /**
@@ -182,8 +185,16 @@ export const EmitOps = {
     let cellValues: Patch[] | null = null
     let reorders: Patch[] | null = null
     let limbo = 0
-    const collIds = new Map<Coll, number>()
-    const collId = (c: Coll | null): number => {
+    const collIds = new Map<any, number>()
+    // the first `add` of a map whose keys became numbers in this step says so (`keys: 'number'`, choice 57)
+    let flagged: Set<Coll> | null = null
+    const numFlag = (c: Coll, p: any): void => {
+      if ((c as MapNode).$num && (c as any).$fixK === this.stepNo && !(flagged ||= new Set()).has(c)) {
+        flagged.add(c)
+        p.keys = 'number'
+      }
+    }
+    const collId = (c: any): number => {
       if (!c) return 0
       let id = collIds.get(c)
       if (id === undefined) collIds.set(c, (id = collIds.size + 1))
@@ -199,23 +210,32 @@ export const EmitOps = {
       const p = t ? A.prev(t) : null
       return p ? p.key : null
     }
+    const wireColl = (v: Coll): any => {
+      const cs = A.cells(v)
+      const waiting = (t: Cell): boolean => isModel(A.val(t)) && this.pub(D, A.val(t))
+      if (v.$kind === 'list') {
+        return { $list: cs.filter(t => !waiting(t)).map(t => ({ $id: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
+      } else if (v.$kind === 'map') {
+        const entries = cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) }))
+        return (v as MapNode).$num ? { $map: entries, $keys: 'number' } : { $map: entries }
+      }
+      return { $set: cs.map(t => A.val(t)) }
+    }
     const wire = (n: ModelNode): any => {
       const o: any = { $id: n.$id }
       for (const prop of n.$t.keys as string[]) {
         const v = A.leaf(n, prop)
-        if (v instanceof Coll) {
-          const cs = A.cells(v)
-          const waiting = (t: Cell): boolean => isModel(A.val(t)) && this.pub(D, A.val(t))
-          if (v.$kind === 'list') {
-            o[prop] = { $list: cs.filter(t => !waiting(t)).map(t => ({ $id: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) })) }
-          } else if (v.$kind === 'map') {
-            const entries = cs.filter(t => !waiting(t)).map(t => ({ $key: t.key, value: isModel(A.val(t)) ? wire(A.val(t)) : A.val(t) }))
-            o[prop] = (v as MapNode).$num ? { $map: entries, $keys: 'number' } : { $map: entries }
-          } else o[prop] = { $set: cs.map(t => A.val(t)) }
-        } else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
+        if (v instanceof Coll) o[prop] = wireColl(v)
+        else if (v instanceof ModelNode) o[prop] = this.pub(D, v) ? null : wire(v)
         else o[prop] = leafWire(n.$t.props[prop], v)
       }
-      return o
+      return n.$t.open === true ? this.openTail(n, o) : o
+    }
+    // an object that is added at a key of an open object says where: after the key at its left (fields never count)
+    const keyPlace = (lp: any, k: string): { coll: number; ord: number; after: string | null } | null => {
+      if (!(lp instanceof ModelNode) || lp.$t.open !== true) return null
+      const i = this.addedIndex(A, lp, k)
+      return i < 0 ? null : { coll: collId(lp), ord: i, after: this.addedAfter(A, lp, k) }
     }
     const ownerOf = (n: Node): ModelNode => {
       const p = A.link(n).p
@@ -233,13 +253,15 @@ export const EmitOps = {
           const slot = limbo++
           detach.push({ depth: this.depthOf(D, m), coll: 0, ord: 0, patch: () => ({ op: 'move', from: this.path(D, m), path: `/$limbo/${slot}` }) })
           const lp = la.p
+          const kp = keyPlace(lp, la.k!)
           attach.push({
             depth: this.depthOf(A, m),
-            coll: collId(lp instanceof Coll ? lp : null),
-            ord: lp instanceof Coll ? ordIn(lp, la.k!) : 0,
+            coll: kp !== null ? kp.coll : collId(lp instanceof Coll ? lp : null),
+            ord: kp !== null ? kp.ord : lp instanceof Coll ? ordIn(lp, la.k!) : 0,
             patch: () => {
               const p: any = { op: 'move', from: `/$limbo/${slot}`, path: this.path(A, m) }
               if (lp instanceof Coll) p.after = afterOf(lp, la.k!)
+              else if (kp !== null) p.after = kp.after
               return p
             },
           })
@@ -252,13 +274,17 @@ export const EmitOps = {
         const own = ownerOf(m)
         if (this.pub(D, own)) {
           const lp = la.p
+          const kp = keyPlace(lp, la.k!)
           attach.push({
             depth: this.depthOf(A, m),
-            coll: collId(lp instanceof Coll ? lp : null),
-            ord: lp instanceof Coll ? ordIn(lp, la.k!) : 0,
+            coll: kp !== null ? kp.coll : collId(lp instanceof Coll ? lp : null),
+            ord: kp !== null ? kp.ord : lp instanceof Coll ? ordIn(lp, la.k!) : 0,
             patch: () => {
               const p: any = { op: 'add', path: this.path(A, m), value: wire(m) }
-              if (lp instanceof Coll) p.after = afterOf(lp, la.k!)
+              if (lp instanceof Coll) {
+                p.after = afterOf(lp, la.k!)
+                if ((lp as MapNode).$num) numFlag(lp, p)
+              } else if (kp !== null) p.after = kp.after
               return p
             },
           })
@@ -267,7 +293,7 @@ export const EmitOps = {
     }
 
     for (const c of this.collsTouched) {
-      if (!this.pub(D, c) || !this.pub(A, c)) continue
+      if (c.$bs === this.stepNo || !this.pub(D, c) || !this.pub(A, c)) continue
       const prim = c.$item.kind !== 'model'
       const base = this.path(D, c)
       const baseA = this.path(A, c)
@@ -291,7 +317,11 @@ export const EmitOps = {
             depth: ac,
             coll: collId(c),
             ord: A.ord(t),
-            patch: () => ({ op: 'add', path: `${baseA}/${esc(t.key)}`, value, after: afterOf(c, t.key) }),
+            patch: () => {
+              const p: any = { op: 'add', path: `${baseA}/${esc(t.key)}`, value, after: afterOf(c, t.key) }
+              if ((c as MapNode).$num) numFlag(c, p)
+              return p
+            },
           })
         } else if (inD && inA && (prim || D.val(t) === A.val(t))) {
           stays.push(t)
@@ -356,7 +386,7 @@ export const EmitOps = {
       for (const prop of n.$touched) {
         const r = this.fieldOf(n, prop)
         const k = r.kind === 'nullable' ? resolve(r.inner).kind : r.kind
-        if (k === 'model') continue
+        if (k === 'model' || k === 'list' || k === 'map' || k === 'set') continue
         const ov = D.leaf(n, prop)
         const nv = A.leaf(n, prop)
         if (!sameLeaf(n.$t.props[prop], ov, nv)) {
@@ -365,13 +395,23 @@ export const EmitOps = {
       }
     }
 
+    // open objects: keys added, removed or reordered, collections put in or taken out of a slot
+    let keep = values
+    if (this.opn.length > 0) {
+      const o = this.emitOpen(D, A, collId, wireColl, REORDER_RATIO)
+      for (const i of o.det) detach.push(i)
+      for (const i of o.att) attach.push(i)
+      for (const p of o.reo) (reorders || (reorders = [])).push(p)
+      if (o.skip.size > 0) keep = values.filter(p => !(p.op === 'replace' && o.skip.has(p.path)))
+    }
+
     detach.sort((a, b) => b.depth - a.depth)
     attach.sort((a, b) => a.depth - b.depth || a.coll - b.coll || a.ord - b.ord)
     const out: Patch[] = []
     for (const i of detach) out.push(i.patch())
     for (const i of attach) out.push(i.patch())
     if (reorders) for (const p of reorders) out.push(p)
-    for (const p of values) out.push(p)
+    for (const p of keep) out.push(p)
     if (cellValues) for (const p of cellValues) out.push(p)
     return out
   },

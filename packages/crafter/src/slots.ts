@@ -10,6 +10,7 @@ import type { Core } from './core'
 
 /** The custom objects attached to a field (of any container): an object is attached to one field at a time. */
 const attachedObjects = new WeakSet<object>()
+const GONE: RT = { kind: 'model', name: '$gone', props: {}, keys: [] }
 
 export const SlotOps = {
   // ---- model slots -----------------------------------------------------------------------------------
@@ -366,7 +367,10 @@ export const SlotOps = {
     const m = n.$open ? n.$t.fr : n.$fr
     const r = m[prop]
     // a resolved type is an object; what Object.prototype offers under a field's name (toString, valueOf...) is not
-    return typeof r === 'object' && r !== null ? r : (m[prop] = resolve(n.$t.props[prop]))
+    if (typeof r === 'object' && r !== null) return r
+    // a key removed from an open object in this step has no type: it reads as a slot that holds an object (nothing to emit)
+    const t = n.$t.props[prop]
+    return (m[prop] = t === undefined ? GONE : resolve(t))
   },
 
   sameModelType(this: Core, r: RT, v: ModelNode): boolean {

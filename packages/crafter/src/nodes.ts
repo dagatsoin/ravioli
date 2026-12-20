@@ -134,6 +134,8 @@ export abstract class Coll {
   $item!: RT
   $owner!: ModelNode
   $prop!: string
+  /** Step in which this collection was created or dropped (open shape): its cells are carried by the wire form of its slot, not by patches of their own. */
+  $bs = -1
   $head: Cell | null = null
   $tail: Cell | null = null
   $len = 0

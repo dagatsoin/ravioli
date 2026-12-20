@@ -16,6 +16,7 @@ export const SnapshotOps = {
     const obs = this.current !== null
     if (n instanceof ModelNode) {
       const o: any = {}
+      if (obs && n.$t.open === true) this.track(n, '$keys')
       for (const prop of n.$t.keys as string[]) {
         if (obs) this.track(n, prop)
         const v = n.$v[prop]
@@ -48,7 +49,7 @@ export const SnapshotOps = {
         const v = n.$v[prop]
         o[prop] = v instanceof ModelNode || v instanceof Coll ? this.wireOf(v) : leafWire(n.$t.props[prop], v)
       }
-      return o
+      return n.$t.open === true ? this.openTail(n, o) : o
     }
     if (n instanceof Coll) {
       const out: any[] = []
