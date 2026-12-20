@@ -151,7 +151,10 @@ const iter = (name, S, body, undo) => {
   const rootRef = () => { tx(refFn) }
   SC.push({ name, mode: 'iter', S, root: rootKept, clean: undoFn })
   SC.push({ name: `${name}Refuse`, mode: 'iter', S, root: rootRef, needs: 'refuse' })
+  // the same body at the root of the same build, no level (NESTED-ARBITRATION-2, M2): the reference of a kept level that creates
+  if (ROOT_VARIANTS.includes(name)) SC.push({ name: `${name}Root`, mode: 'iter', S, root: keptFn, clean: undoFn })
 }
+const ROOT_VARIANTS = ['push5', 'map5', 'unshift1', 'relabel64', 'set1']
 
 // ---- fields (real.js); the order is the one of real.js: no second field name is written before the refusals
 win('flat10', 10, () => { for (let i = 0; i < 10; i++) nodes[(b + i) & N1].a = ++cnt })

@@ -108,3 +108,15 @@ Measure of the nested-cost fixes (`results/pc2/NESTED-FIXES.md`): `nested-agg.js
 (empty 90 ns, refused at most 0.2 us over kept, units counted per header / cell / link, bytes +28 per created cell, +616 for a branch
 replacement); `nested-fixes-run.sh <folder> <nodes> <passes> <only|-> <build>...` runs the 47 timed cases of `bench.js` (or a few of them) for
 two builds at any node count, `nested-fixes-agg.js <out> <before> <after>` judges them (LOSS rule of `judge/judge-agg.js`).
+
+## Instance assignment, `getById`, `replaceAt` (choices 62, 63, 64)
+
+`assign.js` (cases A to D of choice 62: readers `through` the field or `holders` of a node, one configuration per process), `get-by-id.js` (choice 63: `find`,
+`loop`, `getById`, with and without 1 000 readers), and in `bench.js` the cases `list splice` and `list replaceAt` (choice 64). `assign-run.sh <folder> <passes> <after> <before> [mobx]`
+runs the matrix for two builds, alternated, under `flock ~/crafter.lock nice -n 10`; `assign-agg.js <out> <after> <before>` judges it. Report: `results/pc2/WALKER.md`.
+
+## Confirmation of the nested-cost fixes 9 to 11 (`NESTED-ARBITRATION-2.md`)
+
+`nested.js` has the root variants of the creating cases (`push5Root`, ...); `bench.js --bytes` refuses a window above half the young generation (`--semi-mb`, run with
+`--min-semi-space-size=256 --max-semi-space-size=256`). `nested-arb2-run.sh` (modes `n1`, `n8`, `bb*`, `bytecode`), `nested-arb2-queue.sh` (the whole measure), `nested-arb2-iso.sh`
+(four builds side by side) and `nested-arb2-agg.js <out> <big50k> <coll2k> [base old new twin]` (old and new criterion, case by case). Report: `results/pc2/NESTED-FIXES-2.md`.

@@ -97,6 +97,7 @@ const GC = typeof global.gc === "function" ? () => global.gc() : () => {};
 // that allocates more than the semi-space gives a negative figure: lower --steps). The wake counts and the keys are unchanged;
 // the console prints the figure with a time unit (an "ms" is a byte), the JSON holds the plain number.
 const BYTES = has("--bytes");
+const SEMI_MB = Number(opt("--semi-mb", 256)); // size of the young generation the bytes windows are guarded against
 const TYPE_COUNTS = [1, 4, 8, 16];
 const READS = 100; // reads per operation of the "read (100)" cases
 const typeInput = (i, s) => ({ v: s, name: `t${s}`, [`p${i}`]: s });
@@ -331,6 +332,9 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
           else r.list.shift();
         }),
         moveItem: (s) => c.transaction((r) => { if (s % 2 === 0) r.list.move(0, 10); else r.list.move(10, 0); }),
+        // choice 64: one element replaced by a created instance, by `splice(i, 1, x)` and by `replaceAt(i, x)` (same effect, same cost wanted)
+        spliceOne: () => c.transaction((r) => { r.list.splice(5, 1, c.create(Item, itemInput(fresh++))); }),
+        replaceAtOne: () => c.transaction((r) => { r.list.replaceAt(5, c.create(Item, itemInput(fresh++))); }),
         // Computed cases on this world: an autorun reads `top`; the step writes the source (`counter`). Kinds: write,
         // inread (the step also reads `top`), switch (`top = gold >= 50 ? price : 0`, the step flips gold and reads
         // `top` inside the step: the sources of the computed change within the step), chain2, chain3.
@@ -402,6 +406,8 @@ function mobxAdapter() {
           const move = (from, to) => { const [x] = state.list.splice(from, 1); state.list.splice(to, 0, x); };
           if (s % 2 === 0) move(0, 10); else move(10, 0);
         }),
+        spliceOne: () => runInAction(() => { state.list.splice(5, 1, itemInput(fresh++)); }),
+        replaceAtOne: () => runInAction(() => { state.list[5] = itemInput(fresh++); }),
         comp: (kind) => {
           let acc = 0;
           let top;
@@ -503,6 +509,9 @@ const BASE_CASES = [
   ["list sort", SORT_STEPS, (h, s) => h.sort(s), "sort"],
   ["insert at head", STEPS, (h, s) => h.unshiftOrShift(s)],
   ["move one element", STEPS, (h, s) => h.moveItem(s)],
+  // choice 64: `list replaceAt` is `splice(i, 1, x)` said plainly: it must take no more than `list splice` (overlapping ranges)
+  ["list splice", STEPS, (h) => h.spliceOne()],
+  ["list replaceAt", STEPS, (h) => h.replaceAtOne()],
 ];
 const CASES = BASE_CASES.filter(([name]) => !ONLY || ONLY.includes(name));
 
@@ -590,7 +599,11 @@ function window_(rig, op, steps) {
     const h0 = process.memoryUsage().heapUsed;
     const end0 = rig.step + steps;
     for (; rig.step < end0; rig.step++) op(rig.h, rig.step);
-    return { ms: (process.memoryUsage().heapUsed - h0) / steps, wakes: rig.wakes.n };
+    const delta = process.memoryUsage().heapUsed - h0;
+    // guard (NESTED-ARBITRATION-2, M1): a window that allocates more than half the young generation may have run a scavenge inside it:
+    // refuse the figure rather than print it (run node with --min-semi-space-size=256 --max-semi-space-size=256; --semi-mb says the size)
+    if (delta > (SEMI_MB * 1048576) / 2) throw new Error(`bytes window of ${(delta / 1048576).toFixed(0)} MB is above half the ${SEMI_MB} MB young generation: lower --steps`);
+    return { ms: delta / steps, wakes: rig.wakes.n };
   }
   const start = now();
   const end = rig.step + steps;
