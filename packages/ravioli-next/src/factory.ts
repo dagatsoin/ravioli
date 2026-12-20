@@ -211,7 +211,7 @@ class Engine {
     return (...args: any[]) => this.quiet(() => {
       // not allowed: nothing is asked of the action and nothing is presented; how it is reported is an open point (row 33)
       if (isAllowed !== undefined && !isAllowed({ controlStates: this.state.peekStates().slice() })) return Promise.resolve()
-      return this.present(fn(...args), name)
+      return this.step(fn(...args), name) // already inside `quiet`: not through `present`, which would nest it again
     })
   }
 
@@ -264,7 +264,7 @@ class Engine {
     }
     if (typeof error === 'object' && error !== null && !('errors' in error)) {
       try {
-        Object.defineProperty(error, 'errors', { value: secondary.slice(), configurable: true, writable: true })
+        Object.defineProperty(error, 'errors', { value: secondary.slice(), enumerable: true, configurable: true, writable: true })
         return
       } catch { /* frozen: logged below */ }
     }
