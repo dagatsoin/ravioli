@@ -7,7 +7,7 @@
 import { getSnapshot, idOf, isAlive, list, model, str } from '../../src'
 import { Board, expectCode, replicaOf, rigOf, Todo, todo, feed } from './fixtures'
 import {
-  assignWeapon, Holder, holder, playerRig, playerWire, Player, rigFromWire, runsOf, Weapon, weaponInput, weaponWire, watch,
+  abcBoard, listScenarios, titleHolder, assignWeapon, Holder, holder, playerRig, playerWire, Player, rigFromWire, runsOf, Weapon, weaponInput, weaponWire, watch,
 } from './instance-assign-rig'
 
 describe('H1 and H4 56. plain data and a snapshot are merged in place', () => {
@@ -162,5 +162,90 @@ describe('H14 65. refused and abandoned', () => {
     expect([hold.runs, batches.length, isAlive(old)]).toEqual([1, 0, true])
     c.transaction(() => { old.damage = 5 })
     expect([hold.runs, hold.last]).toEqual([2, 5])
+  })
+})
+
+// ---- tests 69 to 72 and 74: "Arbitration of the review of the walker", point 1: a pair of a list is named by the neighbours ----
+
+/** Holders of `a`, `b`, `c` (closures nobody refreshes: nothing throws); returns what each was told. */
+const abcHolders = (c: any, root: any): { told: number }[] => [0, 1, 2].map(i => titleHolder(c, root.todos.at(i)))
+const toldOf = (hs: { told: number }[]): number[] => hs.map(h => h.told)
+
+describe('H9 69. a pair of a list is named by the neighbours, not by the index', () => {
+  it('H9 69. unshift(t) then replaceAt(3, s) pairs c with s: equal titles, the holder of c is not told, a write of s.title tells it; another title, told at the commit; the readers of at(0), at(1), at(2) wake', () => {
+    const equal = abcBoard()
+    const hs = abcHolders(equal.c, equal.root)
+    const readers = [0, 1, 2].map(i => watch(equal.c, () => equal.root.todos.at(i)))
+    const s = listScenarios.pair69(equal.c, equal.root, 'c')
+    expect(equal.root.todos.toArray().map((x: any) => x.title)).toEqual(['t', 'a', 'b', 'c'])
+    expect(toldOf(hs)).toEqual([0, 0, 0]) // c is paired with s: handed over, not told
+    expect(readers.map(r => r.runs)).toEqual([2, 2, 2]) // H6: by index
+    equal.c.transaction(() => { s.title = 'z' })
+    expect(toldOf(hs)).toEqual([0, 0, 1])
+
+    const other = abcBoard()
+    const hs2 = abcHolders(other.c, other.root)
+    listScenarios.pair69(other.c, other.root, 'C')
+    expect(toldOf(hs2)).toEqual([0, 0, 1]) // told at the commit: the title differs
+  })
+})
+
+describe('H9 70. b and c removed, t at the head, s after a', () => {
+  it('H9 70. the holder of b is paired with s, the holder of c is released (a write of s.title does not tell it)', () => {
+    const { c, root } = abcBoard()
+    const hs = abcHolders(c, root)
+    const s = listScenarios.pair70(c, root, 'b')
+    expect(root.todos.toArray().map((x: any) => x.title)).toEqual(['t', 'a', 'b'])
+    expect(toldOf(hs)).toEqual([0, 0, 0])
+    c.transaction(() => { s.title = 'z' })
+    expect(toldOf(hs)).toEqual([0, 1, 0]) // b follows s; c, released, is never told
+    c.transaction(() => { root.todos.at(2).title = 'zz' })
+    expect(hs[2].told).toBe(0)
+  })
+})
+
+describe('H9 71. shift(), shift(), push(x)', () => {
+  it('H9 71. no pair: the holders of a and b are released, though x sits at the index b had', () => {
+    const { c, root } = abcBoard()
+    const hs = abcHolders(c, root)
+    const s = listScenarios.none71(c, root, 'b')
+    expect(toldOf(hs)).toEqual([0, 0, 0])
+    c.transaction(() => { s.title = 'z' })
+    expect(toldOf(hs)).toEqual([0, 0, 0])
+    c.transaction(() => { root.todos.at(0).title = 'zz' }) // c stays with its node
+    expect(toldOf(hs)).toEqual([0, 0, 1])
+  })
+})
+
+describe('H9 72. the limit: an anchor that moved', () => {
+  it('H9 72. (pin) reverse() then replaceAt(1, s) makes no pair: the holder of b is released', () => {
+    const { c, root } = abcBoard()
+    const hs = abcHolders(c, root)
+    const s = listScenarios.limit72(c, root, 'b')
+    expect(root.todos.toArray().map((x: any) => x.title)).toEqual(['c', 'b', 'a'])
+    expect(toldOf(hs)).toEqual([0, 0, 0])
+    c.transaction(() => { s.title = 'z' })
+    expect(toldOf(hs)).toEqual([0, 0, 0])
+  })
+})
+
+describe('H16 74. a replica pairs as the source does', () => {
+  it('H16 74. fed with the batches of 69 and of 70, its holders are told as those of the source', () => {
+    for (const [name, title, afterCommit, afterWrite] of [
+      ['pair69', 'c', [0, 0, 0], [0, 0, 1]], ['pair70', 'b', [0, 0, 0], [0, 1, 0]], ['pair69', 'C', [0, 0, 1], [0, 0, 1]],
+    ] as const) {
+      const src = abcBoard()
+      const rep = replicaOf(Board, src.c)
+      const sh = abcHolders(src.c, src.root)
+      const rh = abcHolders(rep, rep.root)
+      const s = listScenarios[name](src.c, src.root, title)
+      feed(rep, src.batches[0])
+      expect([name, toldOf(sh)]).toEqual([name, afterCommit])
+      expect([name, toldOf(rh)]).toEqual([name, afterCommit])
+      src.c.transaction(() => { s.title = 'z' })
+      feed(rep, src.batches[1])
+      expect([name, toldOf(sh)]).toEqual([name, afterWrite])
+      expect([name, toldOf(rh)]).toEqual([name, afterWrite])
+    }
   })
 })

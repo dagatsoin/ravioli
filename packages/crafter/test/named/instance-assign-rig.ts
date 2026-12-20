@@ -9,6 +9,7 @@
 import {
   createContainer, custom, date, frozen, idOf, list, map, model, nullable, num, opaque, reference, set, str,
 } from '../../src'
+import { Board, rigOf, Todo, todo } from './fixtures'
 
 export const Rune = model('Rune', { power: num })
 export const Grip = model('Grip', { color: str })
@@ -114,7 +115,49 @@ export function assignWeapon(c: any, root: any, o: WeaponSpec = {}, field = 'wea
   return s
 }
 
-export const opsOf = (batch: any, which: 'patches' | 'inverse' = 'patches'): string[] => batch[which].map((p: any) => p.op)
+// ---- the pairs of a list, anchor and rank (choice 62, "Arbitration of the review of the walker", tests 69 to 74) ----------------
+
+/** A `Board` whose `todos` hold `a`, `b`, `c` (titles 'a', 'b', 'c'). */
+export const abcBoard = (): Rig => rigOf(Board, { name: 'b', todos: [todo('a'), todo('b'), todo('c')], archive: [], tags: [] } as any, { inverse: true })
+
+/** A tracker that holds `node` (a closure nobody refreshes) and reads its title: `told` counts the times it was invalidated. */
+export function titleHolder(c: any, node: any): { told: number } {
+  const h = { told: 0 }
+  c.tracker(() => { h.told++ }).track(() => node.title)
+  return h
+}
+
+/**
+ * The transactions of the arbitration, on `[a, b, c]`; each creates the instance `s` titled `title` and returns it.
+ * - `pair69`: `unshift(t)` then `replaceAt(3, s)`: `[t, a, b, s]`, `c` and `s` are a pair (anchor `b`, rank 0);
+ * - `pair70`: `b` and `c` removed, `t` at the head, `s` after `a`: `[t, a, s]`, `b` and `s` are a pair (anchor `a`, rank 0);
+ * - `none71`: `shift()`, `shift()`, `push(s)`: `[c, s]`, no pair;
+ * - `limit72`: `reverse()` then `replaceAt(1, s)`: `[c, s, a]`, no pair (the anchors differ).
+ */
+export const listScenarios: Record<string, (c: any, root: any, title: string) => any> = {
+  pair69: (c, root, title) => {
+    let s: any
+    c.transaction(() => { s = c.create(Todo, todo(title)); root.todos.unshift(c.create(Todo, todo('t'))); root.todos.replaceAt(3, s) })
+    return s
+  },
+  pair70: (c, root, title) => {
+    let s: any
+    c.transaction(() => { s = c.create(Todo, todo(title)); root.todos.splice(1, 2); root.todos.unshift(c.create(Todo, todo('t'))); root.todos.push(s) })
+    return s
+  },
+  none71: (c, root, title) => {
+    let s: any
+    c.transaction(() => { s = c.create(Todo, todo(title)); root.todos.shift(); root.todos.shift(); root.todos.push(s) })
+    return s
+  },
+  limit72: (c, root, title) => {
+    let s: any
+    c.transaction(() => { s = c.create(Todo, todo(title)); root.todos.reverse(); root.todos.replaceAt(1, s) })
+    return s
+  },
+}
+
+export const opsOf =(batch: any, which: 'patches' | 'inverse' = 'patches'): string[] => batch[which].map((p: any) => p.op)
 
 // ---- leaves of every kind --------------------------------------------------------------------------------------------
 

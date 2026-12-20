@@ -100,9 +100,7 @@ describe('H7 30. a map under the instance, by key (holders of the map)', () => {
     ['keys', m => Array.from(m.keys())],
   ]
   it('equal maps wake nobody', () => row(statsOf, readers, {}, [1, 1, 1, 1, 1, 1, 1]))
-  // `keys` is left out of this row on purpose: the table of H7 gives the order of a map "and what the order of that collection
-  // carries today besides (the values of primitives)", so whether `keys()` stays calm when only a value differs is today's
-  // behaviour, not a rule of this lot; it is not pinned either way.
+  // `keys` is left out of this row: it is pinned by test 75 (a value alone does not wake `keys()`, the arbitration of the review).
   it('a value differs: get(k) wakes, has(k) and size do not', () => row(statsOf, readers.slice(0, 6), { stats: { x: 1, y: 3 } }, [1, 2, 1, 1, 1, 1]))
   it('a key is gone: get, has, size and keys wake', () => row(statsOf, readers, { stats: { x: 1 } }, [1, 2, 1, 2, 1, 2, 2]))
   it('another order is a difference of the keys only', () => row(statsOf, readers, { stats: { y: 2, x: 1 } }, [1, 1, 1, 1, 1, 1, 2]))
@@ -116,6 +114,35 @@ describe('H7 30. a map under the instance, by key (holders of the map)', () => {
     row(charmsOf, models, { charms: { c1: 9, c2: 6 } }, [2, 2, 1, 1])
     row(charmsOf, models, { charms: { c2: 6 } }, [2, 2, 2, 2])
     through(charmsOf, models.slice(0, 2))
+  })
+})
+
+describe('H6 and H7 75. has(k) of a map reads the presence only, keys() the keys only (arbitration of the review of the walker, points 2 and 3)', () => {
+  it('H6 75. has(k) of a map of primitives: set(k, other) on a present key does not wake its reader, delete(k) and the set of an absent key do', () => {
+    const { c, root } = rigOf(Board, { name: 'b', todos: [], archive: [], tags: [], scores: { k: 1, j: 2 } } as any, { inverse: true })
+    const [hasK, hasZ] = [watch(c, () => root.scores.has('k')), watch(c, () => root.scores.has('z'))]
+    c.transaction(() => { root.scores.set('k', 5) })
+    expect([hasK.runs, hasK.last]).toEqual([1, true])
+    c.transaction(() => { root.scores.set('z', 1) })
+    expect([hasZ.runs, hasZ.last, hasK.runs]).toEqual([2, true, 1])
+    c.transaction(() => { root.scores.delete('k') })
+    expect([hasK.runs, hasK.last]).toEqual([2, false])
+  })
+
+  it('H7 75. a holder of a map of primitives that read keys() is not woken when only a value differs, and is handed over; it is woken when a key or the order differs', () => {
+    const keys: Reader = ['keys', m => Array.from(m.keys()).join(',')]
+    const stats = (r: any): unknown => r.weapon.stats
+    row(stats, [keys], { stats: { x: 1, y: 3 } }, [1])
+    row(stats, [keys], { stats: { x: 1 } }, [2])
+    row(stats, [keys], { stats: { x: 1, y: 2, z: 3 } }, [2])
+    row(stats, [keys], { stats: { y: 2, x: 1 } }, [2])
+    // handed over: a later write of a key of the new node wakes it
+    const { c, root } = playerRig()
+    const hold = holder(c, () => stats(root), (m: any) => Array.from(m.keys()).join(','))
+    const s = assignWeapon(c, root, { stats: { x: 1, y: 3 } })
+    expect(hold.runs).toBe(1)
+    c.transaction(() => { s.stats.set('q', 1) })
+    expect([hold.runs, hold.last]).toEqual([2, 'x,y,q'])
   })
 })
 

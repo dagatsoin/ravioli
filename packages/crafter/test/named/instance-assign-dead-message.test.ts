@@ -6,7 +6,7 @@
  */
 import { idOf } from '../../src'
 import { Board, rigOf, Todo, todo } from './fixtures'
-import { assignWeapon, holder, Player, playerRig, playerWire, rigFromWire, watch, Weapon, weaponInput } from './instance-assign-rig'
+import { abcBoard, listScenarios, assignWeapon, holder, Player, playerRig, playerWire, rigFromWire, watch, Weapon, weaponInput } from './instance-assign-rig'
 
 const contains = (e: any, parts: string[]): void => {
   expect(e.code).toBe('DEAD_INSTANCE')
@@ -59,7 +59,39 @@ describe('H12b 67. a list position and a map value', () => {
   })
 })
 
-describe('H12b 68. a removal that no replacement caused', () => {
+describe('H12b 73. the message follows the pair (anchor and rank), built when it is thrown', () => {
+  const readOf = (node: any): any => { try { void node.title } catch (e) { return e } return undefined }
+
+  it('H12b 73. after 69, c names todos, the position 3 and the ids of c and of s; after 70, b names the position 2 and the id of s, c says removed and names no new instance; after 71, b says removed', () => {
+    const a = abcBoard()
+    const [, , c69] = [0, 1, 2].map(i => a.root.todos.at(i))
+    const idC = idOf(c69)
+    const s69 = listScenarios.pair69(a.c, a.root, 'x')
+    contains(readOf(c69), ['todos', '3', 'Todo', idC, idOf(s69), 'getById'])
+
+    const b = abcBoard()
+    const [, b70, c70] = [0, 1, 2].map(i => b.root.todos.at(i))
+    const [idB, idC70] = [idOf(b70), idOf(c70)]
+    const s70 = listScenarios.pair70(b.c, b.root, 'x')
+    const tId = idOf(b.root.todos.at(0))
+    contains(readOf(b70), ['todos', '2', 'Todo', idB, idOf(s70), 'getById'])
+    const e = readOf(c70)
+    contains(e, ['Todo', idC70, 'removed', 'getById'])
+    for (const other of [idOf(s70), tId]) expect([other, String(e.message).includes(other)]).toEqual([other, false])
+
+    const d = abcBoard()
+    const [a71, b71] = [0, 1].map(i => d.root.todos.at(i))
+    const [idA71, idB71] = [idOf(a71), idOf(b71)]
+    const x = listScenarios.none71(d.c, d.root, 'x')
+    for (const [old, id] of [[a71, idA71], [b71, idB71]] as const) {
+      const e71 = readOf(old)
+      contains(e71, ['Todo', id, 'removed', 'getById'])
+      expect(String(e71.message).includes(idOf(x))).toBe(false)
+    }
+  })
+})
+
+describe('H12b 68.a removal that no replacement caused', () => {
   it('H12b 68. the message gives the type, the $id and the advice, and names neither a place nor a new instance', () => {
     const { c, root } = rigOf(Board, { name: 'b', todos: [todo('a'), todo('b')], archive: [], tags: [] } as any, { inverse: true })
     const removed = root.todos.at(0)
