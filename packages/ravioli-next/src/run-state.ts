@@ -44,6 +44,9 @@ export class RunState<Outcome> {
   /** The control states, not tracked (the engine's own read). */
   peekStates(): ReadonlyArray<string> { return this.states }
 
+  /** Runs `fn` with no read of the carrier tracked (the model container's own `untracked` does not reach it). */
+  untracked<R>(fn: () => R): R { return this.obs.untracked(fn) }
+
   /** Control states at creation: nothing observes yet. */
   setInitialStates(states: ReadonlyArray<string>): void { this.states = states }
 

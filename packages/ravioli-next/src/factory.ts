@@ -207,11 +207,17 @@ class Engine {
     if (typeof decl === 'string') return (payload?: unknown) => this.present([{ type: decl, payload }], name)
     const fn = typeof decl === 'function' ? decl : decl.action
     const isAllowed = typeof decl === 'function' ? undefined : decl.isAllowed
-    return (...args: any[]) => {
+    // the gate and the action function run untracked too: an action is called, not read (parity row 37)
+    return (...args: any[]) => this.quiet(() => {
       // not allowed: nothing is asked of the action and nothing is presented; how it is reported is an open point (row 33)
       if (isAllowed !== undefined && !isAllowed({ controlStates: this.state.peekStates().slice() })) return Promise.resolve()
       return this.present(fn(...args), name)
-    }
+    })
+  }
+
+  /** Runs `fn` reading nothing that an observer could depend on: neither the model's container nor the step state's carrier. */
+  private quiet<R>(fn: () => R): R {
+    return this.container.untracked(() => this.state.untracked(fn))
   }
 
   private evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): string[] {
@@ -242,7 +248,27 @@ class Engine {
 
   /** An action is called, not read (parity row 37): nothing of the proposal is tracked by an observer that calls it. */
   private present(proposal: unknown, action?: string): Promise<void> {
-    return this.container.untracked(() => this.step(proposal, action))
+    return this.quiet(() => this.step(proposal, action))
+  }
+
+  /**
+   * Errors raised while a proposal is undone (a `hydrate` that throws in the rollback) come second to the error that undid it,
+   * which is what the caller learns (N21b); they are never lost: to the user's `onError` when given, otherwise attached to the
+   * rejection as `errors`, or logged when it can not carry them.
+   */
+  private handOn(error: unknown, secondary: ReadonlyArray<unknown>): void {
+    if (secondary.length === 0) return
+    if (this.options.onError !== undefined) {
+      for (const e of secondary) this.options.onError(e)
+      return
+    }
+    if (typeof error === 'object' && error !== null && !('errors' in error)) {
+      try {
+        Object.defineProperty(error, 'errors', { value: secondary.slice(), configurable: true, writable: true })
+        return
+      } catch { /* frozen: logged below */ }
+    }
+    for (const e of secondary) (globalThis as any).console.error(e)
   }
 
   private step(proposal: unknown, action?: string): Promise<void> {
@@ -325,6 +351,7 @@ class Engine {
       }
       // thrown at the call itself: no promise is made (N20b)
       if (!entered && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') throw error
+      this.handOn(error, collected)
       return Promise.reject(error) // a failed commit check undid the whole proposal
     }
     if (!entered) {
@@ -346,7 +373,7 @@ class Engine {
     if (published.status === 'stepped') {
       for (const r of this.def.reactions) {
         attempt(() => {
-          const args = { data: this.container.root, controlStates: this.controlStates, outcome: published }
+          const args = { data: this.container.root, controlStates: this.state.peekStates().slice(), outcome: published }
           if (typeof r === 'function') r(args)
           else if (r.when === undefined || r.when(args)) r.do(args)
         })
