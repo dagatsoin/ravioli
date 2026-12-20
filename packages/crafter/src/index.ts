@@ -11,6 +11,8 @@ export {
 } from './shape'
 export type { Field, FieldSpec, Shape } from './shape'
 export * from './types'
+export { isRefusal, refuse } from './refusal'
+export type { Refusal } from './refusal'
 export type { Batch, Patch } from './core'
 
 export interface Hydration { batch: number; state: any }
@@ -27,12 +29,16 @@ export interface ContainerOptions<M extends AnyType> {
 
 export interface Computed<R> { get(): R }
 
+/** The key of a root transaction (ignored by a nested one): a string or a finite number (section 6, "Ids"). */
+export type TransactionOptions = { key?: string | number }
+
 export interface Container<M extends AnyType> {
   readonly root: Instance<M>
   readonly batchId: number
   /** Last batch this container built (`undefined` before the first, and always without `alwaysEmit`). */
   readonly lastBatch: Batch | undefined
-  step<R>(fn: (root: Instance<M>) => R, options?: { key?: string | number }): R
+  /** The atomic unit: a root transaction, or a nested one (a savepoint) when called inside another. Returns what `fn` returns. */
+  transaction<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
@@ -61,7 +67,7 @@ class ContainerImpl {
   get root(): any { return this.core.root }
   get batchId(): number { return this.core.batchId }
   get lastBatch(): Batch | undefined { return this.core.lastBatch }
-  step(fn: (root: any) => any, options?: { key?: string | number }): any { return this.core.step(fn, options) }
+  transaction(fn: (root: any) => any, options?: TransactionOptions): any { return this.core.transaction(fn, options) }
   create(type: RT, input: any): any {
     if (type == null || type.$sealed !== true) this.sealInStep(type)
     return this.core.create(type, input)

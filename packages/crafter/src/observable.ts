@@ -49,7 +49,7 @@ export interface ObservableContainer {
   computed: typeof computed
   untracked: typeof untracked
   tracker: typeof tracker
-  step<R>(fn: () => R, options?: { key?: string | number }): R
+  transaction<R>(fn: () => R, options?: { key?: string | number }): R
   getSnapshot(): unknown[]
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
@@ -107,7 +107,7 @@ class ObsContainer {
   get batchId(): number { return this.core.batchId }
   get lastBatch(): Batch | undefined { return this.core.lastBatch }
 
-  step(fn: () => any, options?: { key?: string | number }): any { return this.core.step(fn, options) }
+  transaction(fn: () => any, options?: { key?: string | number }): any { return this.core.transaction(fn, options) }
   getSnapshot(): unknown[] { return this.core.snapshot(this.list) }
   getHydration(): Hydration { return { batch: this.core.batchId, state: this.core.wireOf(this.list) } }
   subscribe(listener: (b: Batch) => void): () => void {
@@ -135,7 +135,7 @@ class ObsContainer {
     }
     if (core.depth > 0) return this.add(nm)
     if (core.waking && core.tracking === 0) throw new CrafterError('CREATE_WHILE_WAKING', 'observable() while observers are waking: create it before, or in an action')
-    return core.step(() => this.add(nm))
+    return core.transaction(() => this.add(nm))
   }
 
   private add(nm: Norm): ModelNode {
@@ -167,7 +167,7 @@ class ObsContainer {
   update<F extends (...args: any[]) => any>(fn: F): F {
     const core = this.core
     return function (this: any, ...args: any[]) {
-      return core.step(() => fn.apply(this, args))
+      return core.transaction(() => fn.apply(this, args))
     } as unknown as F
   }
   autorun(fn: () => void): () => void { return this.core.autorun(fn) }
@@ -208,7 +208,7 @@ export function createObservableContainer(options: ObservableContainerOptions = 
 export function observable<T extends object>(value: T): Observed<T> { return sh().observable(value) }
 export function update<F extends (...args: any[]) => any>(fn: F): F {
   return function (this: any, ...args: any[]) {
-    return sh().core.step(() => fn.apply(this, args))
+    return sh().core.transaction(() => fn.apply(this, args))
   } as unknown as F
 }
 export function autorun(fn: () => void): () => void { return sh().autorun(fn) }

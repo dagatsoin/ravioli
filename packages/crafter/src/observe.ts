@@ -74,6 +74,8 @@ export class Computed implements Obs {
   value: any
   clock = 0
   cstep = -1
+  /** Serial of the nested transaction in which the state of this value was last logged (0: never; see recompute). */
+  clv = 0
   private computing = false
   constructor(private c: Core, private fn: () => any, private content = false) {}
 
@@ -139,6 +141,12 @@ export class Computed implements Obs {
 
   private recompute(): void {
     const c = this.c
+    if (c.lv !== 0 && this.clv !== c.lvSerial) {
+      // first recomputation since the innermost nested transaction opened: its state is given back if that one is abandoned
+      // (the map of sources is kept as it is: `recompute` replaces it and never writes to the old one)
+      c.cmpLog.push(this, this.has, this.value, this.clock, this.sources, this.cstep, this.clv)
+      this.clv = c.lvSerial
+    }
     if (c.depth > 0 && this.cstep !== c.stepNo) {
       // first recomputation of the step: the old state is kept once (restored by Core.rollback)
       c.compLog.push({ comp: this, has: this.has, value: this.value, clock: this.clock, sources: new Map(this.sources), cstep: this.cstep })
@@ -151,6 +159,7 @@ export class Computed implements Obs {
     this.clock = c.clock
     let ok = false
     this.computing = true
+    c.computing++
     try {
       const nv = this.fn()
       // by content: equal content keeps the previous object (only when a previous value exists: `has`)
@@ -161,6 +170,7 @@ export class Computed implements Obs {
       ok = true
     } finally {
       this.computing = false
+      c.computing--
       c.current = prev
       // a throwing function keeps no value (the next read computes again) but keeps the sources read before the
       // error, so an observer that depends on it is woken when one of them changes
@@ -216,14 +226,19 @@ export class Computed implements Obs {
 
   /** Rollback: gives back the sources and the value kept at the first recomputation of the step. */
   restore(s: ComputedState): void {
-    this.has = s.has
-    this.value = s.value
-    this.clock = s.clock
-    this.cstep = s.cstep
+    this.restoreTo(s.has, s.value, s.clock, s.sources, s.cstep)
+  }
+
+  /** The same, from the fields (the log of a nested transaction keeps them flat). */
+  restoreTo(has: boolean, value: any, clock: number, sources: Map<Chan | Computed, any>, cstep: number): void {
+    this.has = has
+    this.value = value
+    this.clock = clock
+    this.cstep = cstep
     const cur = this.sources
-    this.sources = s.sources
-    for (const k of cur.keys()) if (!s.sources.has(k)) this.unlink(k)
-    for (const k of s.sources.keys()) if (!cur.has(k)) this.link(k)
+    this.sources = sources
+    for (const k of cur.keys()) if (!sources.has(k)) this.unlink(k)
+    for (const k of sources.keys()) if (!cur.has(k)) this.link(k)
   }
 }
 

@@ -21,6 +21,7 @@ import { SlotOps } from './slots'
 import { SnapshotOps } from './snapshot'
 import { ReconcileOps } from './reconcile'
 import { OpenOps } from './open'
+import { isRefusal } from './refusal'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
 export type { Node }
@@ -128,6 +129,40 @@ export interface CoreOptions {
   alwaysEmit?: boolean
 }
 
+/**
+ * A nested transaction in progress (a savepoint): the length of every undo log when it opened, and what it must give
+ * back. Pooled per depth (`Core.levels`): an open allocates nothing once the depth has been reached.
+ */
+export class Level {
+  /** Number that tells this level's entries from the other levels' (never reused): the flag of cells, headers and computed values. */
+  serial = 0
+  outerSerial = 0
+  outerDoomed = false
+  idRank = 0
+  fMark = 0
+  cMark = 0
+  hMark = 0
+  lkMark = 0
+  layMark = 0
+  dropMark = 0
+  fixMark = 0
+  cmpMark = 0
+  refMark = 0
+  compMark = 0
+  linkMark = 0
+  bornMark = 0
+  pendMark = 0
+  opnMark = 0
+  tfMark = 0
+  tcMark = 0
+  dcMark = 0
+  /** Open nodes whose layout this level already cloned (once per level). */
+  lay: Set<ModelNode> | null = null
+  /** Targets whose inverse index this level already kept (once per level). */
+  rs: Set<ModelNode> | null = null
+  snapMark = 0
+}
+
 export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps {}
 
 export class Core {
@@ -157,7 +192,36 @@ export class Core {
   clock = 0
   stepNo = 0
   depth = 0
+  /** The innermost open transaction is doomed (a failed write may have left it half done): it cannot be kept. */
   doomed = false
+  /** The root transaction is doomed by something else than its own writes (a `hydrate` that threw while an abandon was undone). */
+  rootDoomed = false
+  /** Number of nested transactions open (0: the root level, nothing is logged). */
+  lv = 0
+  /** Serial of the innermost open nested transaction (0 at the root level). */
+  lvSerial = 0
+  lvCounter = 0
+  levels: Level[] = []
+  /** Number of computed functions running: `transaction` from there is an error (T27). */
+  computing = 0
+  /**
+   * Undo logs of the nested transactions (flat, one mark per level in `Level`): written only while `lv !== 0`, emptied
+   * when the last level closes and at every commit and rollback. The root notebook is untouched.
+   * `fLog`: (node, prop, old value, first write of the prop in the step); `cLog`: (coll, cell, prev, next, v, live, ord, first
+   * touch of the cell in the step); `hLog`: (coll, head, tail, len, plo, phi, pre, punt, first touch of the header);
+   * `lkLog`: (node, parent, key); `layLog`: (node, layout, first clone in the step); `dropLog`, `fixLog`: (coll, old `$bs` / `$fixK`);
+   * `cmpLog`: (computed, has, value, clock, sources, cstep, clv).
+   */
+  fLog: any[] = []
+  cLog: any[] = []
+  hLog: any[] = []
+  lkLog: any[] = []
+  layLog: any[] = []
+  dropLog: any[] = []
+  fixLog: any[] = []
+  cmpLog: any[] = []
+  /** (target, its inverse index in order, or null): see `snapRefs`. */
+  refSnap: any[] = []
   waking = false
   draining = false
   current: Obs | null = null
@@ -327,6 +391,7 @@ export class Core {
       n.$linkStep = this.stepNo
       this.linkTouched.push(n)
     }
+    if (this.lv !== 0) this.lkLog.push(n, n.$parent, n.$pkey)
     n.$parent = parent
     n.$pkey = key
   }
@@ -342,25 +407,275 @@ export class Core {
 
   // ---- steps -----------------------------------------------------------------------------------------
 
-  step(fn: (root: any) => any, options?: { key?: string | number }): any {
-    // the key of a nested step is ignored; the key of a root step is checked before `fn` runs
+  /**
+   * The one atomic unit (spec section 4, "Transactions and nesting"): a root transaction when none is open, a nested one
+   * (a savepoint) otherwise. Returns what `fn` returns, a refusal included.
+   */
+  transaction(fn: (root: any) => any, options?: { key?: string | number }): any {
+    if (this.computing > 0) throw new CrafterError('TRANSACTION_IN_COMPUTED', 'a transaction cannot be opened from the function of a computed value')
+    // the key of a nested transaction is ignored; the key of a root transaction is checked before `fn` runs
     const key = options?.key
     if (key !== undefined && this.depth === 0 && !(typeof key === 'string' || (typeof key === 'number' && Number.isFinite(key)))) {
-      throw new CrafterError('INVALID_VALUE', 'a step key is a string or a finite number')
+      throw new CrafterError('INVALID_VALUE', 'a transaction key is a string or a finite number')
     }
     if (this.waking) {
       this.queue.push(() => this.rootStep(fn, undefined, key))
       return undefined
     }
-    if (this.depth > 0) {
-      try {
-        return fn(this.root)
-      } catch (e) {
-        this.doomed = true
-        throw e
+    if (this.depth > 0) return this.nested(fn)
+    return this.rootStep(fn, undefined, key)
+  }
+
+  /** A nested transaction: its savepoint is the length of the undo logs; abandoned (refused, failed, doomed) it gives them back. */
+  nested(fn: (root: any) => any): any {
+    const f = this.openLevel()
+    let result: any
+    try {
+      result = fn(this.root)
+    } catch (e) {
+      this.abandon(f)
+      throw e
+    }
+    if (isRefusal(result)) {
+      this.abandon(f)
+      return result
+    }
+    if (this.doomed) {
+      this.abandon(f)
+      throw new CrafterError('TRANSACTION_DOOMED', 'a write failed in this transaction: it cannot be kept')
+    }
+    this.keepLevel(f)
+    return result
+  }
+
+  openLevel(): Level {
+    let f = this.levels[this.lv]
+    if (f === undefined) f = this.levels[this.lv] = new Level()
+    f.outerSerial = this.lvSerial
+    f.outerDoomed = this.doomed
+    f.serial = ++this.lvCounter
+    f.idRank = this.idRank
+    f.fMark = this.fLog.length
+    f.cMark = this.cLog.length
+    f.hMark = this.hLog.length
+    f.lkMark = this.lkLog.length
+    f.layMark = this.layLog.length
+    f.dropMark = this.dropLog.length
+    f.fixMark = this.fixLog.length
+    f.cmpMark = this.cmpLog.length
+    f.refMark = this.refLog.length
+    f.compMark = this.compLog.length
+    f.linkMark = this.linkTouched.length
+    f.bornMark = this.born.length
+    f.pendMark = this.pending.length
+    f.opnMark = this.opn.length
+    f.tfMark = this.typedFields.length
+    f.tcMark = this.typedColls.length
+    f.dcMark = this.droppedColls.length
+    f.snapMark = this.refSnap.length
+    f.lay = null
+    f.rs = null
+    this.lv++
+    this.lvSerial = f.serial
+    this.doomed = false
+    return f
+  }
+
+  /** Keeping merges into the enclosing level: its entries stay in the logs, above the mark of the level that encloses it. */
+  keepLevel(f: Level): void {
+    this.lv--
+    this.lvSerial = f.outerSerial
+    this.doomed = f.outerDoomed
+    if (this.lv === 0) this.clearLevelLogs()
+  }
+
+  clearLevelLogs(): void {
+    if (this.fLog.length > 0) this.fLog.length = 0
+    if (this.cLog.length > 0) this.cLog.length = 0
+    if (this.hLog.length > 0) this.hLog.length = 0
+    if (this.lkLog.length > 0) this.lkLog.length = 0
+    if (this.layLog.length > 0) this.layLog.length = 0
+    if (this.dropLog.length > 0) this.dropLog.length = 0
+    if (this.fixLog.length > 0) this.fixLog.length = 0
+    if (this.cmpLog.length > 0) this.cmpLog.length = 0
+    if (this.refSnap.length > 0) this.refSnap.length = 0
+  }
+
+  /**
+   * Gives the container the state it had when the level opened: the logs are replayed backwards down to its marks (a
+   * duplicate entry is harmless: the oldest wins), what the level first touched leaves the root notebook (so the commit
+   * sees what it would have seen without the level), then the computed values, births and autoruns of the level; the
+   * `custom` hand-over and `hydrate`, which are user code, run last, once the level is closed.
+   */
+  abandon(f: Level): void {
+    let custom: any[] | null = null
+    // inverse index of the references
+    const refLog = this.refLog
+    for (let i = refLog.length - 3; i >= f.refMark; i -= 3) {
+      if (refLog[i + 2]) refLog[i].$refs.delete(refLog[i + 1])
+      else refLog[i].$refs.add(refLog[i + 1])
+    }
+    refLog.length = f.refMark
+    const rsn = this.refSnap
+    for (let i = rsn.length - 2; i >= f.snapMark; i -= 2) {
+      const t: ModelNode = rsn[i]
+      const was: any[] | null = rsn[i + 1]
+      if (was === null) t.$refs = null
+      else t.$refs = new Set(was)
+    }
+    rsn.length = f.snapMark
+    // fields
+    const fl = this.fLog
+    for (let i = fl.length - 4; i >= f.fMark; i -= 4) {
+      const n: ModelNode = fl[i]
+      const prop: string = fl[i + 1]
+      const old = fl[i + 2]
+      const cur = n.$v[prop]
+      if (cur !== old && (cur instanceof CRec || old instanceof CRec)) (custom ||= []).push(n, prop, cur, old)
+      n.$v[prop] = old
+      if (fl[i + 3] === true) {
+        // first write of the prop in the step: it leaves the notebook (the order of the patches is the oracle's)
+        n.$touched.pop()
+        if (n.$touched.length === 0) {
+          n.$vstep = -1
+          this.modelsTouched.pop()
+        }
       }
     }
-    return this.rootStep(fn, undefined, key)
+    fl.length = f.fMark
+    // cells, then headers
+    const cl = this.cLog
+    for (let i = cl.length - 8; i >= f.cMark; i -= 8) {
+      const c: Coll = cl[i]
+      const t: Cell = cl[i + 1]
+      t.prev = cl[i + 2]
+      t.next = cl[i + 3]
+      t.v = cl[i + 4]
+      t.live = cl[i + 5]
+      t.ord = cl[i + 6]
+      // a touched cell that is not live is in `$gone` under its key, a live one in `$idx`
+      if (t.live) {
+        c.$idx.set(t.key, t)
+        if (c.$gone.get(t.key) === t) c.$gone.delete(t.key)
+      } else {
+        if (c.$idx.get(t.key) === t) c.$idx.delete(t.key)
+        c.$gone.set(t.key, t)
+      }
+      if (cl[i + 7] === true) {
+        c.$cells.pop()
+        t.cs = -1
+      }
+    }
+    cl.length = f.cMark
+    const hl = this.hLog
+    for (let i = hl.length - 9; i >= f.hMark; i -= 9) {
+      const c: Coll = hl[i]
+      c.$head = hl[i + 1]
+      c.$tail = hl[i + 2]
+      c.$len = hl[i + 3]
+      c.$plo = hl[i + 4]
+      c.$phi = hl[i + 5]
+      c.$pre = hl[i + 6]
+      c.$punt = hl[i + 7]
+      c.$pos = null
+      if (hl[i + 8] === true) {
+        c.$cells = []
+        if (c.$gone.size > 0) c.$gone.clear()
+        c.$hs = -1
+        this.collsTouched.pop()
+      }
+    }
+    hl.length = f.hMark
+    // links
+    const lk = this.lkLog
+    for (let i = lk.length - 3; i >= f.lkMark; i -= 3) {
+      const n: ModelNode = lk[i]
+      n.$parent = lk[i + 1]
+      n.$pkey = lk[i + 2]
+    }
+    lk.length = f.lkMark
+    const lt = this.linkTouched
+    for (let i = lt.length - 1; i >= f.linkMark; i--) lt[i].$linkStep = -1
+    lt.length = f.linkMark
+    // open shape: layouts, pending types, kinds of keys, dropped collections, changed keys
+    if (this.layLog.length > f.layMark || this.typedColls.length > f.tcMark || this.dropLog.length > f.dropMark || this.fixLog.length > f.fixMark) this.abandonOpen(f)
+    if (this.opn.length > f.opnMark) this.opn.length = f.opnMark
+    if (this.typedFields.length > f.tfMark) this.typedFields.length = f.tfMark
+    // computed values recomputed since the level opened get their cache, clock, sources and registrations back (B1)
+    const cm = this.cmpLog
+    for (let i = cm.length - 7; i >= f.cmpMark; i -= 7) {
+      const comp: Computed = cm[i]
+      comp.restoreTo(cm[i + 1], cm[i + 2], cm[i + 3], cm[i + 4], cm[i + 5])
+      comp.clv = cm[i + 6]
+    }
+    cm.length = f.cmpMark
+    this.compLog.length = f.compMark
+    // births: dead as soon as the level is abandoned; their ranks are given back
+    let dead: ModelNode[] | null = null
+    const born = this.born
+    for (let i = born.length - 1; i >= f.bornMark; i--) {
+      const n = born[i]
+      n.$live = false
+      if (this.ids.get(n.$id) === n) this.ids.delete(n.$id)
+      ;(dead ||= []).push(n)
+    }
+    born.length = f.bornMark
+    this.idRank = f.idRank
+    // autoruns and reactions created in the level never run
+    const pend = this.pending
+    for (let i = pend.length - 1; i >= f.pendMark; i--) pend[i].dispose()
+    pend.length = f.pendMark
+    // the level is closed; what follows is user code, and what it writes belongs to the enclosing transaction
+    this.lv--
+    this.lvSerial = f.outerSerial
+    this.doomed = f.outerDoomed
+    if (this.lv === 0) this.clearLevelLogs()
+    if (dead !== null) {
+      for (const n of dead) {
+        for (const prop of n.$t.keys as string[]) {
+          const v = n.$v[prop]
+          if (v instanceof CRec) this.unsubscribeRec(v)
+        }
+      }
+    }
+    if (custom !== null) this.giveBackCustom(custom)
+  }
+
+  /**
+   * An abandon gives each `custom` field the record it held: the object that replaced it is released, the one it held is
+   * subscribed again (unless it kept its subscription through a hand-over) and hydrated with the state it had. A
+   * `hydrate` that throws goes to `onError` and dooms the root transaction (T21).
+   */
+  giveBackCustom(list: any[]): void {
+    for (let i = 0; i < list.length; i += 4) {
+      const cur = list[i + 2]
+      if (cur instanceof CRec) this.handOver(cur, list[i + 3])
+    }
+    const done = new Map<ModelNode, Set<string>>()
+    for (let i = 0; i < list.length; i += 4) {
+      const n: ModelNode = list[i]
+      const prop: string = list[i + 1]
+      let props = done.get(n)
+      if (props === undefined) done.set(n, (props = new Set()))
+      if (props.has(prop)) continue
+      props.add(prop)
+      if (!n.$live) continue
+      const rec = n.$v[prop]
+      if (!(rec instanceof CRec)) continue
+      if (rec.unsub === null) {
+        try {
+          this.subscribeRec(rec, n, prop)
+        } catch (e) {
+          this.onError(e)
+        }
+      }
+      try {
+        this.hydrate(rec.obj, rec.copy())
+      } catch (e) {
+        this.onError(e)
+        this.rootDoomed = true
+      }
+    }
   }
 
   begin(key?: string | number): void {
@@ -370,6 +685,7 @@ export class Core {
     this.idRank = 0
     this.depth = 1
     this.doomed = false
+    this.rootDoomed = false
     this.net = false
     if (this.pending.length > 0) this.pending = []
     if (this.unresolved.length > 0) this.unresolved = []
@@ -391,6 +707,11 @@ export class Core {
     if (this.refLog.length > 0) this.refLog.length = 0
     if (this.compLog.length > 0) this.compLog.length = 0
     if (this.keepStamp.length > 0) this.keepStamp.length = 0
+    if (this.lv !== 0 || this.fLog.length > 0 || this.cLog.length > 0 || this.hLog.length > 0 || this.lkLog.length > 0 || this.cmpLog.length > 0 || this.refSnap.length > 0) {
+      this.lv = 0
+      this.lvSerial = 0
+      this.clearLevelLogs()
+    }
     if (this.layoutTouched.length > 0 || this.opn.length > 0 || this.typedFields.length > 0 || this.typedColls.length > 0 || this.droppedColls.length > 0) this.clearOpen()
   }
 
@@ -476,6 +797,7 @@ export class Core {
     for (const a of this.pending) a.dispose()
     this.depth = 0
     this.doomed = false
+    this.rootDoomed = false
     this.pending = []
   }
 
@@ -486,7 +808,12 @@ export class Core {
     let batch: Batch | null = null
     try {
       result = fn(this.root)
-      if (this.doomed) throw new CrafterError('STEP_DOOMED', 'a nested step or a mutator failed: the root step is refused')
+      if (received === undefined && isRefusal(result)) {
+        // a refusal is returned: undone as a failure is, nothing thrown
+        this.rollback()
+        return result
+      }
+      if (this.doomed || this.rootDoomed) throw new CrafterError('TRANSACTION_DOOMED', 'a write failed in this transaction (or an object could not be given its state back): it is refused')
       batch = this.prepare(received)
     } catch (e) {
       this.rollback()

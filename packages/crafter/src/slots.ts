@@ -34,16 +34,30 @@ export const SlotOps = {
   /** Records the slot in the inverse index of its target (journaled). */
   linkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
     const s = this.refSlot(n, prop)
+    if (t.$refs !== null && t.$refs.has(s)) return
+    if (this.lv !== 0) this.snapRefs(t)
     const set = (t.$refs ||= new Set())
-    if (set.has(s)) return
     set.add(s)
     if (this.depth > 0) this.refLog.push(t, s, true)
   },
 
   unlinkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
     const s = this.refSlot(n, prop)
-    if (!t.$refs || !t.$refs.delete(s)) return
+    if (!t.$refs || !t.$refs.has(s)) return
+    if (this.lv !== 0) this.snapRefs(t)
+    t.$refs.delete(s)
     if (this.depth > 0) this.refLog.push(t, s, false)
+  },
+
+  /**
+   * Inside a nested transaction, once per level and target: the inverse index as it was, in its order (the commit walks it,
+   * and what it writes comes out in that order: an abandon gives the same order back, not only the same members).
+   */
+  snapRefs(this: Core, t: ModelNode): void {
+    const f = this.levels[this.lv - 1]
+    if (f.rs !== null && f.rs.has(t)) return
+    ;(f.rs ||= new Set()).add(t)
+    this.refSnap.push(t, t.$refs === null ? null : Array.from(t.$refs))
   },
 
   /** Writes a reference field (target or null) as a write of the step: slot, inverse index, channel. */
@@ -256,11 +270,20 @@ export const SlotOps = {
       this.modelsTouched.push(n)
     }
     if (!n.$touched.includes(prop)) {
+      if (this.lv !== 0) this.logField(n, prop, true)
       n.$old[prop] = n.$v[prop]
       n.$touched.push(prop)
-    }
+    } else if (this.lv !== 0) this.logField(n, prop, false)
     n.$v[prop] = value
     this.bump(n, prop)
+  },
+
+  /** Inside a nested transaction: the value a write replaces, for an abandon (out of line; a write of the same slot as the last entry of the level adds none). */
+  logField(this: Core, n: ModelNode, prop: string, first: boolean): void {
+    const log = this.fLog
+    const len = log.length
+    if (!first && len > this.levels[this.lv - 1].fMark && log[len - 4] === n && log[len - 3] === prop) return
+    log.push(n, prop, n.$v[prop], first)
   },
 
   writeSlot(this: Core, n: ModelNode, prop: string, value: any): void {

@@ -83,6 +83,8 @@ export class Cell {
   ov: any = undefined
   ol = false
   oo = 0
+  /** Serial of the nested transaction in which the state of this cell was last logged (0: never; see Core.logCell). */
+  lg = 0
   constructor(readonly key: string, public v: any) {}
 }
 
@@ -145,6 +147,8 @@ export abstract class Coll {
   /** Cells touched during the current step. */
   $cells: Cell[] = []
   $hs = -1
+  /** Serial of the nested transaction in which the header was last logged (0: never; see Core.logHead). */
+  $lg = 0
   $oh: Cell | null = null
   $ot: Cell | null = null
   $olen = 0

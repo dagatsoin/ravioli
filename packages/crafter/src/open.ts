@@ -137,12 +137,58 @@ export const OpenOps = {
       if (!n.$open) this.cloneLayout(n, old)
       return n.$t
     }
-    if (n.$lstep === this.stepNo) return n.$t
+    if (n.$lstep === this.stepNo) {
+      if (this.lv === 0) return n.$t
+      // inside a nested transaction: cloned once per level, the layout it found is kept for an abandon
+      const f = this.levels[this.lv - 1]
+      if (f.lay !== null && f.lay.has(n)) return n.$t
+      ;(f.lay ||= new Set()).add(n)
+      this.layLog.push(n, old, false)
+      this.cloneLayout(n, old)
+      return n.$t
+    }
     n.$ot = old
     n.$lstep = this.stepNo
     this.layoutTouched.push(n)
+    if (this.lv !== 0) {
+      ;(this.levels[this.lv - 1].lay ||= new Set()).add(n)
+      this.layLog.push(n, old, true)
+    }
     this.cloneLayout(n, old)
     return n.$t
+  },
+
+  /** An abandon: the layouts, the pending types, the kinds of keys and the dropped collections the level changed are as they were. */
+  abandonOpen(this: Core, f: { layMark: number; tcMark: number; dropMark: number; fixMark: number; dcMark: number }): void {
+    const ly = this.layLog
+    for (let i = ly.length - 3; i >= f.layMark; i -= 3) {
+      const n: ModelNode = ly[i]
+      n.$t = ly[i + 1]
+      n.$open = n.$t.base !== undefined
+      if (ly[i + 2] === true) {
+        // the first clone of the step was made in this level: the node leaves the layouts of the step
+        n.$lstep = -1
+        n.$ot = null
+        this.layoutTouched.pop()
+      }
+    }
+    ly.length = f.layMark
+    const k = this.typedColls
+    for (let i = k.length - 4; i >= f.tcMark; i -= 4) {
+      const c: any = k[i]
+      c.$item = k[i + 1]
+      c.$num = k[i + 2]
+      c.$kp = k[i + 3]
+    }
+    k.length = f.tcMark
+    this.numIx = null
+    const fx = this.fixLog
+    for (let i = fx.length - 2; i >= f.fixMark; i -= 2) fx[i].$fixK = fx[i + 1]
+    fx.length = f.fixMark
+    const dl = this.dropLog
+    for (let i = dl.length - 2; i >= f.dropMark; i -= 2) dl[i].$bs = dl[i + 1]
+    dl.length = f.dropMark
+    this.droppedColls.length = f.dcMark
   },
 
   cloneLayout(this: Core, n: ModelNode, old: RT): void {
@@ -177,6 +223,7 @@ export const OpenOps = {
     this.typedColls.push(c, c.$item, c.$num, c.$kp)
     c.$num = num
     c.$kp = false
+    if (this.lv !== 0) this.fixLog.push(c, c.$fixK)
     c.$fixK = this.stepNo
   },
 
@@ -285,6 +332,7 @@ export const OpenOps = {
   /** A collection leaves its slot: its model items leave with it (they die at the commit). */
   dropColl(this: Core, c: Coll): void {
     if (c.$item.kind === 'model') for (let t = c.$head; t; t = t.next) this.setLink(t.v, null, null)
+    if (this.lv !== 0) this.dropLog.push(c, c.$bs)
     c.$bs = this.stepNo
     this.droppedColls.push(c)
   },

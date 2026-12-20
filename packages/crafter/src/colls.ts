@@ -10,7 +10,10 @@ export const CollOps = {
 
   /** Keeps the old header (head, tail, length) at the first write of the step. */
   touchHead(this: Core, c: Coll): void {
-    if (c.$hs === this.stepNo) return
+    if (c.$hs === this.stepNo) {
+      if (this.lv !== 0 && c.$lg !== this.lvSerial) this.logHead(c, false)
+      return
+    }
     c.$hs = this.stepNo
     c.$oh = c.$head
     c.$ot = c.$tail
@@ -20,12 +23,16 @@ export const CollOps = {
     c.$pre = null
     c.$punt = false
     this.collsTouched.push(c)
+    if (this.lv !== 0) this.logHead(c, true)
   },
 
   /** Keeps the old state of a cell at the first write of the step. */
   touchCell(this: Core, c: Coll, cell: Cell): void {
     this.touchHead(c)
-    if (cell.cs === this.stepNo) return
+    if (cell.cs === this.stepNo) {
+      if (this.lv !== 0 && cell.lg !== this.lvSerial) this.logCell(c, cell, false)
+      return
+    }
     cell.cs = this.stepNo
     cell.op = cell.prev
     cell.on = cell.next
@@ -33,6 +40,19 @@ export const CollOps = {
     cell.ol = cell.live
     cell.oo = cell.ord
     c.$cells.push(cell)
+    if (this.lv !== 0) this.logCell(c, cell, true)
+  },
+
+  /** Inside a nested transaction, once per level and header: its state (the hull of the changed positions included), for an abandon. */
+  logHead(this: Core, c: Coll, first: boolean): void {
+    c.$lg = this.lvSerial
+    this.hLog.push(c, c.$head, c.$tail, c.$len, c.$plo, c.$phi, c.$pre, c.$punt, first)
+  },
+
+  /** Inside a nested transaction, once per level and cell: its state, for an abandon. */
+  logCell(this: Core, c: Coll, cell: Cell, first: boolean): void {
+    cell.lg = this.lvSerial
+    this.cLog.push(c, cell, cell.prev, cell.next, cell.v, cell.live, cell.ord, first)
   },
 
   posArr(this: Core, c: Coll): Cell[] {
