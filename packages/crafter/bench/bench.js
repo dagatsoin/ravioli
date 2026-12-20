@@ -99,6 +99,7 @@ const GC = typeof global.gc === "function" ? () => global.gc() : () => {};
 const BYTES = has("--bytes");
 const SEMI_MB = Number(opt("--semi-mb", 256)); // size of the young generation the bytes windows are guarded against
 const TYPE_COUNTS = [1, 4, 8, 16];
+const WRITES = 200; // distinct nodes written by the case "writes x200"
 const READS = 100; // reads per operation of the "read (100)" cases
 const typeInput = (i, s) => ({ v: s, name: `t${s}`, [`p${i}`]: s });
 // A model branch of realistic size for the "branch replace" cases: two leaves, a nested model of two leaves and a list of
@@ -335,6 +336,8 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         // choice 64: one element replaced by a created instance, by `splice(i, 1, x)` and by `replaceAt(i, x)` (same effect, same cost wanted)
         spliceOne: () => c.transaction((r) => { r.list.splice(5, 1, c.create(Item, itemInput(fresh++))); }),
         replaceAtOne: () => c.transaction((r) => { r.list.replaceAt(5, c.create(Item, itemInput(fresh++))); }),
+        // walker cost arbitration, item 0: one root transaction writes 200 distinct declared nodes (the field `n` of 200 elements)
+        writeMany: (s) => c.transaction((r) => { const l = r.list; const n0 = l.length; for (let i = 0; i < WRITES; i++) l.at((s * 7 + i) % n0).n = s * 1000 + i + 1; }),
         // Computed cases on this world: an autorun reads `top`; the step writes the source (`counter`). Kinds: write,
         // inread (the step also reads `top`), switch (`top = gold >= 50 ? price : 0`, the step flips gold and reads
         // `top` inside the step: the sources of the computed change within the step), chain2, chain3.
@@ -408,6 +411,7 @@ function mobxAdapter() {
         }),
         spliceOne: () => runInAction(() => { state.list.splice(5, 1, itemInput(fresh++)); }),
         replaceAtOne: () => runInAction(() => { state.list[5] = itemInput(fresh++); }),
+        writeMany: (s) => runInAction(() => { const l = state.list; const n0 = l.length; for (let i = 0; i < WRITES; i++) l[(s * 7 + i) % n0].n = s * 1000 + i + 1; }),
         comp: (kind) => {
           let acc = 0;
           let top;
@@ -512,6 +516,8 @@ const BASE_CASES = [
   // choice 64: `list replaceAt` is `splice(i, 1, x)` said plainly: it must take no more than `list splice` (overlapping ranges)
   ["list splice", STEPS, (h) => h.spliceOne()],
   ["list replaceAt", STEPS, (h) => h.replaceAtOne()],
+  // walker cost arbitration, item 0: 200 distinct declared nodes written in one root transaction (needs a list of at least 200 elements: --nodes 2000 and up)
+  ["writes x200", STEPS, (h, s) => h.writeMany(s)],
 ];
 const CASES = BASE_CASES.filter(([name]) => !ONLY || ONLY.includes(name));
 
