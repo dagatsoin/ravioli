@@ -170,9 +170,8 @@ function descent(end: End, b: CBlade, a: CBlade): boolean {
     case 'name': return b.name !== a.name
     case 'damage': return b.damage !== a.damage
     case 'color': case 'grip': return true // a place read on the held node (its grip)
-    case 'rune': case 'runeSelf': return !!(b.runes[end.j] || a.runes[end.j]) // a position: the two slots hold other nodes
-    case 'runesLen': return b.runes.length !== a.runes.length
-    case 'runesIter': return b.runes.length > 0 || a.runes.length > 0
+    // reading `held.runes` reads a place (H7 table): it wakes at every replacement, whatever it reads after
+    case 'rune': case 'runeSelf': case 'runesLen': case 'runesIter': return true
   }
 }
 
@@ -222,16 +221,18 @@ function valueKey(r: Reader, cap: Cap): string {
   const b = placeOf(cap, r.place)
   if (!b) return 'no place'
   const end = r.end
+  // a reader of the place wakes when the occupant changed identity (removed and re-added in one step, decision B): the id leads
+  const at = `${b.id}|`
   switch (end.e) {
     case 'self': case 'id': return b.id
-    case 'name': return b.name
-    case 'damage': return String(b.damage)
-    case 'color': return b.grip.color
-    case 'grip': return b.grip.id
-    case 'rune': return b.runes[end.j] ? String(b.runes[end.j].power) : 'no position'
-    case 'runeSelf': return b.runes[end.j] ? b.runes[end.j].id : 'no position'
-    case 'runesLen': return String(b.runes.length)
-    case 'runesIter': return b.runes.map(x => x.id).join()
+    case 'name': return at + b.name
+    case 'damage': return at + String(b.damage)
+    case 'color': return at + b.grip.color
+    case 'grip': return at + b.grip.id
+    case 'rune': return at + (b.runes[end.j] ? String(b.runes[end.j].power) : 'no position')
+    case 'runeSelf': return at + (b.runes[end.j] ? b.runes[end.j].id : 'no position')
+    case 'runesLen': return at + String(b.runes.length)
+    case 'runesIter': return at + b.runes.map(x => x.id).join()
   }
 }
 

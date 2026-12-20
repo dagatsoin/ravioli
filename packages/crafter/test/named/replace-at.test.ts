@@ -8,7 +8,7 @@
 import { idOf, isAlive, list, model, nullable, observable, refuse, resetShared, sharedContainer, str, update, autorun } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 import { Board, boardRig, copyOf, expectCode, feed, replicaOf, rigOf, todo, Todo, Tree, wireOf } from './fixtures'
-import { watch } from './instance-assign-rig'
+import { holder, watch } from './instance-assign-rig'
 
 const Squad = model('Squad', { name: str, lead: Todo, members: list(Todo), spare: nullable(Todo) })
 const squadRig = () => rigOf(Squad, { name: 's', lead: todo('lead'), members: [todo('m0'), todo('m1')], spare: todo('spare') }, { inverse: true })
@@ -249,17 +249,17 @@ describe('choice 64: what wakes (decision B)', () => {
 
   it('64.13 a reader that holds the old element: not woken when what it read is equal, and handed over to the new one (a later write wakes it); woken when a value differs', () => {
     const { c, root } = boardRig({ inverse: true })
-    const old = root.todos.at(1)
-    const holder = watch(c, () => old.title)
+    // a holder: a variable that a parent reader of the position refreshes (a closure nobody refreshes would read the dead node)
+    const held1 = holder(c, () => root.todos.at(1), t => t.title)
     let made: any
     c.transaction(() => { made = c.create(Todo, todo('t1')); root.todos.replaceAt(1, made) })
-    expect(holder.runs).toBe(1)
+    expect(held1.runs).toBe(1)
+    expect(held1.held()).toBe(made)
     c.transaction(() => { made.title = 'later' })
-    expect(holder.runs).toBe(2)
-    expect(holder.last).toBe('later')
+    expect(held1.runs).toBe(2)
+    expect(held1.last).toBe('later')
 
-    const old2 = root.todos.at(0)
-    const holder2 = watch(c, () => old2.title)
+    const holder2 = holder(c, () => root.todos.at(0), t => t.title)
     c.transaction(() => { root.todos.replaceAt(0, c.create(Todo, todo('other'))) })
     expect(holder2.runs).toBe(2)
   })

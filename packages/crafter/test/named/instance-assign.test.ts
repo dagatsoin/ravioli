@@ -270,15 +270,19 @@ describe('H13: nothing happens before the root commit; the net values decide', (
     const field = watch(c, () => root.weapon)
     let a: any
     let b: any
+    let idA = ''
+    let idB = ''
     c.transaction(() => {
       a = c.create(Weapon, weaponInput({ damage: 20 }))
+      idA = idOf(a) // idOf of a dead node throws DEAD_INSTANCE: read it before the death
       root.weapon = a
       b = c.create(Weapon, weaponInput({ damage: 10 }))
+      idB = idOf(b)
       root.weapon = b
     })
     expect(root.weapon).toBe(b)
     expect(isAlive(a)).toBe(false)
-    expect(idOf(b)).not.toBe(idOf(a))
+    expect(idB).not.toBe(idA)
     expect(damage.runs).toBe(2) // the reader of the place wakes
     expect(hold.runs).toBe(1) // a holder of the old weapon is compared with the last instance: 10 and 10
     expect(field.runs).toBe(2)
