@@ -21,6 +21,7 @@ describe('choice 63: getById, what it answers', () => {
     const { c, root } = boardRig()
     c.transaction(() => { root.pinned = { title: 'p', done: false } })
     const dead = root.todos.at(2)
+    const deadId = idOf(dead)
     c.transaction(() => { root.todos.pop() })
     expect(isAlive(dead)).toBe(false)
     c.transaction(() => {
@@ -31,7 +32,7 @@ describe('choice 63: getById, what it answers', () => {
     expect(root.todos.getById(idOf(root.archive.at(0)))).toBeUndefined()
     expect(root.todos.getById(idOf(root.pinned))).toBeUndefined()
     expect(root.todos.getById(idOf(root))).toBeUndefined()
-    expect(root.todos.getById(idOf(dead))).toBeUndefined()
+    expect(root.todos.getById(deadId)).toBeUndefined()
     expect(root.todos.getById(undefined as any)).toBeUndefined()
     expect(root.todos.getById(5 as any)).toBeUndefined()
     expect(root.todos.getById(null as any)).toBeUndefined()
@@ -69,6 +70,7 @@ describe('choice 63: getById inside transactions', () => {
   it('63.4 inside a transaction it reads the state of the transaction: found after a push and after a move in, not found after a remove and after a move out, though the node is alive until the commit', () => {
     const { c, root } = boardRig()
     const t0 = root.todos.at(0)
+    const t0Id = idOf(t0)
     const old = root.archive.at(0)
     c.transaction(() => {
       root.todos.push(entry('fresh'))
@@ -79,12 +81,12 @@ describe('choice 63: getById inside transactions', () => {
       const gone = root.todos.shift()
       expect(gone).toBe(t0)
       expect(isAlive(t0)).toBe(true)
-      expect(root.todos.getById(idOf(t0))).toBeUndefined()
+      expect(root.todos.getById(t0Id)).toBeUndefined()
       root.archive.push(root.todos.at(0)) // moved out of todos
       expect(root.todos.getById(idOf(root.archive.at(root.archive.length - 1)))).toBeUndefined()
     })
     expect(root.todos.getById('fresh')).toBeDefined()
-    expect(root.todos.getById(idOf(t0))).toBeUndefined()
+    expect(root.todos.getById(t0Id)).toBeUndefined()
   })
 
   it('63.5 after an abandoned nested transaction and after a refused root transaction it answers as before', () => {
@@ -126,7 +128,8 @@ describe('choice 63: what wakes the reader of getById', () => {
     const { c, root } = boardRig()
     c.transaction(() => { root.todos.push(todo('t3'), todo('t4')) })
     const mine = root.todos.at(2)
-    const w = watch(c, () => root.todos.getById(idOf(mine)))
+    const mineId = idOf(mine)
+    const w = watch(c, () => root.todos.getById(mineId))
     const steps: Array<[string, () => void]> = [
       ['push', () => root.todos.push(todo('p'))],
       ['unshift', () => root.todos.unshift(todo('u'))],
@@ -138,7 +141,8 @@ describe('choice 63: what wakes the reader of getById', () => {
       ['move of its own', () => root.todos.move(root.todos.indexOf(mine), 0)],
       ['swap of its own', () => root.todos.swap(root.todos.indexOf(mine), root.todos.length - 1)],
       ['insert', () => root.todos.insert(1, todo('i'))],
-      ['pop', () => root.todos.pop()],
+      // the swap of its own element left it at the tail: bring it to the front so that the pop removes another one
+      ['pop of another', () => { if (root.todos.at(root.todos.length - 1) === mine) root.todos.move(root.todos.length - 1, 0); root.todos.pop() }],
     ]
     for (const [name, step] of steps) {
       c.transaction(step)
@@ -191,7 +195,8 @@ describe('choice 63: what wakes the reader of getById', () => {
     const { c, root } = boardRig()
     for (const how of ['replaceAt', 'set'] as const) {
       const old = root.todos.at(1)
-      const w = watch(c, () => root.todos.getById(idOf(old)))
+      const oldId = idOf(old)
+      const w = watch(c, () => root.todos.getById(oldId))
       let x: any
       c.transaction(() => {
         x = c.create(Todo, todo(`x-${how}`))
@@ -201,7 +206,7 @@ describe('choice 63: what wakes the reader of getById', () => {
       expect([how, w.runs]).toEqual([how, 2])
       expect(w.last).toBeUndefined()
       expect(root.todos.getById(idOf(x))).toBe(x)
-      expect(root.todos.getById(idOf(old))).toBeUndefined()
+      expect(root.todos.getById(oldId)).toBeUndefined()
     }
   })
 
@@ -272,12 +277,13 @@ describe('choice 63: the root list of an observable() container', () => {
     const root: any = sharedContainer().root
     const a: any = observable({ n: 1 })
     const b: any = observable({ n: 2 })
-    expect(root.getById(idOf(a))).toBe(a)
+    const aId = idOf(a)
+    expect(root.getById(aId)).toBe(a)
     expect(root.getById('nope')).toBeUndefined()
     expect(root.getById(7)).toBeUndefined()
     let runs = 0
     let last: unknown
-    autorun(() => { runs++; last = root.getById(idOf(a)) })
+    autorun(() => { runs++; last = root.getById(aId) })
     const other = observable({ n: 3 }) // an arrival of another object
     expect(runs).toBe(1)
     update(() => { b.n = 5 })()
@@ -285,7 +291,7 @@ describe('choice 63: the root list of an observable() container', () => {
     update(() => { destroy(a) })()
     expect(runs).toBe(2)
     expect(last).toBeUndefined()
-    expect(root.getById(idOf(a))).toBeUndefined()
+    expect(root.getById(aId)).toBeUndefined()
     expect(root.getById(idOf(other))).toBe(other)
   })
 })

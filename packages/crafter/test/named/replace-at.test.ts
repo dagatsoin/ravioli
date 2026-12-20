@@ -235,8 +235,10 @@ describe('choice 64: what wakes (decision B)', () => {
   it('64.12 the reader of getById(old id) wakes and gets undefined', () => {
     const { c, root } = boardRig({ inverse: true })
     const old = root.todos.at(1)
-    const w = watch(c, () => root.todos.getById(idOf(old)))
-    const other = watch(c, () => root.todos.getById(idOf(root.todos.at(2))))
+    const oldId = idOf(old)
+    const otherId = idOf(root.todos.at(2))
+    const w = watch(c, () => root.todos.getById(oldId))
+    const other = watch(c, () => root.todos.getById(otherId))
     let made: any
     c.transaction(() => { made = c.create(Todo, todo('t1')); root.todos.replaceAt(1, made) })
     expect(w.runs).toBe(2)
@@ -265,6 +267,7 @@ describe('choice 64: what wakes (decision B)', () => {
   it('64.14 inside a root transaction nothing wakes before the commit; two replaceAt of the same position: the old occupant against the last one, the first value is dead', () => {
     const { c, root, batches } = boardRig({ inverse: true })
     const old = root.todos.at(1)
+    const oldId = idOf(old)
     const at = watch(c, () => root.todos.at(1))
     const title = watch(c, () => root.todos.at(1).title)
     let first: any
@@ -288,7 +291,7 @@ describe('choice 64: what wakes (decision B)', () => {
     expect([at.runs, title.runs]).toEqual([2, 2])
     expect(batches).toHaveLength(1)
     expect(opsOf(batches[0])).toEqual(['remove', 'add'])
-    expect(batches[0].patches[0].path).toBe(`/todos/${idOf(old)}`)
+    expect(batches[0].patches[0].path).toBe(`/todos/${oldId}`)
     expect(batches[0].patches[1].path).toBe(`/todos/${idOf(second)}`)
   })
 
