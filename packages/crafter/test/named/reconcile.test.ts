@@ -1347,9 +1347,9 @@ describe('review findings of the first reconcile code', () => {
 
 // ---- review of the D7 fixes (f6d5e29, 773df25) ------------------------------------------------------------------------
 
-const Crate: any = model('Crate', { name: str, sub: nullable(late(() => Drawer)) })
-const Drawer: any = model('Drawer', { byKey: map(late(() => Crate)) })
-const Yard = model('Yard', { cab: nullable(Drawer), crates: list(Crate) })
+const Carton: any = model('Carton', { name: str, sub: nullable(late(() => Drawer)) })
+const Drawer: any = model('Drawer', { byKey: map(late(() => Carton)) })
+const Yard = model('Yard', { cab: nullable(Drawer), crates: list(Carton) })
 
 const crate = (name: string): any => ({ name, sub: null })
 
