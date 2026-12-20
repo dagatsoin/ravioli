@@ -8,7 +8,7 @@
 //        [--kind through|holders] [--passes 5] [--budget 3] [--fixed 0]
 //   A  --size small|large --content same|one|all [--sub 0|1]
 //   B  --kind ... [--per-leaf 1|10]         (large weapon, 300 leaves with a reader, `per-leaf` readers on each)
-//   C  --leaves 1000|10000 --holders 0|10|100|1000 --content same|one --protocol create|moved
+//   C  --leaves 1000|10000 --holders 0|10|100|1000 --content same|one --protocol create|moved [--within 1010]
 //   D  --n 1000|10000 --mode push|assign    (no reader)
 //
 // Variants: `crafter` (the build given), `crafter-before` (the same code, the build before the lot: the label of the run only),
@@ -62,7 +62,10 @@ function leafPath(i) {
   const j = i - T, g = Math.floor(j / (2 * F)), r = j % (2 * F);
   return r < F ? [`g${g}`, `f${r}`] : [`g${g}`, 'sub', `f${r - F}`];
 }
-const readerLeaf = (j) => (LEAF_READERS === 0 ? 0 : Math.floor(((j % LEAF_READERS) * LEAVES) / LEAF_READERS) % LEAVES);
+// `--within W` (case C of choice 62, corrected: `--within 1010`) spreads the holders over the first W leaves only, so that two sizes
+// of the instance carry the same readers on the same nodes and only the part nobody reads grows. Without it: every leaf (unchanged).
+const WITHIN = Math.min(LEAVES, Number(opt('--within', LEAVES)));
+const readerLeaf = (j) => (LEAF_READERS === 0 ? 0 : Math.floor(((j % LEAF_READERS) * WITHIN) / LEAF_READERS) % WITHIN);
 const TARGET = LEAF_READERS === 0 ? 0 : readerLeaf(LEAF_READERS - 1); // the leaf that differs in the case `one`
 const WRITE_LEAF = TARGET;
 let wcur = null; // B: the value the last in-place write gave to the written leaf (the next assignment has equal content)
@@ -242,7 +245,7 @@ const r2 = (x) => Math.round(x * 100) / 100;
 const res = {
   group: GROUP, variant: VARIANT, kind: VARIANT.startsWith('mobx') ? 'through' : KIND, size: SIZE, content: CONTENT, sub: SUB,
   leaves: GROUP === 'D' ? undefined : LEAVES, readers: READERS, leafReaders: LEAF_READERS, perLeaf: GROUP === 'B' ? PER_LEAF : undefined,
-  protocol: GROUP === 'C' ? PROTOCOL : undefined, n: GROUP === 'D' ? N : undefined, mode: GROUP === 'D' ? MODE : undefined,
+  protocol: GROUP === 'C' ? PROTOCOL : undefined, within: args.includes('--within') ? WITHIN : undefined, n: GROUP === 'D' ? N : undefined, mode: GROUP === 'D' ? MODE : undefined,
   steps: stepsPerPass, passes,
   usMedian: r2(median(perStep) * 1000), usMin: r2(Math.min(...perStep) * 1000), usMax: r2(Math.max(...perStep) * 1000),
   assignUsMedian: PAIR ? r2(median(perAssign) * 1000) : undefined, assignUsMin: PAIR ? r2(Math.min(...perAssign) * 1000) : undefined, assignUsMax: PAIR ? r2(Math.max(...perAssign) * 1000) : undefined,
