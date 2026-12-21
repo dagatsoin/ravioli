@@ -77,7 +77,7 @@ describe('container.activity (choice 70)', () => {
     expect(seen).toEqual({ root: 'transaction', nested: 'transaction', afterAbandoned: 'transaction' })
     expect(c.activity).toBe('rest')
 
-    c.hold(() => { seen.hold = c.activity })
+    c.hold(() => { seen.hold = c.activity; root.name = 'held' })
     expect(seen.hold).toBe('transaction')
     expect(c.activity).toBe('rest')
     c.held.release()
