@@ -13,7 +13,7 @@ of this file: a lot is accepted once its tests pass and its blocking review is d
 bounds of the gates of this file (Gate 5 of lot R5 included) stay written as the targets of after the alpha, their
 gaps go to the list "After the alpha" of `API.md`, and the final check against MobX is a record. The one blocking
 condition of memory is AM1 of `API.md` (the free container, which carries the representation, no longer copies
-its entry at each step). Every "Questions for Daniel" list of this file reads as answered yes, as recommended.
+its entry at each step). Every "Questions for Daniel" list of this file reads as answered yes, as recommended, except R3 question 11 (an instance fed by another's batches), not applied in the alpha.
 Order of the work: the free container, then lot R5, then the final check and the delivery.
 
 ## General form

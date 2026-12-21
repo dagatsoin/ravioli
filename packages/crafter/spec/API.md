@@ -39,7 +39,7 @@ below it, in this file and in `RAVIOLI-NEXT.md`.
   it is the first line of the list below, shown to Daniel as such.
 - **The pending questions to Daniel are settled by their recommendation**, which was already applied: every
   "Questions for Daniel" list of this file and of `RAVIOLI-NEXT.md` reads as answered yes, as recommended, on
-  2026-12-21. Question 1.5 (the field slot of a refused transaction) is accepted: choice 61, point 7.
+  2026-12-21, except R3 question 11 (an instance fed by another's batches), not applied in the alpha. Question 1.5 (the field slot of a refused transaction) is accepted: choice 61, point 7.
 - **Order of the work**: the free container (the simplest version that passes the rule and AM1), then lot R5 of
   Ravioli, then the final check, then the delivery.
 
@@ -53,6 +53,8 @@ below it, in this file and in `RAVIOLI-NEXT.md`.
 | The walker's share of `list splice` | 1.047 against `6882cbe` at `5e4bcf4`, ranges overlapping; +5 to +6 % against `crafter-before` at 2 000 nodes; the verdict series of point 7 was not run | choices 61 (point 7) and 62 (criterion 5) |
 | C68b against its declared twin, in time | pass 1: `same` 4.11 with `$id` and 2.97 without at 2 000, 6.48 and 3.15 at 50 000; `one` 1.58 to 1.79; `all` 1.46 to 1.65; G4, G5 (b) and G6 beyond AM1 are not run again | choice 68 |
 | Ravioli S5c, one rule in every phase | no figure: an action called inside a transaction that Ravioli did not open is discarded `STEP_LOCKED` only when nothing of Ravioli runs; while a chain runs or a step is parked it waits its turn and is a step after that transaction (no state mixed). The one rule needs a read of this file: AC5 specified (an answer for the commit that is not `'transaction'`), or a member that tells who opened the root transaction | `RAVIOLI-NEXT.md`, S5c; choice 70, AC5 |
+| MobX record, set member (rotating), 50 000 nodes | 2.10× (0 readers), 2.51× (1 000 readers); all others ≤ 1.78× | `FINAL-CHECK.md` |
+| MobX record: 27 of 36 rows faster than MobX | Node 22.23.4, MobX 6.15.0, GLaDOS, median of 5 passes | `FINAL-CHECK.md` |
 
 The first two figures are those the lane reported on 2026-12-21; they are not read again for the alpha.
 

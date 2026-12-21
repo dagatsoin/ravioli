@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "author": "dagatsoin",
-  "description": "Ravioli 2.0 on the Crafter core (skeleton: the tests only, no code yet).",
+  "description": "Ravioli 2.0 (alpha): SAM on the Crafter core",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
