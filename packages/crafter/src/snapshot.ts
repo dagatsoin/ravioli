@@ -14,7 +14,10 @@ export const SnapshotOps = {
    */
   snapshot(this: Core, n: any): any {
     const obs = this.current !== null
+    // choice 69: the life of each instance is checked before any tracked read of it, so a dead one under a live one (seen
+    // during a commit, the kills coming one after the other) throws DEAD_INSTANCE and nothing is returned or subscribed
     if (n instanceof ModelNode) {
+      n.$check()
       const o: any = {}
       if (obs && n.$t.open === true) this.track(n, '$keys')
       for (const prop of n.$t.keys as string[]) {
@@ -25,6 +28,7 @@ export const SnapshotOps = {
       return o
     }
     if (n instanceof Coll) {
+      n.$check()
       if (obs) {
         this.track(n, 'len')
         this.track(n, 'order')
