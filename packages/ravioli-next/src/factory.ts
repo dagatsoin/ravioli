@@ -4,7 +4,8 @@
  * a nested one.
  */
 import {
-  AnyType, Container, createContainer as crafterContainer, HeldStep, idOf, InputOf, Instance, isRefusal, refuse, SnapshotOf,
+  AnyType, Container, CrafterError, createContainer as crafterContainer, createFreeContainer, Free, FreeContainer, FreeOwner, HeldStep, idOf, InputOf,
+  Instance, isRefusal, refuse, SnapshotOf,
 } from '@warfog/crafter'
 import {
   ControlStateEntry, evaluateControlStates, findViolation, PredicateArgs, PredicateTree, validateControlStates, validateExclusions,
@@ -68,9 +69,35 @@ export interface RestoreStep<M extends AnyType, Mut, CS extends string> {
   outcome?: ProposalOutcome<Mut> | undefined
 }
 
-export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string> {
+/** The representation type of a factory that declares none (V3): the instance then shows its model. */
+export interface NoRepresentation { readonly noRepresentation: never }
+/** What `instance.representation` is: the model when nothing is declared (V3), else what the transformations return (V13). */
+export type RepOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? Instance<M> : Rep
+/** The container `instance.representationContainer` is: the model's (V3, V4), or the one Ravioli owns (V5). */
+export type RepContainerOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? Container<M> : Container<M> | FreeContainer<any>
+/** A second transformation adds to the type of the first, as the types of bound transformations are a union (V13). */
+type AddRep<Rep, R> = [Rep] extends [NoRepresentation] ? R : Rep | R
+
+/** What a transformation is given (V2): the model itself and the control states the instance has when it runs. */
+export interface TransformationArgs<M extends AnyType, CS extends string> {
+  readonly data: Instance<M>
+  readonly controlStates: ReadonlyArray<CS>
+}
+
+/** A transformation of the representation (V1): given the model and the control states, it returns a plain object. */
+export type Transformation<M extends AnyType, CS extends string, R extends object = object> = (args: TransformationArgs<M, CS>) => R
+
+/** A static transformation (V4): given the model and the bound actions, it returns the value `instance.representation` is. */
+export type StaticTransformation<M extends AnyType, Acc = any, Act = any, R = unknown> = (
+  args: { readonly data: Instance<M>; readonly actions: BoundActions<Act, Acc> },
+) => R
+
+export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string, Rep = NoRepresentation> {
   readonly model: Instance<M>
   readonly container: Container<M>
+  /** What the instance shows (V3 to V5): the model, a static value, or the root of the representation container. */
+  readonly representation: RepOf<M, Rep>
+  readonly representationContainer: RepContainerOf<M, Rep>
   readonly actions: BoundActions<Act, Acc>
   /** The step number (1.9 name kept); an observable read. */
   readonly stepId: number
@@ -94,15 +121,20 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string>
  * itself, not a copy (a record of it is `getSnapshot(data)`); `outcome` is `undefined` at creation, where the previous control
  * states are empty. What a reaction calls through `actions` is the NAP, composed in the next step (row 47).
  */
-export interface ReactionArgs<M extends AnyType, Mut, CS extends string, Bound> {
+export interface ReactionArgs<M extends AnyType, Mut, CS extends string, Bound, Rep = NoRepresentation> {
   readonly data: Instance<M>
   readonly controlStates: ReadonlyArray<CS>
   readonly previousControlStates: ReadonlyArray<CS>
   readonly outcome: ProposalOutcome<Mut> | undefined
   readonly actions: Bound
+  /** `instance.representation` itself (V9): with a transformation it shows the state of before the chain. */
+  readonly representation: RepOf<M, Rep>
 }
 
 type StepReaction = ReactionDecl
+
+/** A transformation and the control state it is bound to (`undefined`: the default one), V18. */
+type Declared = readonly [string | undefined, (args: any) => unknown]
 
 interface Def {
   schema: AnyType
@@ -110,12 +142,13 @@ interface Def {
   actions: Readonly<Record<string, ActionDecl<any, string, string>>>
   controlStates: ReadonlyArray<ControlStateEntry>
   exclusions: ReadonlyArray<ReadonlyArray<string>>
-  transformation: unknown
-  staticTransformation: unknown
+  /** In the order of the last declaration of each (V18). */
+  transformations: ReadonlyArray<Declared>
+  staticTransformation: ((args: any) => unknown) | undefined
   reactions: ReadonlyArray<StepReaction>
 }
 
-export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = never> {
+export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = never, Rep = NoRepresentation> {
   /** @internal */
   readonly def: Def
   constructor(def: Def) {
@@ -128,14 +161,14 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
     throw ravioliError(RavioliCode.typingOnly, '`Mutations` is a property for typing purpose only: it can not be read at run time.')
   }
 
-  private next<A2, B2, C2 extends string>(patch: Partial<Def>): Factory<M, A2, B2, C2> {
-    return new Factory<M, A2, B2, C2>({ ...this.def, ...patch })
+  private next<A2, B2, C2 extends string, R2>(patch: Partial<Def>): Factory<M, A2, B2, C2, R2> {
+    return new Factory<M, A2, B2, C2, R2>({ ...this.def, ...patch })
   }
 
   addAcceptor<N extends string, P = unknown>(
     name: N,
     acceptor: Acceptor<Instance<M>, P>,
-  ): Factory<M, Acc & { [K in N]: P }, Act, CS> {
+  ): Factory<M, Acc & { [K in N]: P }, Act, CS, Rep> {
     if (this.def.acceptors.has(name)) {
       throw ravioliError(RavioliCode.duplicateDeclaration, `This component has already an acceptor bound to ${name}`)
     }
@@ -146,36 +179,62 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
   addControlState<I extends string>(
     id: I,
     predicate: PredicateTree<CS, (args: PredicateArgs<Instance<M>, CS | I, MutationsOf<Acc>>) => boolean>,
-  ): Factory<M, Acc, Act, CS | I> {
+  ): Factory<M, Acc, Act, CS | I, Rep> {
     if (this.def.controlStates.some(([n]) => n === id)) {
       throw ravioliError(RavioliCode.duplicateDeclaration, `This component has already a control state called ${id}`)
     }
     return this.next({ controlStates: [...this.def.controlStates, [id, predicate] as const] })
   }
 
-  addExclusion(states: ReadonlyArray<CS>): Factory<M, Acc, Act, CS> {
+  addExclusion(states: ReadonlyArray<CS>): Factory<M, Acc, Act, CS, Rep> {
     return this.next({ exclusions: [...this.def.exclusions, states.slice()] })
   }
 
-  addActions<A extends Record<string, ActionDecl<MutationsOf<Acc>, CS, keyof Acc & string>>>(actions: A): Factory<M, Acc, Act & A, CS> {
+  addActions<A extends Record<string, ActionDecl<MutationsOf<Acc>, CS, keyof Acc & string>>>(actions: A): Factory<M, Acc, Act & A, CS, Rep> {
     const copy: Record<string, ActionDecl<any, string, string>> = {}
     for (const [name, decl] of Object.entries(actions) as Array<[string, any]>) copy[name] = typeof decl === 'object' ? { ...decl } : decl
     return this.next({ actions: { ...this.def.actions, ...copy } })
   }
 
-  addTransformation(transformation: (...args: any[]) => unknown): Factory<M, Acc, Act, CS> {
-    return this.next({ transformation })
+  /**
+   * The transformation of the representation (V1, V2): the default one, or, given a control state, the one bound to it (V18). Declaring
+   * again for the same control state, or the default again, replaces the earlier one and takes the rank of the last call (V18).
+   */
+  setRepresentation<R extends object>(
+    transformation: Transformation<M, CS, R>,
+  ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
+  setRepresentation<S extends CS, R extends object>(
+    controlState: S,
+    transformation: Transformation<M, CS, R>,
+  ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
+  setRepresentation(first: unknown, second?: unknown): Factory<M, Acc, Act, CS, any> {
+    const bound = typeof first === 'string'
+    const fn = bound ? second : first
+    if (typeof fn !== 'function' || (!bound && second !== undefined)) {
+      throw ravioliError(RavioliCode.invalidDeclaration, '`setRepresentation` takes a transformation, or a control state and a transformation')
+    }
+    const key = bound ? first : undefined
+    const kept = this.def.transformations.filter(([k]) => k !== key)
+    return this.next({ transformations: [...kept, [key, fn as (args: any) => unknown] as const] })
   }
 
-  addStaticTransformation(transformation: (...args: any[]) => unknown): Factory<M, Acc, Act, CS> {
-    return this.next({ staticTransformation: transformation })
+  /** The static representation (V4): called once at creation, what it returns is `instance.representation` as it is. */
+  setStaticRepresentation<R>(
+    transformation: StaticTransformation<M, Acc, Act, R>,
+  ): Factory<M, Acc, Act, CS, R> {
+    if (typeof transformation !== 'function') {
+      throw ravioliError(RavioliCode.invalidDeclaration, '`setStaticRepresentation` takes a function')
+    }
+    return this.next({ staticTransformation: transformation as (args: any) => unknown })
   }
 
-  addStepReaction(reaction: ReactionDecl<ReactionArgs<M, MutationsOf<Acc>, CS, BoundActions<Act, Acc>>>): Factory<M, Acc, Act, CS> {
+  addStepReaction(
+    reaction: ReactionDecl<ReactionArgs<M, MutationsOf<Acc>, CS, BoundActions<Act, Acc>, Rep>>,
+  ): Factory<M, Acc, Act, CS, Rep> {
     return this.next({ reactions: [...this.def.reactions, reaction as StepReaction] })
   }
 
-  create(input: InputOf<M>, options: CreateOptions = {}): RavioliInstance<M, Acc, Act, CS> {
+  create(input: InputOf<M>, options: CreateOptions = {}): RavioliInstance<M, Acc, Act, CS, Rep> {
     return new Engine(this.def, input, options) as any
   }
 }
@@ -183,7 +242,7 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
 export function createContainer<M extends AnyType>(schema: M): Factory<M> {
   return new Factory<M>({
     schema, acceptors: new Map(), actions: {}, controlStates: [], exclusions: [],
-    transformation: undefined, staticTransformation: undefined, reactions: [],
+    transformations: [], staticTransformation: undefined, reactions: [],
   })
 }
 
@@ -326,10 +385,21 @@ class Engine {
   private readonly run = new Run()
   private readonly cs = new ChainState()
   private readonly ds = new DrainState()
+  // ---- lot R5: the representation
+  /** What the instance shows (V3 to V5): the model, the static value, or the root of the representation container. */
+  readonly representation: any
+  readonly representationContainer: any
+  /** The owner of the representation container, when a transformation is declared (V5): nobody else writes it. */
+  private readonly repOwner: FreeOwner<any> | undefined
+  /** The steps that stand in the chain in progress (V6, V7): the transformation runs when the chain is over if one does. */
+  private standing = 0
+  /** The errors of the readers of the representation woken by the run in progress (V23); null outside one. */
+  private repErrors: unknown[] | null = null
 
   constructor(private readonly def: Def, input: unknown, private readonly options: CreateOptions) {
     validateControlStates(def.controlStates)
     validateExclusions(def.controlStates, def.exclusions)
+    this.validateRepresentation()
     // Ravioli's own `onError`: during a proposal an observer that throws does not turn a committed step into a failure; the
     // error is kept and handed on once the step is published (`present`). Outside a proposal it goes where the user's goes.
     // It also receives the token of a parked step (S8), which resumes the queue.
@@ -350,10 +420,77 @@ class Engine {
     Object.freeze(this.actions)
     this.reactions = def.reactions.map(normalizeReaction)
     this.hasAwaited = this.reactions.some(r => r.awaited)
+    // V4, V8: the representation exists when the reactions that run at creation run; a transformation that fails makes `create` throw (V22)
+    if (def.staticTransformation !== undefined) {
+      this.representation = this.quiet(() => def.staticTransformation!({ data: this.container.root, actions: this.actions }))
+      this.representationContainer = this.container
+    } else if (def.transformations.length > 0) {
+      const first = this.quiet(() => this.transform())
+      if (first === undefined) throw new CrafterError('INVALID_VALUE', 'a transformation returns a plain object')
+      this.repOwner = createFreeContainer<any>({ input: first, onError: e => this.repError(e) })
+      this.representationContainer = this.repOwner.container
+      this.representation = this.repOwner.container.root
+    } else {
+      this.representation = this.container.root
+      this.representationContainer = this.container
+    }
     this.runInitialReactions()
   }
 
   get model(): any { return this.container.root }
+
+  // ---- the representation (lot R5, V1 to V23) -----------------------------------------------------------------------------------
+
+  /** V18, V19: a bound transformation names a declared control state, and a bound one needs a default (checked at `create`). */
+  private validateRepresentation(): void {
+    const declared = this.def.transformations
+    if (this.def.staticTransformation !== undefined || declared.length === 0) return // the transformations are not used (V4)
+    const names = this.def.controlStates.map(([n]) => n)
+    let hasDefault = false
+    for (const [name] of declared) {
+      if (name === undefined) hasDefault = true
+      else if (!names.includes(name)) {
+        throw ravioliError(RavioliCode.invalidDeclaration, `a representation is bound to ${name}, which is not a declared control state`)
+      }
+    }
+    if (!hasDefault) {
+      throw ravioliError(RavioliCode.invalidDeclaration, 'a representation is bound to a control state and no default one is declared')
+    }
+  }
+
+  /** V19: the transformation chosen with the control states of this moment, called with the model and them (V2). */
+  private transform(): unknown {
+    const states = this.state.peekStates()
+    const declared = this.def.transformations
+    let chosen: Declared | undefined
+    for (let i = declared.length - 1; i >= 0; i--) {
+      const name = declared[i][0]
+      if (name !== undefined && states.includes(name)) { chosen = declared[i]; break }
+    }
+    if (chosen === undefined) chosen = declared.find(d => d[0] === undefined)!
+    return chosen[1]({ data: this.container.root, controlStates: states })
+  }
+
+  /** An error of a reader of the representation (V23): an error of the chain being told, else of the instance. */
+  private repError(e: unknown): void {
+    if (this.repErrors !== null) this.repErrors.push(e)
+    else this.report(e)
+  }
+
+  /**
+   * V6, V7: the chain is over. When a step stands in it the transformation runs, once, and its result is reconciled into the
+   * representation in one transaction of its container; what fails (V21) is an error of the chain, told with the others.
+   */
+  private present(soft: unknown[]): unknown[] {
+    if (this.standing === 0) return soft
+    this.standing = 0
+    const owner = this.repOwner
+    if (owner === undefined) return soft // no declaration, or a static one: nothing runs (V3, V4)
+    const errors: unknown[] = []
+    this.repErrors = errors
+    try { owner.reconcile(this.transform()) } catch (e) { errors.push(e) } finally { this.repErrors = null }
+    return errors.length === 0 ? soft : cat(soft, errors)
+  }
   get stepId(): number { return this.state.step }
   get lastProposal(): ProposalOutcome<any> | undefined { return this.state.lastProposal }
   get controlStates(): string[] { return this.state.controlStates }
@@ -555,6 +692,7 @@ class Engine {
         try {
           if (this.chainPlain(at, these, soft)) break
         } catch (error) {
+          this.standing = 0
           if (first && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') { thrown = { error }; break }
           if (at?.settle !== undefined) at.settle.reject(error)
           else this.report(error)
@@ -592,6 +730,7 @@ class Engine {
           if (done !== false) { waiting = true; d.first = false; this.hook(done, failure => this.loop(() => done.next(failure))); break }
         } catch (error) {
           resume = undefined
+          this.standing = 0
           if (d.first && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') { thrown = { error }; break }
           if (d.at?.settle !== undefined) d.at.settle.reject(error)
           else this.report(error)
@@ -751,6 +890,7 @@ class Engine {
    * (creation), nothing is thrown: the error goes to `onError`, else to `console.error` (S16).
    */
   private finish(owner: Entry | undefined, fatal: unknown[], secondary: unknown[], soft: unknown[]): void {
+    soft = this.present(soft) // V6: the representation shows the chain before its errors are told and its promise settles
     if (fatal.length === 0 && soft.length === 0) { // a clean chain: nothing to hand on, nothing to tell
       if (owner !== undefined) owner.settle?.resolve()
       return
@@ -790,6 +930,7 @@ class Engine {
       run.spent = undefined
       run.args = Object.freeze({
         data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: Object.freeze([]), outcome: undefined, actions: this.actions,
+        representation: this.representation,
       })
       this.afterInitial(this.runPass(), true)
     })
@@ -890,7 +1031,10 @@ class Engine {
     run.initial = given === undefined
     run.held = undefined
     run.spent = undefined
-    run.args = Object.freeze({ data: this.container.root, controlStates: states, previousControlStates: previous, outcome, actions: this.actions })
+    run.args = Object.freeze({
+      data: this.container.root, controlStates: states, previousControlStates: previous, outcome, actions: this.actions, representation: this.representation,
+    })
+    this.standing = 1 // RS11: the transformation runs when the chain of the arrival is over, whatever differs
     this.phase = 'busy'
     this.afterInitial(this.runPass(), true)
   }
@@ -1120,6 +1264,7 @@ class Engine {
     }
     const published = outcome as unknown as ProposalOutcome<any>
     const stepped = published.status === 'stepped'
+    if (stepped) this.standing++ // V7: a step that stands makes the representation run at the end of the chain (an undo takes it back)
     // after the commit and the wake of the model: the records made under the lock, then the step's own outcome (S18); the reactions. An error of an observer, of the journal or of a reaction does not undo the
     // step: it is kept and handed on at the end.
     if (this.deferred.length > 0) collected.push(...this.flushDeferred())
@@ -1145,6 +1290,7 @@ class Engine {
       run.spent = undefined
       run.args = Object.freeze({
         data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
+        representation: this.representation,
       })
       return this.endPass(this.runPass())
     }
@@ -1165,6 +1311,7 @@ class Engine {
     const nap: Entry[] = []
     const args = Object.freeze({
       data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: saved.states, outcome: published, actions: this.actions,
+      representation: this.representation,
     })
     this.nap = nap
     const reactions = this.reactions
@@ -1310,6 +1457,7 @@ class Engine {
       this.collected = errors
       return this.endPass(this.runPass())
     }
+    this.standing-- // V7: the step is undone, the representation never showed it
     this.journalPublished(undone, errors)
     const reason: Reason = {
       code: ReasonCode.precedingStepUndone, message: 'the step this call waited behind was undone', meta: { stepId: published.step },
