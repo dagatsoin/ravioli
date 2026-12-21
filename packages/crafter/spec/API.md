@@ -1359,7 +1359,8 @@ lightweight read: a snapshot read in an observer is woken by any change under th
     are equal and nothing is walked, whatever the size of the value (no getter, no element of it is read).
   - **When it runs**: the comparison happens only when `fn` has just run again and there is a previous value; the
     first run, and the first run after an error of `fn`, compare nothing. Its cost is O(size of the two values),
-    nothing when nothing re-runs `fn`, and it runs no user code (so it cannot meet `TRANSACTION_IN_COMPUTED`).
+    nothing when nothing re-runs `fn`, and it runs no user code (so it cannot meet `TRANSACTION_IN_COMPUTED`),
+    outside the two documented limits below (a user `Proxy`, an accessor on an array index).
   - **Same content** (test author's choice): both values are walked together. Arrays: same length and each element
     equal, in order. Plain objects (prototype `Object.prototype` or `null`): the same own enumerable string keys **in
     the same order** (as `frozen` and `custom`, choice 53: another key order is a change) and each value equal.
@@ -1368,12 +1369,18 @@ lightweight read: a snapshot read in an observer is woken by any change under th
     node, a list or a map of a container, a `Date`, a `Map`, a `Set`, a class instance and a function are equal only
     if they are the same one (a node is compared by identity, not by id: two nodes with one id cannot exist at a
     time, and a removed node is not its replacement). **No user code runs in the walk** (arbiter, 2026-12-20, after
-    the Opus review of `f17b3c8`, S2): a plain object or array that has an **accessor** (a getter or a setter) on
-    an own key is a leaf, compared by identity, and the accessor is never called (so it reads nothing, cannot
-    meet `TRANSACTION_IN_COMPUTED`, and a fresh object with an accessor is a change). A **cyclic** value does not
-    overflow the stack: the walk keeps the objects it has entered, and meeting one again counts as **different**
-    (a fresh cyclic value is a change, never a `RangeError`). A user `Proxy` is a documented limit: its traps run
-    in the walk, and the contract does not cover a value that holds one.
+    the Opus review of `f17b3c8`, S2): a plain object that has an **accessor** (a getter or a setter) on an own
+    enumerable string key is a leaf, compared by identity, and the accessor is never called (so it reads nothing,
+    cannot meet `TRANSACTION_IN_COMPUTED`, and a fresh object with an accessor is a change). **An array is its
+    length and its elements**: each element is read by an ordinary read (`a[i]`; a hole reads as `undefined`);
+    its other own keys, data or accessor, are not part of the content and are never read. A **cyclic** value does
+    not overflow the stack: the walk keeps the objects it has entered, and meeting one again counts as
+    **different** (a fresh cyclic value is a change, never a `RangeError`). Two **documented limits** (arbiter,
+    2026-12-21, narrowing the rule of 2026-12-20; a question to Daniel, this reading applies until he answers): a
+    user `Proxy`, whose traps run in the walk, and an array with an **accessor on an index**
+    (`Object.defineProperty(arr, i, { get })`), whose getter runs in the walk and may throw. The contract does not
+    cover a value that holds either: telling such an array apart takes two descriptor reads per element on every
+    walk of every array (about 25 times the walk's cost, indicative measure on the Mac).
   - **Same content keeps the previous object** (as MobX `struct`): `get()` goes on returning the object it returned
     before, the new object is dropped, so a reader that kept the reference still holds the current value; the
     previous object is not mutated.
@@ -2906,14 +2913,16 @@ and by any caller).
   (same own enumerable string keys in the same order, each value equal) are walked; **any other value is a leaf**,
   compared by `Object.is` with `0` and `-0` equal; so `NaN` equals `NaN`; **instances by identity**: a model node, a
   list, a map or a set of a container, a `Date`, a `Map`, a `Set`, a class instance and a function are equal only
-  if they are the same one; a plain object or array with an **accessor** on an own key is a leaf, and the accessor is
-  never called; a **cyclic** value does not overflow the stack and a revisit counts as **different**.
+  if they are the same one; a plain object with an **accessor** on an own enumerable string key is a leaf, and the
+  accessor is never called; an array is its length and its elements, read by an ordinary read (its other own keys
+  are never read); a **cyclic** value does not overflow the stack and a revisit counts as **different**.
 - **It is symmetric** for every value that holds no accessor, no cycle and no `Proxy` (`sameContent(a, b)` equals
   `sameContent(b, a)`), and **reflexive** (`sameContent(x, x)` is `true`, for every `x`, a cyclic or accessor
   one included, by the first rule).
-- **It runs no user code** and writes nothing: it may be called inside a step, a computed or a reader, and it is not a
+- **It runs no user code** and writes nothing, outside the two documented limits of section 5 (a `Proxy`, an accessor
+  on an array index): it may be called inside a step, a computed or a reader, and it is not a
   tracked read (it reads plain data, not nodes; the content of a model node is never walked).
-- **Arguments of any kind**: it never throws on a value (a primitive, `null`, `undefined`, a node, a dead node:
+- **Arguments of any kind**: it never throws on a value outside those two limits (a primitive, `null`, `undefined`, a node, a dead node:
   a dead node is a node, compared by identity, no `DEAD_INSTANCE`). It takes exactly two arguments; the third and the
   options of a later version do not exist.
 - **It is the function the content computed calls**, not a copy: a test that changes what it answers changes what
@@ -6409,8 +6418,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - `test/named/same-content.test.ts`: 1. it is exported, a function of two arguments; 2. the rules of "Compared by
       content": the same reference with no walk (a getter that would throw is never read), arrays, plain objects and
       their key order, leaves by `Object.is`, `NaN`, `0` and `-0`; 3. instances by identity (a model node, a list, a
-      `Date`, a class instance, a function), a dead node included and with no error; 4. accessors are leaves and
-      never called; 5. a cycle does not overflow, a revisit is different, a value equal to itself is equal;
+      `Date`, a class instance, a function), a dead node included and with no error; 4. an accessor makes a plain
+      object a leaf, never called; 5. a cycle does not overflow, a revisit is different, a value equal to itself is equal;
       6. no user code runs; 7. symmetry and reflexivity on a table; 8. the table gives the same answer through
       `computed(fn)`: a computed that returns each `b` after each `a` wakes its reader exactly when
       `sameContent(a, b)` is `false`.
