@@ -4,6 +4,13 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
+## 2.0.0-alpha.1
+
+**Status** (Daniel, 2026-12-21): a corrective alpha on `dev` (local tag `2.0.0-alpha.1`, `2.0.0-alpha.0` kept on
+`a4c72a9`). Both packages read `2.0.0-alpha.1`. What changed (no per-step allocation in the end-of-transaction
+cleanup) and what is moved after the alpha (set member close to 2× MobX; a walker fixed cost of about 19–29 µs per
+step on case C "one leaf" with 100 readers, cause not attributed) are in `RELEASE-NOTES-2.0.0-alpha.1.md`.
+
 ## 2.0.0-alpha.0
 
 **Status** (Daniel, 2026-12-21): the alpha of 2.0 is code-complete on `feature/crafter-coeur` (`da74aee`).
