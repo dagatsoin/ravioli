@@ -4,7 +4,7 @@
  * a nested one.
  */
 import {
-  AnyType, Container, createContainer as crafterContainer, HeldStep, idOf, InputOf, Instance, isRefusal, refuse,
+  AnyType, Container, createContainer as crafterContainer, HeldStep, idOf, InputOf, Instance, isRefusal, refuse, SnapshotOf,
 } from '@warfog/crafter'
 import {
   ControlStateEntry, evaluateControlStates, findViolation, PredicateArgs, PredicateTree, validateControlStates, validateExclusions,
@@ -57,6 +57,17 @@ export interface CreateOptions {
   onError?: (e: unknown) => void
 }
 
+/**
+ * What `restore` is given (RS1): what a step reaction was given (S11), `data` being an entry of the model (an Input, a snapshot, a wire
+ * form). The step number of the given state is `outcome.step` (RS5); without `outcome` it is 0.
+ */
+export interface RestoreStep<M extends AnyType, Mut, CS extends string> {
+  data: InputOf<M> | SnapshotOf<M>
+  controlStates: ReadonlyArray<CS>
+  previousControlStates?: ReadonlyArray<CS>
+  outcome?: ProposalOutcome<Mut> | undefined
+}
+
 export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string> {
   readonly model: Instance<M>
   readonly container: Container<M>
@@ -66,6 +77,15 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string>
   readonly lastProposal: ProposalOutcome<MutationsOf<Acc>> | undefined
   /** The control states true after the last step (1.9 name kept); an observable read. */
   readonly controlStates: ReadonlyArray<CS>
+  /** 0 at creation, one more after each `restore` or `reset` that landed (RS5); an observable read. */
+  readonly epoch: number
+  /**
+   * Puts the instance on a given state (RS1 to RS15): not a proposal, synchronous, never queued; `stepId` is `outcome.step` (0 when
+   * absent), in a new epoch. Throws `INSTANCE_BUSY` while the instance is busy, and what the landing throws (nothing then changes).
+   */
+  restore(step: RestoreStep<M, MutationsOf<Acc>, CS>): void
+  /** `restore` to a creation state (RS16): the control states are computed, the step number is 0, the creation is replayed. */
+  reset(data: InputOf<M>): void
   idOf(node: unknown): string
 }
 
@@ -202,6 +222,9 @@ const aggregate = (errors: unknown[]): unknown => {
   return Agg ? new Agg(errors, 'several observers failed') : Object.assign(new Error('several observers failed'), { errors })
 }
 
+/** RS3: a jump while the instance is busy. */
+const busy = (): Error => ravioliError(RavioliCode.instanceBusy, 'the instance is busy: `restore` and `reset` are not called while a step is built, a chain runs or observers wake')
+
 /** The entries of an outcome, frozen each and as a list; an empty list is the shared one. */
 const freezeAll = <T extends object>(list: T[]): ReadonlyArray<T> => {
   if (list.length === 0) return NO_RECORDS
@@ -228,6 +251,8 @@ interface StepReport {
  * is over: Crafter undoes that empty transaction and hands the token to the container's `onError`, which resumes the queue.
  */
 const PARK: object = Object.freeze({ parked: true })
+/** What the landing of a jump throws when Crafter queued it (it was waking observers) and runs it after the jump was refused: `onError` swallows it. */
+const JUMP_CANCELLED: object = Object.freeze({ jumpCancelled: true })
 /** What `discardCall` answers when its record was queued by Crafter: the entry waits like a proposal (S8). */
 const PARKED: unique symbol = Symbol('parked')
 
@@ -310,6 +335,7 @@ class Engine {
     // It also receives the token of a parked step (S8), which resumes the queue.
     const onError = (e: unknown): void => {
       if (e === PARK) this.resume()
+      else if (e === JUMP_CANCELLED) return // a refused jump that Crafter had queued (RS3): nothing to resume, nothing to report
       else if (this.collected !== null) this.collected.push(e)
       else this.report(e)
     }
@@ -331,6 +357,7 @@ class Engine {
   get stepId(): number { return this.state.step }
   get lastProposal(): ProposalOutcome<any> | undefined { return this.state.lastProposal }
   get controlStates(): string[] { return this.state.controlStates }
+  get epoch(): number { return this.state.epoch }
   idOf(node: unknown): string { return idOf(node) }
 
   /** One action of the instance: the function, the gate, the shortcut by name (rows 31 to 33). */
@@ -783,6 +810,91 @@ class Engine {
     }
   }
 
+  // ---- restore and reset (lot R5, RS1 to RS16) ----------------------------------------------------------------------------------
+
+  /** RS1 to RS10: the instance lands on the given state, at the step number of `step.outcome` (0 without), in a new epoch. */
+  restore(step: any): void {
+    if (this.phase !== 'idle' || this.parked) throw busy()
+    if (step === null || typeof step !== 'object' || !('data' in step) || !Array.isArray(step.controlStates)) {
+      throw ravioliError(RavioliCode.invalidValue, '`restore` takes { data, controlStates, previousControlStates?, outcome? }')
+    }
+    const outcome: ProposalOutcome<any> | undefined = step.outcome === undefined || step.outcome === null ? undefined : step.outcome
+    const k: unknown = outcome === undefined ? 0 : (outcome as any).step
+    if (typeof k !== 'number' || !Number.isSafeInteger(k) || k < 0) {
+      throw ravioliError(RavioliCode.invalidValue, `the step number of the given outcome is not a non-negative safe integer: ${String(k)}`)
+    }
+    const previous = Object.freeze(Array.isArray(step.previousControlStates) ? step.previousControlStates.slice() : [])
+    const kept = outcome === undefined ? undefined : Object.freeze({ ...outcome }) as ProposalOutcome<any>
+    this.quiet(() => this.jump(step.data, Object.freeze(step.controlStates.slice()), k, previous, kept))
+  }
+
+  /** RS16: a `restore` to a creation state. */
+  reset(data: unknown): void {
+    if (this.phase !== 'idle' || this.parked) throw busy()
+    this.quiet(() => this.jump(data, undefined, 0, Object.freeze([]), undefined))
+  }
+
+  /**
+   * The landing (RS4): one root transaction of the model's container, in which the model is reconciled with `data`, the control states
+   * are the given ones (or computed, for a reset), and the step number, the epoch and `lastProposal` are written. The instance is
+   * locked while it runs (RS9). A landing that fails changes nothing (RS7). Then the arrival is replayed (RS10).
+   */
+  private jump(
+    data: unknown, given: ReadonlyArray<string> | undefined, step: number, previous: ReadonlyArray<string>, outcome: ProposalOutcome<any> | undefined,
+  ): void {
+    const errors: unknown[] = []
+    let saved: Saved<ProposalOutcome<any>> | undefined
+    let ticked = false
+    let entered = false
+    let cancelled = false
+    this.phase = 'locked'
+    this.collected = errors
+    try {
+      this.container.transaction(() => {
+        // Crafter queued this function (it was waking observers of a write that was not a step): the jump was refused below (RS3)
+        if (cancelled) throw JUMP_CANCELLED
+        entered = true
+        this.container.reconcile(data as any)
+        let states = given
+        if (states === undefined) {
+          states = this.evaluate([], [])
+          const broken = findViolation(states, this.def.exclusions)
+          if (broken !== undefined) throw violation(broken, 'in the state of a reset')
+        }
+        this.clock++ // RS14: every jump that landed makes a cancelable action stale (U13)
+        ticked = true
+        saved = this.state.land(step, states)
+        this.phase = 'busy' // the commit follows, then the observers wake: what they call waits, a jump is refused (RS3)
+      })
+    } catch (error) {
+      this.collected = null
+      this.phase = 'idle'
+      if (saved !== undefined) this.state.restore(saved)
+      if (ticked) this.clock--
+      for (const e of [...errors, ...this.flushDeferred()]) this.report(e)
+      throw error
+    }
+    if (!entered) { // Crafter is waking observers and queued the landing (T26): whoever woke them owns the instance, the jump is refused (RS3)
+      cancelled = true
+      this.collected = null
+      this.phase = 'idle'
+      throw busy()
+    }
+    this.collected = null
+    for (const e of this.flushDeferred()) errors.push(e)
+    const states = this.state.peekStates()
+    const run = this.run
+    run.errors = errors
+    run.nap = []
+    run.index = 0
+    run.initial = given === undefined
+    run.held = undefined
+    run.spent = undefined
+    run.args = Object.freeze({ data: this.container.root, controlStates: states, previousControlStates: previous, outcome, actions: this.actions })
+    this.phase = 'busy'
+    this.afterInitial(this.runPass(), true)
+  }
+
   /**
    * The turn of an entry: why it is not presented, or undefined. A call that waited is asked again: `isAllowed`, then the step number
    * of a cancelable one (S2). A refusal moves nothing, so only a step makes a proposal stale.
@@ -918,7 +1030,8 @@ class Engine {
     let saved: Saved<ProposalOutcome<any>> | undefined
     let seqBefore = this.seq
     let ticked = false
-    const before = this.container.batchId
+    // RS5b: the step number is the instance's own; after a jump it is not the batch number of the container any more
+    const before = this.state.peekStep()
     const collected: unknown[] = []
     this.collected = collected
     // U4: a step is held when an awaited reaction can still run for it; the commit is then `container.hold`, the rest is the same

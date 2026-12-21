@@ -19,6 +19,10 @@ export const RavioliCode = Object.freeze({
   reactionsDidNotSettle: 'REACTIONS_DID_NOT_SETTLE',
   /** an awaited reaction failed while something else had written the container: the step stands (U12); `cause` is its error */
   stepNotUndone: 'STEP_NOT_UNDONE',
+  /** `restore` or `reset` called while the instance is busy (RS3) */
+  instanceBusy: 'INSTANCE_BUSY',
+  /** a value a jump refuses and Crafter did not see: an `outcome.step` that is not a non-negative safe integer (RS5, RS7) */
+  invalidValue: 'INVALID_VALUE',
 })
 
 /** `cause`, when given, is the value that made this error (a predicate's thrown value: the same object, not a copy). */
