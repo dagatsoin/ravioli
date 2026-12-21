@@ -294,7 +294,7 @@ class Engine {
   private deferred: ProposalOutcome<any>[] = []
   private readonly reactions: Reaction[]
   // ---- lot R4: awaited reactions, the held step, its undo
-  /** True when the instance declares an awaited reaction at all: when not, nothing below is ever used (U16). */
+  /** True when the instance declares an awaited reaction at all: when not, the step path does not use `run`, `cs` and `ds` below (`clock` it does); creation still runs through `runPass` (U16). */
   private hasAwaited = false
   /** U13: the steps taken and the undos, never going back. A cancelable action is stale when it moved since its call. */
   private clock = 0
@@ -506,17 +506,49 @@ class Engine {
    */
   private drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = NONE): void {
     this.phase = 'busy'
-    const d = this.ds
-    d.at = owner
-    d.these = batch
-    d.soft = preset
-    d.first = true
-    this.loop(undefined)
+    if (this.hasAwaited) { // the loop that can wait for an awaited reaction (its state lives on the instance)
+      const d = this.ds
+      d.at = owner
+      d.these = batch
+      d.soft = preset
+      d.first = true
+      this.loop(undefined)
+      return
+    }
+    // no awaited reaction in this instance (a step never waits): the loop with its state in locals, the speed of 0d75f09 (U16)
+    // kept in step with `loop` (its twin for the awaited case)
+    let thrown: { error: unknown } | undefined
+    try {
+      let at: Entry | undefined = owner
+      let these = batch
+      let soft = preset
+      let first = true
+      for (;;) {
+        if (this.parked) break
+        try {
+          if (this.chainPlain(at, these, soft)) break
+        } catch (error) {
+          if (first && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') { thrown = { error }; break }
+          if (at?.settle !== undefined) at.settle.reject(error)
+          else this.report(error)
+        }
+        first = false
+        soft = NONE
+        const waiting = this.queue.shift()
+        if (waiting === undefined) break
+        at = waiting
+        these = [waiting]
+      }
+    } finally {
+      this.phase = 'idle'
+    }
+    if (thrown !== undefined) throw thrown.error
   }
 
   /**
    * The loop of `drain`. `resume` is given when a chain that waited for an awaited reaction goes on (U2): the instance stays busy
    * while it waits (`phase` is not lifted), and the loop is entered again when the thenable has settled.
+   * Kept in step with the plain branch of `drain`, its twin in locals.
    */
   private loop(resume: (() => boolean | Wait<boolean>) | undefined): void {
     const d = this.ds
@@ -562,6 +594,45 @@ class Engine {
     Promise.resolve(wait.on).then(() => once(undefined), error => once({ error }))
   }
 
+  /** `chain` of an instance with no awaited reaction: the same steps and accounting as `chainFrom` and `account`, in locals (U16). */
+  private chainPlain(owner: Entry | undefined, first: Entry[], preset: unknown[]): boolean {
+    let fatal: unknown[] = NONE
+    let secondary: unknown[] = NONE
+    let soft: unknown[] = preset
+    let batch = first
+    let napSteps = 0
+    while (batch.length > 0) {
+      const report = this.stepOnce(batch) as StepReport
+      if (report.parked !== undefined) {
+        for (const e of report.soft) this.report(e)
+        for (const entry of batch) if (!report.parked.includes(entry) && entry !== owner) entry.settle?.resolve()
+        for (const entry of report.parked) entry.waited = true
+        this.queue.unshift(...report.parked)
+        this.parked = true
+        return true
+      }
+      if (napSteps > 0) soft = cat(cat(soft, report.fatal), report.secondary)
+      else { fatal = cat(fatal, report.fatal); secondary = cat(secondary, report.secondary) }
+      soft = cat(soft, report.soft)
+      for (const entry of batch) if (entry !== owner) entry.settle?.resolve() // a reaction's call is answered; its errors are the owner's
+      if (report.nap.length === 0) break
+      if (napSteps >= CASCADE_LIMIT) {
+        for (const entry of report.nap) {
+          const made = this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` })
+          if (made === PARKED) throw new Error('[RAVIOLI] internal error: a discard at the cascade cut was parked, nobody wakes there')
+          soft = cat(soft, made)
+          entry.settle?.resolve()
+        }
+        soft = cat(soft, [ravioliError(RavioliCode.reactionsDidNotSettle, `the reactions did not settle after ${CASCADE_LIMIT} steps`)])
+        break
+      }
+      napSteps++
+      batch = report.nap
+    }
+    this.finish(owner, fatal, secondary, soft)
+    return false
+  }
+
   /**
    * One chain: the steps of `batch`, then the steps the reactions of each one propose (NAP), up to the cascade limit (row 49).
    * What went wrong is delivered to the owner of the chain, whose promise is settled when the chain is done (row 40). A step
@@ -604,7 +675,10 @@ class Engine {
     return parked
   }
 
-  /** What one step of the chain says to the chain: `true` parked, `false` the chain ends here, `undefined` the chain goes on with `c.batch`. */
+  /**
+   * What one step of the chain says to the chain: `true` parked, `false` the chain ends here, `undefined` the chain goes on with `c.batch`.
+   * Kept in step with the body of `chainPlain`, its twin in locals.
+   */
   private account(c: ChainState, report: StepReport): boolean | undefined {
     const batch = c.batch
     const owner = c.owner
@@ -729,8 +803,9 @@ class Engine {
       const entry = batch[0]
       const reason = this.whyNot(entry)
       if (reason === undefined) {
-        const report = this.step(entry.proposal, entry.name)
-        if (report instanceof Wait) return report
+        const made = this.step(entry.proposal, entry.name)
+        if (this.hasAwaited && made instanceof Wait) return made // only an instance with an awaited reaction can wait
+        const report = made as StepReport
         if (report.parked !== undefined) report.parked = batch
         return report
       }
@@ -935,6 +1010,11 @@ class Engine {
     // after the commit and the wake of the model: the records made under the lock, then the step's own outcome (S18); the reactions. An error of an observer, of the journal or of a reaction does not undo the
     // step: it is kept and handed on at the end.
     if (this.deferred.length > 0) collected.push(...this.flushDeferred())
+    if (!this.hasAwaited) { // nothing is held, nothing waits: the reactions run in locals (U16)
+      this.journalPublished(published, collected)
+      return stepped && this.reactionCanRun() ? this.plainPass(published, saved!, collected) : this.plainEnd(collected)
+    }
+    // the awaited branch: kept in step with `plainPass` / `plainEnd` below (same reactions, same errors, same NAP)
     // a held step is journaled once, when it is released or undone (U5, U8): the journal is something that leaves the instance
     const held = holdable && stepped ? this.container.held : undefined
     if (held === undefined) this.journalPublished(published, collected)
@@ -955,8 +1035,32 @@ class Engine {
       })
       return this.endPass(this.runPass())
     }
+    return this.plainEnd(collected)
+  }
+
+  /** A step with no reaction to run. Kept in step with the end of the awaited branch of `step` (`complete`). */
+  private plainEnd(collected: unknown[]): StepReport {
     this.collected = null
     return { fatal: [], secondary: [], soft: collected, nap: NONE as Entry[] }
+  }
+
+  /**
+   * The reactions of a step of an instance with no awaited reaction (not awaited, row 51); what they call through `actions` is the NAP.
+   * Kept in step with the awaited branch of `step` (`runPass`, `complete`): same args, same errors, same NAP.
+   */
+  private plainPass(published: ProposalOutcome<any>, saved: Saved<ProposalOutcome<any>>, collected: unknown[]): StepReport {
+    const nap: Entry[] = []
+    const args = Object.freeze({
+      data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: saved.states, outcome: published, actions: this.actions,
+    })
+    this.nap = nap
+    const reactions = this.reactions
+    for (let i = 0; i < reactions.length; i++) {
+      try { runReaction(reactions[i], args) } catch (e) { collected.push(e) }
+    }
+    this.nap = null
+    this.collected = null
+    return { fatal: [], secondary: [], soft: collected, nap }
   }
 
   /** The record of a step to the journal (no journal: what its acceptors threw is logged). What the journal throws is kept in `errors`. */
