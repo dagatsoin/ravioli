@@ -317,6 +317,25 @@ if (SET === 'nullify') sel = SC.filter((x) => x.name.startsWith('nullify'))
 else if (SET === 'bytes') sel = SC.filter((x) => BYTE_CASES.includes(x.name))
 else sel = SC.filter((x) => !x.name.startsWith('nullify'))
 if (ONLY) sel = sel.filter((x) => ONLY.includes(x.name))
+// Warm-up (Daniel, spec/API.md choice 61 point 7, refx10): every refused case and its kept twin run the same unmeasured iterations
+// (WARM windows of S) before any measured window, in this whole-list process: without it the refusal path was cold when its case
+// came up and `refx10` read +1.3 us (refused - kept) against +0.2 us alone. Nothing else of the protocol changes; the cases that
+// need the autoruns ('Ar') are left to their own warm-up, the autoruns would slow every case measured after them.
+const KEPT_TWIN = { throwOwn: 'keepOwn', refuseOwn: 'keepOwn', throwSame: 'keepSame', refuseSame: 'keepSame', action5throw: 'action5', action5refuse: 'action5', emptyRefuse: 'empty', computed100refuse: 'computed100keep' }
+const WARM = 2
+if (levels && SET !== 'bytes') {
+  const names = new Set()
+  for (const sc of sel) {
+    if (sc.needs !== 'refuse' || sc.name.endsWith('Ar')) continue
+    names.add(sc.name)
+    names.add(KEPT_TWIN[sc.name] || sc.name.replace(/Refuse$/, ''))
+  }
+  for (const sc of SC) {
+    if (!names.has(sc.name)) continue
+    const S = QUICK ? Math.max(2, Math.round(sc.S / 20)) : sc.S
+    for (let x = 0; x < WARM; x++) (sc.mode === 'win' ? timeWin : timeIter)(sc, S)
+  }
+}
 for (const sc of sel) {
   if (sc.needs === 'refuse' && !levels) { out.skipped.push(sc.name); continue }
   if (sc.name.endsWith('Ar')) startAutoruns()
