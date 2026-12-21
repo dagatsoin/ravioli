@@ -146,7 +146,12 @@ describe.each(MODES)('[%s]', mode => {
     ps = next({ l: [0, 1, 2, 3] })
     if (live) expect(ps.map((x: any) => x.op)).toEqual(['add'])
     ps = next({ l: [3, 2, 1, 0] })
-    if (live) for (const op of opsOf({ patches: ps })) expect(['move', 'reorder']).toContain(op)
+    if (live) {
+      const ops = opsOf({ patches: ps })
+      expect(ops.filter((o: string) => o === 'remove')).toHaveLength(3)
+      expect(ops.filter((o: string) => o === 'add')).toHaveLength(3)
+      expect(ops).toHaveLength(6)
+    }
     ps = next({ m: new Map([['b', 2], ['a', 1], ['c', 3]]) })
     if (live) expect(ps.map((x: any) => x.op)).toContain('add')
     ps = next({ m: new Map([['b', 2]]) })

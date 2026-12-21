@@ -136,11 +136,12 @@ describe('free ids and lists', () => {
   it('49. a list where some items carry $id: an item without $id is a new object at every reconcile (RC20)', () => {
     const { owner, root } = rig({ rows: [{ $id: 'a', v: 1 }, { v: 2 }] })
     const [a, plain] = root.rows.toArray()
+    const plainId = idOf(plain)
     owner.reconcile({ rows: [{ $id: 'a', v: 1 }, { v: 2 }] })
     expect(root.rows.at(0)).toBe(a)
     expect(root.rows.at(1)).not.toBe(plain)
     expect(isAlive(plain)).toBe(false)
-    expect(idOf(root.rows.at(1))).not.toBe(idOf(plain))
+    expect(idOf(root.rows.at(1))).not.toBe(plainId)
     const second = root.rows.at(1)
     owner.reconcile({ rows: [{ $id: 'a', v: 1 }, { v: 2 }] })
     expect(root.rows.at(1)).not.toBe(second)
@@ -176,12 +177,12 @@ describe('free ids and lists', () => {
 
   // 51
   it('51. an object that carries its $id elsewhere is the same object: from a list to another, from a list to a key, from a key into a list, under a new object; its reader does not run when its values are the same; the patches are moves (RC19, RC22, RC24)', () => {
-    const run = (from: any, to: any, read: (root: any) => any): void => {
+    const run = (from: any, to: any, readBefore: (root: any) => any, readAfter: (root: any) => any): void => {
       const { owner, c, root } = rig(from)
-      const obj = read(root) // the object at its first place
+      const obj = readBefore(root) // the object at its first place
       const w = watch(c, () => { void obj.v })
       owner.reconcile(to)
-      expect(read(root)).toBe(obj)
+      expect(readAfter(root)).toBe(obj)
       expect(isAlive(obj)).toBe(true)
       expect(idOf(obj)).toBe('x')
       expect(w.runs).toBe(1)
@@ -193,12 +194,12 @@ describe('free ids and lists', () => {
     const x = (): any => ({ $id: 'x', v: 1 })
     const y = (): any => ({ $id: 'y', v: 2 })
     // from a list to another (the second list keeps an occupant, so that both places exist)
-    run({ open: [x(), y()], done: [] }, { open: [y()], done: [x()] }, root => root.open.at(0))
+    run({ open: [x(), y()], done: [] }, { open: [y()], done: [x()] }, root => root.open.at(0), root => root.done.at(0))
     // from a list to a key, and from a key into a list
-    run({ open: [x()] }, { open: [], k: x() }, root => root.open.at(0))
-    run({ k: x(), open: [] }, { open: [x()] }, root => root.k)
+    run({ open: [x()] }, { open: [], k: x() }, root => root.open.at(0), root => root.k)
+    run({ k: x(), open: [] }, { open: [x()] }, root => root.k, root => root.open.at(0))
     // under a new object
-    run({ open: [x()] }, { open: [], fresh: { inner: x() } }, root => root.open.at(0))
+    run({ open: [x()] }, { open: [], fresh: { inner: x() } }, root => root.open.at(0), root => root.fresh.inner)
   })
 
   // 52

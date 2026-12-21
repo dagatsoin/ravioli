@@ -14,6 +14,7 @@
  * Environment (same names as replay.test.ts): CRAFTER_SEEDS, CRAFTER_STEPS, CRAFTER_SEED_START, CRAFTER_SEED
  */
 import { CrafterDate, CrafterError, idOf, keys, pathOf } from '../../src'
+import { MapNode, SetNode } from '../../src/nodes'
 import { makeFree } from '../named/c68-rig'
 import { applyPatches, fingerprint } from './tools/applier'
 import { Rng } from './tools/rng'
@@ -148,8 +149,8 @@ const kindOf = (x: any): string => {
   if (x instanceof CrafterDate) return 'date'
   if (typeof x !== 'object') return typeof x
   if (typeof x.toArray === 'function') return 'list'
-  if (x instanceof Map) return 'map'
-  if (x instanceof Set) return 'set'
+  if (x instanceof Map || x instanceof MapNode) return 'map'
+  if (x instanceof Set || x instanceof SetNode) return 'set'
   return 'object'
 }
 
