@@ -6,6 +6,8 @@
  *
  * Tags: [Q n] rests on the provisional answer to question n of Daniel (choice 68); [SPEC-SILENT] the contract does not say.
  */
+import { setFlagsFromString } from 'v8'
+import { runInNewContext } from 'vm'
 import { getSnapshot, idOf, isAlive, keys } from '../../src'
 import { copyOf, expectCode, makeFree, watch } from './c68-rig'
 
@@ -232,14 +234,54 @@ describe.each(['root', 'nested'] as const)('64. a wide object, at the %s', place
     const wide = (): any => Object.fromEntries(names().map((k, i) => [k, i]))
     const entry = (obj: any): any => (place === 'root' ? obj : { o: obj })
     const prefix = place === 'root' ? '' : '/o'
+    // The budgets follow from LY2 to LY4: a wide object holds one layout of its own, in proportion to its keys, and the
+    // table holds at most 1 024 layouts of at most 32 keys. So the heap of the whole test stays far under 512 MB (a
+    // bounded design needs tens of MB; a layout kept for every prefix of the keys, which is n squared, needs about 3 GB
+    // at 10 000 and kills the process). The creation is one synchronous call that cannot be watched from inside, so a
+    // pre-flight creates one object of 2 000 keys first (names of its own: a table that outlives the container, which LY1
+    // forbids, would otherwise hand the second run the layouts of the first and hide the growth), between two full collections so that the figure is what it
+    // retains: n squared retains about 90 MB there, a linear design a few MB; 512 MB at 10 000 keys, scaled down by the
+    // square of the ratio (1/5), is 20 MB. Either budget missed, the test fails by assertion with the figures, and the
+    // process lives.
+    const HEAP_BUDGET_MB = 512
+    const TIME_BUDGET_MS = 60000
+    const started = Date.now()
+    const withinBudget = (what: string): void => {
+      const mb = Math.round(process.memoryUsage().heapUsed / 1e6)
+      const ms = Date.now() - started
+      if (mb > HEAP_BUDGET_MB) throw new Error('layout growth: heap ' + mb + ' MB ' + what + ', budget ' + HEAP_BUDGET_MB + ' MB')
+      if (ms > TIME_BUDGET_MS) throw new Error('layout growth: ' + ms + ' ms ' + what + ', budget ' + TIME_BUDGET_MS + ' ms')
+    }
+    {
+      const PROBE = 2000
+      const PROBE_BUDGET_MB = 20
+      const PROBE_BUDGET_MS = 5000
+      setFlagsFromString('--expose_gc')
+      const gc: () => void = runInNewContext('gc')
+      gc()
+      const before = process.memoryUsage().heapUsed
+      const t0 = Date.now()
+      const probe = makeFree({ origin: 'o', input: entry(Object.fromEntries(Array.from({ length: PROBE }, (_, i) => ['probe' + place + i, i]))), inverse: true })
+      const took = Date.now() - t0
+      gc()
+      const grown = Math.round((process.memoryUsage().heapUsed - before) / 1e6)
+      if (grown > PROBE_BUDGET_MB || took > PROBE_BUDGET_MS) {
+        throw new Error('layout growth: heap +' + grown + ' MB and ' + took + ' ms creating ' + PROBE + ' keys, budget ' + PROBE_BUDGET_MB + ' MB and ' + PROBE_BUDGET_MS + ' ms (10 000 keys would not fit in ' + HEAP_BUDGET_MB + ' MB)')
+      }
+      void probe
+    }
     const owner = makeFree({ origin: 'o', input: entry(wide()), inverse: true })
+    withinBudget('after creating ' + N + ' keys')
     const c = owner.container
     const obj = (): any => (place === 'root' ? c.root : c.root.o)
     const got: any[] = []
     c.subscribe((b: any) => { got.push(copyOf(b)) })
     const { rep, sync } = followed(owner)
 
-    for (let i = 0; i < N; i++) if (obj()['k' + i] !== i) throw new Error('key k' + i + ' does not read back')
+    for (let i = 0; i < N; i++) {
+      if (obj()['k' + i] !== i) throw new Error('key k' + i + ' does not read back')
+      if (i % 500 === 0) withinBudget('after ' + i + ' keys read')
+    }
     expect(keys(obj())).toEqual(names())
 
     const w = {
