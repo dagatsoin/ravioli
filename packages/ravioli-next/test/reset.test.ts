@@ -115,6 +115,45 @@ describe('reset', () => {
     expect(f.model.count).toBe(55)
   })
 
+  const wakes: Array<[string, (f: any, batches: any[]) => void]> = [
+    ['applyBatch', (f, batches) => { f.container.applyBatch(batches[0]) }],
+    ['a user transaction', f => { f.container.transaction(() => { f.model.count = 55 }) }],
+  ]
+  const jumps: Array<[string, (f: any) => unknown]> = [
+    ['reset', f => f.reset(boardInput())],
+    ['restore', f => f.restore({ data: getSnapshot(f.model), controlStates: [] })],
+  ]
+  for (const [wake, wakeUp] of wakes) {
+    for (const [jump, doJump] of jumps) {
+      it(`T59b [RS3] a ${jump} called from an observer that ${wake} woke (a write Ravioli did not make) throws INSTANCE_BUSY and changes nothing; the next action is presented`, async () => {
+        const reacted = { n: 0 }
+        const run = build(boardBase().addStepReaction({ runOnInit: false, do: () => { reacted.n++ } }), boardInput())
+        const { f } = run
+        const source = build(boardBase(), boardInput()).f
+        const batches: any[] = []
+        source.container.subscribe((b: any) => { batches.push(b) })
+        await source.actions.setCount(55)
+        let told: any
+        let calls = 0
+        f.container.autorun(() => {
+          if (f.model.count === 55) { calls++; told = thrown(() => doJump(f)) }
+        })
+        const before = { step: f.stepId, epoch: f.epoch, runs: reacted.n, steps: run.steps().length }
+        wakeUp(f, batches)
+        expect(calls).toBe(1)
+        expect(told?.code).toBe('INSTANCE_BUSY')
+        expect(f.model.count).toBe(55) // nothing was changed by the jump
+        expect(f.stepId).toBe(before.step)
+        expect(f.epoch).toBe(before.epoch)
+        expect(reacted.n).toBe(before.runs) // no replay of the arrival
+        expect(run.steps()).toHaveLength(before.steps)
+        await f.actions.setNote('next') // the instance is not stuck
+        expect(f.model.note).toBe('next')
+        expect(f.stepId).toBe(before.step + 1)
+      }, 3000)
+    }
+  }
+
   it('T60 [RS11][V4] a static representation is not called again by a reset; with no declaration the representation is the model after it', () => {
     const calls: any[] = []
     const returned = { fixed: true }

@@ -214,10 +214,13 @@ describe('the arrival is replayed (RS10)', () => {
     await settle()
     expect(a.run.f.model.note).toBe('') // the instance is busy: the call waits
     a.writes[1].fail(down)
+    await settle()
+    expect(a.writes).toHaveLength(3) // the step of the call that waited is held: persist (no `when`) runs on it
+    a.writes[2].done()
     await waiting
     await settle()
     expect(a.run.f.model.count).toBe(0) // the given state stands: a jump has no step to undo
-    expect(a.after.n).toBe(2) // the reaction declared after it ran
+    expect(a.after.n).toBe(3) // the reaction declared after it ran on the arrival (2), and on the step of the call that waited (3)
     expect(a.run.f.model.note).toBe('waited') // the call that waited is presented
     expect(errors).toEqual([down])
     expect(mentions(a.run.journal, 'PRECEDING_STEP_UNDONE')).toBe(false)
