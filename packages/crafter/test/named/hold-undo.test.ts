@@ -241,10 +241,12 @@ describe('18. all or nothing (HS12)', () => {
       const src: any = replicaOf(Doc, rig('plain').c, 'src')
       const out: any[] = []
       src.subscribe((b: any) => out.push(b))
-      // src is at batch 1; its batches 2 and 3: the container holds number 2, the next batch it accepts is 3
-      src.transaction((root: any) => { root.scores.set('s', 1) })
+      // src is at batch 1; its batches 2 and 3: the container holds number 2, the next batch it accepts is 3,
+      // which is valid on its own (batch 2 writes another field)
+      src.transaction((root: any) => { root.tags.push('from-src') })
       src.transaction((root: any) => { root.scores.set('s', 2) })
       r.c.applyBatch(copyOf(out[1]))
+      expect(r.c.batchId).toBe(3)
     }],
   ]
 

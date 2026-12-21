@@ -6,9 +6,11 @@
  * A reader of the tests is an `autorun` that logs a line at each run: `name|what it read|held|batchId`, the last two read
  * untracked, to see that `container.held` is `undefined` and `batchId` is `id - 1` when the observers wake (HS13 i).
  */
+import * as v8 from 'v8'
+import * as vm from 'vm'
 import { isAlive } from '../../src'
 import { Todo, todo } from './fixtures'
-import { boom, R, rig, thrown } from './hold-undo-rig'
+import { boom, Gauge, R, rig, thrown } from './hold-undo-rig'
 
 interface Log { lines: string[]; runs: Record<string, number> }
 
@@ -147,11 +149,11 @@ describe('26. the meeting with the walker: a reader handed over at the commit (H
     expect(isAlive(born)).toBe(false)
     expect(r.root.pinned).toBe(old)
     expect(held).toBe(old)
-    expect(log.runs.holder).toBe(1) // woken once, by the undo, and it runs on the former occupant
+    expect(log.runs.holder).toBe(2) // the creation run, then woken once by the undo: it runs on the former occupant
     expect(log.lines).toEqual(['holder|pin|free|1'])
     r.c.transaction(() => { old.title = 'w' })
     expect(log.lines[log.lines.length - 1]).toBe('holder|w|free|2')
-    expect(log.runs.holder).toBe(2)
+    expect(log.runs.holder).toBe(3)
   })
 
   it('26b. a tracker that holds the replaced node: invalidated once by the undo, not by the commit', () => {
@@ -313,5 +315,103 @@ describe('30. an observer woken by the undo that calls transaction', () => {
     expect(r.got[0].patches.some((p: any) => String(p.path).startsWith('/tags'))).toBe(true)
     expect(r.got[0].patches.some((p: any) => p.path === '/name')).toBe(false) // the undone step left no trace
     expect(r.c.held).toBeUndefined()
+  })
+})
+
+describe('31. a reader created after the undo follows what came back (review of C67b, finding 1)', () => {
+  it('31. a reader of an instance that came back is woken by a later write; so is a reader of a list length', () => {
+    const r = rig('listener')
+    const t = r.root.todos.at(2)
+    const before = r.c.autorun(() => { void t.title })
+    before() // disposed: nothing reads t when the step runs
+    r.c.hold((root: any) => { root.todos.pop() })
+    expect(isAlive(t)).toBe(false)
+    expect(r.c.held.undo()).toBe(true)
+    expect(isAlive(t)).toBe(true)
+    const log = logger()
+    reader(r, log, 'title', () => t.title)
+    reader(r, log, 'len', () => r.root.todos.length)
+    expect(log.runs).toEqual({ title: 1, len: 1 })
+    r.c.transaction(() => { t.title = 'z' })
+    expect(log.runs.title).toBe(2)
+    expect(log.lines.some(l => l.startsWith('title|z'))).toBe(true)
+    r.c.transaction((root: any) => { root.todos.push(r.c.create(Todo, todo('more'))) })
+    expect(log.runs.len).toBe(2)
+    expect(r.errors).toEqual([])
+  })
+
+  it('31b. the same for a reader of a list that lost an element in the held step and of a removed map entry', () => {
+    const r = rig('listener')
+    const t = r.root.todos.at(0)
+    r.c.hold((root: any) => { root.todos.shift(); root.byKey.delete('k') })
+    expect(r.c.held.undo()).toBe(true)
+    const log = logger()
+    reader(r, log, 'len', () => r.root.todos.length)
+    reader(r, log, 'entry', () => r.root.byKey.get('k').title)
+    reader(r, log, 'first', () => r.root.todos.at(0).title)
+    r.c.transaction((root: any) => { root.todos.shift(); root.byKey.get('k').title = 'q' })
+    expect(log.runs.len).toBe(2)
+    expect(log.runs.entry).toBe(2)
+    expect(log.runs.first).toBe(2)
+    expect(isAlive(t)).toBe(false)
+  })
+})
+
+describe('32. an idle computed is not registered again by the undo (review of C67b, finding 2)', () => {
+  it('32. A reads computed C that reads t.title; the step removes t; A is disposed; after the undo C is not kept by t', async () => {
+    v8.setFlagsFromString('--expose-gc')
+    const gc: () => void = vm.runInNewContext('gc')
+    const WeakRefCtor = (globalThis as any).WeakRef
+    const r = rig('listener')
+    const t = r.root.todos.at(2)
+    let evals = 0
+    const make = (): any => {
+      const comp = r.c.computed(() => { evals++; return t.title })
+      const dispose = r.c.autorun(() => { void comp.get() })
+      return { ref: new WeakRefCtor(comp), dispose }
+    }
+    const { ref, dispose } = make()
+    r.c.hold((root: any) => { root.todos.pop() })
+    dispose() // nobody reads C any more: it is idle
+    expect(r.c.held.undo()).toBe(true)
+    expect(isAlive(t)).toBe(true)
+    for (let i = 0; i < 5; i++) {
+      await new Promise(resolve => setImmediate(resolve))
+      gc()
+    }
+    expect(ref.deref()).toBeUndefined() // nothing in the channel of t keeps it
+    const before = evals
+    r.c.transaction(() => { t.title = 'z' }) // a registered idle computed would be told, and may recompute
+    expect(evals).toBe(before)
+  })
+})
+
+describe('33. an onError that rethrows during the undo (spec 5f949a8, HS13 d)', () => {
+  it('33. the state is fully given back, the container is at rest, the observers woke, the error comes out of undo()', () => {
+    const fault = new Error('hydrate fault')
+    const r = rig('listener', { onError: (e: unknown) => { throw e } })
+    const log = logger()
+    reader(r, log, 'name', () => r.root.name)
+    reader(r, log, 'len', () => r.root.todos.length)
+    r.c.hold((root: any) => { root.name = 'H'; root.todos.shift(); root.g.set(5); root.tags.push('t') })
+    log.lines.length = 0
+    Gauge.onHydrate = () => { Gauge.onHydrate = null; throw fault }
+    const handle = r.c.held
+    expect(thrown(() => handle.undo())).toBe(fault)
+    // fully given back, not cut by the throw
+    expect(r.root.name).toBe('b')
+    expect(r.root.todos.length).toBe(3)
+    expect(r.root.tags.toArray()).toEqual(['x', 'y'])
+    expect(r.c.batchId).toBe(1)
+    expect(r.c.held).toBeUndefined()
+    expect(handle.undoable).toBe(false)
+    expect(names(log).sort()).toEqual(['len', 'name']) // the observers woke
+    expect(r.got).toHaveLength(0)
+    // at rest: the next transaction commits, with the number given back
+    r.c.transaction((root: any) => { root.name = 'after' })
+    expect(r.root.name).toBe('after')
+    expect(r.got.map((b: any) => b.id)).toEqual([2])
+    r.c.hold((root: any) => { root.name = 'again' })
+    expect(r.c.held.id).toBe(3)
   })
 })

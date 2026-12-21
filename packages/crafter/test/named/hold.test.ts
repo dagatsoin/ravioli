@@ -8,8 +8,9 @@
  * `inverse: true` where a batch is read. The twin `p` of a container `h` commits the same transactions with
  * `transaction`: it is the oracle of HS5 and HS10.
  *
- * In C67a `undoable` is always `false` and `undo()` answers `false`, and changes nothing (choice 67). The tests of the
- * lot that makes `undo` real are the last describe of this file, marked [C67b]: expected red until that lot.
+ * `undoable` is `true` while the step is held and no root transaction ran since its commit, `false` after one (HS12);
+ * the undo itself is tested in hold-undo*.test.ts (lot C67b); the last describe of this file, marked [C67b], keeps the
+ * rules of `undoable` and of the first calls of `undo()`.
  */
 import * as v8 from 'v8'
 import * as vm from 'vm'
@@ -385,7 +386,7 @@ describe.each(['listener', 'both'] as Mode[])('[%s] other transactions while a s
     h.c.hold(heldFn)
     p.c.transaction(heldFn)
     const handle = h.c.held
-    expect(handle.undoable).toBe(false)
+    expect(handle.undoable).toBe(true) // no root transaction ran since the commit (HS12)
     const runsBefore = h.runs.length
 
     h.c.applyBatch(copyOf(wire[1]))
@@ -549,21 +550,7 @@ describe.each(['none', 'listener', 'both'] as Mode[])('[%s] release (HS9, HS11, 
     expect(h.c.held).toBeUndefined()
   })
 
-  it('9b. in C67a undo() answers false, changes nothing and leaves the step held; undoable is false', () => {
-    const h = rig(mode)
-    h.c.hold((root: any) => { root.name = 'H'; root.todos.shift() })
-    const handle = h.c.held
-    const before = JSON.stringify(h.c.getSnapshot())
-    expect(handle.undoable).toBe(false)
-    expect(handle.undo()).toBe(false)
-    expect(h.c.held).toBe(handle)
-    expect(h.c.batchId).toBe(1)
-    expect(JSON.stringify(h.c.getSnapshot())).toBe(before)
-    expect(h.got).toHaveLength(0)
-    handle.release()
-    expect(h.c.held).toBeUndefined()
-    if (LISTENING.includes(mode)) expect(h.got.map((b: any) => b.id)).toEqual([1])
-  })
+  // 9b retired: it asserted the placeholder of C67a (undo() false); a spent handle is tested in hold-undo.test.ts (19)
 })
 
 describe('[listener] a listener that throws at the release (HS9)', () => {
