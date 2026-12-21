@@ -107,7 +107,7 @@ export const EmitOps = {
     let cur: Node = n
     while (cur !== this.root) {
       const l = v.link(cur)
-      if (!this.flat || l.p !== this.root) s = '/' + esc(l.k!) + s
+      if (!this.flat || l.p !== this.root || this.free) s = '/' + esc(l.k!) + s
       cur = l.p!
     }
     return s

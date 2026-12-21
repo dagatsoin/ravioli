@@ -454,6 +454,7 @@ export const OpenOps = {
 
   /** The content of a node of an open type from its wire form: the fields (pending ones typed by their value), the added keys. */
   openFromWire(this: Core, n: ModelNode, t: RT, w: any, bornStep: number, wt?: Waiting, at = ''): void {
+    if (this.free) return this.freeFromWire(n, w, bornStep)
     for (const prop of t.keys as string[]) {
       let r = resolve(t.props[prop])
       const x = w[prop]
@@ -482,6 +483,7 @@ export const OpenOps = {
 
   /** A new node of an open type takes the content of an entry. */
   rcFillOpen(this: Core, ctx: any, n: ModelNode, e: any): void {
+    if (this.free) return this.freeFill(ctx, n, e)
     if (!isRec(e)) this.fail('INVALID_VALUE', 'an entry is plain data')
     const layout = sigOfNode(n).keys as string[]
     for (const prop of layout) {
@@ -509,6 +511,7 @@ export const OpenOps = {
 
   /** A node of an open type kept by an entry: what differs is written, the added keys are the entry's. */
   rcKeptOpen(this: Core, ctx: any, n: ModelNode, e: any): void {
+    if (this.free) return this.freeKept(ctx, n, e)
     if (!isRec(e)) this.fail('INVALID_VALUE', 'an entry is plain data')
     const layout = sigOfNode(n).keys as string[]
     for (const prop of layout) {
@@ -551,6 +554,7 @@ export const OpenOps = {
 
   /** `$nullable` and `$added` of an open node, from its wire form where every key is a member. */
   openTail(this: Core, t: RT, o: any): any {
+    if (this.free) return this.freeTail(t, o)
     const keys = t.keys as string[]
     const nf: number = t.nf ?? keys.length
     let nullable: string[] | null = null
@@ -691,6 +695,7 @@ export const OpenOps = {
 
   /** The node, collection or leaf that an `add` at a key of an open object brings. */
   openBuild(this: Core, parent: ModelNode, seg: string, wire: any, wt: Waiting, path: string): any {
+    if (this.free) return this.freeBuild(parent, seg, wire)
     if (wire === null || wire === undefined) badPatch('an add brings a value')
     if (has(parent.$t.props, seg)) {
       let r = this.fieldOf(parent, seg)
@@ -719,6 +724,7 @@ export const OpenOps = {
 
   /** A node, collection or leaf takes a key of an open object: a slot that was empty, or a new added key after `after`. */
   openPut(this: Core, parent: ModelNode, seg: string, item: any, after: string | null | undefined): void {
+    if (this.free) return this.freePut(parent, seg, item, after)
     const keys = parent.$t.keys as string[]
     const nf: number = parent.$t.nf ?? keys.length
     if (has(parent.$t.props, seg)) {
@@ -772,6 +778,7 @@ export const OpenOps = {
 
   /** An added key, or the collection of a slot that may be `null`, leaves its place (a node, a collection or a leaf). */
   openTake(this: Core, parent: ModelNode, seg: string): { v: any } {
+    if (this.free) return this.freeTake(parent, seg)
     if (!has(parent.$t.props, seg)) badPatch(`no field "${seg}"`)
     const keys = parent.$t.keys as string[]
     const nf: number = parent.$t.nf ?? keys.length
@@ -797,6 +804,8 @@ export const OpenOps = {
 
   /** An added key goes away from the layout of its object (nothing when `key` is a field of the layout): true when it went. */
   vacateKey(this: Core, n: ModelNode, key: string): boolean {
+    // a free object that an entry moves out of its key: the walk settles the keys of the object that held it (free.ts)
+    if (this.free) return false
     const keys = n.$t.keys as string[]
     const i = keys.indexOf(key)
     if (i < (n.$t.nf ?? keys.length)) return false
@@ -812,6 +821,7 @@ export const OpenOps = {
 
   /** `reorder` at the path of an open object: the order of its added keys. */
   openReorder(this: Core, n: ModelNode, order: unknown): void {
+    if (this.free) badPatch('the keys of a free object carry no order of their own')
     const keys = n.$t.keys as string[]
     const nf: number = n.$t.nf ?? keys.length
     if (!Array.isArray(order) || order.length !== keys.length - nf) badPatch('order must hold exactly the added keys of the object')

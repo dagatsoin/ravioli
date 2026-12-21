@@ -77,7 +77,7 @@ export const ApplyOps = {
       if (path === '') return []
       if (path[0] !== '/') return bad(`path must start with "/": ${path}`)
       const segs = path.slice(1).split('/').map(s => s.replace(/~1/g, '/').replace(/~0/g, '~'))
-      if (this.flat && segs[0] !== '$limbo') segs.unshift(ROOT_PROP)
+      if (this.flat && !this.free && segs[0] !== '$limbo') segs.unshift(ROOT_PROP)
       return segs
     }
     const split = (path: unknown): { segs: string[]; parentSegs: string[]; seg: string; limbo: boolean } => {
@@ -151,7 +151,7 @@ export const ApplyOps = {
       if (item.kind !== 'pending') return bad('invalid value')
       // the branch that refuses a declared collection: the first value of a collection whose type is pending fixes it
       if ((parent as any).$kp === true) this.fixKeys(parent, false)
-      this.fixItem(parent, itemOfWire(wire, (wt ||= waitingOf(patches, limbo)), path))
+      this.fixItem(parent, this.free ? this.freeWireItem(wire) : itemOfWire(wire, (wt ||= waitingOf(patches, limbo)), path))
       return build(parent, seg, wire, path)
     }
 
@@ -319,6 +319,8 @@ export const ApplyOps = {
             let r = resolve(parent.$t.props[t.seg])
             let inner = leafType(r)
             if (inner.kind === 'pending') {
+              // (a null key of a free object changes kind by a remove and an add, never a replace)
+              if (this.free) bad('a null key takes another value by a remove then an add')
               // a field created as null takes the type of the first value it gets
               if (p.value === null) break
               const rt = fieldOfWire(p.value)

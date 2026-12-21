@@ -22,6 +22,8 @@ import { SnapshotOps } from './snapshot'
 import { ReconcileOps } from './reconcile'
 import { OpenOps } from './open'
 import { DescentOps } from './descent'
+import { FreeOps } from './free'
+import type { FreeState } from './free'
 import { isRefusal } from './refusal'
 
 export { Cell, Chan, Coll, isModel, ListNode, MapNode, ModelNode, SetNode }
@@ -184,12 +186,17 @@ function emptiedStore(log: any[], top: number): any[] {
   return log
 }
 
-export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps, DescentOps {}
+export interface Core extends EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps, DescentOps, FreeOps {}
 
 export class Core {
   root!: ModelNode
   /** An observable container: the root is a hidden model whose one list holds the top-level objects, paths start at them. */
   flat = false
+  /**
+   * A free container (free.ts, choice 68): `flat` too, since its objects are open, but its root is one object, written whole by
+   * its owner. `null` on any other container; on a free one, what it keeps to describe keys (its table of layouts, LY1).
+   */
+  free: FreeState | null = null
   /** The observable container that owns this core (`observable()`), or null. */
   obs: any = null
   origin: string
@@ -1337,4 +1344,4 @@ export class Core {
   }
 }
 
-Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps, DescentOps)
+Object.assign(Core.prototype, EmitOps, ChangedOps, CollOps, BuildOps, ApplyOps, SlotOps, SnapshotOps, ReconcileOps, OpenOps, DescentOps, FreeOps)

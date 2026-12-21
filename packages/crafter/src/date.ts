@@ -72,6 +72,15 @@ function timeOf(x: unknown): number {
   return t
 }
 
+/** The time of a `CrafterDate` or of a real native `Date` (read without running any method of the caller's object), else NaN; allocates nothing. */
+export function timeOfEntry(x: unknown): number {
+  try {
+    return x instanceof CrafterDate ? x.getTime() : nativeGetTime.call(x)
+  } catch {
+    return NaN
+  }
+}
+
 /** The `CrafterDate` of a value written to a date field (a native `Date` is copied), or null when it is none. */
 export function dateOf(x: unknown): CrafterDate | null {
   if (x instanceof CrafterDate) return x.getTime() === x.getTime() ? x : null
@@ -92,7 +101,10 @@ export const DATE_FORM = 'Date'
 
 /** The form of a date that has a time (what `leafWire` publishes). */
 export function dateToForm(d: CrafterDate): { $custom: typeof DATE_FORM; state: number } {
-  return { $custom: DATE_FORM, state: d.getTime() }
+  // Free-container exception under G1: the `d instanceof CrafterDate` guard exists because, when the kind of a key of a free
+  // object changed from a list (or an object) to a date, the inverse emission reads the NEW layout's kind on the OLD value,
+  // so it can meet a non-date here. That `replace` is dropped by `emitOpen`, its value is read by no one.
+  return { $custom: DATE_FORM, state: d instanceof CrafterDate ? d.getTime() : NaN }
 }
 
 /** The `CrafterDate` of the form `{ $custom: DATE_FORM, state }`, or null when it is not that form with a time. */

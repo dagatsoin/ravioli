@@ -5,7 +5,9 @@ import type { RCtx } from './reconcile'
 import { AtomImpl } from './atom'
 import { Hold, HeldStep } from './hold'
 import { seal, Shape } from './shape'
-import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
+import { AnyType, IdentifiedType, InputOf, Instance, List, SnapshotOf } from './types'
+import { CrafterDate } from './date'
+import { FREE_T, newFreeState } from './free'
 
 export * from './schema'
 export * from './dsl'
@@ -205,6 +207,135 @@ class ContainerImpl {
   }
 }
 
+// ---- the free container (choice 68, lot C68b) -----------------------------------------------------------------------
+
+export interface FreeContainerOptions<T> {
+  /** The first content, an entry (RC14); default: an object without a key. */
+  input?: T
+  /** Or the hydration of a free container (ids kept); not both. */
+  hydration?: Hydration
+  origin?: string
+  inverse?: boolean
+  alwaysEmit?: boolean
+  onError?: (e: unknown) => void
+}
+
+/** What the creator keeps: the only way to write a free container (RC12). */
+export interface FreeOwner<T> {
+  readonly container: FreeContainer<T>
+  /** One root transaction: the root takes the content of the entry (RC13). */
+  reconcile(entry: T): void
+  applyBatch(batch: Batch): void
+}
+
+/** What the creator may hand out: reads and observers, no write. */
+export interface FreeContainer<T> {
+  readonly root: Free<T>
+  readonly batchId: number
+  readonly lastBatch: Batch | undefined
+  getSnapshot(): unknown
+  getHydration(): Hydration
+  subscribe(listener: (batch: Batch) => void): () => void
+  autorun(fn: () => void): () => void
+  computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
+  untracked<R>(fn: () => R): R
+  tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void }
+}
+
+/** `Observed<T>` (choice 57), read-only, without the keys that start with `$`. */
+export type Free<T> =
+  T extends string | number | boolean | null | undefined ? T
+  : T extends Date ? CrafterDate
+  : T extends ReadonlyArray<infer U> ? List<Free<U>>
+  : T extends Map<infer K, infer V> ? Map<K, Free<V>>
+  : T extends Set<infer V> ? Set<V>
+  : T extends object ? { readonly [K in keyof T as K extends `$${string}` ? never : K]: Free<T[K]> }
+  : never
+
+/**
+ * The kernel of a free container, held outside the object that is handed out (RC12): no field of the container or of its
+ * owner reaches it, neither in the types nor at run time.
+ */
+const freeCores = new WeakMap<object, Core>()
+
+class FreeContainerImpl {
+  constructor(core: Core) {
+    freeCores.set(this, core)
+  }
+  get root(): any { return freeCores.get(this)!.root }
+  get batchId(): number { return freeCores.get(this)!.batchId }
+  get lastBatch(): Batch | undefined { return freeCores.get(this)!.lastBatch }
+  getSnapshot(): any {
+    const core = freeCores.get(this)!
+    return core.snapshot(core.root)
+  }
+  getHydration(): Hydration {
+    const core = freeCores.get(this)!
+    return { batch: core.batchId, state: core.wireOf(core.root) }
+  }
+  subscribe(listener: (b: Batch) => void): () => void {
+    const subscribers = freeCores.get(this)!.subscribers
+    subscribers.push(listener)
+    return () => {
+      const i = subscribers.indexOf(listener)
+      if (i >= 0) subscribers.splice(i, 1)
+    }
+  }
+  autorun(fn: () => void): () => void { return freeCores.get(this)!.autorun(fn) }
+  computed(fn: () => any, options?: { compare?: 'reference' | 'content' }): ComputedImpl { return freeCores.get(this)!.computed(fn, options) }
+  untracked<R>(fn: () => R): R { return freeCores.get(this)!.untracked(fn) }
+  tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void } { return freeCores.get(this)!.tracker(onInvalidate) }
+}
+
+class FreeOwnerImpl {
+  readonly container: FreeContainerImpl
+  constructor(core: Core) {
+    freeCores.set(this, core)
+    this.container = new FreeContainerImpl(core)
+  }
+  reconcile(entry: any): void {
+    const core = freeCores.get(this)!
+    core.transaction(() => {
+      core.freeReconcile(entry)
+    })
+  }
+  applyBatch(batch: Batch): void { freeCores.get(this)!.applyBatch(batch) }
+}
+
+/**
+ * A container without schema whose root is one object, written whole by its owner only (RC11 to RC30): the objects have no
+ * layout, a key comes and goes and may change kind, `$id` is the identity of an object, `null` is a value.
+ * @implements choice 68 (lot C68b)
+ */
+export function createFreeContainer<T extends object = Record<string, unknown>>(options?: FreeContainerOptions<T>): FreeOwner<T>
+export function createFreeContainer(options: any = {}): any {
+  if (options.input !== undefined && options.hydration !== undefined) {
+    throw new CrafterError('INVALID_VALUE', 'a free container is made from an input or from a hydration, not from both')
+  }
+  const input = options.input
+  if (input !== undefined && !isRec(input)) throw new CrafterError('INVALID_VALUE', 'the input of a free container is a plain object')
+  const core = new Core({ origin: options.origin, onError: options.onError })
+  core.flat = true
+  core.free = newFreeState()
+  const h = options.hydration
+  if (h !== undefined) {
+    if (h === null || typeof h !== 'object') throw new CrafterError('BAD_PATCH', 'a hydration is { batch, state }')
+    if (typeof h.batch !== 'number' || !Number.isFinite(h.batch)) throw new CrafterError('BAD_PATCH', 'the batch of a hydration is a number')
+    core.root = core.fromWire(FREE_T, h.state)
+    core.batchId = h.batch
+  } else {
+    // the first content is a step like another (key 0), whose batch is not built and whose number is not kept
+    core.transaction(() => {
+      core.freeCreate(input === undefined ? {} : input)
+    }, { key: 0 })
+    core.batchId = 0
+    core.lastBatch = undefined
+  }
+  core.inverse = options.inverse === true
+  core.alwaysEmit = options.alwaysEmit === true
+  return new FreeOwnerImpl(core)
+}
+
 /** A shape declared with `shape()` is untyped: its container is loosely typed (typing is the DSL's job). */
 export function createContainer(schema: Shape, options?: ContainerOptions<any>): Container<any>
 export function createContainer<M extends IdentifiedType<any, any, any>>(
@@ -256,7 +387,7 @@ export function pathOf(node: unknown): string | undefined {
       k = cur.$pkey
       if (p === null) return undefined
     }
-    if (!core.flat || p !== core.root) s = '/' + esc(k!) + s
+    if (!core.flat || core.free || p !== core.root) s = '/' + esc(k!) + s
     cur = p
   }
   return s
