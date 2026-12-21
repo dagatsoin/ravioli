@@ -354,6 +354,33 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   chain to its parent, and the cost of a hash per step (1–5 µs on a small batch, far more on a
   large one: an option, never the default hot path).
 
+## The link package: synchronisation between nodes (decided by Daniel, 2026-12-21)
+
+**Distributed synchronisation is not Ravioli's.** A separate package (provisional name `@warfog/link`) carries the
+communication between nodes, whether they share one Node process or sit across a network, over a transport it does
+not own (in-process channel, WebSocket, HTTP, anything that moves bytes). Crafter stays the reactive core of one
+container; Ravioli stays SAM on one instance. Each item below says where it now belongs and what Crafter or Ravioli
+must expose for the link package to plug in.
+
+| Item | Stays in | What Crafter / Ravioli expose |
+|---|---|---|
+| Numbered batches (one per root transaction, patches and inverse) | Crafter | already: `onBatch`, `batchId`, the batch format; to add: the epoch in the batch (below) |
+| `applyBatch` and the refusal of an out-of-sequence batch (`BATCH_GAP`, changes nothing) | Crafter (the check), link (what to do on a gap) | already: `applyBatch`, `BATCH_GAP`, stable codes |
+| Order of batches between nodes, buffering, resend | link | the batch number (and the pair below) |
+| (epoch, step) on batches, `forkFrom` on the first batch of an epoch | Crafter (the field and its check), link (its use) | to add: the pair on the container and in batch / hydration (the six deliverables of RS5b) |
+| Catch-up on reconnection and the snapshot at connection (dated snapshot, then batches; a gap → a new snapshot) | link | already: `getHydration()` (state + batch number); to add: the epoch in it |
+| Buffer of recent batches to answer a catch-up (D4's 256 steps) | link | the inverse patches and the batch stream (already) |
+| One writer or several (server owner, clients propose; peer-to-peer later) | link (the policy) | to add: Crafter's "who opened this root transaction" (an owner token or origin on the batch), so a node can tell its own writes from replicated ones |
+| Question 11 of R3: an instance that follows another | link (the follower role) | Ravioli: a way to mark an instance as follower (actions refused or forwarded), its step number following the source's batches |
+| The optimistic layer (a client's local writes before the server answers, divergence) | link | Crafter: `hold` / `undo` (already), "who opened" (to add) |
+| Signed steps against false branches (HMAC or signature per peer) | link | Crafter: the optional hash field in the batch format |
+| The client connection of the projections milestone (lot L6, Jared's hub, `mobx-jsonpatch` replacement) | link | the projections' patch output |
+
+**To decide before starting**: one writer or several for the first release (Daniel's earlier rule: one writer per
+model, the server owns it, peer-to-peer out of scope); the follower semantics of question 11 (refused or forwarded
+actions); where the epoch lives once Crafter carries it (Ravioli's `instance.epoch` today); the shape of "who opened"
+in Crafter; the transport interface (one for in-process and network); and the package's name.
+
 ## Long-running acceptors
 
 **Origin.** Jared's `conception` service holds each information system in a Ravioli container
