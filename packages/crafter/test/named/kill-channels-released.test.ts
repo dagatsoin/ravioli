@@ -24,7 +24,7 @@ const Top = model('TopR', { qs: list(Q), ps: list(Holder) })
 describe('a child killed before its parent: channels made on it during the commit are released', () => {
   afterEach(() => { Spy.onUnsub = null })
 
-  it('the unsubscribe of a custom object of an earlier-killed node reads a snapshot of P (still alive), which reaches the dead kid K: after the commit K has no observer and its channels are dead', () => {
+  it('[69] the unsubscribe of a custom object of an earlier-killed node reads a snapshot of P (still alive), which reaches the dead kid K: after the commit K has no observer and its channels are dead', () => {
     const c: any = createContainer(Top, {
       input: { qs: [{ p: { $custom: 'Spy', state: { n: 1 } } }], ps: [{ kid: { v: 1 } }] } as any,
     })
@@ -32,10 +32,11 @@ describe('a child killed before its parent: channels made on it during the commi
     const q = c.root.qs.at(0)
     let snapshots = 0
     let comp: any
+    const thrown: any[] = []
     Spy.onUnsub = () => {
       comp ||= c.computed(() => getSnapshot(p))
-      comp.get()
       snapshots++
+      try { comp.get() } catch (e) { thrown.push(e) }
     }
     let k: any
     // K enters `linkTouched` first (created and put under P), then Q, then P leave the tree: K dies before Q and P are killed
@@ -46,10 +47,13 @@ describe('a child killed before its parent: channels made on it during the commi
       c.root.ps.splice(0, 1)
     })
     expect(snapshots).toBe(1) // the setup ran: the tracked read happened during the commit
+    // choice 69: the walk meets the dead kid under the live P and throws, in the release, the code DEAD_INSTANCE
+    expect(thrown).toHaveLength(1)
+    expect(thrown[0].code).toBe('DEAD_INSTANCE')
     expect(k.$live).toBe(false)
+    // the dead kid has no channel, or none that is alive or observed
     const chans: Map<string, any> | null = k.$chans
-    expect(chans).not.toBeNull() // the read did create channels on the dead kid
-    for (const [name, ch] of chans!) {
+    for (const [name, ch] of chans ?? []) {
       expect([name, ch.dead, ch.observers === null || ch.observers.size === 0]).toEqual([name, true, true])
     }
     expect(q.$live).toBe(false)
@@ -80,13 +84,13 @@ function expectReleased(o: any, path: string, seen = new Set<any>()): void {
   if (o.$head !== undefined) for (let t = o.$head; t; t = t.next) expectReleased(t.v, `${path}[]`, seen)
 }
 
-/** The unsubscribe of Q's custom object reads a snapshot of `of()` in a computed; a throw is accepted (the channels are what is asserted). */
-function readSnapshotOnUnsub(c: any, of: () => any): { runs: number } {
-  const r = { runs: 0 }
+/** The unsubscribe of Q's custom object reads a snapshot of `of()` in a computed; what it throws is kept (choice 69: DEAD_INSTANCE). */
+function readSnapshotOnUnsub(c: any, of: () => any): { runs: number; errors: any[] } {
+  const r = { runs: 0, errors: [] as any[] }
   let comp: any
   Spy.onUnsub = () => {
     r.runs++
-    try { (comp ||= c.computed(() => getSnapshot(of()))).get() } catch { /* DEAD_INSTANCE is fine */ }
+    try { (comp ||= c.computed(() => getSnapshot(of()))).get() } catch (e) { r.errors.push(e) }
   }
   return r
 }
@@ -94,7 +98,7 @@ function readSnapshotOnUnsub(c: any, of: () => any): { runs: number } {
 describe('channels on the collections of a dead child, and on a dead grandchild, are released', () => {
   afterEach(() => { Spy.onUnsub = null })
 
-  it('a kid with a list and a map, killed before its parent: after the commit no live channel and no observer is left on it, its list, its map or the map values', () => {
+  it('[69] the read throws DEAD_INSTANCE; a kid with a list and a map, killed before its parent: after the commit no live channel and no observer is left on it, its list, its map or the map values', () => {
     const c: any = createContainer(Top2, {
       input: { qs: [{ p: { $custom: 'Spy', state: { n: 1 } } }], ps: [{ kid: { v: 1, tags: [1], m: { a: { v: 1 } } } }] } as any,
     })
@@ -108,12 +112,13 @@ describe('channels on the collections of a dead child, and on a dead grandchild,
       c.root.ps.splice(0, 1)
     })
     expect(r.runs).toBe(1)
+    expect(r.errors.map((e) => e.code)).toEqual(['DEAD_INSTANCE'])
     expect(k.$live).toBe(false)
     expectReleased(k, 'k')
     expectReleased(p, 'p')
   })
 
-  it('a grandchild: P (with K) attached under an existing G, Q then G removed: after the commit the channels of K, P and G are dead', () => {
+  it('[69] the read throws DEAD_INSTANCE; a grandchild: P (with K) attached under an existing G, Q then G removed: after the commit the channels of K, P and G are dead', () => {
     const c: any = createContainer(TopG, {
       input: { qs: [{ p: { $custom: 'Spy', state: { n: 1 } } }], gs: [{ holder: { kid: { v: 1, tags: [], m: {} } } }] } as any,
     })
@@ -127,6 +132,7 @@ describe('channels on the collections of a dead child, and on a dead grandchild,
       c.root.gs.splice(0, 1)
     })
     expect(r.runs).toBe(1)
+    expect(r.errors.map((e) => e.code)).toEqual(['DEAD_INSTANCE'])
     expect(p.$live).toBe(false)
     expectReleased(p, 'p')
     expectReleased(g, 'g')
