@@ -90,12 +90,17 @@ export class Hold {
         return result
       }
       if (k.doomed || k.rootDoomed) throw new CrafterError('TRANSACTION_DOOMED', 'a write failed in this transaction (or an object could not be given its state back): it is refused')
+      // the nodes the commit kills keep a marker in `ids` (see `Core.kill`): their undo gives the key back with no hole in the Map
+      k.markIds = true
       batch = k.prepare()
+      k.markIds = false
     } catch (e) {
+      k.markIds = false
       k.rollback()
       throw e
     }
     if (batch === null && !k.net) {
+      for (let i = 0; i < k.killN; i++) this.dropMark(k.killed[i])
       k.seal(null)
       return result
     }
@@ -337,6 +342,12 @@ export class Hold {
     }
   }
 
+  /** The marker a node killed in the held commit left in `ids` goes (the key is free again, as for any other killed node). */
+  private dropMark(n: ModelNode): void {
+    const ids = this.core.ids
+    if (!ids.has(n.$id)) ids.drop(n.$id)
+  }
+
   private release(): void {
     const k = this.core
     const waiting = this.waiting
@@ -391,6 +402,7 @@ export class Hold {
     if (g === null) return
     this.j = null
     const s = g.stepNo
+    for (const n of g.killed) this.dropMark(n)
     for (const n of g.models) {
       if (n.$vstep !== s) continue
       const tl = n.$touched

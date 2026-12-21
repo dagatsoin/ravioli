@@ -1089,6 +1089,8 @@ export class Core {
   /** Entries in use in `killed` and `toRelease`: the stores are kept from step to step (emptied by `emptyKilled` / `emptyRelease`). */
   killN = 0
   relN = 0
+  /** True while `Hold.step` commits: `kill` leaves a marker in `ids` instead of dropping the key (`Hold.dropMark` drops it). */
+  markIds = false
 
   emptyKilled(): void {
     if (this.hot !== null) this.hot = null
@@ -1123,7 +1125,12 @@ export class Core {
       return this.hot !== null && this.hot.has(n)
     }
     n.$live = false
-    if (this.ids.get(n.$id) === n) this.ids.drop(n.$id)
+    if (this.ids.get(n.$id) === n) {
+      // a held step (hold.ts) leaves a marker: its undo gives the id back, and a key dropped then set again leaves a hole in
+      // the chain of V8's Map that every look-up of the key walks (the undo of a removal cost 103 us at 50 000 nodes)
+      if (this.markIds) this.ids.delete(n.$id)
+      else this.ids.drop(n.$id)
+    }
     this.killed[this.killN++] = n
     let hot = n.$chans !== null
     if (hot) this.release(n)
