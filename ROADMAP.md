@@ -441,6 +441,12 @@ which says `settled`. Nothing refuses it, the README only warns. Guarantee 3 abo
 
 ## Smaller items found on the way
 
+- **Bench: warm up after the forced garbage collection.** The main bench calls `gc()` before each window of
+  1 000 steps; right after a full collection steps cost about double for some 500 (2 000 nodes) to 900 (50 000)
+  steps, so a window measures the collector's aftermath as much as the step. A warm-up after `gc()` (or
+  `--single-threaded-gc`) removes it: on "set member (rotating)" at 50 000 nodes the ratio to MobX falls from
+  2.10–2.51 to 1.3–1.65. The historical tables would have to be measured again with the new protocol. Decided by
+  Daniel (2026-12-21): later, not for the alpha.
 - **Reconcile without rewriting whole lists.** The internal reconcile replaces arrays wholesale
   (2–2.5× the state size in patches on Jared's spike); a keyed reconcile would let observers emit
   minimal patches.
