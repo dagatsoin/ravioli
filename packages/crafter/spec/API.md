@@ -5446,6 +5446,12 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          only accept the figure, and an application is nearer the whole-list process), and the formula of point 6
          does not change: `refx10` is a miss of it, and by Daniel's condition for this lot (2026-12-20) the figures
          go back to him, with the question of accepting the lot with this one case recorded as a known exception.
+         **Decided by Daniel (2026-12-22): the bench is corrected, the criterion is unchanged.** The excess depends
+         on the place of the case in the bench, not on the code (alone, or run a second time in the same process,
+         it falls to +0.03 to +0.2 µs): the refusal path is not warmed before it is measured. `bench/nested.js`
+         warms every refused case and its kept twin (the same warm-up for both) before the measured windows, in the
+         whole-list process; the formula of point 6 (0.2 µs + 15 ns per unit touched, 0.245 µs for `refx10`) judges
+         the corrected bench, and no case is moved to a process of its own.
        - The cost of the lot is not accepted as measured. Every other criterion of points 5 and 6 is met at
          `5e4bcf4`: an empty nested transaction, an update of 5 writes, the first and the later writes of a slot,
          the bytes of the creating cases, every refusal against its kept twin (`refx10` apart), `refx10000` under
