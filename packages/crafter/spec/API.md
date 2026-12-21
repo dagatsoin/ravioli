@@ -227,6 +227,9 @@ interface Container<M> {
                                               // held: its batch does not leave, it can be undone ("A held step", below;
                                               // choice 67; since the lot C67a; `undo` is lot C67b)
   readonly held: HeldStep | undefined         // the step that is held, if any (same heading; choice 67; since the lot C67a)
+  reconcile(entry: InputOf<M> | SnapshotOf<M>): void   // a write: the root takes the content of the entry and stays the
+                                              // same object (section 5, "The root reconciled with an entry, and the
+                                              // free container"; choice 68; not coded yet)
 }
 
 interface Computed<R> { get(): R }
@@ -1451,7 +1454,8 @@ content is an empty step: no batch, no batch number, no wake-up, nothing created
 
 A collection instance is not an entry: assigning to a collection field the collection it already holds is not a
 change, and any other collection instance is `INVALID_VALUE` (give `other.toArray()`, whose elements are instances).
-There is no assignment of the root (`restore`, below).
+There is no assignment of the root: the root takes an entry by `container.reconcile(entry)` ("The root reconciled
+with an entry, and the free container", below; choice 68).
 
 **Forms of an entry.** An entry is read with the schema, node by node, and each node may come in either form:
 - **model**: a plain object. Its keys are the props, read as an `Input` is (same required and optional keys, same
@@ -1650,7 +1654,9 @@ one-field case must wake the readers of that field only, and no other case of th
 **`restore` (D4, to come).** `restore` reuses this reconciliation on the root, with a wire form as the entry: the
 instances still present are kept, and one ordinary batch carries the differences. What `restore` adds (the root and
 its id, the batch number, the reading of `opaque` markers on a state that comes back, `reset`) belongs to its own
-contract; nothing here specifies it.
+contract; nothing here specifies it. **That contract is written (choice 68)**: "The root reconciled with an entry,
+and the free container", below, rules RC1 to RC10. The entry of Crafter is `container.reconcile(entry)`; `restore`
+and `reset` are names of Ravioli.
 
 **Typing.** The types of section 8 do not change: the write type of a node field is its Value. An entry that has the
 shape of the Value (a model of primitives) type-checks as it is; an entry that holds an array where the Value has a
@@ -2115,7 +2121,8 @@ lot E7 and decision Q7); `update` and `reaction` exist on observable containers 
   a write to one of its objects is `WRITE_OUTSIDE_STEP` even inside an `update` (the transaction that `update` opens is
   one of the new container). Calling `resetShared` inside an update or while observers are waking is not specified.
 - `createObservableContainer(options)` builds an independent container of the same kind: a replica, a private store
-  (the representation of Ravioli, D9), a test double. Its objects are made by `c.observable`, written in `c.update`
+  (the representation of Ravioli was named here; since choice 68 it is a free container: "The root reconciled with
+  an entry, and the free container", below), a test double. Its objects are made by `c.observable`, written in `c.update`
   or `c.step`, observed by `c.autorun`, `c.reaction`, `c.computed` and `c.tracker`.
 - **A function is bound to one container.** A module-level function concerns the shared container: `update` opens a
   step there and nowhere else, and an observer made by `autorun`, `reaction`, `computed` or `tracker` records the
@@ -2484,6 +2491,281 @@ type Observed<T> =
 functions and getters turned into actions and computed properties; a top-level array, `Map`, `Set` or primitive
 (wrap it in an object); a value held by reference (`observable.ref`, a `frozen` leaf); references between objects;
 options of `reaction`; `when`; a way to move a nested object to the top level; the memory of types in a hydration.
+
+### The root reconciled with an entry, and the free container: `reconcile`, `createFreeContainer` (normative for lots C68a and C68b; choice 68)
+
+For a layer that puts a container back on a state it is given, and that keeps beside it a second tree made of plain
+data computed again in full (Ravioli 2.0, lot R5: `restore` and `reset`, decision D4; the representation, decision of
+Daniel of 2026-12-20). Two additions, both the reconciliation of "Assigning an entry" (choice 55) applied to a root:
+**`container.reconcile(entry)`** on a container with a schema (rules RC1 to RC10; lot C68a), and **the free
+container**, a container without schema whose root is one object, written whole and by its owner only (rules RC11
+to RC30; lot C68b). **Not coded yet**: until the lots land, the rest of this document describes today's core. A
+program that uses neither runs the code of today: the cost rules are in choice 68.
+
+```ts
+interface Container<M> {
+  reconcile(entry: InputOf<M> | SnapshotOf<M>): void   // a write; a wire form (`getHydration().state`, typed `any`) is an entry too
+}
+
+createFreeContainer<T extends object = Record<string, unknown>>(options?: FreeContainerOptions<T>): FreeOwner<T>
+
+interface FreeContainerOptions<T> {
+  input?: T                    // the first content, an entry (RC14); default: an object without a key
+  hydration?: Hydration        // or the hydration of a free container (ids kept); not both
+  origin?: string; inverse?: boolean; alwaysEmit?: boolean; onError?: (e: unknown) => void   // as in section 3
+}
+interface FreeOwner<T> {       // what the creator keeps: the only way to write (RC12)
+  readonly container: FreeContainer<T>
+  reconcile(entry: T): void    // one root transaction: the root takes the content of the entry (RC13)
+  applyBatch(batch: Batch): void
+}
+interface FreeContainer<T> {   // what the creator may hand out: no member writes
+  readonly root: Free<T>
+  readonly batchId: number
+  readonly lastBatch: Batch | undefined
+  getSnapshot(): unknown
+  getHydration(): Hydration
+  subscribe(listener: (batch: Batch) => void): () => void
+  autorun(fn: () => void): () => void
+  computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
+  untracked<R>(fn: () => R): R
+  tracker(onInvalidate: () => void): Tracker
+}
+type Free<T> =                 // `Observed<T>` (choice 57), read-only, without the keys that start with `$`
+  T extends string | number | boolean | null | undefined ? T
+  : T extends Date ? CrafterDate
+  : T extends ReadonlyArray<infer U> ? List<Free<U>>
+  : T extends Map<infer K, infer V> ? Map<K, Free<V>>
+  : T extends Set<infer V> ? Set<V>
+  : T extends object ? { readonly [K in keyof T as K extends `$${string}` ? never : K]: Free<T[K]> }
+  : never
+```
+
+**Words.** A **free object** is an object of a free container: it has an id and keys, and no layout (nothing about
+its keys is fixed by the value it was created with). The **kind** of what a key holds is one of: a string, a number,
+a boolean, a date, `null`, an object, a list, a `Map`, a `Set`; and for a collection, the kind of its items (and of
+the keys of a `Map`) once it has held one, as "Pending types" says of the collections of `observable()`. The
+**owner** of a free container is whoever holds the `FreeOwner` that `createFreeContainer` returned.
+
+**The root of a container with a schema: `container.reconcile(entry)`** (lot C68a).
+
+- **RC1. The root takes the content of the entry**, by the rules of "Assigning an entry", the root being the node in
+  place. The root is never replaced: `container.root` is the same object, with its id, its observers and its
+  referrers, before and after, whatever the entry holds. It is the assignment the root lacked ("There is no
+  assignment of the root"), and what that heading announced as "`restore` (D4, to come)"; the word `restore` stays
+  Ravioli's, as `reset` (no term is shared between Crafter and Ravioli).
+- **RC2. It is a write.** Inside a transaction of the container, at any depth (in `transaction`, in `hold`, in a
+  queued one), it belongs to that transaction with the writes made before and after it: one commit, one batch, one
+  wake phase; a nested transaction that is abandoned undoes it with the rest (T8, T10). Outside any transaction it
+  throws `WRITE_OUTSIDE_STEP` and changes nothing. It returns nothing. Called twice in one transaction, the root
+  holds the content of the last entry and the batch is the net of both.
+- **RC3. The entry is a model entry of the type of the root**: an Input, a user snapshot (`getSnapshot()`), a wire
+  form (`getHydration().state`, which carries the ids), or a mix of them. It is the **whole content**, read as an
+  Input is: an absent list, map or set is empty, an absent nullable is `null`, an absent `frozen` is its `initial`,
+  and a required key that is missing is `SCHEMA_ERROR`. Crafter keeps nothing of it and freezes nothing in it (the
+  two exceptions of choice 55: a `frozen` value and an `opaque` value): changing it afterwards changes nothing.
+- **RC4. The root in the entry.** The entry may carry `$id` at its top: the id of the root, and no other. Another
+  `$id`, and one that is not a non-empty string, is `INVALID_VALUE` (the root is not replaced: an entry that names
+  another node there is a state of another tree; the same content without that `$id` is accepted). The root named
+  again below (by its `$id` or as an instance) is `INVALID_VALUE` when the top carries its `$id` too (a node named
+  twice), `CYCLE` otherwise. The entry given as an instance: the root itself is no change, any other instance is
+  `INVALID_VALUE`.
+- **RC5. Below the root nothing is new.** Which node an entry is for (by `$id` wherever it stands, by place
+  otherwise), the lists of models (by identity or by position), the lists of primitives (by value, Myers; by cell
+  id in the `$list` form), the maps (by key), the sets (by value), the leaves (a `custom` object receives
+  `hydrate(state)` when its text differs, an `opaque` marker keeps the value the field holds, a date of the same
+  time keeps its object, a `$ref` is looked up at the end of the call) are those of choice 55, unchanged. So: an
+  instance that the entry still names is the same object, with its id, its observers and its referrers; one that it
+  no longer names leaves, dead at the commit; a `$id` that no instance holds is a node born with that id.
+  **Given a wire form of the type of the root, the state afterwards is that wire form**: `getHydration().state`
+  deeply equals the entry (ids, orders, `$keys` included). An entry without ids gives the content and not the ids:
+  the snapshot is the one of a container created from it, the ids are those of the nodes that were kept and of
+  the nodes the transaction minted.
+- **RC6. Identical content is nothing**: no write, no batch, no number, no wake-up, nothing created, nothing dead
+  (D7), and `hasNetChange()` is not moved by the call. One case to know, which is choice 55 and not this rule: a
+  `frozen` field compared by reference (the default) is changed by an equal **copy**. A state that went through
+  JSON is therefore a step for a model that has such a field, where the snapshot kept in memory, which holds the
+  very values, is none; `compare: 'content'` on the field is the remedy (question 5 of choice 68).
+- **RC7. What leaves.** The reconciliation is a sequence of ordinary writes of the transaction: its batch is the
+  net change of the root transaction by the emission rule (section 6), the differences only, at the closest to
+  what changed (a `replace` of a leaf, an `add`, a `remove`, a `move`, a `reorder`), numbered next, with its
+  inverse when `inverse` is set. Nothing in a batch says that a root was reconciled. A replica applies it as any
+  batch and keeps the instances the state still names. `hasNetChange()` read after the call answers for the
+  transaction as it stands (NC1 to NC6). The commit checks are the usual ones, on the net result:
+  `DANGLING_REFERENCE`, `REQUIRED_SLOT_VACATED`; a `nullify` reference to a node that leaves becomes `null` in the
+  same batch.
+- **RC8. Observers.** Nobody wakes before the commit of the root transaction; then one wake phase, by the net rule
+  (the readers of a leaf, a length, an order, a place whose net value differs, and nobody else), with the observers
+  of the atoms that the transaction reported changed (AT4): a reader of a field and of an atom runs once.
+- **RC9. Errors.** Thrown by the call, and dooming the transaction like any write that fails (T13 to T16), so that
+  nothing of a refused entry remains: `INVALID_VALUE` (what is not plain data, a value a field refuses, a node
+  named twice, a `$id` of another type, a `$ref` without instance, RC4), `SCHEMA_ERROR` (a required key that is
+  missing), `CYCLE`, `CROSS_CONTAINER_MOVE` (an instance of another container inside the entry), `DUPLICATE_ID`.
+  No new code.
+- **RC10. Where it is not, and its type.** `reconcile(entry: InputOf<M> | SnapshotOf<M>): void` on `Container<M>`
+  (a wire form passes as `any`). An `ObservableContainer` has no such member: its root is a list written by
+  `observable()` and `destroy()`. The free container has its own, on its owner (RC13).
+
+**The free container** (lot C68b).
+
+- **RC11. `createFreeContainer(options)` returns the owner**, and `owner.container` is the container. The root is
+  one free object, built from `input` (default: no key) as a container with a schema is built from its input: no
+  batch, `batchId` 0, the ids minted with the key `0` (the root has rank 0, unless `input` carries `$id`); or from
+  `hydration` (ids kept, `batchId` is its `batch`). Both given, or an `input` that is not a plain object, is
+  `INVALID_VALUE`; a hydration that is not the wire form of RC23 is `BAD_PATCH`. `container.root` is the same
+  object for the life of the container.
+- **RC12. Written by its owner only** (the request K3 of Ravioli, for this container). `owner.reconcile` and
+  `owner.applyBatch` are the only writes. A `FreeContainer` has no `transaction`, `hold`, `held`, `create`,
+  `applyBatch`, `update`, `observable`, `reconcile`, `hasNetChange` nor `createAtom`; nothing reaches the owner from
+  the container or from one of its objects. So every write made otherwise throws `WRITE_OUTSIDE_STEP` and changes
+  nothing: a key assigned (present or absent), `remove(obj, key)`, a mutator of a list, a `Map` or a `Set`
+  (`destroy(obj)` is `INVALID_VALUE`: it takes a top-level object of an `observable()` container). The owner hands
+  the container out and keeps itself. No check is made and no flag is read: there is no entry to refuse.
+- **RC13. `owner.reconcile(entry)` is one root transaction in which the root takes the content of the entry.** It is
+  `transaction` in what this heading does not name: called while the observers of this container wake it is queued
+  and runs after the phase (T26: the owner reads the result at `batchId` then); from the function of a computed it
+  throws `TRANSACTION_IN_COMPUTED` (T27). It returns nothing. The entry is read once and copied: a getter is read
+  once, Crafter keeps nothing of the entry and freezes nothing in it, and changing it afterwards changes nothing.
+  **A refused entry leaves nothing**: the transaction is undone whole (values, keys, kinds, ids, deaths), no batch,
+  no number, nobody woken, and the `CrafterError` is thrown to the caller as it is. A call made from a getter of
+  the entry is not specified.
+- **RC14. What an entry holds.** The entry is a plain object (prototype `Object.prototype` or `null`): anything else
+  (an array, a `Map`, a primitive, `null`) is `INVALID_VALUE`. Each of its own enumerable string keys holds:
+
+  | value of the key | what the key holds | reading it gives |
+  |---|---|---|
+  | a string, a finite number, a boolean | that leaf | the value |
+  | `null` | `null` (RC16) | `null` |
+  | a valid `Date`, a `CrafterDate` | a date (section 5, "Date") | a `CrafterDate` |
+  | a plain object | a free object, with its id (RC18) | that object |
+  | an array | a list: its items are primitives of one kind, or plain objects (free objects, each with its own keys) | a `List` |
+  | a `Map` | a map: its keys are all strings or all finite numbers, its values follow the rule of list items | a `Map` |
+  | a `Set` | a set of primitives of one kind | a `Set` |
+  | `undefined` | nothing: the key is absent | `undefined` |
+  | a free object of this container (an instance) | that very node, moved here, its content not touched (choice 55) | the same object |
+
+  Anything else is `INVALID_VALUE`: a function, a symbol, a bigint, a class instance, `NaN` or an infinity, an
+  array inside an array, an item that is `null` or `undefined`, items of two kinds, a date as an item of a
+  collection, a `Map` whose keys are of two kinds, a `List`, a `Map` or a `Set` instance of any container other
+  than the one in place (the message says to give a copy: `getSnapshot(list)`), a key that starts with `$` other
+  than `$id`, a key `__proto__`, and a key that `Object.prototype` defines (`toString`, `constructor`, ...: they
+  read what they read on any object). A model instance or an observable object of another container is
+  `CROSS_CONTAINER_MOVE`. There is no schema: never `SCHEMA_ERROR`. A wire form is not an entry here (a `$list`
+  key is a key that starts with `$`): a hydration is given at creation.
+- **RC15. Keys come and go.** The keys of a free object are those of the entry it last took. A key that the entry
+  lacks (or gives as `undefined`) disappears; a key that the object lacked appears. Reading an absent key gives
+  `undefined` and registers the reader on the presence of that key in that object: it wakes when the key appears,
+  when it disappears, and at the writes of its value while it exists; a key that appears on another object wakes
+  nobody. `keys(obj)` gives the keys: **those the object keeps stay where they are, the new ones go to the end in
+  the order of `Object.keys` of the entry** (a record carries no order: the rule of a map, choice 55); the same
+  keys given in another order are no change. It registers its reader on the set and on the order of the keys, not
+  on a value. `getSnapshot(obj)` holds the keys in that order, without `$id`. `key in obj`, `Object.keys(obj)`,
+  spread and `JSON.stringify(obj)` are not specified, as on every instance of this document: `obj.k !==
+  undefined`, `keys(obj)` and `getSnapshot(obj)` are the reads.
+- **RC16. `null` at any key.** A key may be `null` in any entry, whatever it held, and may take any value after
+  it. A key that is `null` is present: `keys(obj)` lists it and the snapshot holds `k: null`.
+- **RC17. A kind may change.** Nothing fixes the kind of a key. When an entry gives a key a value of the kind it
+  holds, the value is reconciled in place: a leaf is written if it differs, an object by RC19, a collection by
+  RC20 and RC21 (the same collection instance before and after). When the kind differs, **the key is replaced**:
+  what it held leaves (an object or a collection is detached, dead at the commit, RC27; an object that the entry
+  names elsewhere by its `$id` is moved there instead) and the new value arrives **at the same rank among the
+  keys**. `null` is a kind (RC16). A collection whose entry holds items of another kind than its own (numbers then
+  strings, primitives then objects, another kind of `Map` keys) is of another kind: it is replaced; a collection
+  that never held an item takes the kind of the first one in place, and one that was emptied keeps its kind
+  ("Pending types": nothing unfixes it). The readers of the key wake once; a reader of `keys(obj)` alone does not
+  (the set and the order of the keys are the same).
+- **RC18. `$id` is the identity of a free object.** A plain object of an entry, the top one included (RC19), may
+  carry `$id`, a non-empty string (anything else there: `INVALID_VALUE`). The object born for it has **that id**:
+  `idOf(obj)` gives it, `list.getById($id)` finds it in its list, and the paths of the patches carry it. It is not
+  a key: `obj.$id` reads `undefined`, and neither `keys(obj)` nor the snapshot holds it. Without `$id` the object
+  takes a minted id, `<origin>:<key>:<rank>` (section 6, "Ids"; the key is `batchId + 1`). Given and minted ids are
+  one space, unique among the objects alive in the container: an id minted for a new object that meets one a live
+  object holds is `DUPLICATE_ID` (the reconcile is refused); the owner gives the container an origin that no `$id`
+  it gives begins with.
+- **RC19. Which object an entry is for** is the table of choice 55, "Which node a model entry is for", with one type
+  for every object: without `$id`, the object in place when the entry names it nowhere (else a new object); the
+  `$id` of the object in place: that object; the `$id` of another object of the container, **wherever it stands**
+  (another list, a key, under another object): that object, moved here, which then takes the content; a `$id` that
+  no live object holds: a new object born with that id. The names are those of the whole entry, read first
+  (choice 55, "A node that the entry names is never matched by place"). **The same `$id` twice in one entry is
+  `INVALID_VALUE`**, wherever the two stand and also when no object holds it; **its message gives the `$id` and the
+  two places**, each as the path of keys from the top of the entry (a position in an array, the key in a `Map`:
+  `/open/0` and `/done/2`). The root: the top of the entry may carry the `$id` of the root and no other
+  (`INVALID_VALUE`); the root named below is `CYCLE` (`INVALID_VALUE` when the top names it too), as RC4.
+- **RC20. Lists**, as choice 55. Of objects, **by identity** when at least one item carries `$id` or is an
+  instance: each named item is its object, wherever it stood, in the order of the entry; an item without `$id` is
+  a new object at every reconcile; the occupants that no item names leave. **By position** when no item names an
+  object: item `i` goes to the occupant of position `i`, which stays and takes its content; the list grows and
+  shrinks at its end. Of primitives, **by value** (Myers, choice 60). An empty array empties the list.
+- **RC21. Maps and sets.** A `Map` by key: each key of the entry is set (a primitive in place, an object by RC19
+  against the occupant of the key), the keys the entry lacks are deleted, and the map reads in the order of the
+  entry (a `Map` carries its order, as the `$map` form does). A `Set` by value, in the order of the entry.
+- **RC22. Only what differs is written, and only its readers wake** (D7, the net rule). An entry equal to the
+  content is nothing: no batch, no number, no wake-up, nothing created, nothing dead. An item that only changes
+  place wakes the readers of the places and of the order, not the readers of its keys; an object that is kept or
+  moved keeps its readers, and wakes one only if a value it read differs.
+- **RC23. Wire form and hydration.** `getHydration()` is `{ batch, state }`, `state` the wire form of the root. A
+  free object is `{ "$id": "<id>", "$added": [ { "$key": "<key>", "value": <wire> }, ... ] }`: its keys in their
+  order, `$added` absent when it has none (the form of the added keys of choice 57: a free object is an object
+  whose layout is empty). `value` is the leaf as is, `null` for a key that is `null` (in a free container a `null`
+  there is never a place that waits for a `move`: such a key is simply not in `$added`), `{ "$custom": "Date",
+  "state": <ms> }` for a date, the wire form of the object, or `$list`, `$map` (with `$keys: 'number'` for number
+  keys), `$set` (section 6). There is no `$nullable`. The user snapshot drops `$id` and gives the keys as plain
+  members.
+- **RC24. Patches: what a listener of `subscribe` receives.** One batch per reconcile that changed something, after
+  the commit and before the observers wake, built only when a listener is subscribed or `alwaysEmit` is set (the
+  number advances either way); none for a reconcile that changed nothing or was refused. The emission rule of
+  section 6 applies as it is, the paths starting at the root (`pathOf(root)` is `''`): **the keys of a free object
+  are emitted as the keys of a map are** (as the added keys of choice 57).
+
+  | change | patches |
+  |---|---|
+  | a key appears | `add <path of the object>/<key>`, `value`: the leaf (`null` included) or the wire form, `after`: the key at its left, or `null` |
+  | a key disappears | `remove <path of the object>/<key>` |
+  | a leaf takes another value of its kind | `replace <path>/<key> <value>` |
+  | a key takes a value of another kind (RC17), or another object than the one it held | `remove <path>/<key>`, then `add <path>/<key>` with `after` (the rank is kept); never a `replace`. An object that leaves the key for another place, or comes to it from one, has its `move` in place of that `remove` or of that `add` |
+  | an object kept that changes place (RC19) | the `move` patches of section 6, through the limbo; a key it leaves empty has no `remove` of its own (choice 59, rule 8) |
+  | the items of a list, the keys of a map, the members of a set | as in any container: `add` with `after`, `remove`, `move`, `reorder` (choice 52), `keys: 'number'` on the first key of a number map (choice 59, rule 6) |
+
+  The inverse is the same rule swapped. A reconcile never emits a `reorder` at the path of an object (RC15 moves no
+  key).
+- **RC25. Replica.** `createFreeContainer({ hydration, origin })`, then `owner.applyBatch(batch)` (section 3: one
+  root transaction that builds no batch of its own, the observers wake, then the listeners receive the batch as
+  is). After each batch the hydrations of the source and of the replica are equal as JSON, ids included.
+  `BATCH_GAP` as everywhere. `BAD_PATCH`, nothing changed: an `add` of a key the object has, a `remove` or a
+  `replace` of a key it lacks, a `replace` whose value is of another kind than the key holds (a change of kind is
+  `remove` then `add`), a node wire in a `replace`, and every form a free container never emits (`$nullable`,
+  `$ref`, `$opaque`, another `$custom`, a member of an object beside `$id` and `$added`). The hydration of a free
+  container given to `createObservableContainer`, and the reverse, is `BAD_PATCH`. A replica is a free container
+  like another: its owner may reconcile it, which is a local step (section 3, "A replica").
+- **RC26. Readers.** `autorun`, `computed`, `untracked` and `tracker` of a `FreeContainer` are those of section 5,
+  bound to it. **An observer follows one container**: made with a free container it records the reads of that
+  container only, and is woken by nothing else (not by the container with a schema that the same layer owns). What
+  an observer throws when it wakes follows "Autorun errors": to `onError`, else rethrown to the caller of
+  `reconcile` (or of `applyBatch`) once every observer ran; the content stands.
+- **RC27. What leaves is dead.** An object that no entry names any more, an object or a collection replaced by a
+  change of kind, a collection whose key disappears: detached in the transaction, dead at its commit with what it
+  holds (`isAlive` is `false`, any access is `DEAD_INSTANCE`, its readers are released). A refused reconcile gives
+  everything back. A `$id` that died may come back in a later entry: it is a new object with that id.
+- **RC28. Typing.** `createFreeContainer<T>` types the root as `Free<T>` and the entries as `T`: a name that `T`
+  lacks does not compile, read or reconciled; a key of `T` that starts with `$` (`$id`) is not a key of `Free<T>`;
+  an optional key of `T` reads `| undefined`; every key is `readonly` (a write does not compile, and throws at run
+  time: RC12). The types do not follow the content: when an entry of another shape than `T` is given through a
+  cast, the runtime follows the entry (RC15 to RC17). A `List` of a free object is typed as any `List` (its
+  mutators compile and throw).
+- **RC29. With a held step** (choice 67). `container.reconcile` inside `hold` is a write of the held transaction:
+  the step is held, released or undone by HS1 to HS17 as any step (undone, the instances it removed are alive
+  again, the same objects, and those it created are dead). A `reconcile` made in another transaction while a step
+  is held is a root transaction like another: it closes the undo (HS8). A free container has no `hold`: its
+  `getHydration()` never throws `STEP_HELD`, and a step held, released or undone on another container neither
+  delays nor moves anything of it (two containers share nothing).
+- **RC30. Not in this lot.** For the root of a container with a schema: the epochs of D5 (Daniel, 2026-12-20), the
+  buffer of recent steps of D4 and a way back by the inverse batches; `reconcile` on an `ObservableContainer`. For
+  the free container: `hold`, `hasNetChange` and atoms; a transaction of the owner that holds more than one
+  reconcile; a wire form as an entry; a write of one key by the owner; `reaction`; a free object inside an
+  `observable()` container or a container with a schema, and the reverse; references between free objects;
+  `frozen`, `opaque` and `custom` values. **A container with a schema whose transactions are opened by its owner
+  only** (the other half of the request K3) is not in this choice: it keeps a choice of its own (choice 68, "K3").
 
 ## 6. Wire form, patches, batches
 
@@ -2882,12 +3164,12 @@ woken by the `reorder`.
 
 | code | raised when |
 |---|---|
-| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66) |
+| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66); `container.reconcile(entry)` outside a transaction; any write to an object of a free container made otherwise than by its owner (RC2, RC12; choice 68) |
 | `DEAD_INSTANCE` | any access to a dead instance. When a replacement killed it, the message names the field (or field and position or key) whose occupant was replaced, the old and the new instance (type and `$id`, the new one when known) and advises passing the id and using `getById` (H12b; Daniel, 2026-12-20) |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
 | `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
 | `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice`, `replaceAt` of an instance the same list already holds (`set` of it is a move; `replaceAt` of the occupant of the position is not a change) |
-| `CYCLE` | moving a node into its own subtree |
+| `CYCLE` | moving a node into its own subtree; the root named below itself by the entry of a `reconcile` (RC4, RC19; choice 68) |
 | `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
 | `REQUIRED_SLOT_VACATED` | commit: a non-nullable model field left empty by a move |
 | `DANGLING_REFERENCE` | commit: a published reference without a published target (and no `nullify`) |
@@ -2903,6 +3185,12 @@ woken by the `reorder`.
 | `HOLD_NOT_AT_REST` | (lots C67a, C67b) `hold` called while a transaction of the container is open; `release()` or `undo()` of a held step called while a transaction is open, while observers wake or from the function of a computed (HS2, HS15; choice 67). Nothing is opened, nothing changes, nothing is doomed |
 
 A refused step leaves the container usable and unchanged.
+
+Choice 68 adds no code. `INVALID_VALUE` is also: an entry of `reconcile` whose top `$id` is not the id of the root,
+or that is an instance other than the root (RC4); in a free container, an entry that is not a plain object, a value
+of RC14 that it cannot hold, a key that starts with `$` other than `$id`, and the same `$id` twice in one entry,
+whose message gives the `$id` and the two places (RC19). A free container never raises `SCHEMA_ERROR`,
+`REQUIRED_SLOT_VACATED` nor `DANGLING_REFERENCE`: it has no schema, no required place and no reference.
 
 ## 8. Types (typing by construction)
 
@@ -6666,3 +6954,470 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     6. **An `onError` that itself throws does not cut a release** (same review): every batch that waited is still
        given to every listener, and the error is rethrown to the caller of `release()` at the end. Recommended:
        yes: a release stopped half-way would lose batches for good.
+
+### Added with the arbitration of lot R5 of Ravioli 2.0, 2026-12-21: the root reconciled with an entry, and the free container (tests to write: `test/named/root-reconcile.test.ts`, `test/named/free-container.test.ts`, `test/named/free-keys.test.ts`, `test/named/free-ids.test.ts`, `test/named/free-batches.test.ts`, `test/types/root-reconcile.ts`, `test/types/free-container.ts`, `test/replay/root-reconcile-replay.test.ts`, `test/replay/free-replay.test.ts`)
+
+68. **Decided by the design arbiter (Fable), 2026-12-21, on the requests K5, K4 and K3 of the R5 contract of
+    Ravioli 2.0** (`packages/ravioli-next/spec/RAVIOLI-NEXT.md`, "What this lot asks of Crafter", commit `1b54bab`;
+    its tests T1 to T62 are at `65be707`, ten of them tagged `[C68]`). Two public additions and no error code:
+    `container.reconcile(entry)` on a container with a schema, and the free container (`createFreeContainer`,
+    `FreeOwner`, `FreeContainer`, the type `Free<T>`); the contract is section 5, "The root reconciled with an
+    entry, and the free container" (rules RC1 to RC30). Lot C68, in two parts committed and measured apart:
+    **C68a** (`container.reconcile`: RC1 to RC10, and RC29 for it), **C68b** (the free container: RC11 to RC30).
+
+    **Why.**
+    1. **K5.** `restore` and `reset` of Ravioli put the model on a state that is given (RS4, RS6). "Assigning an
+       entry" reconciles at every place but one: nothing gives the root an entry. Written field by field by the
+       caller, the names would be read one field at a time (an instance that goes from one field of the root to
+       another would die and be born) and a key the state lacks would be the caller's to empty.
+    2. **K4.** The representation is one function whose plain result is reconciled into a second container
+       (Daniel, 2026-12-20). `createObservableContainer` was named for it (choice 57) and cannot hold it: its root
+       is a list of objects created one by one, not one object that takes an entry; `observable(value)` refuses a
+       key that starts with `$`, so an object is never born with a given `$id` there; a field of the layout can not
+       disappear, and an entry that lacks one is `INVALID_VALUE`; a field created with a value refuses `null`, and
+       an added key never takes it; a kind is fixed for good by the first value; the rows of a list follow the
+       layout of the first. `REPRESENTATION-STUDY.md` measured candidate (e) with a second container whose models
+       were declared (its section 11: "a representation container without schema" is not measured, and "a node
+       born with a given `$id` in such a container was not tried").
+
+    **K3: in this choice for the free container, a choice of its own for a container with a schema.** Ravioli asks
+    for "a container whose root transactions are opened by its owner only" for two places: the representation (V5:
+    "nobody but Ravioli writes it") and the model (S12b: a reaction that opens `instance.container.transaction`, the
+    change signal of a `custom` object). They are two requests under one name.
+    - **For the free container it is here, RC12**, because it is given by the form and by nothing else: the
+      creator receives the one handle that writes, and the container it hands out has no member that writes. No
+      flag, no test, no line on any path: it can not be cheaper, and a free container that anybody could write
+      would have to be specified first and closed afterwards. V5 is complete with it ("a transaction that a
+      developer opens on it is not specified" becomes: there is none).
+    - **For a container with a schema it stays separate** (choice 69, to write, with its own lot), for four reasons.
+      (1) It is a test at the entry of every root transaction of a declared container (`transaction`, `hold`,
+      `applyBatch`, the transaction that a `custom` signal opens, the queue): the very lines that G1 of choices 66
+      and 67 keep byte-identical. Its guard is its own and must be judged alone; C68a touches no engine file and
+      must not wait for it nor be judged with it. (2) Its contract does not follow from the reconciliation: who
+      the owner is on a container that already exists with a public `transaction`, what the signal of a `custom`
+      object does when its method is called by somebody else (it throws inside the developer's own object, or it
+      is dropped), whether `applyBatch` and `create` are the owner's, what a transaction queued by an observer
+      is, how it meets `hold`. These are points a developer sees: a batch of questions for Daniel of its own.
+      (3) No `[C68]` test waits for it: the ten tagged tests need RC1 to RC8 and RC13 to RC27, and S12b lists its
+      two uncovered cases as "not closed in this lot". (4) The need is not the same: on the model a non-owner
+      still calls actions, which write through the owner; on the representation nobody else ever writes.
+
+    **Choices of the arbiter.**
+    - **`reconcile` is a write, not a call that opens its own transaction** (RC2). The landing of Ravioli (RS4,
+      RS9) puts in one root transaction the model, the control states and `lastProposal` (atoms), and for a
+      `reset` the predicates: one commit, one batch, one wake phase. A call that opened its own transaction would
+      give two phases and the torn read that choice 66 closed. A member of the container and not `root = entry`
+      (`root` is read-only and typed as the Value), nor a function `reconcile(node, entry)` (every place but the
+      root has its assignment already).
+    - **The name is `reconcile`**, the word of D7 and of this document ("an assignment reconciles"). Not `restore`:
+      it is Ravioli's, and no term is shared (Daniel, 2026-12-20). For Daniel to confirm (question 1).
+    - **The root is never replaced, and an entry that names another root is refused** (RC4), not read as if the
+      `$id` were not there. Everything holds `container.root`, and a state of another tree given by mistake would
+      otherwise be taken without a word. Refusing can be relaxed later without breaking anybody (question 4).
+    - **A wire form gives back the very state** (RC5): the hydration afterwards equals the entry. It is what
+      choice 55 already does at every place (an id that died is born again with that id), said once for the root
+      because `restore` rests on it and the replay can prove it.
+    - **A kind of container of its own, not a looser `observable()`.** The rules of `observable()` are decisions of
+      Daniel (Q5: a type fixed by the first value; Q6: an added key always has a value) and its users rely on
+      them; a representation needs the opposite on every point. One container in which every object is free, and
+      no object of the other kinds, keeps both contracts whole and keeps the free code off the paths of the
+      others (G1, G2). For Daniel to confirm (question 3).
+    - **The owner is a handle, not a flag, a key or an option.** A flag is a test per write; a key given to each
+      call is a secret to keep and a test too; a handle is nothing at run time (question 2).
+    - **The owner has one act, `reconcile`, which is its own root transaction** (RC13), and no `transaction`: a
+      free container has nothing else to write (no atom, no second entry). The name is the same as on a container
+      with a schema because the act is the same; what differs (a write there, a transaction here) is said in
+      RC2 and RC13. A transaction of the owner that holds more comes when an atom of a free container is asked.
+    - **A free object has no layout** (RC15). The study's provisional decision 4 inferred the shape from the first
+      result, as `observable()`: a key of the first result could then never disappear, and `null` would be
+      refused where the first result had a value (V12 of Ravioli, the 1.9 test "should replace a field whose
+      shape changed").
+    - **`null` is a kind, and a change of kind replaces the key in place** (RC16, RC17): one rule for "a number
+      then a string", "a value then `null`" and "an object then a list". On the wire it is `remove` then `add`,
+      the form choice 57 already gives to an added key whose kind changed: a replica reads nothing new, and it
+      forgets the kind as its source did. The rank is kept so that a reader of `keys(obj)` is not woken by a
+      value.
+    - **A collection that was emptied keeps its kind** (RC17), as choice 59 says of every collection without
+      schema: the other rule (an empty list has no kind) is a second memory of types, on the source and on the
+      replicas.
+    - **The order of the keys is not followed** (RC15): the rule choice 55 gives a map given as a record. A
+      JavaScript record does not carry a reliable order (integer-like keys come first), and following it is a
+      comparison of orders at every object of every reconcile (question 6).
+    - **`$id` is the id itself** (RC18): no prefix and no table from one to the other, so that `getById($id)` and
+      the paths of the patches say what the developer wrote. Unique in the container, which is the rule of every
+      id here and V17 of Ravioli. The message of a `$id` given twice names the two places (RC19; T27 reads them),
+      found by a second read of the entry on the path of the error only.
+    - **The wire form is `$added`** (RC23), not a member of its own (`$free`): the format already says "the keys
+      an object has beyond its layout, in their order", the layout of a free object is empty, and the reference
+      applier replays it as it is. One value is new there, `null`.
+    - **A wire form is not an entry of a free container** (RC14): no layer asks for it (a replica starts from
+      `hydration`), and without a schema a key `$list` in plain data could not be told from the form.
+    - Set aside: an option `free: true` of `createObservableContainer` (its root is a list, and `update`,
+      `observable`, `destroy` would have to be refused one by one); the free object as a `Map` with an id (read
+      by `get`, not as an object; V13 of Ravioli reads `representation.todos`); `reconcile` returning whether
+      it changed something (`batchId` says it); the root of a free container replaced by each result (every
+      reader of the root would wake at every reconcile, and V5 holds one object for the life of the instance); a
+      `replace` for a change of kind (a new reading for every replica and for the reference applier); `frozen`
+      compared by content at the root only (the same data would then be a change or not by the place it is
+      assigned to: question 5).
+
+    **How it may be built** (read on the code at `65be707`, not run; the core author may take another path that
+    meets the rules and the guards).
+    - **C68a.** In `index.ts`, on the methods the kernel already has (`reconcile.ts`): `assertStep`; the checks of
+      RC4 on the top of the entry; `rcSame(root, entry)` and nothing more when it answers yes; else a context,
+      `rcNames(ctx, T, entry)`, `rcKept(ctx, root, entry)`, `rcRefs(ctx)`. It is `assignEntry` without a field:
+      no `rcMatch` (the node is the root), no `attach`, no `putSlot`. `newCtx` is not exported: the member builds
+      an object of the same keys in the same order, so that the walk sees one shape of context. No engine file
+      changes.
+    - **C68b.** The class of the empty layout exists (`observable({})`, signature `{}`), with its added keys, their
+      channels, `keys`, their wire form and their patches. What the lot adds: a container whose root is that
+      object (no hidden list: `core.flat` is off); every plain object of an entry normalised to the empty layout
+      with its keys as added keys, at every depth and in the rows of a list (`infer.ts` gives them a layout
+      today); `null` as the value of an added key; a key whose kind changes in place, journaled for the rollback
+      and emitted as `remove` then `add` with the `after` of its rank; `$id` read by the normalisation (the node
+      is born by `rcShell(t, id)`) and matched by `rcMatch`, where every object has one type; a native `Map` and
+      a native `Set` as entries of a collection in place; the message of RC19.
+    - **What must be decided by the spike** (G6), before anything else is built. An added key lives today in a
+      layout private to its node, copied at the first change that is the node's own: 33 000 rows of the same
+      keys would hold 33 000 layouts, and each reconcile would build a set of the keys of each object
+      (`rcExtras`). G4 and G5 forbid both. Either the layouts of the objects that have the same keys of the same
+      kinds are shared (a table by signature, as the classes are), or the keys of a free object are the fields
+      of a class it changes when a key comes or goes. Nothing of the contract depends on which.
+    - **Not read**: the walker (`descent.ts`) on a key whose object is replaced by a change of kind; the lists of
+      the open shape at an abandoned nested transaction (a free container opens none).
+
+    **Interactions.**
+    - **Nested transactions**: `container.reconcile` is a write of the level it is called in (RC2). A free
+      container has one level.
+    - **`hold`** (choice 67): RC29. `hold.ts` is not touched: the journal of a held step whose function reconciled
+      the root is the root notebook, as for any write (test 13 of choice 67 already has the row "an entry that
+      reconciles"). The exception of G1 of choice 67 (`Core.markIds`) is not concerned.
+    - **`hasNetChange` and atoms** (choice 66): NC1 to NC6 after a `reconcile` as after any write; an entry equal
+      to the state leaves the answer where it was. Neither exists on a free container (RC12, RC30).
+    - **The walker** (choice 62): a reconciliation keeps a node or lets it leave; where another node takes a place
+      (a `$id` that differs), the rules of "Assigning an instance" for the readers of the place and of the old
+      node apply as at any place.
+    - **References**: resolved at the end of the call (RC5); judged at the commit (RC7). None in a free container.
+    - **Replicas**: nothing new for a container with a schema (RC7). A free container follows a free container
+      (RC25).
+    - **`observable()`**: untouched, every rule of choices 57 and 59 included (`observable({})` still refuses
+      `null` at an added key and a change of kind: test 61).
+    - **The profiler**: `owner.reconcile` is a root transaction; nothing new for its lot C0.
+
+    **What the `[C68]` tests of Ravioli need** (`packages/ravioli-next/test`, at `65be707`).
+
+    | test of Ravioli | rules |
+    |---|---|
+    | T21 (a key appears, disappears, comes back; `null` then an object then `null`; a change of kind) | RC13, RC15, RC16, RC17, RC26 |
+    | T22 (items with `$id`, the first removed) | RC18, RC20, RC22 |
+    | T23 (items with `$id` in another order) | RC20, RC22 |
+    | T24 (a `$id` gone is dead, a new one is new, `idOf`, `getById`, `item.$id`) | RC18, RC20, RC27 |
+    | T27 (the same `$id` twice, in one list or in two; the message names them) | RC13 (nothing of the entry remains), RC19 |
+    | T28 (an item carries its `$id` from one list to another) | RC19, RC22 |
+    | T31 (another transformation takes over: same root, a key of before reads `undefined`) | RC11, RC13, RC15 |
+    | T41 (`restore`: the same root, the same instances by id, a leaf unchanged wakes nobody, a death) | RC1, RC2, RC5, RC6, RC8 |
+    | T45 (one batch of the differences, numbered next; a replica follows; none when nothing differs) | RC6, RC7 |
+    | T50 (the representation after a `restore`: same object, the item of the same `$id` kept) | RC13, RC19, RC22 |
+
+    Not tagged, and resting on this choice all the same: T17 (RC12), T18 (RC26), T19 (RC23 to RC25), T20 (RC13),
+    T25 and T26 (RC20), T36 (RC14), T39 (RC26). For the Ravioli lane: `instance.representationContainer` is
+    `owner.container`; the type of V13 is `Free<T>`; a `List` of the model in a result is `INVALID_VALUE` and a
+    node of the model `CROSS_CONTAINER_MOVE` (RC14); a key named as a member of every object (`toString`,
+    `constructor`) is refused (RC14); a `restore` to the same state is a step when the model has a `frozen` field
+    compared by reference and the state went through JSON (RC6); a `reset` gives the content of a creation, not
+    its ids (RC5).
+
+    **Tests to write** (test author, before the code; all red today: the members do not exist; none stops the
+    suite from compiling, by a read through `any`). Each case that reads a batch: with no listener, with one, with
+    `alwaysEmit`, and with `inverse: true`.
+    - `test/named/root-reconcile.test.ts` (C68a). Rig: the `Board` of the reconcile tests, with a nullable model
+      field, a map of models, a set, a list of primitives, `frozen`, `opaque`, `custom`, a date, a plain and a
+      `nullify` reference.
+      1. "outside a transaction it throws WRITE_OUTSIDE_STEP and changes nothing; inside one it returns
+         undefined" (RC2).
+      2. "the root is the same object with the same id, and the snapshot is the one of the entry: for an Input,
+         a user snapshot and a wire form" (RC1, RC3).
+      3. "its own snapshot and its own hydration state given back: no batch, no number, no reader run, nothing
+         created, nothing dead, hasNetChange() false" (RC6).
+      4. "one leaf differs: one replace at the path of the leaf; the reader of that leaf runs once, a reader of
+         another leaf and a reader of the length do not" (RC7, RC8).
+      5. "with ids: an instance the entry still names is the same object, also at another place; one it no longer
+         names is dead after the commit; a $id that no instance holds is born with that id; the hydration state
+         afterwards deeply equals the entry" (RC5).
+      6. "without ids the nodes are kept by position: [a, b, c] given the content of [b, c] leaves a with the
+         content of b, and c dead" (RC5).
+      7. "the entry is the whole content: an absent list is emptied, an absent nullable is null, an absent frozen
+         is its initial; a required key that is missing is SCHEMA_ERROR and nothing changes" (RC3, RC9).
+      8. "the root in the entry: its own $id is accepted; another $id, a $id that is not a non-empty string and
+         an instance that is not the root are INVALID_VALUE; the root itself is no change; the root named below is
+         CYCLE, and INVALID_VALUE when the top names it too; nothing changes" (RC4).
+      9. "leaves: an opaque marker keeps the object; a custom state that differs is given by hydrate, once, to the
+         object held; a date of the same time keeps its object; a $ref names a node the entry creates; a frozen
+         field compared by reference is replaced by an equal copy and not by the same value, and with compare:
+         'content' not by an equal copy" (RC5, RC6).
+      10. "the batch is the differences: one node removed and one added are two patches; a list reversed is the
+          moves or the reorder of choice 52; the inverse applied to a copy of the hydration after gives the
+          hydration before" (RC7).
+      11. "a replica that applies the batch has the given state and keeps the instances the state still names;
+          the batch holds only add, remove, replace, move and reorder" (RC7).
+      12. "commit checks: a node that leaves while a plain reference points at it is DANGLING_REFERENCE, the state
+          unchanged; a nullify reference to it is null in the same batch" (RC7).
+      13. "with other writes: a field written before the call and one after it; the batch is the net of all;
+          hasNetChange() read after the call is the commit's answer" (RC2, RC7).
+      14. "nested: in a nested transaction that is abandoned (refused, thrown) the root is as at the savepoint;
+          kept, the reconcile belongs to the root transaction" (RC2).
+      15. "two calls in one transaction: the state is the last entry and the batch the net; back to the first
+          state: no batch" (RC2, RC6).
+      16. "an entry refused in its middle (a wrong value deep inside) throws INVALID_VALUE and nothing of it
+          remains, also when the function catches the error (TRANSACTION_DOOMED)" (RC9).
+      17. "the entry is not kept: changing it afterwards changes nothing" (RC3).
+      18. "an entry without ids gives the content, not the ids: the snapshot equals that of a container created
+          from the same input" (RC5).
+      19. "one wake phase: a reader of a field the entry changes and of an atom reported changed in the same
+          transaction runs once, after the commit" (RC8).
+      20. "inside hold: the step is held and released as any; undone, the snapshot and the hydration are those of
+          before, an instance the entry removed is alive again, the same object, and one it created is dead; a
+          reconcile in another transaction while a step is held makes undo() return false" (RC29).
+      21. "an observable container has no reconcile member" (RC10).
+      22. "an identical entry mints nothing: the ids and the batch of a transaction that reconciles the state it
+          has and then creates are those of the same transaction without the call" (RC6).
+    - `test/types/root-reconcile.ts`: 23. `reconcile(entry): void` on `Container<M>`; an Input, a snapshot and
+      `getHydration().state` compile; a wrong key and no argument do not; not a member of `ObservableContainer`.
+    - `test/replay/root-reconcile-replay.test.ts`: 24. the generator reconciles the root, at random points of its
+      root transactions, with a hydration state saved earlier in the run, with a snapshot saved earlier, and with
+      the snapshot of another run. Oracles: the snapshot equals the entry's; after a wire form the hydration state
+      deeply equals it (RC5); a replica fed by the batches has the same hydration; the reference applier replays
+      each batch and its inverse; every existing oracle unchanged. The run fails when no reconcile met an
+      instance that left, one that moved, one born again with its id, and a reference (the oracle is not vacuous).
+    - `test/named/free-container.test.ts` (C68b):
+      25. "creation: no option gives a root without a key; input gives its content; batchId is 0 and no batch
+          was built; the root has the id <origin>:0:0, or the $id of the input; input with hydration, and an input
+          that is not a plain object, are INVALID_VALUE" (RC11).
+      26. "nothing writes but the owner: the container has none of transaction, hold, held, create, applyBatch,
+          update, observable, reconcile, hasNetChange, createAtom; a key assigned, an absent key assigned,
+          remove(obj, key), push on a list, set on a Map and add on a Set throw WRITE_OUTSIDE_STEP and change
+          nothing; destroy(obj) is INVALID_VALUE" (RC12).
+      27. "after owner.reconcile(entry) the root is the same object and the snapshot is the entry, without $id"
+          (RC11, RC13).
+      28. "each value of the table is read back: a leaf, null, a CrafterDate, a nested object, a List, a Map, a
+          Set" (RC14).
+      29. "what an entry cannot hold is INVALID_VALUE and nothing changes (snapshot, batchId, no listener, no
+          reader): a function, a symbol, a bigint, a class instance, NaN, an infinity, [[1]], [1, 'a'], [null],
+          a date as an item, a Map with keys of two kinds, a key $x, a key __proto__, a key toString, a $list
+          key; an entry that is an array, a Map, a number, null" (RC13, RC14).
+      30. "a model instance of a container with a schema, and an observable object, inside an entry are
+          CROSS_CONTAINER_MOVE; a List of another container is INVALID_VALUE and its message names a copy"
+          (RC14).
+      31. "the entry is read once and not kept: a getter is called once, the entry changed afterwards changes
+          nothing, and nothing in it is frozen" (RC13).
+      32. "an entry equal to the content: no batch, no number, no reader run, no listener" (RC22).
+      33. "one leaf differs: one replace, and only the reader of that key runs" (RC22, RC24).
+      34. "owner.reconcile called by an observer of the container while it wakes runs after the phase, as a root
+          transaction of its own; from the function of a computed it throws TRANSACTION_IN_COMPUTED" (RC13).
+      35. "an observer that throws when it wakes: to onError, or rethrown to the caller of reconcile after the
+          others ran; the content stands" (RC26).
+      36. "an observer of a free container is not woken by a container with a schema and records nothing of it,
+          and the reverse" (RC26).
+    - `test/named/free-keys.test.ts` (C68b); each case at the root, in a nested object and in a row of a list:
+      37. "a key appears, disappears and comes back: it reads undefined while absent; its reader runs at each of
+          the three, a reader of another key at none; the same key appearing on another object wakes nobody"
+          (RC15).
+      38. "keys(obj): the keys kept stay where they are and the new ones go to the end; its reader runs when a key
+          appears or disappears, not at a value; the same keys in another order are no change and no batch"
+          (RC15).
+      39. "null at any key: after a string, after an object, after a list, and back to each; keys(obj) lists a
+          null key and the snapshot holds it; a key given as undefined is absent" (RC16).
+      40. "a kind changes: a number then a string, a leaf then an object, an object then a list, a list of numbers
+          then of strings, then of objects, a list emptied then given another kind: what stood there is dead
+          after the commit, the key holds the new value at the same rank, its reader ran once each time and a
+          reader of keys(obj) never" (RC17, RC27).
+      41. "a key that changes kind keeps the object the entry names elsewhere: { a: { $id: 'x' } } then { a: 5,
+          b: { $id: 'x' } } leaves the same object under b" (RC17, RC19).
+      42. "a refused reconcile gives the keys and the kinds back: an entry that changes a kind, removes a key and
+          then holds a function leaves the object as it was, and the next reconcile is judged against that"
+          (RC13).
+    - `test/named/free-ids.test.ts` (C68b):
+      43. "$id is the id: idOf(item) is the $id, list.getById($id) finds it, item.$id is undefined, neither
+          keys(item) nor the snapshot holds it; without $id the id is <origin>:<key>:<rank>" (RC18).
+      44. "a list by identity, the first item removed: the others are the same objects; a reader that holds one
+          did not run, a reader of the length did" (RC20, RC22).
+      45. "the same items in another order: the same objects; a reader of a key of an item did not run, a reader
+          of position 0 did" (RC20, RC22).
+      46. "an item whose $id is gone is dead and its readers are released; a new $id is a new object; a $id that
+          died and comes back is a new object with that id" (RC20, RC27).
+      47. "without $id the rows are kept by position: the first removed, the object at position 0 is the same
+          object with the content of the next" (RC20).
+      48. "scalars by value: [1, 2, 3] then [0, 1, 2, 3] is one add" (RC20).
+      49. "a list where some items carry $id: an item without $id is a new object at every reconcile" (RC20).
+      50. "the same $id twice is INVALID_VALUE and nothing changes: in one list, in two lists, in a list and at a
+          key, in a Map value, under a new object, and when no object holds it; the message holds the $id and
+          the two places" (RC19).
+      51. "an object that carries its $id elsewhere is the same object: from a list to another, from a list to a
+          key, from a key into a list, under a new object; its reader does not run when its values are the same;
+          the patches are moves" (RC19, RC22, RC24).
+      52. "the root: the $id of the root at the top is accepted, another is INVALID_VALUE, the root named below
+          is CYCLE" (RC19).
+      53. "a $id that is not a non-empty string is INVALID_VALUE; a minted id that meets a given one is
+          DUPLICATE_ID and the reconcile is refused" (RC18).
+    - `test/named/free-batches.test.ts` (C68b):
+      54. "wire form: { $id, $added: [{ $key, value }] } in the order of the keys, null as a value, no $added for
+          an object without a key, no $nullable; lists, maps with $keys, sets and dates as in section 6" (RC23).
+      55. "patches: one case per row of the table of RC24, with its inverse; the reference applier replays each
+          batch on the hydration before and gets the hydration after, and the inverse gives the first back".
+      56. "nothing is built with no listener and no alwaysEmit, and the number advances; with alwaysEmit
+          lastBatch is the batch a listener receives" (RC24).
+      57. "a replica made from the hydration and fed by owner.applyBatch has, after each batch, a hydration equal
+          as JSON, the same ids, and its observers woke" (RC25).
+      58. "the replica refuses: BATCH_GAP; BAD_PATCH for an add of a key the object has, a remove and a replace
+          of a key it lacks, a replace by a value of another kind, a hydration with a $list root, with $nullable,
+          with a member beside $id and $added; a free hydration given to createObservableContainer and the
+          reverse" (RC25, RC11).
+      59. "what left is dead on the source and on the replica: an object no entry names, a list replaced by a
+          change of kind, a list whose key disappeared" (RC27).
+      60. "memory: an object that left is collectable after the commit, and the entry after the call" (RC13, RC27;
+          the technique of the retention tests of the walker lot).
+      61. "a free container alive in the process changes nothing for the others: observable({}) still refuses
+          null at an added key and another kind, the classes of observable() are one per signature, the ids of
+          a container with a schema are those of a process without it" (G2, pinned by behaviour).
+    - `test/types/free-container.ts`: 62. `createFreeContainer<T>()` returns `FreeOwner<T>`; `container.root` is
+      `Free<T>`: a field has its type, an array is a `List`, a `Date` a `CrafterDate`, `$id` is not a key, a
+      name `T` lacks does not compile, a key is read-only; `reconcile` takes `T` and returns `void`;
+      `FreeContainer` has none of the members of test 26; `Free`, `FreeOwner`, `FreeContainer` and
+      `FreeContainerOptions` are exported.
+    - `test/replay/free-replay.test.ts`: 63. a generator of plain trees (with and without `$id`, keys that come
+      and go, `null`, kinds that change, lists by identity, by position and of scalars, maps, sets, dates)
+      reconciled one after the other. Oracles: the snapshot is the entry; a replica follows (hydrations equal as
+      JSON); the reference applier replays each batch and its inverse; an object whose `$id` is in two entries
+      in a row is the same object; a container created from the last entry has the same snapshot; a refused
+      entry (one in ten is made invalid) leaves the hydration of before. The run fails when it met no change of
+      kind, no key that disappeared, no object moved by its `$id`.
+
+    That is 63 tests: 24 for C68a (22 named, 1 of types, 1 replay), 39 for C68b (37 named, 1 of types, 1 replay).
+
+    **Cost and bench** (acceptance of the core lots; the rule of Daniel: an addition costs nothing to whoever
+    does not use it, nothing on the write path, and declared models no more than one more declared model does).
+    **Written on 2026-12-21, before any measure of this lot.** The figures of `REPRESENTATION-STUDY.md` for
+    candidate (e) (its 6.2 and 6.4) are those of a throwaway prototype whose second container was declared: they
+    are known, they tell whether the spike is in the order of what was studied, and **no threshold below is one
+    of them**. Every threshold is a ratio to a twin measured in the same session. Protocol: the one of the plan
+    (alternated passes, one variant per process, every process under the machine's lock; 10 passes, median and
+    [min – max]; LOSS = a ratio of medians above 1.05 with ranges that do not overlap; a LOSS is run again alone
+    over 14 passes before it counts; no figure is compared with a figure of another day). Sizes: 2 000 and 50 000.
+    - **G1. The same code where it is hot.** **C68a**: every engine file compiled is byte-identical to the
+      parent's (`core.js`, `slots.js`, `colls.js`, `nodes.js`, `leaf.js`, `emit.js`, `changed.js`, `reconcile.js`,
+      `build.js`, `open.js`, `infer.js`, `observable.js`, `descent.js`, `apply.js`, `snapshot.js`, `observe.js`,
+      `atom.js`, `hold.js`); the member is in `index.ts`. **C68b**: `colls.js`, `leaf.js`, `changed.js`,
+      `descent.js`, `observe.js`, `atom.js` and `hold.js` byte-identical; in `core.js`, `transaction`, `rootStep`,
+      `begin`, `prepare`, `seal`, `wake`, `nested`, `kill`, `putSlot`, `writeSlot`, `setLink`, the collection
+      writers, `track` and `record` unchanged; in `slots.js`, `nodes.js`, `emit.js`, `apply.js`, `snapshot.js`,
+      `reconcile.js` and `build.js` a line may change only under a test that the file already makes for an open
+      object (`$t.open === true`, a pending type, `core.flat`, `core.obs`), so that no declared node and no field
+      of a layout of `observable()` runs a new line; `open.js`, `infer.js`, `observable.js`, `index.js` and new
+      files are free. No field is added to `ModelNode`, to a collection, a cell, a channel or an observer; at
+      most one field of the kernel (which kind of container it is), read only under those tests. **A line needed
+      anywhere else comes back to the arbiter before the code, not as a diff** (the lesson of the exception of
+      choice 67). Checked by the reviewer on the diff and on the two build folders of the judge.
+    - **G2. Not used, not paid.** Judge of each part against its parent, every case: no LOSS; on the six cases
+      where a fixed cost per root step weighs most (`step without change`, `root field`, `applyBatch root field`;
+      `empty`, `flat10`, `action5` of `nested.js`) the ranges overlap and the ratio of the medians lies inside the
+      spread of an A/A run of the parent in the same session. For C68b also: the `branch replace` cases (the walk
+      of choice 55, which an entry of a free container shares) and the cases of `observable-bench.js` (a field of
+      a layout read and written, x1 and x8 classes; an added key; a pending field; an `update` around one write;
+      creation): no LOSS; and the declared cases run in a process where a free container of 2 000 objects was
+      created and reconciled before the measure, against the same process where one more declared model of that
+      size was created and written instead: no LOSS (the transient of about 10 ms when a kind of object appears
+      is accepted and is outside the windows). Bytes (`bench.js --bytes`): no byte more per step, per declared
+      node and per object of `observable()`. Reason: who does not call `reconcile` and creates no free
+      container runs the lines it ran.
+    - **G3. Used, the root of a container with a schema** (C68a). New permanent cases, `root reconcile`, on the
+      tree of the `branch replace` cases put at the root: identical, one field changed, all changed, one node
+      removed and one added; the entry with ids (the hydration state) and without (the snapshot); with and
+      without readers; with and without a listener.
+      - (a) Counted: identical: no patch, no number, no reader run; one field: one patch and the readers of that
+        field; one removed and one added: two patches; the same counts at both sizes. *Reason: RC6, RC7: the
+        batch is the differences.*
+      - (b) Each case against `branch replace` of the same tree assigned at a field of the root: no LOSS.
+        *Reason: the root is a node like another and the walk is the same code; the member adds the check of
+        one `$id`.*
+      - (c) Time per node at 50 000 at most twice the time per node at 2 000 (judgement). *Reason: one walk;
+        beyond a memory effect, a larger ratio is a path that is no longer linear (the bound of G5.8 of
+        Ravioli's gate).*
+      - (d) Identical, with ids against without: at most 1.5 times (judgement). *Reason: choice 55, "Cost": a
+        name is one lookup in the id index and one insertion in a set; a place read by position is neither.*
+      - (e) Bytes: the heap after 10 000 identical reconciles against after 1 000 inside the A/A spread; no
+        byte retained per node kept. *Reason: choice 55: a node that does not change allocates nothing and
+        journals nothing, and the entry is not kept (RC3).*
+    - **G4. Used, the free container** (C68b). Cases: the two shapes of the study, "a list mirrored with two
+      aggregates" (its 6.2, 51 readers) and "another shape: groups, filter, sort, aggregates" (its 6.4, 71
+      readers); the entry of each reconcile is built before the window and is not timed. Steps: `same` (an equal
+      entry), `one`, `toggle`, `few`, `all`, `pushpop`, `reverse`; every row with `$id`, and again without (by
+      position: not measured by the study). And what the study did not run: `keys` (10 objects gain a key and
+      10 lose one), `null` (10 keys go to `null`, then back), `kinds` (10 keys change kind), a `Map` and a `Set`
+      of the size, each case with one listener too (the patches are built). **The twin** of a case is the same
+      content in a container with a schema written for that shape, given the same entries by
+      `container.reconcile` (C68a), in the same session; for `keys` it is a declared map of leaves whose keys
+      come and go, for `null` a nullable field; `kinds` has no twin.
+      - (a) Counted: on every case that has a twin, the reader runs and the patches of the twin; none for
+        `same`. *Reason: RC22: the net rule does not know whether a schema exists.*
+      - (b) Each case at most **2 times** its twin, at both sizes, rows with and without `$id` (judgement).
+        *Reason: the walk is the same; a free object adds, per key, finding the key by its name and reading the
+        kind of what it holds, where the twin reads a slot of its class. Twice the twin is the room for that;
+        above it the walk does per key or per object something the contract does not ask (a layout copied, a
+        set built, a second walk).*
+      - (c) Time per object at 50 000 at most twice that at 2 000 (judgement), and the 10 000th reconcile of a
+        run no slower than the 100th (inside the A/A spread), `keys` and `kinds` included. *Reason: one walk,
+        and nothing accumulates: a kind is replaced, a key that left leaves no trace.*
+      - (d) `keys`, `null`, `kinds`: the time above `same` is the same at 2 000 and at 50 000 (overlapping
+        ranges); for `keys` and `null`, at most twice their twin (judgement). *Reason: what changed is 20 keys,
+        whatever the size; a free key is, for the wire and the readers, the key of a map.*
+      - (e) Creation from an input: at most 2 times `createContainer` of the twin from the same data
+        (judgement). *Reason: as (b); the build is the walk without the comparison.*
+      - (f) With a listener, the time above the same case without one: no LOSS against the twin's. *Reason:
+        the patches are the same patches.*
+    - **G5. Memory** (C68b).
+      - (a) Bytes per free object, `(heap(2N) - heap(N)) / N` for rows of three leaves in a list, N = 25 000:
+        at most 1.1 times a declared node of the same three leaves (judgement). *Reason: rows that have the
+        same keys hold what describes their keys once, not once per row; the bound is the one of G5.14 of
+        Ravioli's gate, so that the lot is not accepted on a figure the product's gate refuses.*
+      - (b) The heap after 10 000 reconciles against after 1 000, on `one`, `keys` and `kinds`: inside the A/A
+        spread. *Reason: an entry is garbage once read (RC13), and what left is dead (RC27).*
+      - (c) Test 60.
+    - **G6. The spike first** (C68b), on GLaDOS, before any other code of the lot: rows of three leaves in a
+      list, `same`, `one` and `all`, against the twin, and G5 (a). If G4 (b) or G5 (a) is out of reach, the
+      figures come back to the arbiter before anything is built on the layout: the contract does not change,
+      the way an object holds its keys does ("How it may be built").
+    - The thresholds marked "judgement" have no measure behind them: if one is missed, the figure comes back to
+      the arbiter before anything is changed. The premise of the decision of 2026-12-20 (a step under 5 ms up
+      to a few thousand items) is judged on the product, by G5.9 of Ravioli's gate, not here. Reported without
+      verdict: the absolute figures at 50 000, the cost of one woken reader, `kinds`.
+    - **Order in lane E.** C68a touches no engine file and runs beside whatever holds the lane; `restore` and
+      `reset` of Ravioli are coded on it. C68b takes its turn in the lane: the spike, the tests, the code, the
+      review on the uncommitted diff, the judge.
+
+    **Questions for Daniel** (what a developer sees; until he answers, the recommendation applies).
+
+    Batch 1:
+    1. **The names.** To put a whole container back on a saved state: `container.reconcile(state)`. For a tree
+       without schema fed by plain data: `createFreeContainer()`, which gives its creator an `owner` with
+       `owner.reconcile(data)` and `owner.container`. Recommended: yes: `reconcile` is the word D7 already uses,
+       and none of these is a word of Ravioli (`restore`, `reset`, `representation`).
+    2. **A free container is written by its creator only.** The creator keeps the `owner`; the container it gives
+       to the others reads, observes and sends its batches, and has no way to write. Recommended: yes: it is
+       what makes "nobody but Ravioli writes the representation" true, and it costs nothing.
+    3. **The freedom is a kind of container, and `observable()` does not change.** In a free container a key of an
+       object comes and goes, may be `null` whatever it held, and may change kind (a number, then a text, then a
+       list). `observable()` keeps its rules (a type fixed by the first value). Recommended: yes: a
+       representation needs this freedom, and who uses `observable()` loses none of its checks.
+    4. **A saved state that carries the id of another root is refused.** `container.reconcile(state)` accepts the
+       id of its own root or none. Recommended: yes: a state of another tree given by mistake is then seen at
+       once, and the rule can be loosened later without breaking a program.
+    5. **A `frozen` field, compared by reference by default, counts as changed when the state went through
+       JSON** (it is an equal copy, not the same value): going back to the same state is then a step, with a
+       batch, for a model that has such a field. Recommended: yes, as D7 decided for every assignment: the
+       same data must not be a change or not by the place it is given to; the field takes `compare: 'content'`.
+
+    Batch 2:
+    6. **The order of the keys of an object of a free container is not followed.** The keys it keeps stay where
+       they are and the new ones go to the end; the same keys given in another order change nothing.
+       Recommended: yes: a JavaScript object does not carry a reliable order (number-like keys come first), and
+       following it costs a comparison at every object of every update.
