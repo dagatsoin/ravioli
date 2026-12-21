@@ -5903,7 +5903,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        `through` case of the same build, size and content**: equal content and one leaf on the large weapon take at
        most 0.6 times its time (the spike's floor is 0.30: 157 against 527 µs, with readers beside the core); on
        the small weapon they are not slower (lower, or overlapping ranges); all different takes at most 1.10 times
-       its time on both sizes. **A, `holders`, against `crafter-before` with the same holders** (which releases
+       its time on both sizes, **the `through` reference run with the same parent autorun as `holders`** (decided
+       by Daniel, 2026-12-22; point 2 of the acceptance arbitration below). **A, `holders`, against
+       `crafter-before` with the same holders** (which releases
        them and wakes none: the cheapest there is): equal content at most 1.5 times its time; this threshold has no
        measure of the spike behind it, the first measure confirms it or sends it back. Against `mobx-replace`:
        faster on every case of A (today's core already is).
@@ -6086,7 +6088,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        15.01 to 15.26 at `f8db3da`; the build of before 15.91; pushed 14.47, the build of before 15.47). Under the
        proposed one: met (0.968 assigned, 0.935 pushed).
     2. **Criterion 2, `holders` all different against `through`: the reference carries the same parent
-       (proposed; the threshold of 1.10 stands).** The `holders` variant runs one autorun the `through` variant does
+       (proposed; the threshold of 1.10 stands; accepted by Daniel on 2026-12-22, in force).** The `holders` variant runs one autorun the `through` variant does
        not have, the parent that reads the places and passes the nodes on: with all content different the one side
        runs every deep reader and the parent, the other the deep readers alone. On the small weapon that is five
        runs against four, on the large one 301 against 300. The criterion bounds what the walk adds when it can
@@ -6095,7 +6097,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        other ratio of criterion 2 keeps the plain `through`, the 0.6 included. Under the old wording: missed on the
        small weapon (7.00 against 6.06 µs, 1.155), met on the large (0.923). Under the proposed one: **not measured
        yet**; the profile gives 0.50 µs of the gap to the parent and 0.46 to the walk, which predicts about 1.07.
-       The criterion is met when a measure says so, not before.
+       The criterion is met when a measure says so, not before. Measured since: 1.073 on PC2 at `5903dbb`
+       (`bench/results/pc2/CASE-C-LEAF-1A.md`) and 1.016 on PC1 at `65be707` (10 passes, walker acceptance
+       series): met.
     3. **A figure at its threshold** (protocol). A ratio that the matrix of 10 passes puts within 0.02 of its
        threshold is read again on 14 passes alone, as a LOSS is, and the median of that series is the verdict. A
        threshold is not rounded and gets no margin: `through` against `crafter-before` on the small weapon is
