@@ -4,6 +4,14 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
+## 2.0.0-alpha.0
+
+**Status** (Daniel, 2026-12-21): the alpha of 2.0 is code-complete on `feature/crafter-coeur` (`da74aee`).
+`packages/crafter` and `packages/ravioli-next` read `2.0.0-alpha.0`, both still private, with their folders and names
+unchanged (no swap of `ravioli-next` into `ravioli` for the alpha). Nothing is published, tagged or pushed. What it
+holds, what changes for 1.9 users, the known limits and the "After the alpha" list with its figures are in
+`RELEASE-NOTES-2.0.0-alpha.0.md`. Speed blocks nothing for the alpha; the one blocking memory condition (AM1) is met.
+
 ## 1.9.0 — beta, before the stable release
 
 **Status** (decided by Daniel on 2026-12-14): 1.9.0 is not published. The content below ships as
