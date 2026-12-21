@@ -225,8 +225,8 @@ interface Container<M> {
                                               // not coded yet)
   hold<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R   // a root transaction whose step, if it is one, is
                                               // held: its batch does not leave, it can be undone ("A held step", below;
-                                              // choice 67; not coded yet)
-  readonly held: HeldStep | undefined         // the step that is held, if any (same heading; choice 67; not coded yet)
+                                              // choice 67; since the lot C67a; `undo` is lot C67b)
+  readonly held: HeldStep | undefined         // the step that is held, if any (same heading; choice 67; since the lot C67a)
 }
 
 interface Computed<R> { get(): R }
@@ -402,8 +402,8 @@ non-empty string throws `INVALID_VALUE`.
 For a layer that must not let a step leave before something outside has confirmed it, and must take the step back
 when it has not (Ravioli: an awaited reaction, decision D1 of Daniel: the batch of a step is held until the save has
 finished; if the save fails the step is undone and its number is given back). It is the "journal of a step kept on
-demand, and a function that undoes a kept step" of the plan. **Not coded yet**: until the lots land, the rest of this
-document describes today's core. A container that never calls `hold` runs the code of today: the cost rules are in
+demand, and a function that undoes a kept step" of the plan. **Coded**: `hold`, `held` and `release()` (lot C67a;
+`undoable` is always `false` and `undo()` returns `false` until lot C67b, which is not coded yet). A container that never calls `hold` runs the code of today: the cost rules are in
 choice 67.
 
 ```ts

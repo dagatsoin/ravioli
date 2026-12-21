@@ -2,6 +2,7 @@ import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from 
 import { CrafterError, RT } from './schema'
 import { esc, leafType, RRec } from './leaf'
 import { AtomImpl } from './atom'
+import { Hold, HeldStep } from './hold'
 import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, SnapshotOf } from './types'
 
@@ -17,6 +18,7 @@ export { sameContent } from './observe'
 export { isRefusal, refuse } from './refusal'
 export type { Refusal } from './refusal'
 export type { Batch, Patch } from './core'
+export type { HeldStep } from './hold'
 
 export interface Hydration { batch: number; state: any }
 
@@ -42,6 +44,14 @@ export interface Container<M extends AnyType> {
   readonly lastBatch: Batch | undefined
   /** The atomic unit: a root transaction, or a nested one (a savepoint) when called inside another. Returns what `fn` returns. */
   transaction<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
+  /**
+   * A root transaction whose batch is withheld from the listeners of `subscribe` until `release()` (HS1 to HS11; lot C67a:
+   * `undoable` is always `false` and `undo()` returns `false`). Throws `STEP_HELD`, `HOLD_NOT_AT_REST`.
+   * @implements choice 67
+   */
+  hold<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
+  /** The step that is held, if any. */
+  readonly held: HeldStep | undefined
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
@@ -73,6 +83,8 @@ export interface Atom {
 
 class ContainerImpl {
   core: Core
+  /** The held step (src/hold.ts), made at the first `hold`: a container that never holds carries `null`. */
+  private hs: Hold | null = null
   constructor(schema: RT, options: ContainerOptions<any>) {
     const core = (this.core = new Core(options))
     const t = schema
@@ -104,14 +116,24 @@ class ContainerImpl {
     }
   }
   getSnapshot(): any { return this.core.snapshot(this.core.root) }
-  getHydration(): Hydration { return { batch: this.core.batchId, state: this.core.wireOf(this.core.root) } }
+  getHydration(): Hydration {
+    if (this.hs !== null && this.hs.held !== undefined) throw new CrafterError('STEP_HELD', 'a step is held: a hydration would carry a step that may be undone')
+    return { batch: this.core.batchId, state: this.core.wireOf(this.core.root) }
+  }
   subscribe(listener: (b: Batch) => void): () => void {
-    this.core.subscribers.push(listener)
+    const hs = this.hs
+    if (hs !== null && hs.held !== undefined) hs.add(listener)
+    else this.core.subscribers.push(listener)
     return () => {
+      const h = this.hs
+      if (h !== null && h.held !== undefined) return h.remove(listener)
       const i = this.core.subscribers.indexOf(listener)
       if (i >= 0) this.core.subscribers.splice(i, 1)
     }
   }
+  /** @implements choice 67 (lot C67a) */
+  hold(fn: (root: any) => any, options?: TransactionOptions): any { return (this.hs ??= new Hold(this.core)).hold(fn, options) }
+  get held(): HeldStep | undefined { return this.hs === null ? undefined : this.hs.held }
   applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
   autorun(fn: () => void): () => void { return this.core.autorun(fn) }
   computed(fn: () => any, options?: { compare?: 'reference' | 'content' }): ComputedImpl { return this.core.computed(fn, options) }
