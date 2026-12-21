@@ -2620,7 +2620,10 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
   the container or from one of its objects. So every write made otherwise throws `WRITE_OUTSIDE_STEP` and changes
   nothing: a key assigned (present or absent), `remove(obj, key)`, a mutator of a list, a `Map` or a `Set`
   (`destroy(obj)` is `INVALID_VALUE`: it takes a top-level object of an `observable()` container). The owner hands
-  the container out and keeps itself. No check is made and no flag is read: there is no entry to refuse.
+  the container out and keeps itself. No check is made and no flag is read: there is no entry to refuse. **It is a
+  rule of the API, not a wall** (ruled after the review of C68b, choice 68): the members of an object whose name
+  starts with `$` (`$c`, `$id`, ...) and the private members of the container are the engine's, here as on every
+  container of this document, and what is done through them is outside the contract.
 - **RC13. `owner.reconcile(entry)` is one root transaction in which the root takes the content of the entry.** It is
   `transaction` in what this heading does not name: called while the observers of this container wake it is queued
   and runs after the phase (T26: the owner reads the result at `batchId` then); from the function of a computed it
@@ -2677,7 +2680,10 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
 - **RC18. `$id` is the identity of a free object.** A plain object of an entry, the top one included (RC19), may
   carry `$id`, a non-empty string (anything else there: `INVALID_VALUE`). The object born for it has **that id**:
   `idOf(obj)` gives it, `list.getById($id)` finds it in its list, and the paths of the patches carry it. It is not
-  a key: `obj.$id` reads `undefined`, and neither `keys(obj)` nor the snapshot holds it. Without `$id` the object
+  a key: neither `keys(obj)` nor the snapshot holds it, and `Free<T>` has no such member (RC28: `obj.$id` does not
+  compile). **What `obj.$id` reads at run time is not specified**; `idOf(obj)` is the read. (Until the review of
+  C68b this rule said "`obj.$id` reads `undefined`". The object a developer holds is the engine's node, and its
+  id is one of the node's own members: provisional, question 7 of choice 68.) Without `$id` the object
   takes a minted id, `<origin>:<key>:<rank>` (section 6, "Ids"; the key is `batchId + 1`). Given and minted ids are
   one space, unique among the objects alive in the container: an id minted for a new object that meets one a live
   object holds is `DUPLICATE_ID` (the reconcile is refused); the owner gives the container an origin that no `$id`
@@ -7111,7 +7117,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     | T21 (a key appears, disappears, comes back; `null` then an object then `null`; a change of kind) | RC13, RC15, RC16, RC17, RC26 |
     | T22 (items with `$id`, the first removed) | RC18, RC20, RC22 |
     | T23 (items with `$id` in another order) | RC20, RC22 |
-    | T24 (a `$id` gone is dead, a new one is new, `idOf`, `getById`, `item.$id`) | RC18, RC20, RC27 |
+    | T24 (a `$id` gone is dead, a new one is new, `idOf`, `getById`; its line on `item.$id` goes: RC18 as ruled after the review of C68b) | RC18, RC20, RC27 |
     | T27 (the same `$id` twice, in one list or in two; the message names them) | RC13 (nothing of the entry remains), RC19 |
     | T28 (an item carries its `$id` from one list to another) | RC19, RC22 |
     | T31 (another transformation takes over: same root, a key of before reads `undefined`) | RC11, RC13, RC15 |
@@ -7237,8 +7243,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
           then holds a function leaves the object as it was, and the next reconcile is judged against that"
           (RC13).
     - `test/named/free-ids.test.ts` (C68b):
-      43. "$id is the id: idOf(item) is the $id, list.getById($id) finds it, item.$id is undefined, neither
-          keys(item) nor the snapshot holds it; without $id the id is <origin>:<key>:<rank>" (RC18).
+      43. "$id is the id: idOf(item) is the $id, list.getById($id) finds it, neither keys(item) nor the snapshot
+          holds it; without $id the id is <origin>:<key>:<rank>" (RC18; "item.$id is undefined" was read here
+          until the review of C68b: that line goes, and the one of test 27 on the root with it).
       44. "a list by identity, the first item removed: the others are the same objects; a reader that holds one
           did not run, a reader of the length did" (RC20, RC22).
       45. "the same items in another order: the same objects; a reader of a key of an item did not run, a reader
@@ -7314,7 +7321,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       object (`$t.open === true`, a pending type, `core.flat`, `core.obs`), so that no declared node and no field
       of a layout of `observable()` runs a new line; `open.js`, `infer.js`, `observable.js`, `index.js` and new
       files are free. No field is added to `ModelNode`, to a collection, a cell, a channel or an observer; at
-      most one field of the kernel (which kind of container it is), read only under those tests. **A line needed
+      most one field of the kernel (which kind of container it is), read only under those tests (ruled after the
+      review of C68b: that one field may hold the state of the free container, `null` on any other; LY1 below).
+      **A line needed
       anywhere else comes back to the arbiter before the code, not as a diff** (the lesson of the exception of
       choice 67). Checked by the reviewer on the diff and on the two build folders of the judge.
     - **G2. Not used, not paid.** Judge of each part against its parent, every case: no LOSS; on the six cases
@@ -7380,19 +7389,211 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
         same keys hold what describes their keys once, not once per row; the bound is the one of G5.14 of
         Ravioli's gate, so that the lot is not accepted on a figure the product's gate refuses.*
       - (b) The heap after 10 000 reconciles against after 1 000, on `one`, `keys` and `kinds`: inside the A/A
-        spread. *Reason: an entry is garbage once read (RC13), and what left is dead (RC27).*
+        spread. *Reason: an entry is garbage once read (RC13), and what left is dead (RC27).* **Added after the
+        review of C68b** (the three cases above give the same key names at every reconcile, and so does every
+        case of G4: none sees a trace left per key name), the same reading, each with the A/A spread of the case
+        itself, on:
+        - `fresh keys`: at each reconcile 10 rows lose a key and gain one whose name was never given (a counter
+          in the name, a name of its own for each row), and 10 other rows gain such a key, which they lose at
+          the next reconcile (they come back to the keys they had);
+        - `window`: a record of 1 000 keys of leaves, one of the keys of the root ("a record by id"): at each
+          reconcile its first key leaves and a key of a new name arrives at its end (a sliding window);
+        - `wide`: the same with a record of 10 000 keys;
+        - `containers`: the heap after 1 000 free containers were created, reconciled 10 times with key names
+          of their own and dropped, against after 100.
+
+        On `fresh keys` every reconcile asks for at least 20 layouts never seen: the cap of LY4 is passed many
+        times before the first reading, so both readings see a table that was emptied. Their twin is a declared
+        map of leaves whose keys come and go (the twin of `keys`). And their times: `fresh keys` under G4 (b)
+        and (d) as `keys`; `window` and `wide` under G4 (b) for `same` and `one`, and under G4 (e) for their
+        creation; all three under the second half of G4 (c) (the 10 000th reconcile no slower than the 100th);
+        the time per key of the step of `wide` at most twice that of `window` (judgement: one copy of the keys
+        of the object per step and no more; the layouts of the reviewed diff give ten times). The step of
+        `window` and of `wide` against the twin is reported without verdict.
       - (c) Test 60.
+      - (d) What a free container retains to describe keys is at most the layouts its live objects hold and
+        the capped table of LY4; a container that is dropped retains nothing, and nothing made after the load of
+        the module is held by the module (LY1). Judged by the cases of (b).
     - **G6. The spike first** (C68b), on GLaDOS, before any other code of the lot: rows of three leaves in a
       list, `same`, `one` and `all`, against the twin, and G5 (a). If G4 (b) or G5 (a) is out of reach, the
       figures come back to the arbiter before anything is built on the layout: the contract does not change,
-      the way an object holds its keys does ("How it may be built").
+      the way an object holds its keys does ("How it may be built"). **Not done in that order**: the lot was
+      coded whole before any figure. What happens now, in two runs, and the figures that stop the lot: "Ruled
+      after the blocking review of lot C68b", below.
     - The thresholds marked "judgement" have no measure behind them: if one is missed, the figure comes back to
       the arbiter before anything is changed. The premise of the decision of 2026-12-20 (a step under 5 ms up
       to a few thousand items) is judged on the product, by G5.9 of Ravioli's gate, not here. Reported without
       verdict: the absolute figures at 50 000, the cost of one woken reader, `kinds`.
     - **Order in lane E.** C68a touches no engine file and runs beside whatever holds the lane; `restore` and
       `reset` of Ravioli are coded on it. C68b takes its turn in the lane: the spike, the tests, the code, the
-      review on the uncommitted diff, the judge.
+      review on the uncommitted diff, the judge. (That order was not kept for C68b; the order from the review
+      on is at the end of the rulings below.)
+
+    **Ruled after the blocking review of lot C68b** (the review of the uncommitted diff of `free.ts`, `open.ts`,
+    `emit.ts`, `apply.ts`, `core.ts` and `index.ts`, on top of `326fb3b`: BLOCK, sent up to the arbiter; the
+    arbiter (Fable), 2026-12-21; the code was read, nothing was run). Nothing of that diff is committed as it
+    stands. The rules of section 5 and the guards above carry the text; here, what was found, what is ruled and
+    why.
+    - **The order was broken (G6).** The lot was written whole before the spike: no figure exists for G4 (b) nor
+      for G5 (a), and the review found by reading what the spike was there to find by measuring (the layouts,
+      below). It is recorded as a breach of G6; its price is the order of work at the end of these rulings.
+      For the lots to come: the order a guard asks for stands in the first lines of the brief of the core
+      author, as a ban ("no line beyond what the spike needs before its figures are back").
+    - **`$id` and `$c` read on a free object (RC18 and RC12 against G1).** Found: the object a developer holds
+      is the node of the engine. `$id` and `$c` are own members of every `ModelNode`, read by the engine in the
+      files G1 keeps (`nodes.js`, `reconcile.js`, `build.js`, `descent.js`, `core.js`, ...); no accessor can tell
+      a read of the engine from a read of the developer. So `obj.$id` gives the id where RC18 said `undefined`,
+      and `obj.$c` is the kernel, by which RC12 can be gone around at run time (as can the `private` member of
+      the container object, which is private for TypeScript only). **Ruled: no exception to G1; the two rules
+      say what holds.**
+      - RC18: `$id` is not a key (`keys`, the snapshot, the type), `idOf(obj)` reads it, and what `obj.$id`
+        reads at run time is **not specified**. It is developer-visible and no decision of Daniel settles it
+        (his decision of 2026-12-20 is that `$id` names the object, not what reading it gives): question 7,
+        applied until he answers.
+      - RC12: a rule of the API, not a wall. No documented member writes; the members that start with `$` and
+        the private members are the engine's, as on a container with a schema (`instance.$c` is there on every
+        instance of this document). Internal: no question for Daniel. V5 of Ravioli ("nobody but Ravioli writes
+        it") holds in those words: nothing of the API of the representation writes it.
+      - *Why no exception.* `undefined` guaranteed means either that the engine's member takes another name
+        (every engine file changes: G1 is gone for the lot, and every case of G2 is to judge again on all the
+        hot code), or that the developer holds another object than the node (one more object per free object:
+        G5 (a) is out of reach, and `colls.js` would have to hand that object out: G1 again). Neither has a
+        need behind it: T24 of Ravioli pins the sentence of V14, no use reads `undefined`. Closing `$c` would be
+        a test at the entry of `transaction`: the flag RC12 exists to avoid, on the lines G1 keeps.
+      - *For the Ravioli lane.* V14 becomes: "It is not a field: `idOf(item)` gives it and `list.getById($id)`
+        finds the item; `item.$id` does not compile, and what it reads at run time is not specified (`API.md`,
+        RC18)". T24 loses `is(a.$id, undefined)` and the last words of its title; it keeps the snapshot without
+        `$id`. Here: test 43 loses its line on `item.$id`, test 27 its line on `root.$id`; test 62 keeps
+        "`root.$id` does not compile".
+    - **The layouts (finding B1).** Confirmed on the diff. The layouts are a tree of transitions that hangs off
+      a constant of the module (`FREE_T.nx`): shared by every free container of the process, never pruned.
+      `layoutOf` walks it from the empty layout, and each layout that is missing is built with a copy of all
+      the keys before it (`stepLayout`). So an object of n keys met for the first time builds n layouts and
+      about n²/2 entries (10 000 keys: 50 million); the first key removed builds n - 1 more; and key names that
+      keep changing fill the memory of the process for good. G4 (c), G4 (e), G5 (b) and the reason of RC27
+      ("a key that left leaves no trace") are broken, and no case as first written sees it (the same names at
+      every reconcile). **Ruled: the form (shared layouts) is kept where it pays, bounded, and per container.**
+      - **LY1. Per container.** Everything that describes keys and is made after the module is loaded belongs
+        to one container and is reachable from its kernel only. The kinds and the empty layout are the only
+        module constants, and nothing is ever attached to them. The one field G1 grants the kernel carries it:
+        `core.free` is `null` on any other container and, on this one, the state of the free container (its
+        table, its counters); the tests of the diff (`this.free`, `!this.free`) stay as they are written. No
+        second field. *Reason: two containers share nothing (RC29, test 61), and a container that is dropped
+        gives everything back.*
+      - **LY2. Two forms, by the number of keys.** An object of at most W keys holds a **shared layout**: one
+        per sequence of (key, kind), held once by the container whatever the number of objects. An object of
+        more than W keys holds **a layout of its own**, never entered in the table, copied at most once per
+        step in which its keys or its kinds change (what `openLayout` does for the added keys of
+        `observable()`). W = 32 (judgement: a row has a few keys, a record used as a dictionary has hundreds);
+        the spike may move it and says so. An object takes the form of its number of keys at each change of
+        its keys. Nothing a developer or a replica sees depends on the form nor on W (tests 64 and 65).
+        *Reason: a layout holds all its keys (the engine reads `$t.props` and `$t.keys`: G1), so a shared
+        layout pays when many objects have the same keys (G5 (a)); a wide object is alone with its keys, and
+        its description is its own, as the walk that reads all its keys at each reconcile is.*
+      - **LY3. Time.** (a) An object whose keys and kinds an entry does not change consults no table and
+        allocates nothing for its layout (as in the diff). (b) An object whose keys or kinds change costs at
+        most in proportion to its own number of keys: whichever key changed (the first as the last), however
+        many layouts the container holds, whatever was reconciled before. (c) What is built for a layout that
+        is new is in proportion to its keys: **the prefixes of a layout are not layouts** (a table by
+        signature, or a tree whose nodes carry a layout only where an object landed; the author chooses, by
+        the spike). (d) Creation and hydration follow (b) and (c) (G4 (e)).
+      - **LY4. Memory: the table is a cache, and it is capped.** The table serves sharing only. Read on the
+        diff: nothing compares two layouts by identity (the type of every free object is the empty layout, its
+        `base`; a kept object is compared key by key), and an object holds its layout itself. So: (a) no
+        layout refers to another layout nor to the table; the links are in the table alone. (b) The table holds
+        at most C layouts, C at most 1 024 (judgement); when one more would enter, the table is emptied, and
+        filled again by the layouts asked from then on. The objects that shared a layout still share it; an
+        object whose keys change later shares with those that change after it. A container then retains, to
+        describe keys, the layouts of its live objects and at most C layouts of at most W keys (G5 (d)).
+        (c) **A layout gains nothing with use.** Read on the code, not run: `fieldOf` (`slots.ts`) writes an
+        entry in the cache of resolved types of the layout (`fr`) for a key that the object lost in the step,
+        when the patches are built; on a shared layout to which objects come back (a key of a new name given,
+        then taken away) that is one entry per name, for good, and the same on a layout of its own. The free
+        code takes those entries out at the end of the step, or gives its layouts a cache that write does not
+        reach; `slots.js` does not change. (Read the same way, for the lane of `observable()` and outside this
+        lot: an added key removed under a listener leaves that entry in the private layout of its object.)
+        *Set aside:* a count of the holders of each layout (exact, but an object gives its layout back when it
+        dies, in `kill`, which G1 keeps); weak references to the layouts (the bound would be the collector's
+        moment; open to the author if the spike shows the cap costs more, with the figures); layouts never
+        shared (G5 (a)); intermediate layouts kept but capped (the n² of one wide object stands).
+      - **LY5. The cases that see it** are added to G5 (b): `fresh keys`, `window`, `wide`, `containers`, with
+        their times under G4. *Reason: a guard that gives the same names at every reconcile cannot see a
+        trace left per name.*
+    - **`emit.ts`, the `replace` of a leaf that changed (finding B2). Ruled: the line is the parent's, byte for
+      byte.** The diff makes every changed leaf of every node of every container read `this.flat && this.free`
+      before its type: a line that declared nodes and the fields of `observable()` run, outside any test the
+      file made: G1. No exception: the need is not shown. Read on the code, not run: `emitOpen` (`open.ts`)
+      already puts in `skip` every key that is not resident, and a key whose kind differs between the two
+      views is not (`sigOf` differs for each of the nine kinds); `emit` drops the `replace` of a path in
+      `skip`; and `leafWire` given the type of the other view throws on no value (it answers a value that is
+      dropped). So the `replace` built for a key that changed kind, in the batch or in its inverse, goes whatever
+      type it was built with, and `freeKindIn` goes with the line. If a test shows such a `replace` left in a
+      batch, the remedy is in `emitOpen` under `this.free` (`open.js` is free) or in `free.ts`, never in that
+      loop. Pinned by test 55b.
+    - **`apply.ts`, a node that replaces the node of a field (finding B3). Ruled: the condition is the
+      parent's.** The diff adds `&& !(parent.$t.open === true && this.free)` to a condition that every
+      replacement of a node on a replica evaluates (choice 62), declared models included: G1. It is not needed.
+      Read on the code: a `replace` at a key of a free object that holds an object enters the branch and is
+      refused there in every case: a value that is not an object by the branch itself, a wire of any form by
+      `freeBuild` (the key exists) before anything is taken or put. `BAD_PATCH`, nothing changed (RC25); only
+      the message differs. Pinned by test 58b.
+    - **The other lines of the diff in the files G1 names: accepted as they are.** `core.ts`: the import, the
+      one field, the assignment of the methods. `emit.ts`, `path`: `|| this.free` at the end of a condition
+      that starts with `!this.flat ||` (a container with a schema never reads the field; an `observable()`
+      container reads it once per path, at its top segment, and only when a batch is built: G2 judges it on
+      the cases of `observable-bench.js` with a listener). `apply.ts`: `this.flat && !this.free` in the split
+      of a path; `this.free` in the branch of a collection whose type is pending and in the branch of a
+      pending field. The reviewer checks on the two build folders that `emit.js` and `apply.js` differ from
+      their parent's by those lines and by no other.
+    - **G6 now: two runs on GLaDOS, each a ratio to the twin of its own session** (no figure of one run is
+      compared with a figure of the other).
+      - **Run 1, on the diff as it stands, before any correction of the layouts.** The cases of G6 as written:
+        rows of three leaves in a list, `same`, `one` and `all`, at 2 000 and at 50 000, with `$id` and
+        without, against the twin; G5 (a) at N = 25 000. Those rows are narrow: they run the form that LY2
+        keeps, so the figures of the diff are those of the form. The bench file is new and is no engine file;
+        it is the first act of the core author who takes the lot over, and nothing else is written before the
+        figures. *Every case at most 2 times its twin and the bytes at most 1.1 times*: the form is kept and
+        the corrections are coded. *One case above, or the bytes above* (a miss run again alone over 14
+        passes before it counts): **no line of the layouts is corrected**; the figures and a CPU profile of
+        the worst case come back to the arbiter, who then weighs the other form of "How it may be built" (the
+        keys of an object as the fields of a class that it changes). If the diff cannot run a case, that is
+        the report, and run 1 is made on the first code that can, before the wide form is written. The
+        changes of tests, and the two lines of B2 and B3, wait for nothing.
+      - **Run 2, on the corrected code, before the second review.** The cases of run 1 again, and `fresh keys`,
+        `window`, `wide` and `containers` with their bounds (G5 (b), (d); G4 (b), (c), (e)), W and C reported.
+        A bound missed: the figures come back to the arbiter and nothing is committed. The whole of G2, G4
+        and G5 stays the judge's, after the review.
+    - **Two tests red that are not of this lot.** `kill-channels-released` has two red tests by design since
+      `29bc175` (they wait for a choice of Daniel on `getSnapshot`): known reds for the review and for the
+      commit of C68b, not a regression of it.
+    - **Tests to change and to add** (the test author, before the corrections; committed alone).
+      Changed: 43 and 27 (above). Added to `test/named/free-batches.test.ts`: **55b.** "a kind that changes to
+      and from a date, with a listener and `inverse: true`: a string then a date, a date then a string, `null`
+      then a date, a date then a number: the batch and its inverse hold a `remove` and an `add` at the key and
+      no `replace`; the reference applier replays both ways" (B2). **58b.** "the replica refuses a `replace` at
+      a key that holds an object: the wire of an object, a leaf, `null`, a date form: `BAD_PATCH`, nothing
+      changed" (B3; RC25). Added to `test/named/free-keys.test.ts`: **64.** "a wide object, 10 000 keys of
+      leaves, at the root and in a nested object: every key reads back and `keys(obj)` has them in order; one
+      value changed: one `replace`, one reader run; the first key removed and a new one given: a `remove` and
+      an `add` whose `after` is the last key, the readers of those two keys and of `keys(obj)` run and no
+      other; a replica follows; a refused entry gives everything back" (RC15, RC13, LY2). **65.** "the number
+      of keys changes nothing that is seen: the cases of 37, 38, 40 and 42 on an object padded to 8, 31, 32,
+      33, 64, 65 and 200 keys; an object that grows from 1 to 70 keys and shrinks back, one key per reconcile,
+      then both ways in one reconcile, in a refused one, and on a replica by its patches: the snapshot,
+      `keys(obj)`, the readers run, the batches and their inverses are those of the same case on a small
+      object" (LY2: W is not seen, wherever the spike puts it). **66.** "names never given before, 5 000
+      reconciles: at each, one row loses a key and gains one of a new name, another row gains a key of a new
+      name that it loses at the next, and the first key of a record of 100 keys leaves while a new one
+      arrives: after each the snapshot is the entry, and at the end the hydration of a replica fed by the
+      batches is equal as JSON" (LY4: the table is emptied several times in the run, and nothing seen
+      changes). That is 68 tests for choice 68: 24 for C68a, 44 for C68b.
+    - **The order of work from here.** (1) The test author: the tests above, red where the code lacks,
+      committed alone. (2) At the same time, run 1 of G6 on GLaDOS on the diff as it stands (a core author who
+      did not write the diff: the bench file, nothing else). (3) The figures of run 1 inside the two bounds:
+      go on; else back to the arbiter. (4) The same core author: LY1 to LY4, the line of `emit.ts` and the
+      condition of `apply.ts` given back to their parent, on the uncommitted tree. (5) Run 2 of G6 on GLaDOS.
+      (6) The second review, on the uncommitted diff, G1 read on the two build folders. (7) The whole suite
+      (known reds: the two above), the judge (G2, G4, G5), then the commit of the code.
 
     **Questions for Daniel** (what a developer sees; until he answers, the recommendation applies).
 
@@ -7421,3 +7622,12 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        they are and the new ones go to the end; the same keys given in another order change nothing.
        Recommended: yes: a JavaScript object does not carry a reliable order (number-like keys come first), and
        following it costs a comparison at every object of every update.
+
+    Batch 3 (added after the review of C68b):
+    7. **What `item.$id` reads on an object of a free container is not promised.** `$id` is written in the data
+       to name an object; to read it back, the call is `idOf(item)`. In TypeScript `item.$id` does not compile;
+       in plain JavaScript it gives the id today, and nothing promises it (the contract said "it reads
+       `undefined`" until now). Recommended: yes: promising `undefined` would cost a second object for every
+       item, or a change of all the code that must stay fast, for a read that nobody needs. (The other way that
+       costs nothing is to promise that it reads the id: set aside, it would make a member of the engine a
+       public name for good.)
