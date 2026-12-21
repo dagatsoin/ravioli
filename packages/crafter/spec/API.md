@@ -437,7 +437,11 @@ observers is waking and no function of one of its computed values is running.
   without a word.**)**
 - **HS3. One step is held at a time.** Called while a step is held, `hold` throws `STEP_HELD` before the function
   runs, and nothing changes. A queued `hold` that finds a step held when its turn comes fails the same way, and the
-  error goes to `onError` as for any queued transaction that throws (T26).
+  error goes to `onError` as for any queued transaction that throws (T26). **The refusals of a call of `hold` are
+  judged in this order**: `TRANSACTION_IN_COMPUTED` (HS1), inside a transaction or not; then `INVALID_VALUE` for a
+  key that is not one, when no transaction is open (the check of `transaction`: a fault of the call, a step held or
+  not); then, when observers wake, the call is queued and the rest is judged when it runs; then `HOLD_NOT_AT_REST`
+  (HS2: where the call is made, before what the container holds); `STEP_HELD` last.
 - **HS4. Only a step is held.** A root transaction that is refused, that fails, or whose net change is empty holds
   nothing: `container.held` stays `undefined`, and nothing else differs from `transaction` (no batch, no number; the
   observers of an atom that changed wake: AT6). When it commits a net change, the step is held: `container.held` is
@@ -458,9 +462,13 @@ observers is waking and no function of one of its computed values is running.
   container builds or receives while the step is held (HS8): they wait, in order. `getHydration()` throws
   `STEP_HELD`: a hydration would carry a step that may be undone, and a number that may be given back. The batch of
   the held step is built at its commit by the rule of every step (a listener is subscribed then, or `alwaysEmit`);
-  a batch that was not built is not built later.
+  a batch that was not built is not built later. The same rule holds for every step committed while the step is
+  held: a number taken while nobody is subscribed and `alwaysEmit` is off has no batch (none is built; a batch
+  received is kept for nobody), and nothing waits for that number (HS9 b says what becomes of the batches that
+  waited before it). With `alwaysEmit` every batch, built or received, waits, listeners or not: none is lost when
+  the last listener leaves.
 - **HS7. `subscribe` and its disposer work while a step is held**; who is called at the release is who is
-  subscribed then (HS9).
+  subscribed then, and what each receives has no gap (HS9 b, c).
 - **HS8. Other transactions.** `transaction`, `applyBatch`, the signal of a `custom` object and the queued
   transactions run while a step is held as they always do: state, observers, and numbers, which go on from the
   number of the held step. Their batches, built or received, wait behind the batch of the held step. **Any root
@@ -471,21 +479,52 @@ observers is waking and no function of one of its computed values is running.
 
 **Release.**
 
-- **HS9. `release()` lets the step leave.** The batches that waited are given, in order, the batch of the held step
-  first, to the listeners subscribed at that moment: the objects that were built (with `alwaysEmit`, the last one is
-  `lastBatch`), each listener called once per batch, as in the wake phase of a commit (a `transaction` that a
-  listener calls is queued and runs after the release: T26; what a listener throws follows "Autorun errors",
-  section 5: to `onError`, else rethrown to the caller of `release` once every listener was called). No observer
-  wakes: they woke at the commits. The journal is dropped: the values, the removed instances and the readers it
-  kept are garbage if nothing else holds them. `container.held` is `undefined`, `hold` may be called again and
-  `getHydration()` answers.
+- **HS9. `release()` lets the step leave**, in this order:
+  - **(a) the step is no longer held, before any listener is called.** The handle is spent (HS11),
+    `container.held` is `undefined`, `getHydration()` answers, and the journal is dropped: the values, the removed
+    instances and the readers it kept are garbage if nothing else holds them. Whatever is thrown after that, the
+    release stands.
+  - **(b) what is given has no gap.** The batches that waited are given in order, the batch of the held step first
+    when it was built. When a number was taken while the step was held with no batch waiting for it (HS6: nobody
+    was subscribed at that commit, `alwaysEmit` off), every batch that waited before that number is dropped and
+    never given: the listeners receive the batches from the first one after the last such number. A listener
+    subscribed since the commit of the held step, and every listener of an `alwaysEmit` container, lose nothing:
+    every batch was built. **(arbiter's choice, after the review of C67a:** HS16 wins over "every batch that
+    waited". A listener that came back after a number nobody listened to would be given a batch, then a later one
+    with a number missing between them, and a replica fed by it would meet `BATCH_GAP`. Building every batch while
+    a step is held, in case a listener comes, would cost each held step the emission that a container with no
+    listener never pays. HS7 stays: a listener added while held receives what waits, when it is consecutive up to
+    the last number.**)**
+  - **(c) to whom.** Each batch is given as the wake phase of its commit would have given it: the object that was
+    built (with `alwaysEmit`, the last one is `lastBatch`), to the listeners subscribed when its turn comes, each
+    called once; a listener added or removed by a listener during the release counts from the next batch. No
+    observer wakes: they woke at the commits. A `transaction` or a `hold` that a listener calls is queued and runs
+    once the last batch was given (T26); `hold` may be called again from then on.
+  - **(d) what a listener reads.** The container as it is at the release, whichever batch the listener is being
+    given: the state, `getSnapshot()`, `batchId`, `lastBatch` and `getHydration()` are those of after the last
+    batch that waited, and `container.held` is `undefined`. A hydration read there carries the number of the last
+    batch: whoever starts a replica from it skips the batches up to that number, which are in it. **(arbiter's
+    choice:** one rule for every read, and nothing in such a hydration can be taken back, which was the reason of
+    HS6. Throwing `STEP_HELD` until the last batch is being given was set aside: a listener that saves a hydration
+    at each batch would fail at every release that carries more than one. Question 5 of choice 67.**)**
+  - **(e) errors: a release is never cut.** What a listener throws follows "Autorun errors", section 5: to
+    `onError`, else rethrown to the caller of `release` once every listener was called for every batch (one error
+    as it is, several as an `AggregateError`). An `onError` that itself throws does not stop the release: what it
+    threw is kept, every remaining listener is called for every remaining batch, the queue runs as after any wake
+    phase, and it is then rethrown to the caller of `release`, in the same form. **(arbiter's choice:** the wake
+    phase of a commit that such an `onError` cuts loses the end of one phase; a release that was cut would lose the
+    batches of several steps for good, since the step is no longer held, and the next step would give its listeners
+    a gap.**)**
 - **HS10. The oracle of a release.** A container on which steps were held and released is, after each release, the
   container on which the same transactions were committed by `transaction`: same state, same ids, same `batchId`
   and `lastBatch`, and a listener subscribed throughout received the same batches (ids, patches, inverse) in the
   same order; the observers ran the same number of times with the same values. Only the moment at which the
-  listeners were called differs.
+  listeners were called differs, and with it what a listener reads on the container while it is called (HS9 d): on
+  the twin, the state and the number of the batch it is given, before the observers of that commit woke. A listener
+  that was not subscribed throughout is not in the oracle: HS7 and HS9 b say what it receives.
 - **HS11. A handle is spent once its step is released or undone**: `release()` does nothing, `undo()` returns
-  `false`, `undoable` is `false`; `id` keeps its value.
+  `false`, `undoable` is `false`; `id` keeps its value. A spent handle answers so wherever it is called (inside a
+  transaction, in a wake phase, from a computed, from a listener of its own release): it is judged before HS15.
 
 **Undo.**
 
@@ -540,13 +579,22 @@ observers is waking and no function of one of its computed values is running.
 - **HS16. A number that left the container never comes back.** `undo` is the only act that lowers `batchId`, and it
   lowers it by the one number that no batch and no hydration carried out (HS6). For a listener, a replica or a
   hydration, the numbers only move forward and are consecutive (D5): after an undo the next batch a listener
-  receives has the number of the step that was undone, and `applyBatch` on a replica meets no `BATCH_GAP`.
+  receives has the number of the step that was undone, and `applyBatch` on a replica meets no `BATCH_GAP`. A
+  listener that subscribes, or comes back, while a step is held starts at the first batch the release gives it and
+  has no gap from there (HS9 b); a hydration read by a listener at a release may be ahead of the batch that
+  listener is being given, never behind, and its number says which batches it already holds (HS9 d).
 - **HS17. Memory.** While a step is held the container keeps, beside the batch: what the root notebook of that step
   held at its commit (the value before of each field written, the state before of each collection cell and header
   touched, the link before of each node moved, attached or removed: proportional to what the step touched, never to
   the number of its writes, of its nested transactions or to the size of the model), the instances the step removed
   with their subtrees, and the readers they had. Nothing of it outlives the release or the undo. A container that
-  holds every one of its steps keeps one journal at most (HS3).
+  holds every one of its steps keeps one journal at most (HS3). **Lot C67a leaves one thing of it** (accepted by the
+  arbiter after its review, closed by C67b): the link before of a moved node that is still alive stays on that node
+  after the release, as it does after a commit by `transaction` (until the node is linked again); a parent that the
+  step removed, and out of which a node was moved in the same step, is so retained as on the twin, no more. C67b,
+  which copies the list of the moved nodes for the undo, lets these links go at the release. The link that a dead
+  node keeps to name its place in its message (choice 62: the place of a node replaced with nobody to observe the
+  pair) is no journal: it stays, as after any step, and C67b does not touch it.
 - **Not in this lot**: several steps held at once (the optimistic layer: local steps kept until a server confirms
   them; `release` and `undo` are members of a handle, not of the container, so that it can come without a change of
   form); `hold` on an `observable()` container (none of
@@ -6488,6 +6536,68 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       walker and waits for lot P to land; it touches no engine file either, but it is reviewed against the
       `descent.ts` and `nodes.ts` of that lot.
 
+    **Ruled after the review of lot C67a** (Opus review of the uncommitted `hold.ts`, `index.ts`, `schema.ts`; the
+    arbiter, 2026-12-21; the code was read, nothing was run). The rules of section 3 carry the text; here, what
+    was asked and why.
+    - **`alwaysEmit` (finding 1 of the review, decided before these rulings).** The batches wait whenever
+      `alwaysEmit` is set, a listener subscribed or not (HS6): what queues them stays in the place of the
+      listeners at the hold and when the last listener leaves.
+    - **A gap at the release (HS6, HS9 b, HS16).** Without `alwaysEmit`: a listener at the hold, it leaves, a step
+      commits (no batch), another listener subscribes, a step commits, release. HS9 gave that listener batches 1
+      and 3. HS16 wins: the batches that waited before a number with no batch are dropped, and it receives 3, as
+      on the twin. HS7 is kept (who subscribes while a step is held receives what waits): a newcomer cannot take
+      a hydration then (HS6), so what it holds is at the number of before the held step, and the held batch is
+      its next one. Set aside: every batch built while a step is held (the cost named in HS9 b); each listener
+      given only what was committed since it subscribed (the rule of the twin: a mark per listener, and a replica
+      that holds the hydration of before the hold would miss the held batch). In `hold.ts` it is one test where
+      a listener subscribes while nothing queues the batches: what waits is dropped when its last number is not
+      `batchId`.
+    - **What a listener reads at the release (HS9 a, d; HS10).** The step stops being held before the first
+      listener is called, as HS13 i says for the undo, and a listener reads the container as it is. "Only the
+      moment differs" already meant it for the state: when another transaction ran while the step was held,
+      nothing can show a listener the state of the batch it is given. `getHydration()` follows the same rule.
+    - **An `onError` that throws at the release (HS9 e).** The release goes to its end and rethrows after. In
+      `hold.ts` each call of a listener is caught on its own, around the kernel's `guard`: no engine file changes.
+    - **The link before of a moved node that is alive (HS17).** C67a does not let it go: accepted, closed by C67b.
+      Read on `setLink` and `clearTouched`: a commit by `transaction` leaves the same link on the node, so a
+      released container retains what its twin retains (HS10 holds) and `hold` adds nothing. C67b copies the
+      list of the moved nodes for the undo and lets the links go then, **those of nodes that are alive only**:
+      `whyOf` (`descent.ts`) reads `$oldParent` and `$oldPkey` of a dead node when its message is built. For the
+      lane of the walker, outside this choice: on a plain container too, a parent removed by the step that moved
+      one of its children out stays reachable from that child until the child is linked again.
+    - **The order of the errors (HS3, HS11).** Confirmed as coded: `TRANSACTION_IN_COMPUTED` before
+      `HOLD_NOT_AT_REST` (`hold` is `transaction` there: T27, HS1); `HOLD_NOT_AT_REST` before `STEP_HELD` (where
+      the call is made is judged before what the container holds); a key that is not one gives `INVALID_VALUE`
+      while a step is held (the check of `transaction`, made first when no transaction is open). A spent handle
+      answers before `HOLD_NOT_AT_REST`.
+    - **"Not coded yet"** (section 3: the two members of `Container` and the head of "A held step"): true until
+      the code of C67a is committed, so the words go with that commit and not before. The two members lose "not
+      coded yet"; the head says that `hold`, `held` and `release` are coded (C67a) and that `undo` is not (C67b:
+      `undoable` is `false`, `undo()` returns `false`).
+    - **Tests to add** (the test author; `test/named/hold.test.ts`, lot C67a). **11c.** `alwaysEmit`, no listener
+      at the hold: a `transaction` while held is built (`lastBatch` is it); a listener added then receives, at the
+      release, every batch from the held one, the objects that were built, the last being `lastBatch`; the same
+      when a listener of the hold leaves and another comes after a step: nothing is dropped (finding 1; HS6).
+      **3b.** no `alwaysEmit`: a listener at the hold leaves, a step commits, another subscribes, a step commits,
+      release: it receives batch 3 alone and the first nothing; the next plain step gives it 4; the late listener
+      of the twin has the same. Two more rows: it subscribes right after the first left, no step between: it
+      receives batch 1; a step commits with nobody listening and none after: it receives nothing at the release,
+      then 3 at the next step (HS9 b, HS16). **3c.** a listener added by a listener while batch 1 is given
+      receives from batch 2; one removed then is not called for batch 2 (HS9 c). **8e.** a step held, a
+      `transaction` while held, release: the listener given batch 1 reads `held === undefined`, `batchId` 2, the
+      state of after 2, and a hydration of number 2 deeply equal to the one read after the release; a replica
+      made from it, which skips the ids up to 2, applies the next step (HS9 a, d). **10b.** an `onError` that
+      rethrows, two listeners of which the first throws, two batches waiting: both are called for both batches,
+      a `transaction` queued by a listener ran, `release` throws what `onError` threw, `held` is `undefined`, the
+      handle is spent, and the next plain step gives both listeners the next number (HS9 e). **7b.** `hold` from
+      a computed read inside an open transaction: `TRANSACTION_IN_COMPUTED`; inside a transaction while a step is
+      held: `HOLD_NOT_AT_REST`; with a key that is not one while a step is held: `INVALID_VALUE`, the function
+      not run, the step still held; that key inside a transaction: `HOLD_NOT_AT_REST` (HS3). **9c.** a spent
+      handle inside a transaction, in a wake phase, from a computed and from a listener of its own release:
+      `release()` does nothing, `undo()` returns `false`, nothing is thrown (HS11). For C67b,
+      `test/named/hold-undo.test.ts`: **21b.** a parent removed by a held step that moved one of its children out
+      is collectable after the release (HS17).
+
     **Questions for Daniel** (what a developer sees; until he answers, the recommendation applies).
     1. **The names: `container.hold(fn)`, `container.held`, `held.release()`, `held.undo()`.** Recommended: yes:
        explicit words, none shared with Ravioli, and `undo` is not `rollback` (what a refused transaction does).
@@ -6496,3 +6606,16 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     3. **While a step is held, an instance it removed is dead at once, as after any step; it is alive again, the
        same object, if the step is undone.** Recommended: yes: a held step and a plain step are then one thing
        for whoever reads the model (the plan of 2026-12-16 kept it alive until the release).
+    4. **A listener never receives batches with a number missing between them** (added after the review of C67a).
+       When, while a step is held, the last listener left, a step ran with nobody listening and a listener
+       subscribed again, the release gives that listener only the batches made since: the older ones that waited
+       are dropped. Recommended: yes: a replica fed by that listener would refuse the batch after the hole; the
+       other way, building every batch while a step is held, is paid by every held step.
+    5. **A listener called at a release reads the container as it is then** (same review). When other transactions
+       ran while the step was held, the listener given the first batch already sees the state, `batchId` and
+       `getHydration()` of after the last one. Recommended: yes: one rule for every read. The other way is
+       `getHydration()` throwing `STEP_HELD` until the last waiting batch is being given; it fails a listener that
+       saves a hydration at each batch.
+    6. **An `onError` that itself throws does not cut a release** (same review): every batch that waited is still
+       given to every listener, and the error is rethrown to the caller of `release()` at the end. Recommended:
+       yes: a release stopped half-way would lose batches for good.
