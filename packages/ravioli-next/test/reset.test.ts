@@ -154,6 +154,29 @@ describe('reset', () => {
     }
   }
 
+  for (const [jump, doJump] of jumps) {
+    it(`T59c [RS3][S5c] a ${jump} called inside the function of a transaction that Ravioli did not open (opened on instance.container) throws INSTANCE_BUSY and changes nothing; that transaction commits its own write; the next action is presented`, async () => {
+      const reacted = { n: 0 }
+      const run = build(boardBase().addStepReaction({ runOnInit: false, do: () => { reacted.n++ } }), boardInput())
+      const { f } = run
+      const before = { step: f.stepId, epoch: f.epoch, steps: run.steps().length }
+      let told: any
+      f.container.transaction(() => {
+        f.model.count = 55
+        told = thrown(() => doJump(f))
+      })
+      expect(told?.code).toBe('INSTANCE_BUSY')
+      expect(f.model.count).toBe(55) // the jump changed nothing, the transaction kept its own write
+      expect(f.stepId).toBe(before.step)
+      expect(f.epoch).toBe(before.epoch)
+      expect(reacted.n).toBe(0)
+      expect(run.steps()).toHaveLength(before.steps)
+      await f.actions.setNote('next') // the instance is not stuck
+      expect(f.model.note).toBe('next')
+      expect(f.stepId).toBe(before.step + 1)
+    }, 3000)
+  }
+
   it('T60 [RS11][V4] a static representation is not called again by a reset; with no declaration the representation is the model after it', () => {
     const calls: any[] = []
     const returned = { fixed: true }
