@@ -1,6 +1,7 @@
 import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from './core'
 import { CrafterError, RT } from './schema'
-import { esc, leafType, RRec } from './leaf'
+import { esc, isRec, leafType, RRec } from './leaf'
+import type { RCtx } from './reconcile'
 import { AtomImpl } from './atom'
 import { Hold, HeldStep } from './hold'
 import { seal, Shape } from './shape'
@@ -72,6 +73,13 @@ export interface Container<M extends AnyType> {
    * @implements choice 66
    */
   createAtom(name: string): Atom
+  /**
+   * The root takes the content of the entry, by the rules of "Assigning an entry" (RC1 to RC10; lot C68a): a write of the
+   * transaction it is called in, `WRITE_OUTSIDE_STEP` outside one. A wire form (`getHydration().state`, typed `any`) is an
+   * entry too.
+   * @implements choice 68
+   */
+  reconcile(entry: InputOf<M> | SnapshotOf<M>): void
 }
 
 /** A source with no value (see `Container.createAtom`). */
@@ -140,6 +148,33 @@ class ContainerImpl {
   untracked<R>(fn: () => R): R { return this.core.untracked(fn) }
   tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void } { return this.core.tracker(onInvalidate) }
   createAtom(name: string): Atom { return new AtomImpl(this.core, name) }
+  /**
+   * The root takes the content of the entry (RC1 to RC9): `assignEntry` without a field. A write of the transaction it is
+   * called in; no engine file is touched, the kernel's own reconciliation does the walk.
+   * @implements choice 68 (lot C68a)
+   */
+  reconcile(entry: any): void {
+    const k = this.core
+    k.assertStep()
+    const root: ModelNode = k.root
+    if (isModel(entry)) {
+      if (entry === root) return
+      k.fail('INVALID_VALUE', 'an instance other than the root is not an entry of the root')
+    }
+    if (entry === null || typeof entry !== 'object' || !isRec(entry)) k.fail('INVALID_VALUE', 'an entry is plain data')
+    const id = entry.$id
+    if (id !== undefined && id !== root.$id) {
+      k.fail('INVALID_VALUE', typeof id === 'string' && id !== '' ? `the $id "${id}" is not the id of the root` : 'a $id is a non-empty string')
+    }
+    if (k.rcSame(root, entry)) return
+    // the same keys in the same order as the kernel's own context (`newCtx` of reconcile.ts, not exported)
+    const ctx: RCtx = { named: null, refs: null, fresh: false, content: false, snap: null }
+    k.rcNames(ctx, root.$t, entry)
+    // the root named below, the top not naming it: it would be its own descendant
+    if (id === undefined && ctx.named !== null && ctx.named.has(root.$id)) k.fail('CYCLE', 'the root is named below itself')
+    k.rcKept(ctx, root, entry)
+    if (ctx.refs !== null) k.rcRefs(ctx)
+  }
   /**
    * The commit's own count mode (`hasNet`), asked earlier and only when called; nothing is open at depth 0. The one write
    * a commit adds, a `nullify` reference set back to `null` (NC1), is discounted without being made: no judgement, no mark.
