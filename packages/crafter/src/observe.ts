@@ -37,15 +37,6 @@ const PATH_DEPTH = 32
 /** Objects of `a` on the path being compared, from depth `PATH_DEPTH` (balanced: empty between two calls). */
 const path = new Set<object>()
 
-/** True when an own enumerable property of `o` is an accessor: the object is then a leaf (reading it would run user code). */
-function hasAccessor(o: any, keys: string[]): boolean {
-  for (let i = 0; i < keys.length; i++) {
-    const d = Object.getOwnPropertyDescriptor(o, keys[i])!
-    if (d.get !== undefined || d.set !== undefined) return true
-  }
-  return false
-}
-
 function same(a: any, b: any, depth: number): boolean {
   if (Object.is(a, b) || (a === 0 && b === 0)) return true
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
@@ -69,11 +60,19 @@ function sameIn(a: any, b: any, depth: number): boolean {
   if (Array.isArray(b) || !isPlainRec(a) || !isPlainRec(b)) return false
   const ka = Object.keys(a)
   const kb = Object.keys(b)
-  if (ka.length !== kb.length) return false
-  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return false
-  // an accessor would run user code: such an object is a leaf, compared by identity (already known to differ)
-  if (hasAccessor(a, ka) || hasAccessor(b, kb)) return false
-  for (let i = 0; i < ka.length; i++) if (!same(a[ka[i]], b[ka[i]], d)) return false
+  const n = ka.length
+  if (n !== kb.length) return false
+  for (let i = 0; i < n; i++) if (ka[i] !== kb[i]) return false
+  // One descriptor per key and side, and the value is taken from it: no second read, and no [[Get]] that could run user
+  // code. An accessor makes the object a leaf, compared by identity (already known to differ): the answer is `false`
+  // whether it comes before or after a difference, so the keys can be checked and compared in one pass.
+  for (let i = 0; i < n; i++) {
+    const k = ka[i]
+    const da = Object.getOwnPropertyDescriptor(a, k)!
+    const db = Object.getOwnPropertyDescriptor(b, k)!
+    if (da.get !== undefined || da.set !== undefined || db.get !== undefined || db.set !== undefined) return false
+    if (!same(da.value, db.value, d)) return false
+  }
   return true
 }
 
