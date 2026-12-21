@@ -5,7 +5,7 @@
 export const RAVIOLI_NEXT = 'skeleton' as const
 
 export { all, compose } from './proposal'
-export type { Acceptor, Group, Mutation, Proposal, ProposalOutcome, Reason } from './proposal'
+export type { Acceptor, Group, Mutation, Proposal, ProposalOutcome, Reason, UndoneOutcome } from './proposal'
 export { createContainer } from './factory'
 export type { ActionDecl, Factory, RavioliInstance, CreateOptions } from './factory'
 export { ReasonCode } from './reason-code'

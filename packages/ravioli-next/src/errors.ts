@@ -17,6 +17,8 @@ export const RavioliCode = Object.freeze({
   typingOnly: 'TYPING_ONLY',
   /** the reactions kept proposing steps: the chain was cut (row 49); same string as the reason code */
   reactionsDidNotSettle: 'REACTIONS_DID_NOT_SETTLE',
+  /** an awaited reaction failed while something else had written the container: the step stands (U12); `cause` is its error */
+  stepNotUndone: 'STEP_NOT_UNDONE',
 })
 
 /** `cause`, when given, is the value that made this error (a predicate's thrown value: the same object, not a copy). */

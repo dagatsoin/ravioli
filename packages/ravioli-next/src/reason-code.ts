@@ -13,4 +13,7 @@ export const ReasonCode = Object.freeze({
   stepLocked: 'STEP_LOCKED',
   staleProposal: 'STALE_PROPOSAL',
   reactionsDidNotSettle: 'REACTIONS_DID_NOT_SETTLE',
+  // lot R4 (U10, U12): the 1.9 codes
+  precedingStepUndone: 'PRECEDING_STEP_UNDONE',
+  stepNotUndone: 'STEP_NOT_UNDONE',
 })

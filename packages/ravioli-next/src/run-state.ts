@@ -67,6 +67,16 @@ export class RunState<Outcome> {
     this.states = saved.states
     this.last = saved.last
   }
+
+  /**
+   * The three plain values given back to a step that is undone, with `last` the record of the undo (U7, U8). No atom is reported:
+   * the undo of the container reports the ones the held step reported, and the observers wake once, with the model's.
+   */
+  put(step: number, states: ReadonlyArray<string>, last: Outcome | undefined): void {
+    this.stepValue = step
+    this.states = states
+    this.last = last
+  }
 }
 
 const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>

@@ -40,7 +40,22 @@ export interface DiscardedOutcome {
   failed: ReadonlyArray<never>
 }
 
-export type ProposalOutcome<M> = ExaminedOutcome<M> | DiscardedOutcome
+/**
+ * A step that was held and then undone because an awaited reaction failed (U8): the record of the step, with the error. It is the
+ * only line the journal has for that proposal; `step` is the number after the undo.
+ */
+export interface UndoneOutcome<M> {
+  seq: number
+  step: number
+  status: 'undone'
+  accepted: ReadonlyArray<{ path: number[]; mutation: M }>
+  rejected: ReadonlyArray<{ path: number[]; mutation: M; reason: Reason }>
+  failed: ReadonlyArray<{ path: number[]; mutation: M; error: unknown; message: string }>
+  error: unknown
+  message: string
+}
+
+export type ProposalOutcome<M> = ExaminedOutcome<M> | DiscardedOutcome | UndoneOutcome<M>
 
 /** A mutation: an object whose `type` is a string (N2). */
 export const isMutation = (x: unknown): x is Mutation =>
