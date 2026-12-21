@@ -1,0 +1,32 @@
+{
+  "nodes": 2000,
+  "steps": 1000,
+  "passes": 3,
+  "creation": {
+    "mobx": 44.27744197845459,
+    "crafter": 4.385492980480194,
+    "crafterSub": 3.416060984134674,
+    "crafterInv": 3.5345250368118286
+  },
+  "cases": {
+    "types x16 field write [0 readers]": {
+      "mobx": 0.0010209760069847106,
+      "crafter": 0.0014098989963531494,
+      "crafterSub": 0.005264742016792298,
+      "crafterInv": 0.00541975998878479
+    },
+    "types x16 field read (100) [0 readers]": {
+      "mobx": 0.01288952898979187,
+      "crafter": 0.007507430016994476,
+      "crafterSub": 0.007459873020648956,
+      "crafterInv": 0.007776587009429931
+    },
+    "types x16 create [0 readers]": {
+      "mobx": 0.017878012001514433,
+      "crafter": 0.010562481999397277,
+      "crafterSub": 0.017344742000102997,
+      "crafterInv": 0.02239926600456238
+    }
+  },
+  "stopped": []
+}

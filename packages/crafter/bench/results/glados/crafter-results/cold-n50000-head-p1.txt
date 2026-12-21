@@ -1,0 +1,26 @@
+crafter bench: 50000 nodes, 1000 steps per case, node v22.23.4, libs: mobx, crafter, crafterSub
+  protocol: warm 6, 1 window(s), order fixed, gc off (no --expose-gc)
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/build-head
+  creation: mobx 432.76 ms  |  crafter 68.70 ms  |  crafterSub 68.40 ms
+  root field [0 readers]: mobx 5.1 us  |  crafter 5.5 us  |  crafterSub 11.5 us
+  element field [0 readers]: mobx 10.3 us  |  crafter 9.9 us  |  crafterSub 22.0 us
+  push / pop [0 readers]: mobx 29.9 us  |  crafter 20.7 us  |  crafterSub 48.9 us
+  map value [0 readers]: mobx 8.4 us  |  crafter 12.3 us  |  crafterSub 23.2 us
+  set member [0 readers]: mobx 4.9 us  |  crafter 10.0 us  |  crafterSub 15.8 us
+  set member (rotating) [0 readers]: mobx 2.8 us  |  crafter 6.8 us  |  crafterSub 15.3 us
+  step without change [0 readers]: mobx 3.9 us  |  crafter 0.7 us  |  crafterSub 0.7 us
+  list reverse [0 readers]: mobx 930.1 us  |  crafter 850.2 us  |  crafterSub 10.23 ms
+  list sort [0 readers]: mobx 4.25 ms  |  crafter 1.40 ms  |  crafterSub 9.32 ms
+  insert at head [0 readers]: mobx 32.1 us  |  crafter 13.1 us  |  crafterSub 28.7 us
+  move one element [0 readers]: mobx 29.1 us  |  crafter 14.9 us  |  crafterSub 47.8 us
+  root field [1000 readers]: mobx 1.4 us  |  crafter 8.6 us  |  crafterSub 11.4 us
+  element field [1000 readers]: mobx 17.3 us  |  crafter 37.5 us  |  crafterSub 33.5 us
+  push / pop [1000 readers]: mobx 28.7 us  |  crafter 30.0 us  |  crafterSub 48.6 us
+  map value [1000 readers]: mobx 11.3 us  |  crafter 12.5 us  |  crafterSub 21.3 us
+  set member [1000 readers]: mobx 1.6 us  |  crafter 3.4 us  |  crafterSub 12.0 us
+  set member (rotating) [1000 readers]: mobx 1.7 us  |  crafter 5.7 us  |  crafterSub 20.1 us
+  step without change [1000 readers]: mobx 1.8 us  |  crafter 0.4 us  |  crafterSub 0.7 us
+  list reverse [1000 readers]: mobx 900.4 us  |  crafter 1.13 ms  |  crafterSub 9.87 ms
+  list sort [1000 readers]: mobx 4.13 ms  |  crafter 1.67 ms  |  crafterSub 11.16 ms
+  insert at head [1000 readers]: mobx 26.7 us  |  crafter 10.6 us  |  crafterSub 32.6 us
+  move one element [1000 readers]: mobx 28.4 us  |  crafter 8.3 us  |  crafterSub 33.2 us

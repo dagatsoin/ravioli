@@ -1,0 +1,50 @@
+{
+ "node": "v22.23.4",
+ "crafter": "/home/glados/crafter-builds/l1-build-8d535bd",
+ "pass": 1,
+ "results": {
+  "A": {},
+  "B": {
+   "scene n=50000 invisible content": {
+    "ns": 22027830.666666668,
+    "min": 21576363,
+    "max": 27860837.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 0.04,
+     "readerA": 0.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 toggle content": {
+    "ns": 26843464.666666668,
+    "min": 26054469,
+    "max": 29854833,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 1
+    }
+   },
+   "scene n=50000 swap content": {
+    "ns": 28120133.666666668,
+    "min": 24651844,
+    "max": 28642768.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 0.04
+    }
+   }
+  },
+  "C": {}
+ }
+}

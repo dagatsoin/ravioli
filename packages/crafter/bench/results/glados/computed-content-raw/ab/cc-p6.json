@@ -1,0 +1,899 @@
+{
+ "node": "v22.23.4",
+ "crafter": "/home/glados/crafter-builds/l1-build-8d535bd",
+ "pass": 6,
+ "results": {
+  "A": {
+   "plain n=100 equal content": {
+    "ns": 26729.646048109964,
+    "min": 26311.3470790378,
+    "max": 39563.41351660939,
+    "calls": 873,
+    "total": 6985,
+    "wakesPerStep": 0
+   },
+   "plain n=100 equal mobx": {
+    "ns": 4145.253012048192,
+    "min": 4087.0478435481054,
+    "max": 4794.88545486293,
+    "calls": 5727,
+    "total": 45825,
+    "wakesPerStep": 1
+   },
+   "plain n=100 equal mobxStruct": {
+    "ns": 48095.11583011583,
+    "min": 46566.65250965251,
+    "max": 53590.00128700129,
+    "calls": 777,
+    "total": 6216,
+    "wakesPerStep": 0
+   },
+   "plain n=100 equal ref": {
+    "ns": 3174.5645327826537,
+    "min": 3162.5720185854416,
+    "max": 3461.2771037687144,
+    "calls": 7748,
+    "total": 62006,
+    "wakesPerStep": 1
+   },
+   "plain n=100 first content": {
+    "ns": 3929.3965879265093,
+    "min": 3576.286745406824,
+    "max": 7373.574803149606,
+    "calls": 7620,
+    "total": 60959,
+    "wakesPerStep": 1
+   },
+   "plain n=100 first mobx": {
+    "ns": 4579.342924528302,
+    "min": 4448.629088050315,
+    "max": 4884.199528301887,
+    "calls": 6360,
+    "total": 50880,
+    "wakesPerStep": 1
+   },
+   "plain n=100 first mobxStruct": {
+    "ns": 48708.58590733591,
+    "min": 47412.74903474903,
+    "max": 49254.73166023166,
+    "calls": 1036,
+    "total": 8287,
+    "wakesPerStep": 1
+   },
+   "plain n=100 first ref": {
+    "ns": 3268.752883229217,
+    "min": 3131.1257808745795,
+    "max": 3759.0406054781356,
+    "calls": 8324,
+    "total": 66591,
+    "wakesPerStep": 1
+   },
+   "plain n=100 last content": {
+    "ns": 27135.925531914894,
+    "min": 26289.609219858157,
+    "max": 35772.80283687943,
+    "calls": 1410,
+    "total": 11281,
+    "wakesPerStep": 1
+   },
+   "plain n=100 last mobx": {
+    "ns": 4474.44661475518,
+    "min": 4411.633100171572,
+    "max": 4517.594430513396,
+    "calls": 7577,
+    "total": 60616,
+    "wakesPerStep": 1
+   },
+   "plain n=100 last mobxStruct": {
+    "ns": 5323.656289200593,
+    "min": 5313.2272779108225,
+    "max": 5430.860531417494,
+    "calls": 8769,
+    "total": 70151,
+    "wakesPerStep": 1
+   },
+   "plain n=100 last ref": {
+    "ns": 3379.247801102381,
+    "min": 3115.637504397795,
+    "max": 3767.2446346898087,
+    "calls": 8527,
+    "total": 68217,
+    "wakesPerStep": 1
+   },
+   "plain n=100 length content": {
+    "ns": 3318.902840966535,
+    "min": 3221.603882317258,
+    "max": 5559.08118491558,
+    "calls": 9891,
+    "total": 79130,
+    "wakesPerStep": 1
+   },
+   "plain n=100 length mobx": {
+    "ns": 4743.940104555639,
+    "min": 4729.0811053024645,
+    "max": 4953.83644510829,
+    "calls": 6695,
+    "total": 53561,
+    "wakesPerStep": 1
+   },
+   "plain n=100 length mobxStruct": {
+    "ns": 5162.68124381936,
+    "min": 5073.213163388638,
+    "max": 5275.151631688826,
+    "calls": 9101,
+    "total": 72808,
+    "wakesPerStep": 1
+   },
+   "plain n=100 length ref": {
+    "ns": 3390.9811802973977,
+    "min": 3375.738150557621,
+    "max": 3394.377555762082,
+    "calls": 8608,
+    "total": 68885,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 equal content": {
+    "ns": 474800.1320754717,
+    "min": 449979.9905660377,
+    "max": 509473.820754717,
+    "calls": 106,
+    "total": 848,
+    "wakesPerStep": 0
+   },
+   "plain n=2000 equal mobx": {
+    "ns": 27185.490494296577,
+    "min": 26963.13536121673,
+    "max": 28355.84030418251,
+    "calls": 1315,
+    "total": 10519,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 equal mobxStruct": {
+    "ns": 844097.85,
+    "min": 836713.0833333334,
+    "max": 906044.8333333334,
+    "calls": 60,
+    "total": 480,
+    "wakesPerStep": 0
+   },
+   "plain n=2000 equal ref": {
+    "ns": 25346.84979919679,
+    "min": 24927.22891566265,
+    "max": 26209.8281124498,
+    "calls": 1245,
+    "total": 9959,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 first content": {
+    "ns": 26003.51566951567,
+    "min": 25891.084045584044,
+    "max": 35478.749287749284,
+    "calls": 1404,
+    "total": 11233,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 first mobx": {
+    "ns": 26929.92911744267,
+    "min": 26622.610145934676,
+    "max": 28248.32592077832,
+    "calls": 1439,
+    "total": 11512,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 first mobxStruct": {
+    "ns": 843216.3389830509,
+    "min": 840609.7288135593,
+    "max": 879289.5084745763,
+    "calls": 59,
+    "total": 474,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 first ref": {
+    "ns": 25420.451567944252,
+    "min": 25179.661324041812,
+    "max": 25564.645296167248,
+    "calls": 1435,
+    "total": 11480,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 last content": {
+    "ns": 453362.54128440365,
+    "min": 451397.2110091743,
+    "max": 491731.1651376147,
+    "calls": 109,
+    "total": 871,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 last mobx": {
+    "ns": 26544.537379718728,
+    "min": 26479.089563286456,
+    "max": 26753.081421169503,
+    "calls": 1351,
+    "total": 10810,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 last mobxStruct": {
+    "ns": 27403.134647887324,
+    "min": 27182.52957746479,
+    "max": 27845.278309859154,
+    "calls": 1775,
+    "total": 14202,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 last ref": {
+    "ns": 25411.100987091875,
+    "min": 24768.444950645408,
+    "max": 25642.38344722855,
+    "calls": 1317,
+    "total": 10536,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 length content": {
+    "ns": 25434.679756262696,
+    "min": 24954.68855788761,
+    "max": 33611.33513879486,
+    "calls": 1477,
+    "total": 11816,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 length mobx": {
+    "ns": 26965.586046511628,
+    "min": 26843.012403100776,
+    "max": 27810.327906976745,
+    "calls": 1290,
+    "total": 10322,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 length mobxStruct": {
+    "ns": 27513.641067538127,
+    "min": 27068.45806100218,
+    "max": 27952.787037037036,
+    "calls": 1836,
+    "total": 14689,
+    "wakesPerStep": 1
+   },
+   "plain n=2000 length ref": {
+    "ns": 24795.201778385774,
+    "min": 24568.109439124488,
+    "max": 25655.995896032833,
+    "calls": 1462,
+    "total": 11696,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 equal content": {
+    "ns": 12317162,
+    "min": 12273611.333333334,
+    "max": 12411313,
+    "calls": 3,
+    "total": 25,
+    "wakesPerStep": 0
+   },
+   "plain n=50000 equal mobx": {
+    "ns": 1877666.6363636365,
+    "min": 1874113.0454545454,
+    "max": 1996408.8636363635,
+    "calls": 22,
+    "total": 175,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 equal mobxStruct": {
+    "ns": 22082973.333333332,
+    "min": 22012172.666666668,
+    "max": 22327215.666666668,
+    "calls": 3,
+    "total": 25,
+    "wakesPerStep": 0
+   },
+   "plain n=50000 equal ref": {
+    "ns": 1810413.4090909092,
+    "min": 1792312.8636363635,
+    "max": 2000731.6363636365,
+    "calls": 22,
+    "total": 178,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 first content": {
+    "ns": 1652056.1904761905,
+    "min": 1545748.2857142857,
+    "max": 1702765.857142857,
+    "calls": 21,
+    "total": 171,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 first mobx": {
+    "ns": 1850730.3181818181,
+    "min": 1831447.1818181819,
+    "max": 1950612.6363636365,
+    "calls": 22,
+    "total": 177,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 first mobxStruct": {
+    "ns": 24745680.666666668,
+    "min": 24690776.666666668,
+    "max": 27956615,
+    "calls": 3,
+    "total": 25,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 first ref": {
+    "ns": 1889682.2272727273,
+    "min": 1796595.8181818181,
+    "max": 2034684.6818181819,
+    "calls": 22,
+    "total": 178,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 last content": {
+    "ns": 15101798.333333334,
+    "min": 15015844.333333334,
+    "max": 15271467.333333334,
+    "calls": 3,
+    "total": 25,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 last mobx": {
+    "ns": 1909765.5,
+    "min": 1883799,
+    "max": 1963007.3636363635,
+    "calls": 22,
+    "total": 175,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 last mobxStruct": {
+    "ns": 1617305.4761904762,
+    "min": 1588547.4285714286,
+    "max": 2181123.1904761903,
+    "calls": 21,
+    "total": 171,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 last ref": {
+    "ns": 1579648.3333333333,
+    "min": 1549263.0476190476,
+    "max": 1613223.9047619049,
+    "calls": 21,
+    "total": 169,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 length content": {
+    "ns": 1864560.5909090908,
+    "min": 1838469.2727272727,
+    "max": 1898190.5,
+    "calls": 22,
+    "total": 178,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 length mobx": {
+    "ns": 1655794.4761904762,
+    "min": 1540163.4761904762,
+    "max": 1708452.9047619049,
+    "calls": 21,
+    "total": 168,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 length mobxStruct": {
+    "ns": 1824250.608695652,
+    "min": 1768083.608695652,
+    "max": 1886727.2173913044,
+    "calls": 23,
+    "total": 184,
+    "wakesPerStep": 1
+   },
+   "plain n=50000 length ref": {
+    "ns": 1948840.75,
+    "min": 1606621.85,
+    "max": 2136005.7,
+    "calls": 20,
+    "total": 164,
+    "wakesPerStep": 1
+   },
+   "nodes n=100 equal content": {
+    "ns": 3353.615745461962,
+    "min": 3220.275545584336,
+    "max": 8402.070365082602,
+    "calls": 4903,
+    "total": 39225,
+    "wakesPerStep": 0
+   },
+   "nodes n=100 equal ref": {
+    "ns": 2344.302270098323,
+    "min": 2262.5578368999422,
+    "max": 3913.9814198958934,
+    "calls": 13832,
+    "total": 110656,
+    "wakesPerStep": 1
+   },
+   "nodes n=100 first content": {
+    "ns": 2702.9548811700183,
+    "min": 2462.67407678245,
+    "max": 4109.50084095064,
+    "calls": 13675,
+    "total": 109399,
+    "wakesPerStep": 1
+   },
+   "nodes n=100 first ref": {
+    "ns": 2340.189222124433,
+    "min": 2265.821339110419,
+    "max": 4042.0782614582627,
+    "calls": 14771,
+    "total": 118168,
+    "wakesPerStep": 1
+   },
+   "nodes n=100 last content": {
+    "ns": 3658.57244705389,
+    "min": 3604.2017194380373,
+    "max": 5813.209897253093,
+    "calls": 9538,
+    "total": 76303,
+    "wakesPerStep": 1
+   },
+   "nodes n=100 last ref": {
+    "ns": 2299.155022446689,
+    "min": 2257.761854657688,
+    "max": 3896.7954545454545,
+    "calls": 14256,
+    "total": 114049,
+    "wakesPerStep": 1
+   },
+   "nodes n=100 length content": {
+    "ns": 2320.5923327305604,
+    "min": 2237.6392043399637,
+    "max": 4122.9938517179025,
+    "calls": 13825,
+    "total": 110601,
+    "wakesPerStep": 1
+   },
+   "nodes n=100 length ref": {
+    "ns": 2265.531277860327,
+    "min": 2253.9821693907875,
+    "max": 4063.688261515602,
+    "calls": 13460,
+    "total": 107682,
+    "wakesPerStep": 1
+   },
+   "nodes n=2000 equal content": {
+    "ns": 28966.920588235294,
+    "min": 27850.08382352941,
+    "max": 38131.89779411765,
+    "calls": 1360,
+    "total": 10880,
+    "wakesPerStep": 0
+   },
+   "nodes n=2000 equal ref": {
+    "ns": 3951.4936557857063,
+    "min": 3858.560785164299,
+    "max": 6457.071792647218,
+    "calls": 9221,
+    "total": 73767,
+    "wakesPerStep": 1
+   },
+   "nodes n=2000 first content": {
+    "ns": 4046.1315252610107,
+    "min": 3852.5931837273492,
+    "max": 6780.779551182048,
+    "calls": 8333,
+    "total": 66682,
+    "wakesPerStep": 1
+   },
+   "nodes n=2000 first ref": {
+    "ns": 3786.6754563894524,
+    "min": 3667.2368717601985,
+    "max": 6175.366125760649,
+    "calls": 8874,
+    "total": 70993,
+    "wakesPerStep": 1
+   },
+   "nodes n=2000 last content": {
+    "ns": 30699.045118343194,
+    "min": 29759.16198224852,
+    "max": 39381.04807692308,
+    "calls": 1352,
+    "total": 10816,
+    "wakesPerStep": 1
+   },
+   "nodes n=2000 last ref": {
+    "ns": 3932.2661981111355,
+    "min": 3861.136064133538,
+    "max": 6803.749945091149,
+    "calls": 9106,
+    "total": 72850,
+    "wakesPerStep": 1
+   },
+   "nodes n=2000 length content": {
+    "ns": 4058.3535629048756,
+    "min": 3846.0737583816344,
+    "max": 6535.033867484942,
+    "calls": 8799,
+    "total": 70392,
+    "wakesPerStep": 1
+   },
+   "nodes n=2000 length ref": {
+    "ns": 3892.371986747401,
+    "min": 3815.7801896492633,
+    "max": 6457.125328458814,
+    "calls": 8753,
+    "total": 70076,
+    "wakesPerStep": 1
+   },
+   "nodes n=50000 equal content": {
+    "ns": 967175.8235294118,
+    "min": 958587.725490196,
+    "max": 1190559.705882353,
+    "calls": 51,
+    "total": 409,
+    "wakesPerStep": 0
+   },
+   "nodes n=50000 equal ref": {
+    "ns": 289138.2364864865,
+    "min": 284105.47297297296,
+    "max": 337853.7972972973,
+    "calls": 148,
+    "total": 1188,
+    "wakesPerStep": 1
+   },
+   "nodes n=50000 first content": {
+    "ns": 287945.4220779221,
+    "min": 277868.5844155844,
+    "max": 314827.7922077922,
+    "calls": 154,
+    "total": 1231,
+    "wakesPerStep": 1
+   },
+   "nodes n=50000 first ref": {
+    "ns": 295053.7873563218,
+    "min": 281464.7356321839,
+    "max": 320979.5287356322,
+    "calls": 174,
+    "total": 1391,
+    "wakesPerStep": 1
+   },
+   "nodes n=50000 last content": {
+    "ns": 901506.3272727273,
+    "min": 892671.1454545455,
+    "max": 968757.7272727273,
+    "calls": 55,
+    "total": 439,
+    "wakesPerStep": 1
+   },
+   "nodes n=50000 last ref": {
+    "ns": 303874.21830985916,
+    "min": 279330.4929577465,
+    "max": 327385.94366197183,
+    "calls": 142,
+    "total": 1135,
+    "wakesPerStep": 1
+   },
+   "nodes n=50000 length content": {
+    "ns": 290769.8047337278,
+    "min": 287407.5325443787,
+    "max": 305377.9940828402,
+    "calls": 169,
+    "total": 1353,
+    "wakesPerStep": 1
+   },
+   "nodes n=50000 length ref": {
+    "ns": 385293.43703703705,
+    "min": 317945.97777777776,
+    "max": 456113.68888888886,
+    "calls": 135,
+    "total": 1082,
+    "wakesPerStep": 1
+   }
+  },
+  "B": {
+   "scene n=2000 invisible content": {
+    "ns": 717789.5573770492,
+    "min": 588612.3770491803,
+    "max": 1166410.7704918033,
+    "calls": 61,
+    "total": 488,
+    "runsPerStep": {
+     "visible": 1.0020491803278688,
+     "dep": 0.0020491803278688526,
+     "readerA": 0.0020491803278688526,
+     "readerB": 0.0020491803278688526
+    }
+   },
+   "scene n=2000 invisible mobx": {
+    "ns": 445520.661971831,
+    "min": 431971.23943661974,
+    "max": 584417.309859155,
+    "calls": 71,
+    "total": 569,
+    "runsPerStep": {
+     "visible": 1.0017574692442883,
+     "dep": 1.0017574692442883,
+     "readerA": 1.0017574692442883,
+     "readerB": 0.0017574692442882249
+    }
+   },
+   "scene n=2000 invisible mobxStruct": {
+    "ns": 559573.7368421053,
+    "min": 548900.5087719298,
+    "max": 607158.5438596491,
+    "calls": 57,
+    "total": 457,
+    "runsPerStep": {
+     "visible": 1.0021881838074398,
+     "dep": 0.002188183807439825,
+     "readerA": 0.002188183807439825,
+     "readerB": 0.002188183807439825
+    }
+   },
+   "scene n=2000 invisible ref": {
+    "ns": 585398.975,
+    "min": 541587.9125,
+    "max": 611874.3375,
+    "calls": 80,
+    "total": 640,
+    "runsPerStep": {
+     "visible": 1.0015625,
+     "dep": 1.0015625,
+     "readerA": 1.0015625,
+     "readerB": 0.0015625
+    }
+   },
+   "scene n=2000 toggle content": {
+    "ns": 646254.2236842106,
+    "min": 588531.697368421,
+    "max": 689748.9736842106,
+    "calls": 76,
+    "total": 610,
+    "runsPerStep": {
+     "visible": 1.001639344262295,
+     "dep": 1.001639344262295,
+     "readerA": 1.001639344262295,
+     "readerB": 0.9754098360655737
+    }
+   },
+   "scene n=2000 toggle mobx": {
+    "ns": 472068.9285714286,
+    "min": 428401.89285714284,
+    "max": 614879.9285714285,
+    "calls": 56,
+    "total": 449,
+    "runsPerStep": {
+     "visible": 1.0022271714922049,
+     "dep": 1.0022271714922049,
+     "readerA": 1.0022271714922049,
+     "readerB": 0.9755011135857461
+    }
+   },
+   "scene n=2000 toggle mobxStruct": {
+    "ns": 577890.4318181818,
+    "min": 574147.9090909091,
+    "max": 677711.5681818182,
+    "calls": 44,
+    "total": 351,
+    "runsPerStep": {
+     "visible": 1.002849002849003,
+     "dep": 1.002849002849003,
+     "readerA": 1.002849002849003,
+     "readerB": 0.9772079772079773
+    }
+   },
+   "scene n=2000 toggle ref": {
+    "ns": 576400.2857142857,
+    "min": 564625.3968253968,
+    "max": 647417.5396825396,
+    "calls": 63,
+    "total": 505,
+    "runsPerStep": {
+     "visible": 1.001980198019802,
+     "dep": 1.001980198019802,
+     "readerA": 1.001980198019802,
+     "readerB": 0.9762376237623762
+    }
+   },
+   "scene n=2000 swap content": {
+    "ns": 845830.1184210526,
+    "min": 763869.4078947369,
+    "max": 860193.3157894737,
+    "calls": 76,
+    "total": 610,
+    "runsPerStep": {
+     "visible": 1.001639344262295,
+     "dep": 1.001639344262295,
+     "readerA": 1.001639344262295,
+     "readerB": 0.001639344262295082
+    }
+   },
+   "scene n=2000 swap mobx": {
+    "ns": 566468.0714285715,
+    "min": 511636.875,
+    "max": 666363.0535714285,
+    "calls": 56,
+    "total": 448,
+    "runsPerStep": {
+     "visible": 1.0022321428571428,
+     "dep": 1.0022321428571428,
+     "readerA": 1.0022321428571428,
+     "readerB": 0.002232142857142857
+    }
+   },
+   "scene n=2000 swap mobxStruct": {
+    "ns": 671634.2666666667,
+    "min": 628382.6666666666,
+    "max": 700644.4,
+    "calls": 45,
+    "total": 362,
+    "runsPerStep": {
+     "visible": 1.0027624309392265,
+     "dep": 1.0027624309392265,
+     "readerA": 1.0027624309392265,
+     "readerB": 0.0027624309392265192
+    }
+   },
+   "scene n=2000 swap ref": {
+    "ns": 545268.2051282051,
+    "min": 451119.08974358975,
+    "max": 664738.5128205129,
+    "calls": 78,
+    "total": 624,
+    "runsPerStep": {
+     "visible": 1.001602564102564,
+     "dep": 1.001602564102564,
+     "readerA": 1.001602564102564,
+     "readerB": 0.0016025641025641025
+    }
+   },
+   "scene n=50000 invisible content": {
+    "ns": 22758388,
+    "min": 22292693.333333332,
+    "max": 31457724.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 0.04,
+     "readerA": 0.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 invisible mobx": {
+    "ns": 18854969.666666668,
+    "min": 18684392.666666668,
+    "max": 19522477.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 invisible mobxStruct": {
+    "ns": 18390210.333333332,
+    "min": 18294261.666666668,
+    "max": 18554614.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 0.04,
+     "readerA": 0.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 invisible ref": {
+    "ns": 28423497.666666668,
+    "min": 26779895.666666668,
+    "max": 28577449.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 toggle content": {
+    "ns": 28000649.333333332,
+    "min": 25709933.333333332,
+    "max": 29427745,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 1
+    }
+   },
+   "scene n=50000 toggle mobx": {
+    "ns": 19129549.666666668,
+    "min": 18602106,
+    "max": 20125565.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 1
+    }
+   },
+   "scene n=50000 toggle mobxStruct": {
+    "ns": 18945903.333333332,
+    "min": 18697009.666666668,
+    "max": 19144534.333333332,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 1
+    }
+   },
+   "scene n=50000 toggle ref": {
+    "ns": 27070184.333333332,
+    "min": 26674394.666666668,
+    "max": 27574872.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 1
+    }
+   },
+   "scene n=50000 swap content": {
+    "ns": 26442163,
+    "min": 25058546.333333332,
+    "max": 33168837.333333332,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 swap mobx": {
+    "ns": 18801054.333333332,
+    "min": 18526346.666666668,
+    "max": 18960678.666666668,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 swap mobxStruct": {
+    "ns": 18930530.666666668,
+    "min": 18875809.666666668,
+    "max": 19082137,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 0.04
+    }
+   },
+   "scene n=50000 swap ref": {
+    "ns": 27644560.666666668,
+    "min": 27300444.333333332,
+    "max": 27887443,
+    "calls": 3,
+    "total": 25,
+    "runsPerStep": {
+     "visible": 1.04,
+     "dep": 1.04,
+     "readerA": 1.04,
+     "readerB": 0.04
+    }
+   }
+  }
+ }
+}

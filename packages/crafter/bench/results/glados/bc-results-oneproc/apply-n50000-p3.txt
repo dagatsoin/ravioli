@@ -1,0 +1,12 @@
+crafter bench: 50000 nodes, 1000 steps per case, node v22.23.4, libs: mobx, crafter, crafterSub, crafterInv
+  protocol: warm 20000, 5 window(s), order rotated, gc before each window
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/bc-build-head
+  creation: mobx 380.76 ms  |  crafter 49.78 ms  |  crafterSub 52.62 ms  |  crafterInv 53.61 ms
+  applyBatch root field [0 readers]: mobx n/a  |  crafter 8.4 us  |  crafterSub 8.2 us  |  crafterInv 8.5 us
+  applyBatch element field [0 readers]: mobx n/a  |  crafter 13.5 us  |  crafterSub 14.0 us  |  crafterInv 13.9 us
+  applyBatch push / pop [0 readers]: mobx n/a  |  crafter 18.3 us  |  crafterSub 20.0 us  |  crafterInv 18.4 us
+  applyBatch map value [0 readers]: mobx n/a  |  crafter 12.2 us  |  crafterSub 12.8 us  |  crafterInv 13.6 us
+  applyBatch set member [0 readers]: mobx n/a  |  crafter 12.8 us  |  crafterSub 13.3 us  |  crafterInv 13.4 us
+  applyBatch set member (rotating) [0 readers]: mobx n/a  |  crafter 14.0 us  |  crafterSub 14.5 us  |  crafterInv 12.9 us
+  applyBatch insert at head [0 readers]: mobx n/a  |  crafter 20.1 us  |  crafterSub 19.0 us  |  crafterInv 18.5 us
+  applyBatch move one element [0 readers]: mobx n/a  |  crafter 25.6 us  |  crafterSub 21.3 us  |  crafterInv 22.1 us

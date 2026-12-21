@@ -1,0 +1,72 @@
+cases: 66; verdicts warm {"LOSS":15,"slow?":20,"ok":31}, interleave {"LOSS":26,"slow?":27,"ok":13}
+
+| case | none | range | warm | ratio | verdict | interleave | ratio | verdict |
+|---|---|---|---|---|---|---|---|---|
+| n=2000 apply: applyBatch root field (crafter, us) | 8.53 | 8.23..9.76 | 16.81 | 1.970x | LOSS | 11.85 | 1.389x | LOSS |
+| n=2000 apply: applyBatch element field (crafter, us) | 11.05 | 8.52..14.39 | 12.35 | 1.118x | slow? | 13.28 | 1.202x | slow? |
+| n=2000 apply: applyBatch push / pop (crafter, us) | 28.85 | 27.17..29.85 | 27.52 | 0.954x | ok | 31.00 | 1.074x | LOSS |
+| n=2000 apply: applyBatch map value (crafter, us) | 15.29 | 11.78..16.22 | 11.77 | 0.769x | ok | 13.00 | 0.850x | ok |
+| n=2000 apply: applyBatch set member (crafter, us) | 17.12 | 15.05..17.49 | 15.43 | 0.902x | ok | 17.49 | 1.022x | ok |
+| n=2000 apply: applyBatch set member (rotating) (crafter, us) | 17.47 | 16.18..18.68 | 16.94 | 0.970x | ok | 18.47 | 1.057x | slow? |
+| n=2000 apply: applyBatch insert at head (crafter, us) | 27.06 | 25.41..27.64 | 27.86 | 1.030x | ok | 30.64 | 1.132x | LOSS |
+| n=2000 apply: applyBatch move one element (crafter, us) | 27.10 | 24.12..32.70 | 26.93 | 0.994x | ok | 27.12 | 1.001x | ok |
+| n=50000 apply: applyBatch root field (crafter, us) | 8.76 | 7.75..10.43 | 18.07 | 2.062x | LOSS | 12.72 | 1.452x | LOSS |
+| n=50000 apply: applyBatch element field (crafter, us) | 13.09 | 9.81..13.92 | 12.85 | 0.982x | ok | 13.91 | 1.063x | slow? |
+| n=50000 apply: applyBatch push / pop (crafter, us) | 29.86 | 28.88..30.85 | 29.59 | 0.991x | ok | 30.75 | 1.030x | ok |
+| n=50000 apply: applyBatch map value (crafter, us) | 13.12 | 11.12..16.56 | 11.62 | 0.886x | ok | 13.62 | 1.038x | ok |
+| n=50000 apply: applyBatch set member (crafter, us) | 17.01 | 14.93..17.69 | 16.88 | 0.993x | ok | 18.07 | 1.062x | slow? |
+| n=50000 apply: applyBatch set member (rotating) (crafter, us) | 17.57 | 16.13..18.91 | 17.83 | 1.015x | ok | 18.32 | 1.043x | ok |
+| n=50000 apply: applyBatch insert at head (crafter, us) | 30.57 | 27.02..31.19 | 30.35 | 0.993x | ok | 31.27 | 1.023x | ok |
+| n=50000 apply: applyBatch move one element (crafter, us) | 30.12 | 25.75..31.35 | 25.98 | 0.863x | ok | 27.64 | 0.917x | ok |
+| n=2000 hydration (ms per world) | 95.69 | 94.92..96.69 | 96.21 | 1.005x | ok | 97.79 | 1.022x | ok |
+| n=50000 hydration (ms per world) | 2505.11 | 2490.69..2534.40 | 2535.50 | 1.012x | ok | 2539.57 | 1.014x | ok |
+| n=2000 inv-main: root field (crafterInv, us) | 5.95 | 4.52..9.19 | 7.21 | 1.212x | slow? | 8.16 | 1.372x | slow? |
+| n=2000 inv-main: push / pop (crafterInv, us) | 33.66 | 30.40..36.22 | 35.73 | 1.062x | slow? | 38.40 | 1.141x | slow? |
+| n=2000 inv-main: move one element (crafterInv, us) | 24.42 | 24.17..25.27 | 25.38 | 1.040x | ok | 26.16 | 1.071x | LOSS |
+| n=50000 inv-main: root field (crafterInv, us) | 5.45 | 5.02..8.03 | 9.37 | 1.719x | slow? | 8.90 | 1.632x | slow? |
+| n=50000 inv-main: push / pop (crafterInv, us) | 34.81 | 32.95..38.51 | 39.06 | 1.122x | slow? | 42.31 | 1.215x | slow? |
+| n=50000 inv-main: move one element (crafterInv, us) | 43.39 | 42.69..44.60 | 45.46 | 1.048x | ok | 46.45 | 1.070x | slow? |
+| n=2000 main: root field (crafter, us) | 0.97 | 0.88..1.13 | 6.94 | 7.177x | LOSS | 3.09 | 3.195x | LOSS |
+| n=2000 main: element field (crafter, us) | 1.47 | 1.41..2.31 | 1.93 | 1.309x | slow? | 3.09 | 2.100x | slow? |
+| n=2000 main: push / pop (crafter, us) | 15.34 | 14.80..20.05 | 16.43 | 1.071x | slow? | 17.96 | 1.171x | slow? |
+| n=2000 main: map value (crafter, us) | 1.66 | 1.64..1.68 | 1.84 | 1.110x | LOSS | 2.24 | 1.354x | LOSS |
+| n=2000 main: set member (crafter, us) | 5.19 | 4.95..5.86 | 5.70 | 1.098x | slow? | 5.49 | 1.059x | slow? |
+| n=2000 main: set member (rotating) (crafter, us) | 4.42 | 4.26..4.82 | 5.09 | 1.153x | LOSS | 5.27 | 1.195x | LOSS |
+| n=2000 main: step without change (crafter, us) | 0.54 | 0.52..0.59 | 0.63 | 1.171x | LOSS | 0.70 | 1.296x | LOSS |
+| n=2000 main: insert at head (crafter, us) | 16.89 | 16.15..20.59 | 16.92 | 1.002x | ok | 19.71 | 1.167x | slow? |
+| n=2000 main: move one element (crafter, us) | 2.60 | 2.50..2.64 | 2.90 | 1.115x | LOSS | 3.32 | 1.275x | LOSS |
+| n=50000 main: root field (crafter, us) | 1.45 | 1.39..1.52 | 7.36 | 5.067x | LOSS | 4.05 | 2.786x | LOSS |
+| n=50000 main: element field (crafter, us) | 2.28 | 2.20..2.42 | 2.66 | 1.167x | slow? | 3.23 | 1.414x | LOSS |
+| n=50000 main: push / pop (crafter, us) | 16.58 | 15.55..20.93 | 17.04 | 1.028x | ok | 17.63 | 1.063x | slow? |
+| n=50000 main: map value (crafter, us) | 2.37 | 2.32..2.72 | 2.69 | 1.133x | slow? | 2.99 | 1.259x | LOSS |
+| n=50000 main: set member (crafter, us) | 5.87 | 5.48..6.29 | 6.50 | 1.106x | slow? | 6.28 | 1.070x | slow? |
+| n=50000 main: set member (rotating) (crafter, us) | 4.99 | 4.89..5.74 | 5.33 | 1.068x | slow? | 6.33 | 1.269x | LOSS |
+| n=50000 main: step without change (crafter, us) | 0.58 | 0.54..0.61 | 0.64 | 1.106x | slow? | 0.67 | 1.149x | LOSS |
+| n=50000 main: insert at head (crafter, us) | 28.68 | 26.51..31.53 | 28.62 | 0.998x | ok | 28.45 | 0.992x | ok |
+| n=50000 main: move one element (crafter, us) | 21.94 | 20.85..22.93 | 23.83 | 1.086x | slow? | 23.25 | 1.060x | slow? |
+| n=2000 sub-main: root field (crafterSub, us) | 1.26 | 1.18..1.40 | 7.36 | 5.823x | LOSS | 4.99 | 3.948x | LOSS |
+| n=2000 sub-main: element field (crafterSub, us) | 2.56 | 2.51..4.39 | 3.69 | 1.443x | slow? | 3.38 | 1.321x | slow? |
+| n=2000 sub-main: push / pop (crafterSub, us) | 26.39 | 24.66..28.95 | 26.01 | 0.986x | ok | 29.93 | 1.134x | slow? |
+| n=2000 sub-main: map value (crafterSub, us) | 2.67 | 2.60..2.79 | 3.06 | 1.147x | LOSS | 3.57 | 1.337x | LOSS |
+| n=2000 sub-main: set member (crafterSub, us) | 9.16 | 8.65..10.58 | 9.59 | 1.046x | ok | 9.80 | 1.070x | slow? |
+| n=2000 sub-main: set member (rotating) (crafterSub, us) | 9.51 | 8.95..10.92 | 8.88 | 0.933x | ok | 8.75 | 0.920x | ok |
+| n=2000 sub-main: step without change (crafterSub, us) | 0.64 | 0.58..0.67 | 0.66 | 1.026x | ok | 0.72 | 1.132x | LOSS |
+| n=2000 sub-main: insert at head (crafterSub, us) | 28.16 | 27.30..28.57 | 28.97 | 1.029x | ok | 30.36 | 1.078x | LOSS |
+| n=2000 sub-main: move one element (crafterSub, us) | 15.29 | 14.91..16.64 | 16.52 | 1.081x | slow? | 17.85 | 1.167x | LOSS |
+| n=50000 sub-main: root field (crafterSub, us) | 1.89 | 1.83..1.91 | 9.33 | 4.936x | LOSS | 7.48 | 3.958x | LOSS |
+| n=50000 sub-main: element field (crafterSub, us) | 3.34 | 3.29..4.41 | 4.59 | 1.373x | slow? | 4.21 | 1.259x | slow? |
+| n=50000 sub-main: push / pop (crafterSub, us) | 25.57 | 24.03..28.76 | 30.58 | 1.196x | slow? | 28.82 | 1.127x | slow? |
+| n=50000 sub-main: map value (crafterSub, us) | 3.55 | 3.44..3.70 | 3.93 | 1.108x | LOSS | 4.26 | 1.200x | LOSS |
+| n=50000 sub-main: set member (crafterSub, us) | 10.19 | 10.00..12.12 | 10.61 | 1.042x | ok | 11.19 | 1.099x | slow? |
+| n=50000 sub-main: set member (rotating) (crafterSub, us) | 9.93 | 9.06..11.63 | 9.88 | 0.994x | ok | 10.80 | 1.087x | slow? |
+| n=50000 sub-main: step without change (crafterSub, us) | 0.64 | 0.60..0.68 | 0.70 | 1.078x | slow? | 0.71 | 1.098x | LOSS |
+| n=50000 sub-main: insert at head (crafterSub, us) | 39.11 | 36.53..40.72 | 39.35 | 1.006x | ok | 42.63 | 1.090x | slow? |
+| n=50000 sub-main: move one element (crafterSub, us) | 33.67 | 33.33..34.62 | 35.99 | 1.069x | LOSS | 36.91 | 1.096x | LOSS |
+| n=2000 types8: types x8 field write (crafter, us) | 1.41 | 1.38..3.06 | 6.32 | 4.496x | LOSS | 3.81 | 2.710x | slow? |
+| n=2000 types8: types x8 field read (100) (crafter, us) | 7.15 | 7.03..7.69 | 7.07 | 0.989x | ok | 7.43 | 1.038x | ok |
+| n=2000 types8: types x8 create (crafter, us) | 16.03 | 15.24..16.81 | 16.78 | 1.047x | ok | 18.26 | 1.139x | LOSS |
+| n=50000 types8: types x8 field write (crafter, us) | 1.38 | 1.35..1.39 | 6.27 | 4.548x | LOSS | 3.38 | 2.449x | LOSS |
+| n=50000 types8: types x8 field read (100) (crafter, us) | 7.20 | 7.07..7.44 | 7.02 | 0.975x | ok | 7.58 | 1.053x | slow? |
+| n=50000 types8: types x8 create (crafter, us) | 15.33 | 15.26..16.56 | 17.05 | 1.112x | slow? | 17.56 | 1.145x | slow? |
+
+passes per mode (first case): interleave 6, none 6, warm 6

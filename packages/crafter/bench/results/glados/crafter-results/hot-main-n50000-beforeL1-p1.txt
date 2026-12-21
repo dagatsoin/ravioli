@@ -1,0 +1,22 @@
+crafter bench: 50000 nodes, 1000 steps per case, node v22.23.4, libs: mobx, crafter, crafterSub
+  protocol: warm 20000, 5 window(s), order rotated, gc before each window
+  crafter reverse: n/2 swap; sort: n/a; build: /home/glados/crafter-builds/build-beforeL1
+  creation: mobx 391.48 ms  |  crafter 59.32 ms  |  crafterSub 67.09 ms
+  root field [0 readers]: mobx 1.3 us  |  crafter 6.2 us  |  crafterSub 6.2 us
+  element field [0 readers]: mobx 6.1 us  |  crafter 8.0 us  |  crafterSub 7.9 us
+  push / pop [0 readers]: mobx 22.8 us  |  crafter 22.0 us  |  crafterSub 20.9 us
+  map value [0 readers]: mobx 2.8 us  |  crafter 11.9 us  |  crafterSub 15.5 us
+  set member [0 readers]: mobx 3.1 us  |  crafter 10.6 us  |  crafterSub 10.9 us
+  set member (rotating) [0 readers]: mobx 1.3 us  |  crafter 9.8 us  |  crafterSub 8.9 us
+  step without change [0 readers]: mobx 1.6 us  |  crafter 2.2 us  |  crafterSub 2.3 us
+  insert at head [0 readers]: mobx 33.5 us  |  crafter 31.9 us  |  crafterSub 32.5 us
+  move one element [0 readers]: mobx 29.5 us  |  crafter 42.6 us  |  crafterSub 40.4 us
+  root field [1000 readers]: mobx 1.1 us  |  crafter 7.2 us  |  crafterSub 7.1 us
+  element field [1000 readers]: mobx 10.1 us  |  crafter 11.3 us  |  crafterSub 12.6 us
+  push / pop [1000 readers]: mobx 22.6 us  |  crafter 20.7 us  |  crafterSub 22.1 us
+  map value [1000 readers]: mobx 8.1 us  |  crafter 11.5 us  |  crafterSub 11.1 us
+  set member [1000 readers]: mobx 3.1 us  |  crafter 11.4 us  |  crafterSub 10.9 us
+  set member (rotating) [1000 readers]: mobx 1.2 us  |  crafter 12.1 us  |  crafterSub 9.5 us
+  step without change [1000 readers]: mobx 1.6 us  |  crafter 2.4 us  |  crafterSub 2.4 us
+  insert at head [1000 readers]: mobx 33.2 us  |  crafter 32.3 us  |  crafterSub 32.8 us
+  move one element [1000 readers]: mobx 31.6 us  |  crafter 36.9 us  |  crafterSub 39.4 us

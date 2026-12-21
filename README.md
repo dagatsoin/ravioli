@@ -9,7 +9,7 @@ Ravioli are modular spaghetti bolognese. Also, it does not spread when you are h
 
 `$npm install --save mobx @warfog/ravioli`
 
-Bon appétit.
+Enjoy your meal.
 
 ## Monorepo Structure
 
@@ -19,7 +19,7 @@ This repository is organized as a Yarn workspace:
 ravioli/
 ├── packages/
 │   └── ravioli/          # Core @warfog/ravioli package
-├── exemples/             # Example projects (outside workspace)
+├── examples/             # Example projects (outside workspace)
 │   ├── example-rpg/
 │   ├── example-json-config/
 │   ├── counter-client-server/
@@ -53,7 +53,7 @@ yarn measure
 yarn build:watch
 ```
 
-## Basic exemple: 
+## Basic example: 
 
 ```ts
 const user = createContainer<{ name: string }>()
@@ -114,19 +114,19 @@ yarn build
 
 Then run the examples:
 
-- [example-rpg](./exemples/example-rpg) - RPG game example with turn-based combat
+- [example-rpg](./examples/example-rpg) - RPG game example with turn-based combat
   ```bash
-  cd exemples/example-rpg && npm start
+  cd examples/example-rpg && npm start
   ```
 
-- [example-json-config](./exemples/example-json-config) - JSON-based container configuration example
+- [example-json-config](./examples/example-json-config) - JSON-based container configuration example
   ```bash
-  cd exemples/example-json-config && npm start
+  cd examples/example-json-config && npm start
   ```
 
-- [counter-request-scoped](./exemples/counter-request-scoped) - Request-scoped container with NAP persistence and stepId hydration
+- [counter-request-scoped](./examples/counter-request-scoped) - Request-scoped container with NAP persistence and stepId hydration
   ```bash
-  cd exemples/counter-request-scoped && npm run dev
+  cd examples/counter-request-scoped && npm run dev
   ```
 
 **Note**: Examples are outside the workspace and use the compiled output from `packages/ravioli/dist/`.
@@ -465,7 +465,7 @@ Note even that the proposal has a specific shape, its content does not need to b
 ```
 ## Automatic action
 An automatic action can be triggered after a step if its condition is fulfilled. It is a useful feature to implements side effect, turn
-by turn game logic, or basic AI. For exemple:
+by turn game logic, or basic AI. For example:
 - after a Player is hit, heal it for 2 health points
 - after each battle, persist the world state
 - after each action, log what happened
@@ -751,7 +751,7 @@ async function handleRequest(counterId: string) {
 }
 ```
 
-See the [counter-request-scoped](./exemples/counter-request-scoped) example for a complete implementation.
+See the [counter-request-scoped](./examples/counter-request-scoped) example for a complete implementation.
 
 ## Representation
 It is how the world sees your component.

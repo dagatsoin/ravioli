@@ -1,0 +1,21 @@
+{
+  "name": "@warfog/crafter",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "license": "MIT",
+  "author": "dagatsoin",
+  "description": "Reactive state core without MobX: steps, patches, observers. Test-first (phase 1: the tests only).",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "test": "jest && tsc --noEmit -p test/types",
+    "test:tools": "jest test/replay/tools",
+    "test:types": "tsc --noEmit -p test/types"
+  },
+  "devDependencies": {
+    "@types/jest": "^27.5.1",
+    "jest": "^28.1.0",
+    "ts-jest": "^28.0.3",
+    "typescript": "^4.7.4"
+  }
+}

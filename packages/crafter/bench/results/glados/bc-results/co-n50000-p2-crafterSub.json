@@ -1,0 +1,101 @@
+{
+  "node": "v22.23.4",
+  "nodes": 50000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "crafter": true,
+  "variants": [
+    "crafterSub"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "custom signal [0 readers]": {
+      "crafterSub": 0.005445649027824402
+    },
+    "custom replace object [0 readers]": {
+      "crafterSub": 0.006211568951606751
+    },
+    "custom read (100) [0 readers]": {
+      "crafterSub": 0.0006380980014801025
+    },
+    "opaque write [0 readers]": {
+      "crafterSub": 0.0017979660034179688
+    },
+    "opaque read (100) [0 readers]": {
+      "crafterSub": 0.002276308000087738
+    }
+  },
+  "wakes": {
+    "custom signal [0 readers]": {
+      "crafterSub": 0
+    },
+    "custom replace object [0 readers]": {
+      "crafterSub": 0
+    },
+    "custom read (100) [0 readers]": {
+      "crafterSub": 0
+    },
+    "opaque write [0 readers]": {
+      "crafterSub": 0
+    },
+    "opaque read (100) [0 readers]": {
+      "crafterSub": 0
+    }
+  },
+  "creation": {
+    "crafterSub": 69.297572016716
+  },
+  "windows": {
+    "custom signal [0 readers]": {
+      "crafterSub": [
+        0.009765493988990783,
+        0.008589428961277007,
+        0.005445649027824402,
+        0.004247655987739563,
+        0.004367374002933502
+      ]
+    },
+    "custom replace object [0 readers]": {
+      "crafterSub": [
+        0.005974830985069275,
+        0.0061786710023880006,
+        0.006219615995883942,
+        0.006211568951606751,
+        0.006448329031467438
+      ]
+    },
+    "custom read (100) [0 readers]": {
+      "crafterSub": [
+        0.0006516380310058594,
+        0.0006334910392761231,
+        0.0006380980014801025,
+        0.0006214910149574279,
+        0.0006655030250549317
+      ]
+    },
+    "opaque write [0 readers]": {
+      "crafterSub": [
+        0.002367826998233795,
+        0.0017979660034179688,
+        0.001394358992576599,
+        0.0016569520235061646,
+        0.0022419250011444093
+      ]
+    },
+    "opaque read (100) [0 readers]": {
+      "crafterSub": [
+        0.002276308000087738,
+        0.002275534987449646,
+        0.002423033952713013,
+        0.002258978009223938,
+        0.0022828720211982728
+      ]
+    }
+  }
+}

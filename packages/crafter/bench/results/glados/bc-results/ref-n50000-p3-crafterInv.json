@@ -1,0 +1,101 @@
+{
+  "node": "v22.23.4",
+  "nodes": 50000,
+  "steps": 1000,
+  "sortSteps": 1000,
+  "crafter": true,
+  "variants": [
+    "crafterInv"
+  ],
+  "crafterPath": "/home/glados/crafter-builds/bc-build-head",
+  "warm": 20000,
+  "windowCount": 5,
+  "rotate": true,
+  "gc": true,
+  "reverse": "native reverse()",
+  "sort": "native sort(cmp)",
+  "cases": {
+    "reference write [0 readers]": {
+      "crafterInv": 0.005235463976860046
+    },
+    "reference retarget [0 readers]": {
+      "crafterInv": 0.007736776947975158
+    },
+    "reference read (100) [0 readers]": {
+      "crafterInv": 0.00323690003156662
+    },
+    "reference nullify (add target / delete target) [0 readers]": {
+      "crafterInv": 0.018554476022720336
+    },
+    "person add / delete (no reference) [0 readers]": {
+      "crafterInv": 0.016823641002178192
+    }
+  },
+  "wakes": {
+    "reference write [0 readers]": {
+      "crafterInv": 0
+    },
+    "reference retarget [0 readers]": {
+      "crafterInv": 0
+    },
+    "reference read (100) [0 readers]": {
+      "crafterInv": 0
+    },
+    "reference nullify (add target / delete target) [0 readers]": {
+      "crafterInv": 0
+    },
+    "person add / delete (no reference) [0 readers]": {
+      "crafterInv": 0
+    }
+  },
+  "creation": {
+    "crafterInv": 69.9201700091362
+  },
+  "windows": {
+    "reference write [0 readers]": {
+      "crafterInv": [
+        0.0023158690333366394,
+        0.0026667709946632387,
+        0.010494261980056763,
+        0.005235463976860046,
+        0.008919113039970398
+      ]
+    },
+    "reference retarget [0 readers]": {
+      "crafterInv": [
+        0.008142976999282837,
+        0.0071337690353393554,
+        0.008106931030750275,
+        0.007736776947975158,
+        0.006161979973316193
+      ]
+    },
+    "reference read (100) [0 readers]": {
+      "crafterInv": [
+        0.0032472689747810365,
+        0.00323690003156662,
+        0.003215478003025055,
+        0.003337552011013031,
+        0.003235547959804535
+      ]
+    },
+    "reference nullify (add target / delete target) [0 readers]": {
+      "crafterInv": [
+        0.017246842980384827,
+        0.011912307977676392,
+        0.018554476022720336,
+        0.04148601001501084,
+        0.031310914993286136
+      ]
+    },
+    "person add / delete (no reference) [0 readers]": {
+      "crafterInv": [
+        0.017370229005813597,
+        0.016823641002178192,
+        0.012909703969955444,
+        0.014176352977752686,
+        0.02257294499874115
+      ]
+    }
+  }
+}

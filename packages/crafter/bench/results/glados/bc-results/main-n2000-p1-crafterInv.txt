@@ -1,0 +1,13 @@
+crafter bench: 2000 nodes, 1000 steps per case, node v22.23.4, libs: crafterInv
+  protocol: warm 20000, 5 window(s), order rotated, gc before each window
+  crafter reverse: native reverse(); sort: native sort(cmp); build: /home/glados/crafter-builds/bc-build-head
+  creation: crafterInv 6.58 ms
+  root field [0 readers]: crafterInv 4.7 us
+  element field [0 readers]: crafterInv 5.6 us
+  push / pop [0 readers]: crafterInv 17.6 us
+  map value [0 readers]: crafterInv 4.4 us
+  set member [0 readers]: crafterInv 8.1 us
+  set member (rotating) [0 readers]: crafterInv 10.7 us
+  step without change [0 readers]: crafterInv 1.4 us
+  insert at head [0 readers]: crafterInv 19.5 us
+  move one element [0 readers]: crafterInv 26.6 us

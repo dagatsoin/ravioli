@@ -1,0 +1,21 @@
+crafter bench: 2000 nodes, 1000 steps per case, node v22.23.4, libs: mobx
+  protocol: warm 20000, 5 window(s), order rotated, gc before each window
+  creation: mobx 40.76 ms
+  root field [0 readers]: mobx 0.9 us
+  element field [0 readers]: mobx 2.5 us
+  push / pop [0 readers]: mobx 14.6 us
+  map value [0 readers]: mobx 1.6 us
+  set member [0 readers]: mobx 1.5 us
+  set member (rotating) [0 readers]: mobx 1.0 us
+  step without change [0 readers]: mobx 1.0 us
+  insert at head [0 readers]: mobx 14.9 us
+  move one element [0 readers]: mobx 7.5 us
+  root field [500 readers]: mobx 1.0 us
+  element field [500 readers]: mobx 5.0 us
+  push / pop [500 readers]: mobx 15.0 us
+  map value [500 readers]: mobx 4.3 us
+  set member [500 readers]: mobx 1.5 us
+  set member (rotating) [500 readers]: mobx 1.0 us
+  step without change [500 readers]: mobx 1.1 us
+  insert at head [500 readers]: mobx 15.5 us
+  move one element [500 readers]: mobx 5.5 us

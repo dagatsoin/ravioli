@@ -4,6 +4,14 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
+## 2.0.0-alpha.0
+
+**Status** (Daniel, 2026-12-21): the alpha of 2.0 is code-complete on `feature/crafter-coeur` (`da74aee`).
+`packages/crafter` and `packages/ravioli-next` read `2.0.0-alpha.0`, both still private, with their folders and names
+unchanged (no swap of `ravioli-next` into `ravioli` for the alpha). Nothing is published, tagged or pushed. What it
+holds, what changes for 1.9 users, the known limits and the "After the alpha" list with its figures are in
+`RELEASE-NOTES-2.0.0-alpha.0.md`. Speed blocks nothing for the alpha; the one blocking memory condition (AM1) is met.
+
 ## 1.9.0 — beta, before the stable release
 
 **Status** (decided by Daniel on 2026-12-14): 1.9.0 is not published. The content below ships as
@@ -284,6 +292,61 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
     changing the rule: compare only what the step wrote, from the recorder's touched paths, which
     needs the recorder on every container.
 
+## After 2.0 (a later release, not 2.0)
+
+- **Benchmark the promise of a bound action.** In 2.0 a bound action (`shop.actions.buy()`)
+  returns a `Promise<void>` that resolves once its proposal is processed, without the outcome
+  (Daniel, 2026-12-20; `packages/crafter/spec/RAVIOLI-NEXT.md`, N20). One promise is made per call,
+  awaited or not. To measure in a later release, not before 2.0 (Daniel's correction, 2026-12-20):
+  the cost per call against a small step (1–5 µs), its allocation and GC share, for a game at 60
+  actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
+  sustained), and against a lazy thenable that makes the promise only when `then` is called. What
+  it must keep true: `await` works, and an error that rejects the promise is never swallowed.
+- **A chain optimiser for projections** (Daniel's idea, 2026-12-20; after the projections milestone):
+  reorder the operators of a projection chain as a database planner does (for example filter before
+  sort, a filter moved ahead of a map that does not feed it), so the developer writes the chain in the
+  order that reads well and the engine runs it in the order that costs least. It relies on the
+  properties the projections contract already gives: operator functions are pure, read only their
+  item and the `with` context, and write nothing (`packages/ravioli-next/spec/VIEWS.md`). Before any
+  rule enters, the result of the reordered chain is checked equal to the written one by the
+  differential tests, and each rule is kept only on a measured gain.
+- **Projections milestone (Daniel, 2026-12-20), run in parallel with the Alpha 2.0 milestone** — contract
+  `packages/ravioli-next/spec/VIEWS.md` (`61a5f32`: operators consume patches only, decoupled from the
+  container, runtime modification of a chain, two stages server / client), plan revision at the top of
+  `IVM-2.0-PLAN.md` (27.5 to 38.5 days, the client connection lot L6 last and a condition of closure).
+- **Moved into 2.0 (Daniel, 2026-12-20): the generic incremental view framework** — plan in lots
+  `~/dev/_perf-ravioli/IVM-2.0-PLAN.md` (P0 skeleton, L2 engine, L3 output with an end-to-end gate, L1 hook,
+  L4 `view()` API, L5 safeguards); reconciliation stays the fallback and the oracle. The text below is the
+  earlier entry, kept for its figures. ~~**Incremental operators and incremental views for the representation.**~~
+  2.0 ships the representation by
+  reconciliation only (Daniel, 2026-12-20): one function, its result reconciled by id; it holds under 5 ms to
+  ~3 000–4 000 items and costs 85 ms per step at 50 000 (`REPRESENTATION-STUDY.md`). After 2.0: operators driven by
+  the step's batch (`each`, `count`, `sum`, `where`, `orderBy`; names to submit to Daniel), 7.6–9.0 µs per step at
+  2 000 and 50 000 in the study (a sorted view 153 µs per changed key at 50 000); and a module of incremental views
+  (DBSP / Materialize style) fed by batches — IVM spike (`IVM-SPIKE.md`, GLaDOS, 50 000 moving units, 1 reader, ms
+  per step at k = 1 / 100 / 5 000 moved): incremental 0.009 / 0.41 / 25.5, recompute + reconcile 5.9 / 10.8 / 30.8,
+  full recompute by reference 53 / 57 / 78 (MobX 28 / 29 / 49); a moving player removes its advantage over
+  recompute + reconcile (9.6 vs 10.9 ms); it loses to a plain JS recompute at k = 5 000 (4.2 vs 1.05 ms); needs an
+  O(N) index and hand-written operators. Open question for that lot: an item function reads only its item, the rest
+  through a declared context (or a tracked mode at three times the memory).
+- **Node state in one class, slots by rank.** Daniel (2026-12-20): `observable()` must not cost declared
+  models more than one more declared model does, and the engine is not duplicated for `observable()`. Today
+  every extra shape (a second field name, a second declared type, an `observable()` family) makes the shared
+  write sites polymorphic: `root field` 0.27 µs alone, 0.49 with a second field name, 0.50 after
+  `observable()`, 0.61 with eight declared types (PC1, `MIXED-PROCESS-DESIGN.md`). A node state held in one
+  object of one class, with fields addressed by rank, measured 275–310 ns per step whatever the types, fields
+  and families in a stand-alone trial (254 alone, 414–652 today), at the price of +37 % on a single-type read.
+  To try in the real core after 2.0, behind a measure; it also removes the ~10 ms transient re-optimisation
+  when a kind of object appears or disappears (accepted for now).
+- **Signed steps against false branches, with peer-to-peer.** From 2.0 a batch is placed by the pair
+  (epoch, step), as in Raft: the epoch grows at each revert, pairs compare by epoch then step, a
+  higher epoch is the newer branch ((0, 100), revert to the state of step 90, then (1, 91)); and the
+  batch format has an optional field for a signed hash of the step and of its parent (HMAC, or a
+  signature per peer) (Daniel, 2026-12-20). Turning it on goes with peer-to-peer, in a later
+  release: who signs, key distribution, what a receiver does with a batch whose hash does not
+  chain to its parent, and the cost of a hash per step (1–5 µs on a small batch, far more on a
+  large one: an option, never the default hot path).
+
 ## Long-running acceptors
 
 **Origin.** Jared's `conception` service holds each information system in a Ravioli container
@@ -378,6 +441,12 @@ which says `settled`. Nothing refuses it, the README only warns. Guarantee 3 abo
 
 ## Smaller items found on the way
 
+- **Bench: warm up after the forced garbage collection.** The main bench calls `gc()` before each window of
+  1 000 steps; right after a full collection steps cost about double for some 500 (2 000 nodes) to 900 (50 000)
+  steps, so a window measures the collector's aftermath as much as the step. A warm-up after `gc()` (or
+  `--single-threaded-gc`) removes it: on "set member (rotating)" at 50 000 nodes the ratio to MobX falls from
+  2.10–2.51 to 1.3–1.65. The historical tables would have to be measured again with the new protocol. Decided by
+  Daniel (2026-12-21): later, not for the alpha.
 - **Reconcile without rewriting whole lists.** The internal reconcile replaces arrays wholesale
   (2–2.5× the state size in patches on Jared's spike); a keyed reconcile would let observers emit
   minimal patches.

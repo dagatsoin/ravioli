@@ -1,0 +1,44 @@
+{
+  "nodes": 2000,
+  "steps": 1000,
+  "passes": 3,
+  "creation": {
+    "mobx": 41.85444700717926,
+    "crafter": 4.783667027950287,
+    "crafterSub": 4.332655966281891,
+    "crafterInv": 5.0216609835624695
+  },
+  "cases": {
+    "reference write [0 readers]": {
+      "mobx": 0.0009807989597320557,
+      "crafter": 0.0017632670402526855,
+      "crafterSub": 0.005949171006679535,
+      "crafterInv": 0.006163969993591308
+    },
+    "reference retarget [0 readers]": {
+      "mobx": 0.0009959630370140076,
+      "crafter": 0.002711091995239258,
+      "crafterSub": 0.004047104001045227,
+      "crafterInv": 0.006553164005279541
+    },
+    "reference read (100) [0 readers]": {
+      "mobx": 0.01014360898733139,
+      "crafter": 0.0038559079766273497,
+      "crafterSub": 0.003749491989612579,
+      "crafterInv": 0.0038071619868278502
+    },
+    "reference nullify (add target / delete target) [0 readers]": {
+      "mobx": 0.011824432969093322,
+      "crafter": 0.006897002995014191,
+      "crafterSub": 0.01929253500699997,
+      "crafterInv": 0.024232047975063325
+    },
+    "person add / delete (no reference) [0 readers]": {
+      "mobx": 0.011891974985599518,
+      "crafter": 0.004462765991687775,
+      "crafterSub": 0.018287423014640806,
+      "crafterInv": 0.019707988023757936
+    }
+  },
+  "stopped": []
+}
