@@ -865,7 +865,8 @@ export class Core {
   private clearTouched(): void {
     if (this.collsTouched.length > 0) {
       for (const c of this.collsTouched) {
-        c.$cells = []
+        // in place: no allocation per step (a held step's journal owns a copy, hold.ts)
+        if (c.$cells.length > 0) c.$cells.length = 0
         if (c.$gone.size > 0) c.$gone.clear()
       }
       this.collsTouched.length = 0

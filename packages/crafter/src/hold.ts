@@ -108,7 +108,8 @@ export class Hold {
     const id = k.batchId + 1
     // the journal of the step (what the commit leaves on the slots until the next root transaction writes them): named
     // here, O(what the step touched), so that the release can let the old values go (HS9) and the undo can give them
-    // back (HS13). The arrays of cells are the ones the commit lets go of, not copies.
+    // back (HS13). The journal keeps copies of the touched-cell arrays: the live arrays are emptied in place at the end
+    // of each transaction, and the copy is what the undo puts back and what the release clears.
     const colls = k.collsTouched.slice()
     // the readers of the channels the commit lets go of, before `seal` hands them over or lets them go (HS13 g)
     const readers: Array<[Chan, Obs[]]> = []
@@ -131,7 +132,7 @@ export class Hold {
       stepNo: k.stepNo,
       models: k.modelsTouched.slice(),
       colls,
-      cells: colls.map(c => c.$cells),
+      cells: colls.map(c => c.$cells.slice()), // a copy: `clearTouched` empties the live arrays in place
       links: k.linkTouched.slice(),
       born: k.born.slice(),
       refs: k.refLog.slice(),
