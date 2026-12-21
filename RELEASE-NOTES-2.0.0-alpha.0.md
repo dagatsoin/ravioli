@@ -116,7 +116,8 @@ Nothing is published: no npm release, no tag, no push to `master`. Publishing is
   - `restore` or `reset` inside a foreign transaction or while busy: `INSTANCE_BUSY`;
   - a list, map or set of the model given to a representation is `INVALID_VALUE`; only a node is `CROSS_CONTAINER_MOVE`;
   - a state without `outcome` lands at step 0 (1.9 refused it);
-  - batches are placed by (epoch, step) from 2.0; the optional signed hash is for a later release.
+  - the epoch lives on the instance only in 2.0 (`instance.epoch`): no batch, record, snapshot or hydration carries it
+    yet; placing batches by (epoch, step) and the optional signed hash come in a later release.
 - **Also changed in the 2.0 API** (to migrate):
   - conditions return `true` or `refuse(reason)` (1.9 `boolean | Reason` no longer compiles; `false`, a missing return
     or a bare Reason gives CONDITION_FAILED, N15; a mutator may `return refuse(reason)`, N17);
