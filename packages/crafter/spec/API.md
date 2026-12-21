@@ -5422,9 +5422,11 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        (`~/dev/_perf-ravioli/bench/results/pc2/TRANSACTION-ACCEPT.md`) and what stayed missed was bisected
        (`WALKER-TX-LOSSES.md`, same folder); the rulings are in `~/dev/_perf-ravioli/WALKER-TX-ACCEPTANCE.md`. None
        of it is functional. No budget of points 5 and 6 changes. **The first ruling below accepts a figure that the
-       reading used until now refuses: by Daniel's rule it is a proposal, in force only once he has said yes; until
-       then the tip against `c0d72c8` judges.**
-       - **"Before the lot", once other lots are interleaved with this one (proposed).** Section 4 says that with no
+       reading used until now refuses: by Daniel's rule it was a proposal; he said yes on 2026-12-22, so it is in
+       force.**
+       - **"Before the lot", once other lots are interleaved with this one (proposed; accepted by Daniel on
+         2026-12-22, in force: the lot is judged on its own commits, and `list splice` is still to be fixed before
+         the lot is accepted).** Section 4 says that with no
          nested transaction no case of the main bench loses more than 5 % against the build of before the lot. Was
          read: the tip against `c0d72c8`. Proposed: **the lot answers for its own commits, each against its parent
          in one series of 14 passes alone, the ratios multiplied; and the tip against `c0d72c8` is still reported at
@@ -6079,8 +6081,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     `bench/results/glados/ITEM8.md` beside it) and the diagnosis of what stayed missed at `5e4bcf4`
     (`WALKER-TX-LOSSES.md`, with the first) came back here; the rulings, miss by miss, the fixes and what is still
     not shown met are in `~/dev/_perf-ravioli/WALKER-TX-ACCEPTANCE.md`. **Points 1 and 2 accept a figure that the
-    wording above refuses: by Daniel's rule they are proposals, in force only once he has said yes; until then the
-    wording above judges.** Points 3 and 4 move no threshold. Every other threshold stands as written; the lot is
+    wording above refused: by Daniel's rule they were proposals; he said yes to both on 2026-12-22, so they are in
+    force.** Points 3 and 4 move no threshold. Every other threshold stands as written; the lot is
     not accepted as measured (`types x1 create` loses 7 % against the build of before with no reader at all: a fix
     of the code, not of a threshold).
     1. **Criterion 6, the pairs of a long list (proposed; accepted by Daniel on 2026-12-22, in force).** Was:
