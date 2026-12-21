@@ -6520,6 +6520,49 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       `transaction`, `rootStep`, `begin`, `prepare`, `seal`, `wake`, `nested`, `putSlot`, `writeSlot`, `setLink`,
       the collection writers, `track` and `record`, and it comes back to the arbiter before the code. Checked by
       the reviewer on the diff, and by comparing the two build folders the judge makes.
+      - **One exception, ruled by the arbiter (Fable), 2026-12-21**, on the diagnosis of the undo cost
+        (`UNDO-COST.md`: the undo of a held step that removes an item took 27 us at 2 000 nodes and 103 us at
+        50 000, against G3) and on the blocking review of its fix. The fix came back as an uncommitted diff and
+        not before the code; it is ruled before any commit of it. `core.js` may differ from its parent's by two
+        things and by nothing else, and every other engine file stays byte-identical:
+        (1) one field of the kernel, the boolean `Core.markIds`, `false` except while `Hold.step` runs `prepare`
+        (set before the call, cleared after it and when it throws);
+        (2) in `Core.kill`, inside the branch that takes the id of the dying node out of the index, one test of
+        that field: `ids.delete` (the key stays in the Map under the marker of `SlotIdx`) when it is set,
+        `ids.drop` as before when it is not.
+        `kill` is none of the functions named above, but `prepare` calls it: the exception is to that sentence
+        too, for that line only. No engine file reads or writes the field anywhere else. `hold.ts` takes the
+        markers out (`ids.drop`, for a key that is not live) at the release and when the commit holds nothing; an
+        undo and a commit that throws give the keys back through `rollback`, as they did.
+      - **Why, whatever the judge says.** G1 is a means: it leaves G2 nothing to find. G3 is the rule Daniel
+        gave, and the defect breaks it. The cause is one act of the kernel: `kill` removes the key for good (a
+        `Map.delete`), the undo sets the same key again, and V8's Map pays that pair, repeated step after step,
+        by the size of the table. The removal is made in `kill`, inside `prepare`: no file outside the kernel
+        stands between `kill` and the index. Set aside: the marker put back by `hold.ts` after `prepare` (the
+        removal is made: the same pair at each step, nothing gained); the keys marked by `hold.ts` before
+        `prepare` (it would judge who dies before the commit does: the rule of `prepare` and the walk of `kill`
+        written twice, a second walk of what is removed, and nodes still alive absent from the index while the
+        commit checks run); `drop` replaced on the index object for the time of `prepare` (byte-identical files
+        and a changed object in the hot code, where no diff shows it: what G1 exists to forbid); `ids.delete`
+        for every node killed (a node killed by a plain step does not come back: `drop` stands there). And the
+        exception stays inside what G1 protects: the test is read once per node that dies at a commit, beside a
+        look-up and a removal in the Map, and by nothing else (no write, no read, no step that kills nothing,
+        not `begin`, `seal` nor `wake`); the field is one per container, on no node, cell, collection, channel
+        or observer, and holds no state of a held step (it is `false` whenever `prepare` is not running under
+        `hold`). The rebuild that `SlotIdx.delete` makes when the markers outnumber the live keys by 16 is paid
+        by the markers themselves (the Map then holds fewer than twice as many keys as markers): proportional to
+        what the steps killed, never to the model.
+      - **Its condition.** The fix is committed only once G2 is clean on it, judged against its parent at 2 000
+        and 50 000 nodes on the cases whose step kills a node (`push / pop`, `insert at head`, `list splice`,
+        `list replaceAt`, `reference nullify (add target / delete target)`, `person add / delete (no
+        reference)`, the `branch replace` cases, their `applyBatch` forms, and the transaction twin of `list
+        item removed`): no ratio above 1.05 with disjoint ranges, no byte more per step. The reviewer checks on
+        the two build folders that `core.js` differs by the field and the line alone, and that no other engine
+        file differs. If the judge is not clean the exception falls: the fix is not committed, the defect stays
+        open against G3, and the question comes back to the arbiter with the figures.
+      - **Nothing of it is seen by a developer**: no member, no error, no id, no batch and no wake-up differs;
+        a marker answers as an absent key to every reader of the index (`get`, `has`, `add`), and none outlives
+        the release or the undo (HS17). No question for Daniel.
     - **G2. Not used, not paid.** Judge of each part against its parent, the protocol of the plan (alternated
       passes, one variant per process), every case at 2 000 and 50 000 nodes: no ratio above 1.05 with disjoint
       ranges; on the six cases where a fixed cost per root step weighs most (`step without change`, `root field`,
@@ -6537,8 +6580,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - **G4. Memory.** Tests 12 and 21; and `bench.js --bytes` on `root field, held and released`: the bytes of the
       step plus those of the journal, which are garbage after the release (no growth over 100 000 steps).
     - **Order in lane E.** C67a touches no engine file and runs beside whatever holds the lane. C67b reads the
-      walker and waits for lot P to land; it touches no engine file either, but it is reviewed against the
-      `descent.ts` and `nodes.ts` of that lot.
+      walker and waits for lot P to land; it touches no engine file either (but for the exception of G1: one
+      field and one line of `core.ts`), but it is reviewed against the `descent.ts` and `nodes.ts` of that lot.
 
     **Ruled after the review of lot C67a** (Opus review of the uncommitted `hold.ts`, `index.ts`, `schema.ts`; the
     arbiter, 2026-12-21; the code was read, nothing was run). The rules of section 3 carry the text; here, what
