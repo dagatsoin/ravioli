@@ -51,6 +51,12 @@
 //   person add / delete (no reference)           the control of the previous one
 //   custom signal / custom replace object / custom read (100)   MobX: a nested observable
 //   opaque write / opaque read (100)             MobX: an observable.ref field
+//   root reconcile [tree plain|tree create] <identical|one field changed|all changed> [$id] [(20 readers)]
+//                                                choice 68 (C68a), Crafter only (n/a in the mobx column): the whole tree of the
+//                                                `branch replace` cases (branch + filler list) given as one plain entry to
+//                                                container.reconcile(entry) at the root; "tree plain" = the same entry assigned at a
+//                                                field of a wrapper (beside `branch plain`); "tree create" = c.create(...) assigned
+//                                                at that field. $id: every model of the tree carries one (matching by id).
 //   applyBatch <case>                            Crafter only (MobX has no batch to apply): for each case of the
 //                                                list above that writes, the batches of the source container are
 //                                                recorded (JSON round trip) and applied one per operation on a twin
@@ -115,6 +121,15 @@ const branchInput = (mode, s) => {
     items: Array.from({ length: 10 }, (_, i) => ({ id: i, label: all ? `l${s}-${i}` : `l${i}`, qty: all ? s + i : i })),
   };
 };
+
+// The "root reconcile" cases (choice 68, C68a): the same branch as above, with an optional $id on every model of the tree (the
+// root, the branch, the nested model, the 10 pieces, the filler items and their meta), so that the reconcile matches by id.
+const reconBranchInput = (mode, s, ids) => {
+  const o = branchInput(mode, s);
+  if (ids) { o.$id = "br"; o.nested.$id = "bn"; o.items.forEach((x, i) => { x.$id = `bp${i}`; }); }
+  return o;
+};
+const reconItemInput = (id, ids) => (ids ? { $id: `f${id}`, name: `n${id}`, n: id, meta: { $id: `fm${id}`, v: id } } : itemInput(id));
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const fmt = (ms) => (ms === undefined || ms === null ? "-" : ms < 1 ? `${(ms * 1000).toFixed(1)} us` : `${ms.toFixed(2)} ms`);
@@ -202,6 +217,7 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
     const BNested = model("BNested", { a: num, b: str });
     const Branch = model("Branch", { title: str, count: num, nested: BNested, items: list(BPiece) });
     const BranchRoot = model("BranchRoot", { branch: Branch, filler: list(Item) });
+    const Wrap = model("ReconWrap", { tree: BranchRoot });
     return {
       // Replacement of the branch from a plain input: today a new instance each time. With readers: autoruns reading
       // leaves of the branch through the root (re-resolved at each run).
@@ -223,6 +239,39 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         }
         if (plain) return { replace: (s) => c.transaction((r) => { r.branch = branchInput(mode, s); }) };
         return { replace: (s) => c.transaction((r) => { r.branch = c.create(Branch, branchInput(mode, s)); }) };
+      },
+      // choice 68 (C68a): the whole tree of `branch replace` (branch + filler list, one model of NODES nodes) is the entry.
+      //   kind "root"   : c.transaction(() => c.reconcile(entry)) at the root of a BranchRoot container
+      //   kind "plain"  : the same plain entry assigned at the field `tree` of a wrapper container (choice 55 walk)
+      //   kind "create" : r.tree = c.create(BranchRoot, entry) (an instance: the rebuild)
+      // ids: a $id on every model (the entry carries the root's id). n/a (undefined) on a core without `reconcile` / without
+      // plain assignment of a model, like the `branch plain` cases.
+      rootReconcile(kind, mode, readers, ids) {
+        const fill = Array.from({ length: Math.max(2, Math.floor(NODES / 4)) }, (_, id) => reconItemInput(id, ids));
+        const treeInput = { branch: branchInput("same", 0), filler: Array.from({ length: fill.length }, (_, id) => itemInput(id)) };
+        const { c, box } = open(kind === "root" ? BranchRoot : Wrap, kind === "root" ? treeInput : { tree: treeInput });
+        if (kind === "root" && typeof c.reconcile !== "function") return undefined;
+        const rt = kind === "root" ? () => c.root : () => c.root.tree;
+        for (let i = 0; i < readers; i++) {
+          const j = i % 10;
+          if (i % 3 === 0) c.autorun(() => { box.sink += rt().branch.title.length; });
+          else if (i % 3 === 1) c.autorun(() => { box.sink += rt().branch.nested.a + rt().branch.count; });
+          else c.autorun(() => { box.sink += rt().branch.items.at(j).qty; });
+        }
+        const topId = ids ? idOf(rt()) : undefined;
+        const entryOf = (s) => {
+          const e = { branch: reconBranchInput(mode, s, ids), filler: fill };
+          if (ids) e.$id = topId;
+          return e;
+        };
+        let replace;
+        if (kind === "root") replace = (s) => { const e = entryOf(s); c.transaction(() => { c.reconcile(e); }); };
+        else if (kind === "plain") replace = (s) => { const e = entryOf(s); c.transaction((r) => { r.tree = e; }); };
+        else replace = (s) => { const e = entryOf(s); c.transaction((r) => { r.tree = c.create(BranchRoot, e); }); };
+        if (kind !== "create") {
+          try { replace(0); } catch (e) { return undefined; }
+        }
+        return { replace };
       },
       types(K) {
         const keys = Array.from({ length: K }, (_, i) => `m${i}`);
@@ -559,6 +608,21 @@ for (const [label, mode] of [["identical", "same"], ["one field changed", "one"]
     EXT_ALL.push(w(`branch replace ${label}${suffix}`, STEPS, (h, s) => h.replace(s), (a) => a.world.branch(mode, readers, false)));
     // plain: the plain input is assigned and reconciled by id (choice 55); n/a on a core that refuses it
     EXT_ALL.push(w(`branch plain ${label}${suffix}`, STEPS, (h, s) => h.replace(s), (a) => a.world.branch(mode, readers, true)));
+  }
+}
+// Root reconcile (choice 68, C68a), Crafter only (MobX has no reconcile: n/a). The whole tree (branch + filler) is given as one
+// plain entry: `root reconcile` = container.reconcile(entry) at the root; `root reconcile tree plain` = the same entry assigned
+// at a field of a wrapper (the choice 55 walk, beside `branch plain`); `root reconcile tree create` = c.create(...) assigned at
+// that field (beside `branch replace`; no $id variant, an instance has none). With and without $id, 0 and BRANCH_READERS readers.
+for (const [label, mode] of [["identical", "same"], ["one field changed", "one"], ["all changed", "all"]]) {
+  for (const readers of [0, BRANCH_READERS]) {
+    const suffix = readers ? ` (${readers} readers)` : "";
+    for (const ids of [false, true]) {
+      const tag = ids ? " $id" : "";
+      EXT_ALL.push(w(`root reconcile ${label}${tag}${suffix}`, STEPS, (h, s) => h.replace(s), (a) => (a.world.rootReconcile ? a.world.rootReconcile("root", mode, readers, ids) : undefined)));
+      EXT_ALL.push(w(`root reconcile tree plain ${label}${tag}${suffix}`, STEPS, (h, s) => h.replace(s), (a) => (a.world.rootReconcile ? a.world.rootReconcile("plain", mode, readers, ids) : undefined)));
+    }
+    EXT_ALL.push(w(`root reconcile tree create ${label}${suffix}`, STEPS, (h, s) => h.replace(s), (a) => (a.world.rootReconcile ? a.world.rootReconcile("create", mode, readers, false) : undefined)));
   }
 }
 // applyBatch: one case per case above that writes (reverse and sort keep their own step count).
