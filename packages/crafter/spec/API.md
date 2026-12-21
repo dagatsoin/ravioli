@@ -7,6 +7,54 @@ the test author") for Daniel to validate.
 
 Everything is exported from `packages/crafter/src/index.ts`. All text, names and error messages are English.
 
+## Acceptance for the alpha 2.0 (Daniel, 2026-12-21)
+
+Daniel decided on 2026-12-21 to ship the alpha 2.0. This heading takes precedence over every acceptance sentence
+below it, in this file and in `RAVIOLI-NEXT.md`.
+
+- **The rule. A brick (a lot) is accepted for the alpha once its tests pass and its blocking review is done.**
+  The known reds of a lot are named in its choice; a test that waits for another lot is not a red of this one.
+- **Speed blocks nothing, the free container included.** The fine thresholds of choices 61, 62, 67 and 68 (the
+  budgets of a transaction, the criteria of the walker, the guards G3, G4, G5 and G6 against the declared twins,
+  the guards of a held step) stay written where they are, with their reasons: they are the targets and the method
+  of after the alpha, and no longer a condition of it. Every gap they show goes to the list below. (A first wording
+  of the same day, "nothing more than 2 times slower than MobX on the same case", was withdrawn by Daniel.)
+- **One final check against MobX before delivery: a record, not a condition.** No other measure series is run for
+  the alpha, the read of AM1 apart.
+- **AM1. The one blocking condition of memory: the free container no longer copies the entry at each step (lot
+  C68b).** Bytes allocated per step, read as `g6.js` reads them (mode `bytes`, one run on GLaDOS, no time verdict
+  taken from it), on `same`, `one` and `all`, at 2 000 and at 50 000 rows, with `$id` and without: **at most 2
+  times the bytes of the declared twin on the same case, plus 8 KB.** Pass 1 read 0.43 to 14.7 MB per step where
+  the twin allocates 145 to 593 B on `same`: that does not ship. *Reason of the bound, which rests on no figure:*
+  a copy of the entry, a set of its names or an array of the keys of each object makes at least one allocation
+  per row, and 8 KB over 2 000 rows is 4 bytes per row, less than one pointer: whatever is allocated per object
+  of the entry misses the bound at the smaller size, and 25 times further at the larger, while what a call
+  allocates once (a context, the list of the notes, the closures of a transaction) fits in it. The factor 2 is
+  the room G4 (b) gives in time, for the same reason: where the twin allocates for a change (the journal of a
+  write, a patch, a name), the free object may allocate that and as much again for a key found by its name. The
+  finer bound G4 (g) (the twin plus 1 KB, 1.1 times) is recorded and does not block. **Arbiter's reading:** the
+  three cases are the ones Daniel named, and all three are answered by the walk in place (W2); a step that the
+  general walk takes (`pushpop`: a row added) is read in the same run and reported with the delivery. The ruled
+  design has no copy there either (W1, W4); if the simplest version that passes AM1 still copies on that path,
+  it is the first line of the list below, shown to Daniel as such.
+- **The pending questions to Daniel are settled by their recommendation**, which was already applied: every
+  "Questions for Daniel" list of this file and of `RAVIOLI-NEXT.md` reads as answered yes, as recommended, on
+  2026-12-21. Question 1.5 (the field slot of a refused transaction) is accepted: choice 61, point 7.
+- **Order of the work**: the free container (the simplest version that passes the rule and AM1), then lot R5 of
+  Ravioli, then the final check, then the delivery.
+
+**After the alpha** (recorded with the last figure read; none blocks):
+
+| Item | Last figure | Where |
+|---|---|---|
+| Walker, criterion 1a | 1.13 times `e9598d3` (`crafter-before`) | choice 62 |
+| Case C, one leaf, C = 100 | ratio 3.06; 1.79 with `fix2`, which is not merged | choice 62, criterion 4 |
+| `refuseSame` | +3.0 to +3.9 µs for 100 fields undone, inside the 60 ns per field accepted by question 1.5; the journal by accessor that would lower it is not made | choice 61, point 7 |
+| The walker's share of `list splice` | 1.047 against `6882cbe` at `5e4bcf4`, ranges overlapping; +5 to +6 % against `crafter-before` at 2 000 nodes; the verdict series of point 7 was not run | choices 61 (point 7) and 62 (criterion 5) |
+| C68b against its declared twin, in time | pass 1: `same` 4.11 with `$id` and 2.97 without at 2 000, 6.48 and 3.15 at 50 000; `one` 1.58 to 1.79; `all` 1.46 to 1.65; G4, G5 (b) and G6 beyond AM1 are not run again | choice 68 |
+
+The first two figures are those the lane reported on 2026-12-21; they are not read again for the alpha.
+
 ## 1. Vocabulary
 
 - **Container**: owns one model tree (the root instance), the step engine, the batch counter, the observers.
@@ -230,13 +278,17 @@ interface Container<M> {
   reconcile(entry: InputOf<M> | SnapshotOf<M>): void   // a write: the root takes the content of the entry and stays the
                                               // same object (section 5, "The root reconciled with an entry, and the
                                               // free container"; choice 68; not coded yet)
+  readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'   // where the container is: what `transaction(fn)`
+                                              // called now would do ("Where the container is", below; choice 70; lot
+                                              // C67c, not coded yet)
 }
 
 interface Computed<R> { get(): R }
 interface Atom { readonly name: string; reportObserved(): void; reportChanged(): void }
 interface HeldStep { readonly id: number; readonly undoable: boolean; release(): void; undo(): boolean }
 
-getSnapshot(node): any     // user snapshot of any instance (model, list, map, set), alive
+getSnapshot(node): any     // user snapshot of any instance (model, list, map, set), alive; throws DEAD_INSTANCE on a dead
+                           // one and when it meets a dead instance under it (section 5, "User snapshot"; choice 69)
 idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a dead one
 isAlive(node): boolean     // never throws
 pathOf(node): string | undefined   // the place of a model, list, map or set instance: the path its patches carry (section 6, "Place of a node: `pathOf`")
@@ -399,6 +451,46 @@ non-empty string throws `INVALID_VALUE`.
 - Not in this lot: an atom of an `observable()` container, a module-level `createAtom` (outside any container, as
   MobX's), MobX's `onBecomeObserved` / `onBecomeUnobserved` arguments, an atom that carries a
   value.
+
+### Where the container is: `activity` (normative for lot C67c; choice 70)
+
+For a layer that must decide, before it opens anything, what a call made now may do (Ravioli: an action called from
+a computed, from an observer that wakes, or inside a transaction that Ravioli did not open; the tests tagged
+`[C67]`). **Not coded yet.**
+
+```ts
+interface Container<M> { readonly activity: 'rest' | 'computed' | 'waking' | 'transaction' }
+```
+
+- **AC1. The answer is what `container.transaction(fn)` would do if it were called at that point**, judged in the
+  order `transaction` judges a call: `'computed'` while the function of a computed value of this container runs,
+  whatever else is running (it would throw `TRANSACTION_IN_COMPUTED`: T27); else `'waking'` while observers of this
+  container wake: a batch listener, an autorun or a reaction that runs, its first run included, the
+  `onInvalidate` of a tracker (it would be queued: T26); else `'transaction'` while a transaction of this container
+  is open, root or nested, whoever opened it: `transaction`, `step`, `hold`, a queued one when it runs, the root
+  step of `applyBatch` (read from a factory or a `hydrate` that it calls) (it would be a nested transaction); else
+  `'rest'` (it would be a root transaction, run at once).
+- **AC2. `'rest'` is "at rest"** as "A held step" defines it, below: no transaction open, no observer waking, no
+  function of a computed running. `release()` and `undo()` of a held step throw `HOLD_NOT_AT_REST` exactly where
+  the answer is not `'rest'` (HS15).
+- **AC3. A read without effect, that never throws.** Not a tracked read (an observer or a computed that reads it
+  gains no source); it writes nothing, mints nothing, dooms nothing; the batch, the ids and the observers woken are
+  those of the same run without the read. In a doomed transaction it is `'transaction'`.
+- **AC4. Of this container only.** A transaction, a wake phase or a computed of another container does not show.
+- **AC5. Not specified**: the answer between the return of the root function and the wake phase (the commit: the
+  release of a `custom` object, `hydrate`), where it is `'transaction'` or `'rest'`. Not in this lot: the member on
+  an `observable()` container; on the container of `createFreeContainer` it comes with C68b or after it, and is a
+  condition of neither.
+- **Cost: none on a write.** The member is a getter of the facade (`index.ts`) that reads three fields the kernel
+  already keeps (the count of computed functions running, the wake flag, the depth). No field is added and no line
+  changes in a write, in `rootStep`, in `nested` or in `wake`: the diff of the lot is the getter and its type, the
+  engine files are byte-identical, and nothing is measured for it.
+- **The name is the arbiter's** (not asked to Daniel: a rename before the alpha is one getter and one internal
+  reader in Ravioli): a noun, read as a property like `held` and `batchId`; `'rest'` is the word of "at rest",
+  `'waking'` and `'computed'` those of `CREATE_WHILE_WAKING` and `TRANSACTION_IN_COMPUTED`. MobX has no public
+  name for it. *Set aside*: three booleans (three public names for one question, and the caller must know their
+  order); a function queued "after the wake phase" (it tells the end of a wake, which T26 already tells, and
+  neither the computed nor the open transaction).
 
 ### A held step: `hold`, `release`, `undo` (normative for lots C67a and C67b; choice 67)
 
@@ -899,7 +991,8 @@ cases stay within 2 % or within the gap of two identical builds; a root transact
 step of before the lot. Inside a nested transaction: a first write of a slot
 at most +60 ns with 8 model types and +35 ns with one; an update of 5 writes at most +300 ns; an empty nested
 transaction at most +90 ns; a refusal by return value at most 0.2 µs over the same transaction kept, plus 15 ns per
-cell, header or link the level touched and 60 ns per cell it created or removed. The nested cases are in the bench
+cell, header or link the level touched, 60 ns per cell it created or removed and 60 ns per field slot it wrote
+(question 1.5, accepted by Daniel on 2026-12-21: choice 61, point 7). The nested cases are in the bench
 (`bench/nested.js`). Bytes allocated per step with no nested
 transaction: those of before the lot, plus, for each cell, each collection and each computed value the step creates,
 the level number it carries (8 bytes at rest on 64-bit Node; arbitration, 5.2) and what one more class field
@@ -1107,6 +1200,21 @@ schema", "Map keys", at the end of this section (choice 57).
 (`state` is deep-frozen: "Ownership of the state" below, choice 53); `reference` = `{ $ref: id }`
 (or `null`); nullable = value or `null`. No ids except those inside `$ref`. A snapshot is a deep, immutable-by-contract
 JSON value; asking again with no change in between returns an equal value.
+
+**A snapshot never holds a dead instance (Daniel, 2026-12-21; choice 69).** `getSnapshot(node)` throws
+`DEAD_INSTANCE` when `node` is dead, and also **when its walk meets a dead instance under a live one** (a model, a
+list, a map or a set, at any depth): nothing is returned, whole or in part. It is seen only during a commit, in the
+code of the caller that the commit runs (the release of a `custom` object, an `onError` called there): the commit
+kills the instances that left the tree one after the other, so `getSnapshot(parent)` may be called on a parent that
+is not killed yet while a child put under it in the step already is. **The dead instance gains no reader**: the
+liveness of each model and of each collection is checked when the walk enters it, before any read of it is tracked,
+so no channel is ever made on a dead instance, on a collection of one, or on anything under it. What the walk
+tracked on the live instances before the throw is what any observer whose function throws keeps, and it is released
+when those instances die. The message is the one of any access to that dead instance (H12b when a replacement
+killed it). `container.getSnapshot()` is the same walk from the root, where it meets none (what left the tree is not
+under the root; a reference is `{ $ref: id }`, not a descent). Who wants the state from such a callback reads the
+container, or asks `isAlive` first. *Set aside*: reading the dead child untracked, which returns as content of the
+tree the data of a node that has left it.
 
 **Frozen**: JSON only (plain objects, arrays, string, finite number, boolean, `null`; no `undefined`, no class
 instance, no `Date`, no `NaN`/`Infinity`): else `INVALID_VALUE`. Deep-frozen in place at assignment (and the initial
@@ -5552,8 +5660,13 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
            is allowed 6.2 µs, met by every series (+3.0 to +3.9 µs). What a developer pays: about 0.04 µs per field
            undone, 3.7 µs on a refusal that undoes 100 fields the parent had written. If he says no: the journal
            above, after a measured prototype, and the lot waits for it.
-       - **Where the acceptance stands after these rulings.** Not accepted. It takes the verdict series of `list
-         splice` at 1.05 or under, and Daniel's answer on the field slot of a refusal.
+         - **Accepted by Daniel, 2026-12-21 (question 1.5): 60 ns per field slot written in the refused
+           transaction.** The 0.2 µs of a refusal and the 15 ns per cell, header or link (an element of a list
+           or of a map) are unchanged. `refuseSame` is allowed 6.2 µs and meets it; the journal by accessor is
+           not made, and stands in the list "After the alpha" at the head of this file.
+       - **Where the acceptance stands after these rulings.** Accepted for the alpha by the rule of Daniel of
+         2026-12-21 ("Acceptance for the alpha 2.0", at the head of this file): the tests pass and the blocking
+         review is done. The verdict series of `list splice` (1.05) is not run; the figure is in the same list.
 
     **Tests to add** (test author, before the code; numbered after the 59 of choice 58):
     - `test/named/transaction.test.ts`:
@@ -8049,3 +8162,73 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        "a getter is read once" until now). Recommended: yes: that copy, made at every update, is a large part
        of what made an update that changes nothing 3 to 6 times slower than on a declared container, and data
        computed by a function holds values, not getters.
+
+### Added with the decision of Daniel to ship the alpha 2.0, 2026-12-21: a snapshot never holds a dead instance, and where the container is (tests to change: `test/named/kill-channels-released.test.ts`; tests to write: `test/named/snapshot-dead-child.test.ts`, `test/named/activity.test.ts`, `test/types/activity.ts`)
+
+The acceptance rule of the alpha, its one memory condition (AM1) and the list "After the alpha" are at the head of
+this file; they are Daniel's and are not a numbered choice.
+
+69. **Decided by Daniel, 2026-12-21 (rule (a) of the question left by `29bc175`), contract by the design arbiter
+    (Fable).** **`getSnapshot` throws `DEAD_INSTANCE` when it meets a dead instance under a live one**: section 5,
+    "User snapshot". Today it checks its root only and returns the data of the dead child, leaving on it readers
+    that nothing releases.
+    - **What the core author changes** (after the tests; the snapshot walk and nothing on the path of a write):
+      the walk checks that each model and each collection it enters is alive, **before** it tracks a read of it,
+      and throws the `DEAD_INSTANCE` of that instance. That closes the two leaks of `29bc175` at their source: (1)
+      *the collection of a dead node*: the list, the map and the values of the map of a kid killed before its
+      parent are no longer reached, so they get no channel; (2) *the grandchild*: a dead node under a live one is
+      refused where it is met, so the dead node under it is never reached. The invariant to hold, and to state in
+      the code: **no channel is made on a dead instance nor on a collection of one**. If a channel can still be
+      made there by another read than a snapshot, it is a finding for the arbiter, not a second fix in the same
+      commit. The release made by a child's own `kill` (fixC) stays.
+    - **What the test author checks** (before the code, committed alone; red where the code lacks). In
+      `kill-channels-released.test.ts`, three tests change: the first (the kid `K` under `P`) catches what the
+      computed throws in the release and expects the code `DEAD_INSTANCE`, and its line "the read did create
+      channels on the dead kid" goes: `K` has no channel, or none that is alive or observed; the two reds (the
+      collections of a dead kid; the grandchild) keep `expectReleased` as it is and add that the read threw
+      `DEAD_INSTANCE`, by a helper that keeps the error. In `snapshot-dead-child.test.ts`, by the public API only,
+      five tests:
+      1. "getSnapshot(parent) called outside any observer from the release of a custom object, the parent alive
+         and its child just killed: DEAD_INSTANCE, nothing returned".
+      2. "the dead child is an item of a list of the parent, a value of a map of the parent, a model two levels
+         down: DEAD_INSTANCE each time".
+      3. "the same read made from `onError`, when the container calls it during the commit: DEAD_INSTANCE". The
+         author finds the path by which `onError` runs before the parent is killed; if the tip has none, the test
+         is not written and the report says so.
+      4. "container.getSnapshot() from the same release does not throw: it is the state after the step, without
+         what left".
+      5. "after the commit: getSnapshot(parent) is DEAD_INSTANCE, the computed of the release throws
+         DEAD_INSTANCE at its next get() (choice 50), and a later step on the container wakes its readers as if
+         the release had read nothing".
+      That is 8 tests: 3 changed, 5 added. What a release that throws does to the commit is not specified by this
+      choice: every test catches inside the release.
+
+70. **Decided by the design arbiter (Fable), 2026-12-21, on request K2 of the Ravioli lane (`R3-ARBITRATION.md`,
+    sections 2.4 and 12.4; the four tests tagged `[C67]` of `packages/ravioli-next/test/r3-arbitration.test.ts`:
+    A16 twice, A21 twice).** **`container.activity`**: section 3, "Where the container is" (AC1 to AC5). Lot
+    C67c: the getter and its type, after the tests, with the blocking review; the cost rule is in that heading
+    (no engine file changes, nothing is measured). What Ravioli does with the answer is in `RAVIOLI-NEXT.md`, S5c.
+    **Tests to write** (a test author who is not the core author; committed alone, red):
+    - `test/named/activity.test.ts`:
+      1. "at rest: 'rest' on a new container, after a transaction kept, refused, and one that threw, after a
+         wake phase, and while a step is held".
+      2. "inside a transaction: 'transaction' in a root one, in a nested one, after a nested one is abandoned,
+         in `hold`, in a queued transaction when it runs, in a doomed one; 'rest' once the root has returned".
+      3. "while observers wake: 'waking' in an autorun woken by a step, in the first run of an autorun, in a
+         batch listener, in the onInvalidate of a tracker; 'rest' once the call that woke them has returned".
+      4. "from the function of a computed: 'computed' when it is read at rest, inside a transaction and by an
+         autorun that wakes; the answer of the caller is back once get() returns, also when the function threw".
+      5. "it tells what transaction would do: at a point of each answer, transaction(fn) called next runs at
+         once as a root, is undone with the transaction around it, returns undefined and runs after the wake,
+         throws TRANSACTION_IN_COMPUTED".
+      6. "a read without effect: read in an autorun and in a computed it adds no source (they run as often as
+         without it); a transaction that reads it at every point gives the batch, the ids and the wake counts of
+         the same one without it".
+      7. "of this container only: inside a transaction of one container, in an observer of it and in a computed
+         of it, another container answers 'rest'".
+      8. "applyBatch: 'transaction' in a hydrate that it calls, 'waking' in a listener given the received batch".
+      9. "release() and undo() of a held step throw HOLD_NOT_AT_REST at the three points where the answer is not
+         'rest', and not where it is 'rest'" (AC2).
+    - `test/types/activity.ts`: the member is the union of the four literals and is read-only (an assignment
+      does not compile).
+      That is 10 tests: 9 named, 1 of types.

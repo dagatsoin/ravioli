@@ -8,6 +8,14 @@ This file moved to `packages/ravioli-next/spec/` when that package was created (
 listed below (`packages/ravioli-next/test/`). Crafter's side of the same decisions is in `API.md`, section 4, "Transactions and nesting" (rules T1 to T29,
 choice 58).
 
+**Acceptance for the alpha 2.0 (Daniel, 2026-12-21).** The rule is at the head of `API.md` and holds for the lots
+of this file: a lot is accepted once its tests pass and its blocking review is done. Speed blocks nothing: the
+bounds of the gates of this file (Gate 5 of lot R5 included) stay written as the targets of after the alpha, their
+gaps go to the list "After the alpha" of `API.md`, and the final check against MobX is a record. The one blocking
+condition of memory is AM1 of `API.md` (the free container, which carries the representation, no longer copies
+its entry at each step). Every "Questions for Daniel" list of this file reads as answered yes, as recommended.
+Order of the work: the free container, then lot R5, then the final check and the delivery.
+
 ## General form
 
 **Errors (decided by Daniel, 2026-12-20, functional question 13): Ravioli throws `CrafterError` too, with its own
@@ -569,8 +577,25 @@ step number, the control states and `lastProposal`.
   `instance.container`; from a factory or a `hydrate` that `applyBatch` runs) is a call made under the lock:
   discarded with `STEP_LOCKED` (S5). **Known red `[C67]`**: Crafter gives no read that tells a transaction is open,
   so today the proposal is examined as a nested transaction of that one, and its outcome and its reactions come
-  before a commit that may not happen. The read is asked of the Crafter lane with the two of `[C67]` (a computed is
-  running, a wake phase is running).
+  before a commit that may not happen.
+  **The read is now in Crafter's contract: `container.activity`** (`API.md`, section 3, "Where the container is",
+  AC1 to AC5; choice 70; lot C67c, 2026-12-21). **Ravioli reads it once at the head of every call of an action (S1)
+  and of a jump (RS3), before its own lock, and opens no probe transaction:**
+  - `'computed'`: the call throws `TRANSACTION_IN_COMPUTED` itself, in every phase, under the lock too, and makes
+    no record (S1.1, S19); a jump throws the same (RS3);
+  - `'transaction'` while Ravioli's own lock is not set (the transaction is not Ravioli's): the call is discarded
+    with `STEP_LOCKED` as S5 says: not presented, not queued, no transaction opened, no reaction, its promise
+    resolves with `undefined`. Its record is journaled only, at the call (S19: no outcome of a step being built
+    follows it; without a journal sink, `console.warn`); `stepId`, the control states and `lastProposal` do not
+    move, so nothing of Ravioli is kept or undone with that transaction. A jump throws `INSTANCE_BUSY` **(arbiter's
+    choice:** the landing is a root transaction, RS4, and inside another's it could not be one**)**;
+  - `'waking'`: the call waits its turn (S7, S8; the queued transaction of T26 stays the signal of the end of
+    the wake); a jump throws `INSTANCE_BUSY` (RS3), whoever woke the observers;
+  - `'rest'`, or Ravioli's own lock set: as written above (S1.2 to S1.5).
+
+  The four tests tagged `[C67]` in `test/r3-arbitration.test.ts` (A16 twice: S1.1; A21 twice: S5c) stay known
+  reds until lot C67c is coded in Crafter and this reading in Ravioli; they wait for nothing else and no other
+  lot waits for them.
 
 ### The queue (D2)
 
@@ -1074,7 +1099,8 @@ the provisional mechanism of RS5b.
   code `INSTANCE_BUSY` and changes nothing (1.9 refused it the same, and said so with a console warning: question
   8). From the function of a computed it throws `TRANSACTION_IN_COMPUTED`. So no jump happens while a step is
   held, none inside a jump, and a reaction never jumps (1.9: `rollback.spec.ts` 299, 347). (In a wake phase that
-  no step of Ravioli started, telling it needs the read of `[C67]`.)
+  no step of Ravioli started, and inside a transaction that Ravioli did not open, telling it is the read of
+  `[C67]`: `container.activity`, as S5c says.)
 - **RS4. The landing is one root transaction of the model's container**, in which:
   - the model is reconciled with `data` (D4; choice 55, on the root): the root is the same object; an instance that
     the state still names is kept, with its id, its readers and its referrers, by id when `data` carries ids, by
