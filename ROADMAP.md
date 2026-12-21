@@ -376,6 +376,61 @@ must expose for the link package to plug in.
 | Signed steps against false branches (HMAC or signature per peer) | link | Crafter: the optional hash field in the batch format |
 | The client connection of the projections milestone (lot L6, Jared's hub, `mobx-jsonpatch` replacement) | link | the projections' patch output |
 
+### Use cases of the link package (Daniel, 2026-12-21)
+
+Treated in this package first; redistributed later to the right packages if needed. For each: who is authoritative,
+how batches are ordered, the write policy, and what must be decided before.
+
+1. **Peer-to-peer, no authoritative server; reference case: a first-person shooter with lag compensation.**
+   Authority: the peers (no server of truth). Order: by (epoch, step) and a tie-break by origin; each peer predicts
+   locally, then rewinds and replays when a remote batch dated in its past arrives. Writes: several writers on one
+   model. To decide: the merge rule when two peers write the same field at the same step (last-writer-wins by
+   origin, per-field ownership, or rejection); how far back a peer may rewind (the buffer of recent steps); the
+   clock that dates a batch (logical step, or a shared tick); signed steps (who signs, false branches); whether a
+   peer may refuse a remote step. (The old branch `feat/lag-compensation` holds earlier work to read first.)
+2. **The representation split between client and server, the server keeping authority** (in place in Jared;
+   the projections milestone's two stages). Authority: the server. Order: the server's batch numbers; a client
+   applies them in order, a gap → a new snapshot. Writes: one writer (the server); clients send proposals (actions),
+   never writes. To decide: what a client may receive (the server-side projection, stage 1) and what it computes
+   itself (stage 2); the snapshot's date and how a client resumes; whether a client keeps an instance of its own
+   (Ravioli) or only a container fed by batches.
+3. **Optimistic UI.** Authority: the server. Order: the server's batches; a client's local steps sit above them,
+   are confirmed or taken back when the server's answer arrives. Writes: the client writes locally (held steps),
+   the server alone commits. To decide: how a local step is matched with the server's batch that confirms it
+   (an id carried by the proposal); what a refused optimistic step shows (undo, then the server's state); several
+   optimistic steps in a row (a stack of held steps, today one at a time in Crafter); what readers see meanwhile.
+4. **The distributed placements described on sam.js.org** (read in full on 2026-12-21; `samjs.org` does not
+   resolve). The site separates "where the elements run" from the programming model and the wiring; the model's
+   location is the authority in every option; its one concurrency rule: "the model is a critical section that
+   must be synchronized" (Lamport's bakery algorithm for hard cases).
+   - 4a. **State, model and actions on the server; only the view on the client** (interactive wiring): the client
+     posts inputs, the state representation is the response. Authority: server. Order: request / response. One
+     writer.
+   - 4b. **Isomorphic options #1 to #5**: #1 view on the client, actions + model + state on the server (preferred
+     when authorization matters); #2 view + actions on the client, model + state on the server (`present()` over
+     HTTP); #3 view + model + state on the client, actions on the server (they return a proposal as JSON); #4 view +
+     state on the client, actions + model on the server; #5 view + actions + state on the client, model on the
+     server. Authority: wherever the model is. Order: one proposal at a time to the model. One writer: the model.
+   - 4c. **Actions executed on a server** (#3, and the blog sample: `init()` and `present(data)` endpoints): the
+     action calls its APIs with no side effect on the model, then presents. To decide: how a long action is
+     cancelled or made stale when another proposal passes first (the site's concurrency note: a later action may
+     present "as if the first would never have been triggered").
+   - 4d. **Two instances composed, one on the client and one on the server**, one view `V = Ss(Ms) + Sc(Mc)`; the
+     client calls a server action, usually from its nap; the server never calls client actions and may deliver the
+     client instance in its representation. Authority: each instance over its own model. Order: per instance. To
+     decide: how the two step numbers relate, and how a server representation carries a client instance.
+   - 4e. **Synchronised client and server models** (the same data presented to both; the site marks it "initial
+     thoughts"). Authority: not given by the site. To decide: everything (authority, order, conflicts).
+   - 4f. **Headless SAM, a stateful API**: no view; the server turns a request into an intent then a proposal; the
+     state function sends the response, then runs nap; a user session may be mounted in the model. Authority:
+     server. To decide: the session model (one container per session or one shared), and what nap may do after
+     the response.
+   - 4g. **Server-side and client-side time travel** (SAFE): snapshots of the model after each action, restored on
+     demand. To decide: whether a jump is broadcast as a batch (today one ordinary batch, `restore` / `reset`) and
+     how other nodes follow it (the epoch).
+   - Also listed by the site without detail: a dual-client game with session-based state (Tic-Tac-Toe on
+     Firebase) and a CRUD app with session management on AWS Lambda / DynamoDB.
+
 **To decide before starting**: one writer or several for the first release (Daniel's earlier rule: one writer per
 model, the server owns it, peer-to-peer out of scope); the follower semantics of question 11 (refused or forwarded
 actions); where the epoch lives once Crafter carries it (Ravioli's `instance.epoch` today); the shape of "who opened"
