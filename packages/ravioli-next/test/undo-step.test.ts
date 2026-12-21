@@ -31,7 +31,7 @@
  * CRAFTER ENTRIES NEEDED (listed in the rig head): journal of a committed root transaction kept on demand and a function that
  * undoes a kept step; the batch of a held step withheld from subscribers and its number given back.
  */
-import { idOf, isAlive } from '@warfog/crafter'
+import { CrafterError, idOf, isAlive } from '@warfog/crafter'
 import {
   accepted, Adventurer, build, createContainer, crafterContainer, persist, rejected, ReasonCode, settle, start, stateOf, subscriber, Write,
   deferred,
@@ -820,13 +820,89 @@ describe('[row 57][review] throws between the commit and the release', () => {
 
   it('an awaited `do` returning an object whose `then` getter throws: the step is undone, onError receives the error', async () => {
     const writes: Write[] = []
-    const { f } = hero(writes, { awaited: true, runOnInit: false, do: () => ({ get then() { throw down } }) })
+    let calls = 0
+    const { f } = hero(writes, { awaited: true, runOnInit: false, do: () => (calls++ === 0 ? { get then() { throw down } } : undefined) })
     await f.actions.setHP(5)
     await settle()
     expect(f.model.hp).toBe(10)
     expect(f.stepId).toBe(0)
     expect(f.lastProposal.status).toBe('undone')
     expect(caught).toEqual([down])
+    // [review B] nothing stays held: the container is at rest and the next step is an ordinary one
+    expect(f.container.held).toBeUndefined()
+    expect(() => f.container.getHydration()).not.toThrow()
+    let resolved = false
+    const next = f.actions.setHP(7).then(() => { resolved = true })
+    await settle()
+    expect(f.stepId).toBe(1)
+    expect(resolved).toBe(false)
+    writes[0].done()
+    await next
+    expect(resolved).toBe(true)
+    expect(f.model.hp).toBe(7)
+  })
+
+  describe('[review A] the undo itself throws (HOLD_NOT_AT_REST): the step stands, as for STEP_NOT_UNDONE', () => {
+    const broken = () => new CrafterError('HOLD_NOT_AT_REST' as never, 'the undo can not run')
+    const setup = (extra: any = {}) => {
+      const writes: Write[] = []
+      const errors: any[] = []
+      const ran: string[] = []
+      const run = start(writes, { after: [{ runOnInit: false, do: () => { ran.push('after') } }] }, { onError: (e: unknown) => { errors.push(e) }, ...extra })
+      return { writes, errors, ran, ...run }
+    }
+
+    it('the model, the step state and lastProposal show the step; the errors are STEP_NOT_UNDONE (cause down) and the thrown error', async () => {
+      const { f, writes, errors, ran, journal } = setup()
+      const sub = subscriber(f)
+      void f.actions.setHP(5)
+      const sword = f.actions.addItem('sword')
+      await settle()
+      const thrown = broken()
+      f.container.held.undo = () => { throw thrown }
+      writes[0].fail(down)
+      await settle()
+      expect(f.model.hp).toBe(5)
+      expect(f.stepId).toBeGreaterThanOrEqual(1)
+      expect(f.lastProposal.status).toBe('stepped') // the sword step, taken after the first one stood
+      expect(errors.some(e => e?.code === 'STEP_NOT_UNDONE' && e.cause === down)).toBe(true)
+      expect(errors).toContain(thrown)
+      expect(ran).toEqual(['after']) // the reaction declared after the awaited one ran
+      expect(sub.ids()[0]).toBe(1) // batch 1 reached the subscriber
+      expect(journal.filter((o: any) => o.seq === 1 && o.status === 'stepped')).toHaveLength(1)
+      expect(journal.filter((o: any) => o.seq === 1)).toHaveLength(1)
+      writes[1].done() // the sword had its turn: held on its own
+      await settle()
+      await expect(sword).resolves.toBeUndefined()
+      expect([...f.model.inventory]).toEqual(['sword'])
+      expect(f.container.held).toBeUndefined()
+    })
+
+    it('the state is the step at the failure itself: status stepped, held released, control states as the step left them', async () => {
+      const { f, writes } = setup()
+      void f.actions.setHP(0)
+      await settle()
+      f.container.held.undo = () => { throw broken() }
+      writes[0].fail(down)
+      await settle()
+      expect(f.lastProposal.status).toBe('stepped')
+      expect(f.lastProposal.seq).toBe(1)
+      expect(f.stepId).toBe(1)
+      expect([...f.controlStates].sort()).toEqual(['IS_DEAD', 'JUST_DIED'])
+      expect(f.container.held).toBeUndefined()
+    })
+
+    it('a listener that throws at the release reaches the errors of the chain, not report() only', async () => {
+      const { f, writes, errors } = setup()
+      const listenerError = new Error('the listener broke')
+      f.container.subscribe(() => { throw listenerError })
+      void f.actions.setHP(5)
+      await settle()
+      f.container.held.undo = () => { throw broken() }
+      writes[0].fail(down)
+      await settle()
+      expect(errors).toContain(listenerError)
+    })
   })
 
   it('a rejection with a null-prototype object: the step is undone, `message` is a string, the queued calls are discarded and resolve', async () => {
