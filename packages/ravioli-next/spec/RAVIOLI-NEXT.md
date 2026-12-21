@@ -43,8 +43,10 @@ Fact checked on 1.9: it does **not** hold there. `packages/ravioli/src/lib/conta
 2.0 copies at each call.
 
 The entry and the methods keep their 1.9 names until a renaming is decided: `createContainer(schema)` returns a
-factory; `addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `addTransformation`,
-`addStaticTransformation`, `addStepReaction` are the builder calls; `create(input, options?)` makes an instance.
+factory; `addAcceptor`, `addControlState`, `addExclusion`, `addActions`, `setRepresentation`,
+`setStaticRepresentation`, `addStepReaction` are the builder calls; `create(input, options?)` makes an instance.
+(This list read `addTransformation` and `addStaticTransformation` until lot R5: those are the names of before 1.8,
+which D12 removes. Rule V1.)
 
 - **F1. Each builder call returns a new factory**: for every builder call `m`, `base.m(...) !== base`.
 - **F2. The factory it was called on is unchanged.** An instance created from `base` after `base.addAcceptor('b', B)`
@@ -269,7 +271,8 @@ interface ProposalOutcome<M> {
 - **N27. Published and journaled (D9, D10).** The record is frozen. It is written once per proposal, after the root
   transaction, as `lastProposal` of the representation, and appended to the journal. The exact place of both belongs
   to the contract of the representation; until then the tests read them through their rig only, under the provisional
-  names `instance.lastProposal` and the option `journal: (outcome) => void` of `create`. **(arbiter's choice)**
+  names `instance.lastProposal` and the option `journal: (outcome) => void` of `create`. **(arbiter's choice)** Lot
+  R5 keeps both names and both places (V5).
 - **N27b. A call that never became a proposal the model examined** (not allowed, made under the step lock, stale)
   has a record too, with the status `discarded`, in the same numbering `seq`: S17 to S19. **(arbiter's choice, to
   confirm with Daniel: lot R3, question 1)**
@@ -486,6 +489,8 @@ Questions for Daniel (functional):
 - A transformation may be bound to a control state (General form).
 - Names: `transformation` for the declaration and `representation` for the result, as in 1.9 (Daniel's rule: the
   2026 API is kept, renamings only; decided by the session).
+- The contract of these decisions, with `restore` and `reset`, is the section "The representation, restore and
+  reset (lot R5)" below (rules V1 to V23 and RS1 to RS16).
 
 ## Next-action predicate (NAP)
 
@@ -614,6 +619,8 @@ step number, the control states and `lastProposal`.
   `previousControlStates` are frozen lists, `outcome` is the record of the step (what 1.9 called `delta`), `actions`
   is `instance.actions`. Nothing a reaction reads is tracked. The object is built once per step, and not at all when
   no reaction is declared. At creation (`runOnInit`), `outcome` is `undefined` and `previousControlStates` is empty.
+  Lot R5 adds a member, `representation` (V9), and says what a reaction is given after a `restore` or a `reset`
+  (RS10).
 - **S12. Options, as 1.9**: `when`, `do`, `runOnInit` (true by default), `once`, `debugName`, and `awaited` (U1). A
   `once` reaction is spent when its `when` says yes, before `do` runs: nothing it starts runs it again; the undo of
   the step it ran in gives its run back (U7).
@@ -654,7 +661,7 @@ step number, the control states and `lastProposal`.
 - **S16. At creation there is no promise**: the errors of the reactions that run at creation, and of the steps they
   propose, go to `onError` when given, otherwise to `console.error`, and `create` returns the instance. `create`
   throws only when the instance can not be made (an input the schema refuses, an invalid declaration, an exclusion
-  broken in the initial state).
+  broken in the initial state, a transformation that fails on the initial state: V22).
 
 ### Discarded calls
 
@@ -835,7 +842,8 @@ steps only (U5): the journal is something that leaves the instance, and nothing 
   at the call. An action called after the undo is not stale.
 - **U14. The cascade limit** (S13) counts a held step as it counts any step.
 - Not in this lot: the representation (it shows a step once its chain is over, awaited reactions included:
-  "Representation", lot R5), `restore` and `reset` (R5), several held steps and the optimistic layer.
+  "Representation", lot R5), `restore` and `reset` (R5), several held steps and the optimistic layer. Lot R5 is the
+  section that follows: V6 and V7 for a held step and its undo, RS3 and RS12 for a jump and a held step.
 
 ### Questions for Daniel (lot R4)
 
@@ -861,6 +869,541 @@ steps only (U5): the journal is something that leaves the instance, and nothing 
 Applied without a question: `awaitAsync` is removed (D12, U1). Crafter's side has three questions of its own
 (`API.md`, choice 67: the names `hold`, `held`, `release`, `undo`; `getHydration()` refused during a save; an
 instance the step removed is dead during the save and alive again after an undo).
+
+## The representation, restore and reset (lot R5)
+
+Status: **arbiter's choices**, 2026-12-21 (design arbiter, Fable), on the decisions of Daniel of 2026-12-20
+("Representation" above: reconciliation only in 2.0, a step is shown once finished with its reactions, `$id`, the
+words `transformation` and `representation`), on D4 (`restore` by comparison, element by element by id, one ordinary
+batch; `reset` is a `restore` to a creation state), D5 (one clock that never goes back), D9, D12 (no deprecated
+name), N27 (the place of `lastProposal` and of the journal belonged to this contract) and on parity rows 68 to 71,
+73 to 76, 35, 45, 52 and 54. The reference is Ravioli 1.9, read on the branch `release` at `c0cf9a4` (no tag is
+named `1.9.0`: the commit "chore(release): 1.9.0" is `4853e31`) (`packages/ravioli/src/lib/instance.ts`: `refresh`,
+`endChain`, `restore`, `reset`, `jump`; `lib/derivate.ts`; `rollback.spec.ts`, `representation.spec.ts`,
+`intentQueue.spec.ts` 999 to 1108 and 1563 to 2121, `stepReactionFailure.spec.ts` 263, `stepUndo.spec.ts` 629 and
+916 to 971; the README, "What an observer sees meanwhile" and "Who presents a proposal"). Tests first, by a distinct
+author: the list is at the end of this section. The points a developer sees and that 1.9 does not settle are asked
+to Daniel at the end; until he answers, the recommendation applies. **Crafter's side is not written**: what this lot
+needs from Crafter is listed under "What this lot asks of Crafter", and the tests that wait for it are tagged
+`[C68]`.
+
+Rules V1 to V23 are the representation, RS1 to RS16 are `restore` and `reset`.
+
+### Names and declaration
+
+- **V1. The names are those of 1.9.** `setRepresentation(transformation)` declares a transformation,
+  `setStaticRepresentation(transformation)` the static one, `instance.representation` reads the result; the types
+  are `Transformation` and `StaticTransformation`. `addTransformation`, `addStaticTransformation` and
+  `representationRef` are the names these had before 1.8: they are not names of 2.0 (D12). Both calls are builder
+  calls: F1 to F7 hold for them, and the list of the seven builder calls reads with these two names.
+- **V2. A transformation is a function `({ data, controlStates }) => result`.** `data` is the model itself
+  (`instance.model`), not a copy; `controlStates` is a frozen list, the control states the instance has when the
+  function runs. Nothing it reads is tracked: the instance calls it at the moments of V6 to V8 and RS11, and at no
+  other. It reads the model and returns copies of what it shows (V10). It writes nothing: a direct write to the model
+  throws Crafter's `WRITE_OUTSIDE_STEP` (as for a reaction: S12b) and is a failure of the transformation (V21).
+- **V3. With no declaration the representation is the model** (as 1.9): `instance.representation` is
+  `instance.model` and `instance.representationContainer` is `instance.container`. Nothing is built and nothing
+  runs. A reader then sees a step at its commit, a held step included, and sees it go away if it is undone (U4, U7).
+- **V4. The static representation** (as 1.9). `setStaticRepresentation(({ data, actions }) => any)` is called once,
+  at creation, after the control states are computed and before the reactions that run at creation. What it returns
+  is `instance.representation`, as it is: the same reference, not copied, not made observable; it may hold
+  functions. It is never called again: not after a step, a `restore` or a `reset`. `data` is the model, `actions` is
+  `instance.actions`; `instance.representationContainer` is `instance.container`. When a factory declares one, the
+  transformations of `setRepresentation` are not used. **(arbiter's choice:** 1.9 used the static one at creation
+  and then failed at each step.**)**
+- **V5. With a transformation, the representation has a container of its own**: `instance.representation` is the
+  root object of a Crafter container that Ravioli owns, `instance.representationContainer`, distinct from the
+  model's. It is **the same object for the life of the instance**: no step, no `restore`, no `reset` and no change of
+  transformation (V20) replaces it. Nothing of it is in the batches, the snapshot or the hydration of the model
+  (D9), and the model holds no reference to it. It is observed with the functions of its container (`autorun`,
+  `computed`, `tracker`, `untracked`, `API.md` section 5) and followed from elsewhere by its own batches
+  (`subscribe`, `getHydration`, `applyBatch` on a replica: neither the model nor the transformation is needed
+  there). Nobody but Ravioli writes it: a write throws `WRITE_OUTSIDE_STEP`; a transaction that a developer opens on
+  it is not specified, as on `instance.container` (S12b).
+  **An observer follows one container** (`API.md`, "Observable objects without schema"): an observer made with
+  `instance.representationContainer` is woken by the representation, and not by the model, `stepId`,
+  `controlStates` or `lastProposal`, which are observed with `instance.container`. What a view needs of the control
+  states is put in the representation by the transformation, which receives them (question 1).
+  **`stepId`, `controlStates`, `lastProposal` and the option `journal` are members of the instance, under those
+  names** (N27 called them provisional): they are not fields of `instance.representation`, and they move at the
+  commit of a step (U4), as in 1.9.
+
+### When the transformation runs
+
+- **V6. Once per chain, when the chain is over** (Daniel, 2026-12-20; 1.9 `endChain`). A chain is the step of a
+  call, its reactions, the awaited ones included, and the steps they proposed, with theirs (S10, U2, U5). When it
+  is over, every batch of the chain has left and every record of it is journaled. The transformation then runs,
+  once, on the model and the control states as the chain left them, and its result is reconciled into the
+  representation in **one transaction** of the representation container: the readers of what differs wake once per
+  chain, in one phase, on everything the chain did. Then the errors of the chain are told and the promise of the
+  call settles (N20, S15), then the queue has its turn (S7). So when `await shop.actions.buy()` returns the
+  representation shows the step, and a call that waited is presented on a model that the representation already
+  shows. Each call that waited is a chain of its own (S7): the transformation runs after each.
+- **V7. It does not run for a chain in which no step stands**: a proposal `rejected` or `unchanged`, a discarded
+  call, a step that is undone (U7) when no other step of its chain stands. **While a step is held (U4) the
+  representation shows the state of before the chain**, whatever the model, `stepId` and the control states show;
+  if the step is undone, the representation never showed it and none of its readers wakes (D1). When a step stands
+  and a later step of the same chain is undone, the transformation runs once and shows the first. A step that
+  stands by `STEP_NOT_UNDONE` (U12) is a step that stands.
+- **V8. At creation** the transformation runs once in `create`, after the control states are computed and before
+  the reactions that run at creation: `instance.representation` exists when they run and when `create` returns. It
+  runs again when the chain of the creation is over (those reactions, the awaited ones, the steps they proposed),
+  if a step stands. `create` returns at the first wait (U3), with the representation of the initial state.
+- **V9. A reaction receives the representation.** The object given to `when` and `do` (S11) has one more member,
+  `representation`: `instance.representation` itself. With a transformation it shows the state of before the chain,
+  not the step the reaction follows (as 1.9): a reaction reads its step in `data` and `outcome`.
+
+### What the readers see
+
+- **V10. The result is plain data, read once and copied.** A plain object, whose values are those `observable()`
+  accepts (`API.md`, "What `observable()` accepts"): strings, finite numbers, booleans, `null`, valid dates, plain
+  objects, arrays of primitives of one kind or of plain objects, `Map`, `Set`; a key given as `undefined` is
+  absent. Neither Ravioli nor Crafter keeps the object returned or freezes anything in it: changing it afterwards
+  changes nothing. Anything else is an invalid result (V21): a result that is not a plain object, a function, a
+  class instance, `NaN`, an array inside an array, and **an instance of the model** (a node, a list, a map or a set
+  of `data`): the transformation gives a copy (`getSnapshot(node)`, or the object it builds from the fields). 1.9
+  showed such a node as it was, at once, and its refresh could write into the model (`ROADMAP.md`, "A custom
+  representation which hands over a list made from the model writes in the model"); 2.0 refuses it (question 3).
+- **V11. Only what differs is written, and only its readers wake** (choice 55, D7). The representation takes the
+  content of the result: a leaf is written where its value differs, an item is added, removed or moved where the
+  list differs, and nothing else. A reader of a field whose value is the same, of an item that did not change, of
+  a list whose items and order are the same, is not woken. A result equal to the representation wakes nobody and
+  makes no batch of the representation container.
+- **V12. Keys come and go.** Every object of the representation is open: a key may be absent from one result and
+  present in the next (a reader of an absent key reads `undefined`, and wakes when the key appears or disappears);
+  a key may be `null` in any result, whatever it held before. A key that comes back with a value of another kind
+  (a number then a string, an object then a list) is replaced: what stood there leaves, as a key that disappeared,
+  and the new value arrives, as a key that appeared (1.9: "should replace a field whose shape changed").
+  **(arbiter's choice;** `[C68]`: `observable()` today fixes the kind of a field at its first value.**)**
+- **V13. Read as any Crafter tree.** An array of the result is a `List` (`at`, `length`, iteration, `getById`), a
+  `Map` and a `Set` are Crafter's; `representation.todos[0]` of 1.9 is `representation.todos.at(0)`. The type of
+  `instance.representation` is inferred from the return type of the transformation by the mapping of
+  `observable()`; with bound transformations (V18) it is the union of theirs. A name that no result has does not
+  compile.
+
+### `$id` and the items of a list
+
+- **V14. `$id` is the identity of an object of the representation** (Daniel, 2026-12-20). A plain object of the
+  result may carry `$id`, a non-empty string. It is not a field: `item.$id` reads `undefined`; `idOf(item)` gives
+  it and `list.getById($id)` finds the item. `id` stays an ordinary field of the application.
+- **V15. A list whose items carry `$id` is followed by identity.** An item that the result still names is the same
+  object, wherever it stands in the list: a reader that holds it keeps reading it, and is woken only if a value it
+  reads differs. An item whose `$id` the result no longer gives is removed: it is dead, and its readers are
+  released. A `$id` the list did not hold is a new item. An item that only changes place wakes the readers of the
+  places and of the order, not the readers of its fields.
+- **V16. Without `$id`** the items are followed by position when they are plain objects (the item at position `i`
+  takes the content given at position `i`; the list grows and shrinks at its end) and by value when they are
+  scalars (Myers, choice 60: `[1, 2, 3]` then `[0, 1, 2, 3]` is one insertion). In a list where some items carry
+  `$id` and others do not, an item without `$id` is a new item at every run (`API.md`, "A list of models"): a list
+  gives it to every item or to none.
+- **V17. One `$id` names one object in the whole representation** (Crafter's rule: an id is unique in a
+  container). The same `$id` twice in one result, in one list or in two, is an invalid result (V21) whose message
+  names the two places; what is shown at two places takes two ids (`'open:' + id`). An object that carries its
+  `$id` from one list to another, or from a list to a field, is the same object, moved (question 2).
+
+### A transformation bound to a control state
+
+- **V18. `setRepresentation(controlState, transformation)`** declares a transformation bound to a control state
+  (the 2020 addition, "General form"); `setRepresentation(transformation)` declares the default one.
+  `controlState` is the name of a declared control state: another name does not compile, and makes `create` throw
+  `INVALID_DECLARATION`. Declaring again for the same control state, or the default again, replaces the earlier one
+  in the new factory (F1) and takes the rank of the last call.
+- **V19. Which one runs.** Each time the transformation runs (V6, V8, RS11) one is chosen, with the control states
+  of that moment: among the bound ones whose control state holds, the one declared last (2020: the last one
+  wins); when none holds, the default. No other one is called. A factory that declares a bound transformation and
+  no default makes `create` throw `INVALID_DECLARATION`. **(arbiter's choice:** the representation is one object
+  for the life of the instance (V5), so it can not fall back on the model.**)**
+- **V20. One object for all of them.** The result of the chosen transformation is reconciled into the same
+  representation (V5, V12): the keys that the result before had and that this one lacks disappear, and their
+  readers wake; an item that both results give with the same `$id` is the same object.
+
+### Errors
+
+- **V21. A transformation that fails**: it throws, or it returns an invalid result (V10, V17). Nothing of the
+  failed run is shown: the representation is whole as it was (the reconciliation is one transaction, undone
+  whole). **The steps of the chain stand** (1.9: "reported as a reaction is, the step stands"): the model,
+  `stepId`, the control states, `lastProposal` (`stepped`), the batches and the journal are as they are, and
+  nothing is undone. The error is an error of the chain (S15): told once, to `onError` when given, and the promise
+  of the call resolves; otherwise it rejects the promise of the call that started the chain. It is the value
+  thrown, as it is; for an invalid result, the `CrafterError` that Crafter threw (`INVALID_VALUE`;
+  `CROSS_CONTAINER_MOVE` for an instance of the model). The queue goes on (S9). The run is not tried again for that
+  chain: the transformation runs at the end of the next chain in which a step stands, and the representation then
+  shows the model as it is (1.9: "the representation is the last one which could be made").
+- **V22. At creation.** The first run (V8) that fails makes `create` throw that error: there is no representation
+  to show, the instance can not be made (S16 gains this case). The run at the end of the chain of the creation that
+  fails is told by S16 (`onError`, else `console.error`), and `create` has returned.
+- **V23. The readers.** A reader of the representation that throws when it is woken is an error of the chain
+  (S15; S16 at creation, RS13 after a jump): the representation stands as written and the other readers run. A
+  call made by a reader of the representation while it wakes, or from the function of a transformation, is a call
+  made while the instance is busy: it waits its turn (S7), behind the calls that already wait, and is never
+  presented inside the update of the representation (the 1.9 limit "the refresh of a custom representation is not
+  locked" is closed).
+
+### `restore` and `reset`
+
+`restore` and `reset` are the two jumps of 1.9, and 1.9 has no other: there is no jump to a step by its number. The
+buffer of recent steps of D4 (going back inside it by the inverse batches) and the epochs of D5 are not in this lot
+(RS5, and the end of this section).
+
+- **RS1. Names and forms.** `instance.restore(step)` and `instance.reset(data)`, as 1.9; `rollback` is not a name
+  of 2.0 (D12). Both return nothing.
+  `step` is `{ data, controlStates, previousControlStates?, outcome? }`: what a step reaction was given (S11), with
+  `data` copied (`getSnapshot(data)`, or `instance.container.getHydration().state`, which carries the ids). It is
+  the 1.9 `{ data, delta }` under the names S11 gave to what a reaction receives (question 6). `data`, for both,
+  is an entry of the model (`API.md`, "Assigning an entry: reconciliation"): an Input, a user snapshot, or a wire
+  form. Nothing given is kept: changing `step` or `data` afterwards changes nothing.
+- **RS2. A jump is not a proposal** (as 1.9: "the given data is taken as it is"). No action function, no
+  `isAllowed`, no acceptor and no condition runs; the control states given to `restore` are checked against no
+  predicate and no exclusion; there is no outcome (RS8).
+- **RS3. Only when nothing runs.** A jump is synchronous and is never queued. Called while the instance is busy —
+  while a step is built (S4), while a chain runs (its reactions, an awaited one, a held step), while the queue is
+  emptied, while observers wake, whoever woke them (S8), or inside another jump — it throws a `CrafterError` of
+  code `INSTANCE_BUSY` and changes nothing (1.9 refused it the same, and said so with a console warning: question
+  8). From the function of a computed it throws `TRANSACTION_IN_COMPUTED`. So no jump happens while a step is
+  held, none inside a jump, and a reaction never jumps (1.9: `rollback.spec.ts` 299, 347). (In a wake phase that
+  no step of Ravioli started, telling it needs the read of `[C67]`.)
+- **RS4. The landing is one root transaction of the model's container**, in which:
+  - the model is reconciled with `data` (D4; choice 55, on the root): the root is the same object; an instance that
+    the state still names is kept, with its id, its readers and its referrers, by id when `data` carries ids, by
+    position otherwise (V16 says the same of the representation); what the state no longer names is removed, dead
+    at the commit; a write is made only where a value differs;
+  - the control states are, for `restore`, those given (copied, frozen), not computed: one that depends on the
+    past could not be (1.9). For `reset` they are computed as at creation, on the reconciled model and with no
+    past (no previous control state, no accepted mutation), and the exclusions are checked as at creation;
+  - `lastProposal` is `undefined` (RS8) and the step number is the one of RS5.
+  The observers of the model and of the step state wake once, in one phase, on the whole jump (1.9: "notified once
+  for the whole rollback").
+- **RS5. The step number goes on** (D5). A jump that changes the model is a step for the clock: `stepId` is one
+  more than before, and its batch has that number. A jump to the state the model already has takes no number and
+  no batch. The number never goes back: not to the number the given state had when it was recorded (1.9
+  `restore`), not to the number of the creation (1.9 `reset`), and `step` carries no number. This is D5 as the
+  contract holds it today; the pair (epoch, step) that Daniel decided on 2026-12-20 has no contract in Crafter yet,
+  and will amend this rule (question 7).
+- **RS6. What leaves.** The subscribers of `instance.container` receive one ordinary batch, the differences
+  between the two states by the emission rule (`API.md` section 6), numbered next; none when nothing differs. A
+  replica applies it as any batch and keeps the instances that the state still names. Nothing in the batch says
+  that it was a jump. `getHydration()` then gives the given state under the new number.
+- **RS7. A landing that fails changes nothing.** `data` that the schema refuses (`INVALID_VALUE`, `SCHEMA_ERROR`),
+  a commit check (`DANGLING_REFERENCE`, `REQUIRED_SLOT_VACATED`), and for a `reset` a predicate that throws
+  (`CONTROL_STATE_FAILED`) or a broken exclusion (`EXCLUSION_VIOLATED`): the call throws that error; the model, the
+  step number, the control states, `lastProposal` and the representation are as before; no batch leaves, nothing
+  is replayed (1.9: "should not have its arrival replayed"), and the instance is not busy. (1.9 could leave the
+  model half written there; the transaction of Crafter can not.)
+- **RS8. No record.** A jump is told by no outcome: after it `lastProposal` is `undefined`, until the next record
+  (1.9 `lastAttempt`: "it belongs to the abandoned timeline"), and the journal receives no line for it. `seq` is
+  not reset: the next record takes the next number (S18) (question 9).
+- **RS9. Locked while it lands.** While the transaction of the landing runs the instance is locked as while a step
+  is built (S4, S5): an action called there (by a control state predicate of a `reset`, by the factory or the
+  `hydrate` of a `custom` object) is discarded with `STEP_LOCKED`. Its record is journaled at the commit of the
+  landing (S19; with no journal, `console.warn`) and is not `lastProposal`. The lock is lifted when the function of
+  the transaction returns: the commit and the observers come after it.
+- **RS10. The arrival is replayed** (as 1.9). After the landing the reactions run as after a step (S10 to S13, U1,
+  U2). After a `restore`: every reaction whose `when` says yes, `runOnInit: false` or not, given
+  `{ data, controlStates, previousControlStates, outcome, actions, representation }` where `controlStates` are
+  those given, and `previousControlStates` and `outcome` those of `step` (an empty list and `undefined` when
+  absent). After a `reset`: the reactions that run at creation, given what the creation gives (S11). A `once`
+  reaction that is spent is not given back by a jump (only an undo gives a run back: U7). What the reactions
+  propose is one next step, ahead of everything (S10); an awaited reaction is waited for with the instance busy,
+  and the call returns at the first wait, as `create` does (U3). A call made by an observer that the landing wakes
+  waits its turn: it is presented after the chain of the arrival (1.9: "the arrival, what a reaction proposes on
+  it, then what the view sent"). The cascade limit (S13) counts from the arrival.
+- **RS11. The representation after a jump.** With a transformation: it runs when the chain of the arrival is over
+  (V6), after every jump that landed, also when only the control states differ; the transformation is chosen with
+  the control states of the arrival (V19); the representation is the same object and an item that both states
+  give with the same `$id` is the same object. Until then it shows the state of before the jump. With no
+  declaration the representation is the model, reconciled by the landing itself. A static representation is not
+  called again.
+- **RS12. A jump is not undone** (as 1.9: "a restore or a reset is not a step: it is not taken back when the save
+  which follows it fails"). Its transaction is never held (U4): its batch leaves at its commit, before the
+  reactions that replay the arrival. An awaited reaction that fails while it replays the arrival has no step to
+  undo, as at creation (U6): the given state stands, the reactions declared after it run, and what waited has its
+  turn (it is not discarded: there is no `PRECEDING_STEP_UNDONE`) (question 10).
+- **RS13. The errors after the landing** (an observer, a reaction, a step the reactions propose, the
+  transformation) have no promise to go to: they are told as at creation (S16), to `onError` when given, otherwise
+  to `console.error`, and the jump stands. `restore` and `reset` throw only when the landing did not happen (RS3,
+  RS7). **(arbiter's choice)**
+- **RS14. A jump makes a cancelable action stale** (row 35). The counter of U13 moves at every jump that landed,
+  whether or not the model changed: an `isCancelable` action called before it is discarded `STALE_PROPOSAL` at its
+  turn, `meta.proposalStepId` being the step number at its call. An `isAsync` action that is not cancelable, called
+  before the jump and resolved after it, is presented on the state the jump gave, `isAllowed` asked again (S2).
+- **RS15. Nothing waits behind a jump.** By RS3, when a jump lands the queue is empty and no step is held: a jump
+  discards no call and releases or undoes no step.
+- **RS16. `reset(data)`** puts the instance on a creation state: RS2 to RS15, with the control states computed and
+  the creation replayed. `data` is given by the caller: the instance keeps no copy of the input it was created with
+  (as 1.9).
+
+### What this lot asks of Crafter
+
+Nothing below exists in `API.md` today. The requests go to the Crafter lane with this contract; a test that can not
+pass without one of them is tagged `[C68]`.
+
+- **K4. The representation container**: a container without schema whose root object takes a plain result by the
+  reconciliation of choice 55, with `$id` accepted on its objects (`observable()` refuses a key that starts with
+  `$`), objects whose keys come and go, a key that may be `null` whatever it held, and a kind that may change
+  (V12). `REPRESENTATION-STUDY.md` measured candidate (e) on declared models only (its section 11).
+- **K5. The root reconciled with an entry**, in one root transaction (`API.md`, "`restore` (D4, to come)"): what
+  RS4 and RS6 use.
+- **K3** (asked with lot R3): a container whose root transactions are opened by its owner only. It makes V5 ("nobody
+  but Ravioli writes it") and S12b complete.
+- **The pair (epoch, step)** of Daniel's decision of 2026-12-20: RS5 changes when it has a contract.
+
+### Gate 5: the speed and memory gate of lot R5
+
+Written on 2026-12-21, **before any measure of the product**. (The name comes from `porte5.mjs`, the exploration
+gate of spec-validate run on Ravioli, which lots R2 to R4 could not run: G5.15.) The figures of
+`REPRESENTATION-STUDY.md` are those of a throwaway prototype on declared models: they are known, and no threshold
+below is taken from them, one excepted, which says so (G5.9).
+
+**Protocol**: the one of `R4-GATE.md`. One machine for a whole session, every process under the machine's lock, one
+at a time; 10 passes with the versions rotating, one process per version and per pass; median and [min – max] of the
+passes; **LOSS = a median ratio above 1.05 with ranges that do not overlap**; every LOSS is run again alone over 14
+passes before it counts; a figure is never compared with a figure of another day. Versions: the lot; its parent
+commit; Ravioli 1.9.0 (`4853e31`) and 1.8.0 (tag `v1.8.0`) on the same cases, with the same model, the same
+transformation, the same readers and the same given states. Sizes: 2 000 and 50 000 items.
+
+**Cases.**
+
+- **A, steps without a transformation**: the cases of the R4 gate (`bench/gate.js`: the seven step cases, the small
+  models, the awaited cases), on an instance that declares none.
+- **B, steps with a transformation**: the two shapes of the study, "a list mirrored with two aggregates" (its 6.2,
+  51 readers) and "another shape: groups, filter, sort, aggregates" (its 6.4, 71 readers), every item with `$id`.
+  Steps: `noop` (no net change), `refused` (a condition refuses), `note` (a field the representation does not
+  show), `one` (one field of one item), `toggle` (an item enters or leaves a filtered list), `few` (10 items),
+  `all`, `pushpop`, `reverse`, `chain3` (a step whose reactions propose two more), `awaited` (an awaited reaction
+  that resolves), `undone` (an awaited reaction that rejects). Each also on the same instance without the
+  transformation, and "by hand": the same function called by the bench and its result assigned to a second
+  container of the same Crafter build.
+- **C, jumps**: on the model of A at 2 000 and 50 000 nodes, and on the small models (22 and 200 nodes): `restore`
+  to the same state, with one leaf that differs, with one item removed and one added, with every leaf that
+  differs, with a list reversed; `reset` after 100 steps. Each with `data` that carries ids (a wire form) and
+  without (a snapshot), with and without a batch subscriber, with and without the transformation of B.
+- **D, `porte5.mjs`** on the specs of its earlier runs (kanban, m30).
+
+**Criteria.** One criterion missed fails the gate.
+
+| # | criterion | reason, independent of any result |
+|---|---|---|
+| G5.1 | A against the parent: no LOSS; bytes per step and per instance inside the A/A spread | not used, not paid (V3): an instance without a transformation runs the code it ran |
+| G5.2 | A against 1.8.0: at most 1.2 times above 20 µs, at most +2 µs below | the Ravioli gate of `SPLIT-LOTS.md` 4.6, unchanged since lot R2 |
+| G5.3 | B against 1.9.0 and against 1.8.0, same declaration: no LOSS on any case, at both sizes; the build at creation: no LOSS | 2.0 replaces 1.9 as it is declared: who migrates must not lose |
+| G5.4 | `noop`, `refused` and a discarded call, with the transformation against without: +2 µs at most (1.05 above 20 µs) | V7: the function does not run, so there is nothing to pay |
+| G5.5 | (B with − B without) against the same difference by hand: no LOSS, on every case | Daniel's decision is one function and Crafter's reconciliation: Ravioli adds a call and a transaction, and nothing proportional to the size |
+| G5.6 | `chain3`: the function is counted once; (with − without) is no LOSS against that of `one` | V6: once per chain |
+| G5.7 | counted reader runs: 0 for `note` and for `undone`; for the others, the count of the by-hand variant | V11, V7: only the readers of what differs |
+| G5.8 | cost per item of `one` at 50 000: at most twice the cost per item at 2 000 (judgement) | the mechanism is one walk; beyond a memory effect, a larger ratio is a path that is no longer linear |
+| G5.9 | `one`, other shape, 2 000 items, on GLaDOS: the whole step at most 5 ms | the premise of the decision of 2026-12-20 ("under 5 ms up to 3 000 to 4 000 items"): the product must hold it, or the decision goes back to Daniel. No absolute bound at 50 000: not its range |
+| G5.10 | C against 1.9.0 and against 1.8.0, same given state: no LOSS on any case | as G5.3 |
+| G5.11 | counted: `restore` to the same state: no batch, no number, no reader run; one leaf: one patch; one removed and one added: two patches; the same at both sizes | RS5, RS6, D4: the batch is the differences |
+| G5.12 | `restore` with every leaf that differs, and `reset`: no LOSS against `create` from the same data; `restore` to the same state: not above the former | a jump keeps the nodes a creation builds: it can not need more work |
+| G5.13 | after a jump and a collection: the heap of the instance at most 1.05 times that of an instance created from the same data (judgement); an instance removed by a jump is collectable | RS1: nothing of the state before, and nothing of `data`, is kept; D4's buffer is not in this lot |
+| G5.14 | B, memory: the heap after 10 000 steps against after 1 000: inside the A/A spread; bytes per represented item: at most those of 1.9, and at most 1.1 times a model node of the same leaves (judgement) | V10: a result is garbage once reconciled; a represented item is a Crafter node and nothing more |
+| G5.15 | D: at most 1.2 times 1.8.0 on each spec, the same fingerprint and the same count of steps | `SPLIT-LOTS.md` 4.6; a faster run that finds something else is wrong |
+
+- The three thresholds marked "judgement" (G5.8, G5.13, G5.14) have no measure behind them: if one is missed, the
+  figure comes back to the arbiter before anything is changed.
+- D needs the harness of spec-validate ported to the 2.0 names, in a copy outside the repository (`attempt` and
+  `lastAttempt` become `await actions.x()` and `lastProposal`, `rollback` becomes `restore`, `representationRef`
+  becomes `representation`). Where the port is not a renaming, the point comes back to the arbiter: it is a parity
+  gap, not a bench detail.
+- Reported without verdict: the absolute figures of B at 50 000, the cost of one woken reader, the cost of a step
+  with a transformation against the same step without (the table of G5.5).
+
+### Tests (lot R5)
+
+Each is a sentence of behaviour, the rules it checks, and what it gives today (nothing of this lot is coded). Files
+of `packages/ravioli-next/test/`.
+
+- `representation.test.ts`:
+  - T1. "with no declaration the representation is the model, and its container is the model's" (V3). Red.
+  - T2. "setRepresentation and setStaticRepresentation return a new factory and leave the one they were called on;
+    addTransformation and addStaticTransformation are not members of a factory" (V1, F1, F2). Red.
+  - T3. "at creation the transformation runs once, before the reactions that run at creation, which receive the
+    representation" (V8, V9). Red.
+  - T4. "the transformation receives the model itself and a frozen list of the control states" (V2). Red.
+  - T5. "when the call returns the representation shows the step; a reader of the field that changed ran once, a
+    reader of a field that did not change did not run" (V6, V11). Red.
+  - T6. "the representation is the same object after a step" (V5). Red.
+  - T7. "a proposal rejected, a proposal without net change and a discarded call: the transformation is not called
+    and no reader of the representation runs" (V7). Red.
+  - T8. "a step whose reaction proposes another step: the transformation runs once, its readers run once and see
+    both steps" (V6). Red.
+  - T9. "while an awaited reaction is waited for, the model and stepId show the step and the representation shows
+    the state before; when it resolves the representation shows the step, after the batch has left" (V6, V7). Red.
+  - T10. "a step that is undone: the transformation is not called, no reader of the representation ran, the
+    representation is as before" (V7; 1.9 `stepUndo.spec.ts` 629). Red.
+  - T11. "a step stands and the step its reactions proposed is undone: the transformation runs once and shows the
+    first" (V7). Red.
+  - T12. "a step that stands by STEP_NOT_UNDONE is shown" (V7, U12). Red.
+  - T13. "a call that waited during a save is presented once the representation shows the step before it; the
+    transformation runs after each of the two chains" (V6). Red.
+  - T14. "a static representation is called once, with the model and the actions; what it returns is the
+    representation itself, a function in it included; it is not called after a step" (V4). Red.
+  - T15. "a factory with a static representation never calls its transformations" (V4). Red.
+  - T16. "the representation a reaction receives shows the state before the chain" (V9). Red.
+  - T17. "nothing of the representation is in the batches, the snapshot or the hydration of the model; a write to
+    the representation throws WRITE_OUTSIDE_STEP" (V5). Red.
+  - T18. "an observer of the representation container is not woken by a refused proposal nor by the control
+    states; an observer of the model's container is not woken by the representation" (V5). Red.
+  - T19. "a replica made from the hydration of the representation container and fed by its batches has the
+    snapshot of the representation after each chain" (V5). Red.
+  - T20. "the object the transformation returned is not kept: changing it afterwards changes nothing" (V10). Red.
+  - T21. "a key appears, disappears and comes back; a key is null then an object then null; a reader of an absent
+    key wakes when it appears; a key that changes kind is replaced" (V12). Red, `[C68]`.
+- `representation-ids.test.ts`:
+  - T22. "items with $id, the first one removed: the others are the same objects; a reader that holds one is not
+    woken, a reader of the length is" (V15). Red, `[C68]`.
+  - T23. "items with $id in another order: the same objects in the new order; a reader of a field of an item is
+    not woken, a reader of position 0 is" (V15). Red, `[C68]`.
+  - T24. "an item whose $id is gone is dead; a new $id is a new object; idOf and getById answer by $id, and
+    item.$id is undefined" (V14, V15). Red, `[C68]`.
+  - T25. "objects without $id are followed by position: the first one removed, the object at position 0 is the
+    same object with the content of the next" (V16). Red.
+  - T26. "scalars are followed by value: [1, 2, 3] then [0, 1, 2, 3] is one add in the batch of the representation
+    container" (V16). Red.
+  - T27. "the same $id twice in one result, in one list or in two, is an invalid result" (V17, V21). Red, `[C68]`.
+  - T28. "an item that carries its $id from one list to another is the same object" (V17). Red, `[C68]`.
+- `representation-bound.test.ts`:
+  - T29. "a transformation bound to a control state runs when it holds, the default when none holds; only the
+    chosen one is called" (V18, V19). Red.
+  - T30. "when two hold the one declared last runs; declaring again for a control state replaces the earlier one"
+    (V18, V19). Red.
+  - T31. "when another transformation takes over the representation is the same object; a key of the result before
+    reads undefined and its reader woke" (V20, V12). Red, `[C68]`.
+  - T32. "a bound transformation without a default, and one bound to a name that is not a control state, make
+    create throw INVALID_DECLARATION" (V18, V19). Red.
+  - T33. "at creation the choice is made with the initial control states" (V19, V8). Red.
+- `representation-errors.test.ts`:
+  - T34. "a transformation that throws after a step: the step stands (model, stepId, lastProposal stepped, its
+    journal line, its batch), the representation is whole as before, the error goes to onError and the promise
+    resolves; with no onError the promise rejects with the very value" (V21). Red.
+  - T35. "at the next step the transformation runs again and the representation shows the model as it is" (V21).
+    Red.
+  - T36. "a result that holds a function, and a result that holds a list of the model, fail as a throw does, with
+    a CrafterError, and nothing of them is shown" (V10, V21). Red.
+  - T37. "a transformation that throws on the initial state makes create throw that error" (V22). Red.
+  - T38. "a transformation that fails at the end of the chain of the creation: create has returned, the error goes
+    to onError, else to console.error" (V22). Red.
+  - T39. "a reader of the representation that throws is told once, the other readers run, the representation is
+    written" (V23). Red.
+  - T40. "an action called by a reader of the representation, and one called from the function of a
+    transformation, are presented after the chain, behind the calls that already wait; a direct write from the
+    function throws WRITE_OUTSIDE_STEP and fails the transformation" (V23, V2). Red.
+- `restore.test.ts`:
+  - T41. "restore puts the model on the given state: the root is the same object; with ids, an instance the state
+    still names is the same object and a reader of a leaf that did not change is not woken; an instance it no
+    longer names is dead" (RS4). Red, `[C68]`.
+  - T42. "the control states are those given, a control state that depends on the past included" (RS4; 1.9
+    `rollback.spec.ts` 63). Red.
+  - T43. "the step number is one more after a restore that changes the model, the same after a restore to the same
+    state, and never the number the state had" (RS5). Red.
+  - T44. "an observer of the model, stepId, the control states and lastProposal runs once for the whole restore"
+    (RS4). Red.
+  - T45. "a subscriber receives one batch, numbered next, that holds the differences only; a replica that applies
+    it has the given state; no batch when nothing differs" (RS6). Red, `[C68]`.
+  - T46. "after a restore lastProposal is undefined and the journal has no line for it; the next record takes the
+    next seq" (RS8). Red.
+  - T47. "the arrival is replayed: a reaction with runOnInit false runs, with the control states, the previous
+    control states and the outcome of the given step; a once reaction that is spent does not" (RS10). Red.
+  - T48. "what a reaction proposes on the arrival is the next step, before what an observer sent when it saw the
+    landing" (RS10; 1.9 `intentQueue.spec.ts` 1960). Red.
+  - T49. "an awaited reaction replays the arrival: restore returns at the first wait and a call waits; it fails:
+    the given state stands, the reaction declared after it runs, the call that waited is presented, the error goes
+    to onError, else to console.error" (RS10, RS12, RS13). Red.
+  - T50. "with a transformation, the representation shows the given state when the chain of the arrival is over,
+    is the same object, keeps an item of the same $id, and the transformation also runs when only the control
+    states differ" (RS11). Red, `[C68]`.
+  - T51. "a restore called by a reaction, by a mutator, by an observer that a step woke, during a save and from a
+    call that waited throws INSTANCE_BUSY and changes nothing; from a computed it throws TRANSACTION_IN_COMPUTED"
+    (RS3). Red.
+  - T52. "a state the schema refuses: restore throws, the model, the step number, the control states and
+    lastProposal are as before, nothing is replayed, and the next action is presented" (RS7). Red.
+  - T53. "a cancelable action called before a restore and resolved after it is discarded STALE_PROPOSAL, also when
+    the restore changed nothing; one that is not cancelable is presented on the given state" (RS14; it replaces
+    the `it.todo` of `undo-step.test.ts`, row 35). Red.
+  - T54. "rollback and representationRef are not members of an instance" (RS1, V1; D12). Green.
+  - T55. "the step and the data given are not kept: changing them afterwards changes nothing" (RS1). Red.
+- `reset.test.ts`:
+  - T56. "reset puts the model on the given data, computes the control states as at creation, with no past, and
+    the step number goes on" (RS4, RS5, RS16; 1.9 `rollback.spec.ts` 126, 145). Red.
+  - T57. "the creation is replayed: the reactions that run at creation run, with no outcome; one with runOnInit
+    false does not" (RS10). Red.
+  - T58. "a predicate that throws, and data that breaks an exclusion: reset throws, the model included is as
+    before, nothing is replayed" (RS7). Red.
+  - T59. "an action called by a control state predicate during a reset is discarded STEP_LOCKED, journaled, and is
+    not lastProposal; a reset called by an observer that a restore woke throws INSTANCE_BUSY" (RS9, RS3). Red.
+  - T60. "a static representation is not called again by a reset; with no declaration the representation is the
+    model after it" (RS11). Red.
+- `types/representation.ts`:
+  - T61. "the type of the representation follows what the transformation returns (a field has its type, an array
+    is a List); a name no result has does not compile; a transformation bound to an undeclared control state does
+    not compile; addTransformation does not compile; what a reaction receives has `representation`" (V1, V9, V13,
+    V18). Red.
+- `types/restore.ts`:
+  - T62. "restore takes { data, controlStates, previousControlStates?, outcome? }, reset takes an input of the
+    model, both return void; rollback does not compile" (RS1). Red.
+
+That is 62 tests: 61 red and 1 green today, 10 of them tagged `[C68]` (they need `$id` or open keys in the
+representation container, K4, or the root reconciled by id, K5). Existing tests that change with V1: the two
+rows `addTransformation` and `addStaticTransformation` of `builder.test.ts` (test 37) and the member list of
+`declaration.test.ts` take the names `setRepresentation` and `setStaticRepresentation`.
+
+### Questions for Daniel (lot R5)
+
+Batch 1, the representation:
+
+1. **Where a view observes.** A representation made by a transformation lives in a container of its own
+   (`instance.representationContainer`), and a view observes it there; `stepId`, `controlStates` and
+   `lastProposal` stay observed on the model's container, so one observer does not follow both (V5). Recommended:
+   yes for 2.0, because following both from one observer costs one more write per proposal on every instance that
+   has a transformation, and the transformation already receives the control states.
+2. **A `$id` is unique in the whole representation**: the same `$id` at two places of one result is an error, and
+   what is shown in two lists takes two ids (V17). Recommended: yes, because it is the rule of `$id` everywhere in
+   Crafter, it costs nothing per step, and an item that moves from one list to another keeps its readers. (The
+   other way: unique per list, Ravioli rewriting every id with its place at every step.)
+3. **A transformation returns copies, never a part of the model itself**: `({ data }) => ({ todos: data.todos })`
+   is an error (V10). Recommended: yes, because the representation would otherwise show a step before it is saved,
+   which is what Daniel's decision forbids; 1.9 allowed it and wrote into the model through it.
+4. **A transformation bound to a control state** is written `setRepresentation('IS_DEAD', fn)`; when several
+   hold, the one declared last runs; when none holds, the default one, which must be declared (V18, V19).
+   Recommended: yes, because it is the 2020 rule under the 1.9 name, and a piece that extends another then
+   overrides it.
+5. **A transformation that fails** (it throws, or returns what the representation can not hold) leaves the
+   representation as it was and the step stands; the error is told as the error of a reaction; at creation,
+   `create` throws (V21, V22). Recommended: yes, as 1.9, with the 2.0 way of telling an error.
+
+Batch 2, `restore` and `reset`:
+
+6. **What `restore` is given**: `{ data, controlStates, previousControlStates?, outcome? }`, that is what a step
+   reaction received, with `data` copied; `reset(data)` as 1.9 (RS1). Recommended: yes, because it is the 1.9
+   `{ data, delta }` under the names a reaction already reads in 2.0.
+7. **After a `restore` or a `reset` the step number goes on**: at step 100, back to the state of step 90, the
+   instance is at step 101; it does not come back to 90 as in 1.9, nor to 0 after a `reset` (RS5). Recommended:
+   yes until the epochs exist, because it is D5 as the contract holds it and a replica follows the jump as one
+   ordinary batch.
+8. **A jump asked while the instance is busy throws `INSTANCE_BUSY`** (RS3); 1.9 wrote a warning on the console
+   and did nothing. Recommended: yes, because a jump that silently did not happen leaves the caller on a state it
+   believes restored.
+9. **After a jump `lastProposal` is empty and the journal has no line for it**; the subscribers receive its batch
+   (RS8). Recommended: yes, as `lastAttempt` in 1.9, because nothing was proposed, accepted or refused. (The other
+   way: a record of a sixth status.)
+10. **A jump is not undone when the save that follows it fails, and its batch leaves before that save** (RS12).
+    Recommended: yes for 2.0, as 1.9 ("a restore is not a step"), because undoing a jump means holding a whole
+    model; it stays the roadmap item "a restore which is taken back".
+
+Applied without a question: the names `setRepresentation` and `setStaticRepresentation` in place of
+`addTransformation` and `addStaticTransformation` (D12; the builder section and the R2 code still had the names of
+before 1.8).
+
+Not in this lot, and not settled by it:
+
+- **The epochs** (Daniel, 2026-12-20: "(0, 100), then a return to the state of step 90, then (1, 91)"). Two
+  readings stand: the jump itself is (1, 91), or the instance lands on (1, 90) and its next step is (1, 91), which
+  is the number 1.9 gives. Neither has a contract in Crafter; RS5 applies D5 as written until one does.
+- **The buffer of recent steps of D4** (256 steps, going back by the inverse batches) and a jump to a step by its
+  number: 1.9 has none, and Crafter has no contract for it.
+- **A write made outside a step** (a batch applied to an instance, a transaction opened on `instance.container`):
+  what it does to the representation is not specified, with what it does to the step number, the control states
+  and `lastProposal` (left open by lot R3), and with the follower of question 11 of lot R3, which stays unnamed.
 
 ## Set aside
 
