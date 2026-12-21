@@ -545,7 +545,11 @@ observers is waking and no function of one of its computed values is running.
     object is subscribed again, the one that replaced it is released, and `hydrate(previous state)` (a copy) is
     called once the tree is entirely back; the signals it emits about the object being hydrated are ignored. A
     `hydrate` that throws goes to `onError`; the undo stands. **(arbiter's choice:** there is no transaction left to
-    doom, and the rest of the tree is exact.**)**
+    doom, and the rest of the tree is exact.**)** An undo is never cut, as a release (HS9 e): if `onError` rethrows,
+    the error is kept, the whole state is still given back, the container is at rest again (no transaction open)
+    and the observers still wake (f); then the error is rethrown to the caller of `undo` (several errors: an
+    `AggregateError`). **(session's ruling after the C67b review, 2026-12-21:** the same rule as a release, so a
+    throwing `onError` can never leave the container half undone or inside an open transaction.**)**
   - **(e) the number.** `batchId` is `id - 1` and `lastBatch` is what it was before the held step. The batch of the
     held step is dropped: no listener ever receives it. The next step takes the number `id` and, by default, the
     step key `id`.
