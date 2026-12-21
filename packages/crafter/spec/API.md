@@ -5427,10 +5427,10 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        (`~/dev/_perf-ravioli/bench/results/pc2/TRANSACTION-ACCEPT.md`) and what stayed missed was bisected
        (`WALKER-TX-LOSSES.md`, same folder); the rulings are in `~/dev/_perf-ravioli/WALKER-TX-ACCEPTANCE.md`. None
        of it is functional. No budget of points 5 and 6 changes. **The first ruling below accepts a figure that the
-       reading used until now refuses: by Daniel's rule it was a proposal; he said yes on 2026-12-22, so it is in
+       reading used until now refuses: by Daniel's rule it was a proposal; he said yes on 2026-12-21, so it is in
        force.**
        - **"Before the lot", once other lots are interleaved with this one (proposed; accepted by Daniel on
-         2026-12-22, in force: the lot is judged on its own commits, and `list splice` is still to be fixed before
+         2026-12-21, in force: the lot is judged on its own commits, and `list splice` is still to be fixed before
          the lot is accepted).** Section 4 says that with no
          nested transaction no case of the main bench loses more than 5 % against the build of before the lot. Was
          read: the tip against `c0d72c8`. Proposed: **the lot answers for its own commits, each against its parent
@@ -5453,7 +5453,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          only accept the figure, and an application is nearer the whole-list process), and the formula of point 6
          does not change: `refx10` is a miss of it, and by Daniel's condition for this lot (2026-12-20) the figures
          go back to him, with the question of accepting the lot with this one case recorded as a known exception.
-         **Decided by Daniel (2026-12-22): the bench is corrected, the criterion is unchanged.** The excess depends
+         **Decided by Daniel (2026-12-21): the bench is corrected, the criterion is unchanged.** The excess depends
          on the place of the case in the bench, not on the code (alone, or run a second time in the same process,
          it falls to +0.03 to +0.2 µs): the refusal path is not warmed before it is measured. `bench/nested.js`
          warms every refused case and its kept twin (the same warm-up for both) before the measured windows, in the
@@ -5999,7 +5999,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        most 0.6 times its time (the spike's floor is 0.30: 157 against 527 µs, with readers beside the core); on
        the small weapon they are not slower (lower, or overlapping ranges); all different takes at most 1.10 times
        its time on both sizes, **the `through` reference run with the same parent autorun as `holders`** (decided
-       by Daniel, 2026-12-22; point 2 of the acceptance arbitration below). **A, `holders`, against
+       by Daniel, 2026-12-21; point 2 of the acceptance arbitration below). **A, `holders`, against
        `crafter-before` with the same holders** (which releases
        them and wakes none: the cheapest there is): equal content at most 1.5 times its time; this threshold has no
        measure of the spike behind it, the first measure confirms it or sends it back. Against `mobx-replace`:
@@ -6158,7 +6158,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 
     **Bench, added** (the same driver and protocol as above). **D. The pairs of a long list**, no reader: a list
     of `N` elements, `N` = 1 000 and 10 000; `clear()` then `N` created instances pushed in one transaction, and
-    an array of `N` instances assigned. Criterion 6 (**decided by Daniel, 2026-12-22**, replacing "`t(10 000)` at
+    an array of `N` instances assigned. Criterion 6 (**decided by Daniel, 2026-12-21**, replacing "`t(10 000)` at
     most 15 times `t(1 000)`", which had no measure behind it): **`t(10 000) / t(1 000)` is at most 1.05 times the
     same ratio of `crafter-before`, both read in one series** (a pairing with one walk per element still fails it
     several times over); what the case may lose against `crafter-before` is criterion 5.
@@ -6168,11 +6168,11 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     `bench/results/glados/ITEM8.md` beside it) and the diagnosis of what stayed missed at `5e4bcf4`
     (`WALKER-TX-LOSSES.md`, with the first) came back here; the rulings, miss by miss, the fixes and what is still
     not shown met are in `~/dev/_perf-ravioli/WALKER-TX-ACCEPTANCE.md`. **Points 1 and 2 accept a figure that the
-    wording above refused: by Daniel's rule they were proposals; he said yes to both on 2026-12-22, so they are in
+    wording above refused: by Daniel's rule they were proposals; he said yes to both on 2026-12-21, so they are in
     force.** Points 3 and 4 move no threshold. Every other threshold stands as written; the lot is
     not accepted as measured (`types x1 create` loses 7 % against the build of before with no reader at all: a fix
     of the code, not of a threshold).
-    1. **Criterion 6, the pairs of a long list (proposed; accepted by Daniel on 2026-12-22, in force).** Was:
+    1. **Criterion 6, the pairs of a long list (proposed; accepted by Daniel on 2026-12-21, in force).** Was:
        `t(10 000)` at most 15 times `t(1 000)`.
        Proposed: **`t(10 000) / t(1 000)` is at most 1.05 times the same ratio of `crafter-before`, both read in
        one series.** Reason: the criterion tells a pairing in `O(N)` from one walk per element, and 15 was written
@@ -6183,7 +6183,7 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        15.01 to 15.26 at `f8db3da`; the build of before 15.91; pushed 14.47, the build of before 15.47). Under the
        proposed one: met (0.968 assigned, 0.935 pushed).
     2. **Criterion 2, `holders` all different against `through`: the reference carries the same parent
-       (proposed; the threshold of 1.10 stands; accepted by Daniel on 2026-12-22, in force).** The `holders` variant runs one autorun the `through` variant does
+       (proposed; the threshold of 1.10 stands; accepted by Daniel on 2026-12-21, in force).** The `holders` variant runs one autorun the `through` variant does
        not have, the parent that reads the places and passes the nodes on: with all content different the one side
        runs every deep reader and the parent, the other the deep readers alone. On the small weapon that is five
        runs against four, on the large one 301 against 300. The criterion bounds what the walk adds when it can
