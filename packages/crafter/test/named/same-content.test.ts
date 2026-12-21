@@ -278,10 +278,14 @@ describe('choice 65: sameContent with accessors and odd objects (pins)', () => {
     expect(sameContent(new Array(2), [undefined, undefined])).toBe(true)
   })
 
-  it('65.43 pin (spec silent): extra own properties on an array are not compared', () => {
+  it('65.43 spec (API.md "Compared by content", ~1362-1383 amended: an array is its length and its elements, its other own keys are never read): extra own properties on an array are ignored', () => {
     const a: any = [1, 2]
     a.extra = 1
     expect(sameContent(a, [1, 2])).toBe(true)
+    const b: any = [1, 2]
+    Object.defineProperty(b, 'extra', { get() { throw new Error('extra read') }, enumerable: true })
+    expect(() => sameContent(b, [1, 2])).not.toThrow()
+    expect(sameContent(b, [1, 2])).toBe(true)
   })
 
   it('65.44 spec: 0 and -0 are the same value, NaN equals NaN, also beside accessors and as sole content', () => {
