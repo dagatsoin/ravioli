@@ -39,6 +39,11 @@ export const resetBad = instance.reset({ gold: 1, capacity: 1, inventory: 3 })
 export type RestoreReturnsVoid = Expect<Equal<ReturnType<typeof instance.restore>, void>>
 export type ResetReturnsVoid = Expect<Equal<ReturnType<typeof instance.reset>, void>>
 
+// `epoch` is a number that can not be assigned (RS5)
+export type EpochIsNumber = Expect<Equal<typeof instance.epoch, number>>
+// @ts-expect-error `epoch` is read-only
+instance.epoch = 1
+
 // `rollback` is not a name of 2.0
 // @ts-expect-error `rollback` is not a member of an instance
 export const rolledBack = instance.rollback

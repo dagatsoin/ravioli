@@ -11,7 +11,7 @@ const sorted = (names: ReadonlyArray<string>): string[] => [...names].sort()
 const boom = new Error('a predicate that throws')
 
 describe('reset', () => {
-  it('T56 [RS4][RS5][RS16][Q 7] reset puts the model on the given data, computes the control states as at creation, with no past, and the step number goes on', async () => {
+  it('T56 [RS4][RS5][RS16][Q7a] reset puts the model on the given data, computes the control states as at creation, with no past, and the step number is 0, in a new epoch; the next step is step 1', async () => {
     const spy: Array<{ previous: string[]; accepted: number }> = []
     const { f } = build(
       boardBase()
@@ -32,8 +32,11 @@ describe('reset', () => {
     expect(f.model.todos.at(0).label).toBe('x')
     expect(sorted(f.controlStates)).toEqual(['JUST_POSITIVE', 'POSITIVE']) // computed as at creation: no previous control state
     expect(spy[spy.length - 1]).toEqual({ previous: [], accepted: 0 })
-    expect(f.stepId).toBe(3) // it goes on: not back to 0
+    expect(f.stepId).toBe(0) // the number of the creation (RS5)
+    expect(f.epoch).toBe(1)
     expect(f.lastProposal).toBeUndefined()
+    await f.actions.setCount(4)
+    expect(f.stepId).toBe(1)
   })
 
   it('T57 [RS10] the creation is replayed: the reactions that run at creation run, with no outcome; one with runOnInit false does not', () => {

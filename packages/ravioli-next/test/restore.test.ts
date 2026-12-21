@@ -1,8 +1,10 @@
 /**
  * R5, `restore` (RS1 to RS15, V6 to V8 after a jump; T41 to T55). Red by construction, except T54 (green: neither name is a
  * member of an instance today). Tags as in representation.test.ts. 1.9 oracle: `rollback.spec.ts`, `intentQueue.spec.ts`.
- * `[Q 6]` the form `{ data, controlStates, previousControlStates?, outcome? }`; `[Q 7]` the step number goes on; `[Q 8]` INSTANCE_BUSY;
- * `[Q 9]` no record for a jump; `[Q 10]` a jump is not undone.
+ * `[Q 6]` the form `{ data, controlStates, previousControlStates?, outcome? }`; `[Q 7]` the step number after a jump (RS5, RS5b as amended
+ * in 593b2cd: a restore to the state of step k puts the instance at step k, in a new epoch; its next step is k + 1; the batch number of
+ * the container goes on); `[Q7a]`, `[Q7b]`, `[Q7c]` the three points of question 7 that stay open (recommendation applied);
+ * `[Q 8]` INSTANCE_BUSY; `[Q 9]` no record for a jump; `[Q 10]` a jump is not undone.
  */
 import {
   accepted, Board, boardBase, boardInput, build, collecting, counting, crafterContainer, deferred, getSnapshot, is, isAlive, nowOf,
@@ -61,22 +63,24 @@ describe('what a restore does to the model', () => {
     expect(sorted(f.controlStates)).toEqual(['BIG'])
   })
 
-  it('T43 [RS5][Q 7] the step number is one more after a restore that changes the model, the same after a restore to the same state, and never the number the state had', async () => {
+  it('T43 [RS5][RS5b][Q 7] after a restore the step number is the one the given step carries (outcome.step), not one more than before; the next step takes that number plus one; a restore to the state and the number the instance has leaves the number; the batch number of the container goes on by one per batch', async () => {
     const { f } = build(boardBase(), boardInput())
     await f.actions.setCount(1)
-    const given = nowOf(f) // recorded at step 1
+    const given = nowOf(f, { outcome: f.lastProposal }) // recorded at step 1: outcome.step is 1
     await f.actions.setCount(2)
     await f.actions.setCount(3)
     expect(f.stepId).toBe(3)
+    expect(f.container.batchId).toBe(3)
     f.restore(given)
     expect(f.model.count).toBe(1)
-    expect(f.stepId).toBe(4) // not 1
-    expect(f.container.batchId).toBe(4)
-    f.restore(nowOf(f)) // the state the model already has: no number
-    expect(f.stepId).toBe(4)
-    expect(f.container.batchId).toBe(4)
+    expect(f.stepId).toBe(1) // the number of the given state: not 4
+    expect(f.container.batchId).toBe(4) // the batch number goes on (RS5b)
+    f.restore(nowOf(f, { outcome: given.outcome })) // the state and the number the instance has: the number stays
+    expect(f.stepId).toBe(1)
+    expect(f.container.batchId).toBe(4) // nothing differs: no batch
     await f.actions.setCount(8)
-    expect(f.stepId).toBe(5)
+    expect(f.stepId).toBe(2) // k + 1
+    expect(f.container.batchId).toBe(5) // one per batch
   })
 
   it('T44 [RS4] an observer of the model, stepId, the control states and lastProposal runs once for the whole restore', async () => {
@@ -414,5 +418,111 @@ describe('when a restore is refused', () => {
     expect(f.model.todos.at(0).label).toBe('a')
     expect([...f.controlStates]).toEqual(['POSITIVE'])
     expect(f.controlStates).not.toBe(step.controlStates)
+  })
+})
+
+describe('the pair (epoch, step) after a jump (RS5, RS5b)', () => {
+  it('T63 [RS5][RS12][Q7c] the epoch is 0 at creation and one more after each restore and each reset that landed, a restore to the same state and the same number included; a step, a refused proposal, a restore that throws and the undo of a held step leave it, and that undo gives back the number of the landing; a reader of the epoch runs once per jump and at no step', async () => {
+    const writes: Write[] = []
+    const { f } = build(boardBase().addStepReaction(persist(writes, { when: accepted('setTitle') })), boardInput(), { onError: () => undefined })
+    expect(f.epoch).toBe(0)
+    expect(typeof f.epoch).toBe('number')
+    const reader = onModel(f, () => { void f.epoch })
+    expect(reader.runs()).toBe(1)
+    await f.actions.setCount(1)
+    const given = nowOf(f, { outcome: f.lastProposal }) // step 1
+    await f.actions.setCount(2)
+    await f.actions.never() // a proposal refused
+    expect(f.epoch).toBe(0)
+    expect(reader.runs()).toBe(1) // no step, no refusal wakes it
+    const refused = thrown(() => f.restore({ data: { ...getSnapshot(f.model), count: 'x' }, controlStates: [] }))
+    expect(refused?.code).toBe('INVALID_VALUE')
+    expect(f.epoch).toBe(0) // a restore that throws leaves it
+    expect(reader.runs()).toBe(1)
+    f.restore(given)
+    expect(f.epoch).toBe(1)
+    expect(f.stepId).toBe(1)
+    expect(reader.runs()).toBe(2) // once for the jump
+    f.restore(nowOf(f, { outcome: given.outcome })) // the same state and the same number: it lands all the same
+    expect(f.epoch).toBe(2)
+    expect(f.stepId).toBe(1)
+    expect(reader.runs()).toBe(3)
+    // the undo of a held step: the number of the landing comes back, in the same epoch
+    void f.actions.setTitle('held')
+    await settle()
+    expect(f.stepId).toBe(2)
+    writes[0].fail(down)
+    await settle()
+    expect(f.stepId).toBe(1)
+    expect(f.epoch).toBe(2)
+    expect(reader.runs()).toBe(3)
+    f.reset(boardInput())
+    expect(f.epoch).toBe(3)
+    expect(f.stepId).toBe(0)
+    expect(reader.runs()).toBe(4)
+    await f.actions.setCount(4) // a step
+    expect(f.epoch).toBe(3)
+    expect(reader.runs()).toBe(4)
+  })
+
+  it('T64 [RS5b][RS6] a replica fed by the batches follows a restore and the steps after it with no BATCH_GAP: at step 3, back to the state of step 1, the batch of the jump is batch 4 and the batch of step 2 is batch 5, while stepId reads 1 then 2', async () => {
+    const { f } = build(boardBase(), boardInput())
+    const replica = crafterContainer(Board, { hydration: f.container.getHydration() })
+    const batches: any[] = []
+    f.container.subscribe((b: any) => { batches.push(b); replica.applyBatch(b) }) // applyBatch throws BATCH_GAP on a number that is not the next
+    await f.actions.setCount(1)
+    const given = nowOf(f, { outcome: f.lastProposal })
+    await f.actions.setCount(2)
+    await f.actions.setCount(3)
+    expect(f.stepId).toBe(3)
+    expect(batches.map(b => b.id)).toEqual([1, 2, 3])
+    f.restore(given)
+    expect(f.stepId).toBe(1)
+    expect(batches.map(b => b.id)).toEqual([1, 2, 3, 4]) // the batch of the jump
+    expect(replica.getSnapshot()).toEqual(getSnapshot(f.model))
+    await f.actions.setNote('after')
+    expect(f.stepId).toBe(2)
+    expect(batches.map(b => b.id)).toEqual([1, 2, 3, 4, 5]) // the batch of step 2
+    expect(f.container.batchId).toBe(5)
+    expect(replica.batchId).toBe(5)
+    expect(replica.getSnapshot()).toEqual(getSnapshot(f.model))
+  })
+
+  it('T65 [RS5][RS7][RS8][Q7b] a step given without outcome lands on step 0; an outcome whose step is above the number the instance has is taken as it is; one whose step is not a non-negative integer makes restore throw INVALID_VALUE and changes nothing; the next record after a restore carries the number of the landing plus one, and the next seq', async () => {
+    const { f } = build(boardBase(), boardInput())
+    await f.actions.setCount(1)
+    await f.actions.setCount(2)
+    expect(f.stepId).toBe(2)
+    // without outcome: step 0
+    f.restore({ data: getSnapshot(f.model), controlStates: [] })
+    expect(f.stepId).toBe(0)
+    expect(f.epoch).toBe(1)
+    // above the number the instance has: taken as it is
+    const record = (step: number): any => ({ seq: 7, step, status: 'stepped', accepted: [], rejected: [], failed: [] })
+    f.restore({ data: getSnapshot(f.model), controlStates: [], outcome: record(50) })
+    expect(f.stepId).toBe(50)
+    expect(f.epoch).toBe(2)
+    await f.actions.setCount(3)
+    expect(f.stepId).toBe(51)
+    // not a non-negative safe integer: refused, nothing changes
+    const before = { snapshot: getSnapshot(f.model), step: f.stepId, epoch: f.epoch, states: [...f.controlStates], last: f.lastProposal, batch: f.container.batchId }
+    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, '3']) {
+      const error = thrown(() => f.restore({ data: { ...getSnapshot(f.model), count: 9 }, controlStates: ['BIG'], outcome: record(bad as any) }))
+      expect([String(bad), error?.code]).toEqual([String(bad), 'INVALID_VALUE'])
+      expect(getSnapshot(f.model)).toEqual(before.snapshot)
+      expect(f.stepId).toBe(before.step)
+      expect(f.epoch).toBe(before.epoch)
+      expect([...f.controlStates]).toEqual(before.states)
+      expect(f.lastProposal).toBe(before.last)
+      expect(f.container.batchId).toBe(before.batch)
+    }
+    // the next record: the number of the landing plus one for a step, the number of the landing for a refusal; seq goes on
+    const seq = f.lastProposal.seq
+    f.restore({ data: getSnapshot(f.model), controlStates: [], outcome: record(10) })
+    expect(f.lastProposal).toBeUndefined()
+    await f.actions.never() // a refused proposal takes no number
+    expect(f.lastProposal).toMatchObject({ status: 'rejected', step: 10, seq: seq + 1 })
+    await f.actions.setCount(4)
+    expect(f.lastProposal).toMatchObject({ status: 'stepped', step: 11, seq: seq + 2 })
   })
 })
