@@ -527,6 +527,8 @@ fix list and tests in section 12 of `R3-ARBITRATION.md`).
 Amended again after the review of lot R2c (the step state on atoms of Crafter): a call that is discarded while
 Crafter wakes observers waits its turn as a proposal does, and a call made from a computed makes no record (S1, S8,
 S15, S19, question 3; reasons, fix list and tests in section 13 of `R3-ARBITRATION.md`).
+Amended on 2026-12-21 after the review of the Ravioli side of lot C67c (S5c: where the call is discarded and where
+it waits, whose chain its record is; reasons, tests and fix in S5c itself).
 Not in this lot: awaited reactions and the undo of a step (R4: the section that follows this one, which amends S2,
 S10, S12, S17 and S18 where they say so), jumps, `restore` and `reset` (R5), and what a write
 made outside a step (a batch applied to a replica, a transaction opened directly on `instance.container`) does to the
@@ -574,28 +576,98 @@ step number, the control states and `lastProposal`.
   it. (Ravioli does not check that an action is pure.)
 - **S5c. A step is never a nested transaction of another's.** An action called while a transaction that Ravioli did
   not open is open on the container of the instance (inside the function of a transaction opened directly on
-  `instance.container`; from a factory or a `hydrate` that `applyBatch` runs) is a call made under the lock:
-  discarded with `STEP_LOCKED` (S5). **Known red `[C67]`**: Crafter gives no read that tells a transaction is open,
-  so today the proposal is examined as a nested transaction of that one, and its outcome and its reactions come
-  before a commit that may not happen.
-  **The read is now in Crafter's contract: `container.activity`** (`API.md`, section 3, "Where the container is",
+  `instance.container`; from a factory or a `hydrate` that `applyBatch` runs) is never presented inside that
+  transaction, in any phase. **While nothing of Ravioli runs it is a call made under the lock: discarded with
+  `STEP_LOCKED` (S5). While a chain of Ravioli is in progress, or a step is parked (S8), it waits its turn (S7, S8)**
+  (rule of the alpha, below). (Until lot C67c Crafter gave no read that tells a transaction is open, and the
+  proposal was examined as a nested transaction of that one, its outcome and its reactions coming before a commit
+  that might not happen: the known red `[C67]`, closed.)
+  **The read is in Crafter's contract: `container.activity`** (`API.md`, section 3, "Where the container is",
   AC1 to AC5; choice 70; lot C67c, 2026-12-21). **Ravioli reads it once at the head of every call of an action (S1)
   and of a jump (RS3), before its own lock, and opens no probe transaction:**
   - `'computed'`: the call throws `TRANSACTION_IN_COMPUTED` itself, in every phase, under the lock too, and makes
     no record (S1.1, S19); a jump throws the same (RS3);
-  - `'transaction'` while Ravioli's own lock is not set (the transaction is not Ravioli's): the call is discarded
-    with `STEP_LOCKED` as S5 says: not presented, not queued, no transaction opened, no reaction, its promise
-    resolves with `undefined`. Its record is journaled only, at the call (S19: no outcome of a step being built
-    follows it; without a journal sink, `console.warn`); `stepId`, the control states and `lastProposal` do not
-    move, so nothing of Ravioli is kept or undone with that transaction. A jump throws `INSTANCE_BUSY` **(arbiter's
-    choice:** the landing is a root transaction, RS4, and inside another's it could not be one**)**;
+  - under Ravioli's own lock (S4, RS9: the root function of its step or of a landing runs; the answer is
+    `'transaction'` there, and the transaction is Ravioli's): as S5 and RS9 say;
+  - `'transaction'` while nothing of Ravioli runs (no chain in progress, no step parked: the call would be
+    presented at once, S6): the transaction is not Ravioli's, and the call is discarded with `STEP_LOCKED` as S5
+    says: not presented, not queued, no transaction opened, no reaction. Its record is journaled only, at the call
+    (S19: no outcome of a step being built follows it; without a journal sink, `console.warn`); `stepId`, the
+    control states and `lastProposal` do not move, so nothing of Ravioli is kept or undone with that transaction.
+    Its promise resolves with `undefined`. **That record is the chain of that call (S15), and of no other** (ruled
+    2026-12-21, review of lot C67c, point M1): a journal that throws on it goes to `onError` when the option is
+    given, and the promise resolves; otherwise it rejects the promise of that call, and nothing goes to
+    `console.error`; what `onError` itself throws rejects that promise. (Under Ravioli's own lock the record is
+    journaled with the step being built, S19: its errors are of the chain of that step, and the promise of the
+    discarded call resolves.) A jump throws `INSTANCE_BUSY` **(arbiter's choice:** the landing is a root
+    transaction, RS4, and inside another's it could not be one**)**;
+  - `'transaction'` while a chain of Ravioli is in progress or a step is parked **(arbiter's choice, rule of the
+    alpha, 2026-12-21; review of lot C67c, point B1)**: **the call waits its turn (S7, S8; made by a reaction, it is
+    part of the next step: S10).** Ravioli does not tell whose transaction it is there. It may be Ravioli's own,
+    between the return of the root function and the wake (the commit: a `hydrate`, the release of a `custom`
+    object; AC5 leaves the answer open there, and S4 lifted the lock: the call waits, S7). It may be one that
+    Ravioli did not open: a root transaction opened while a step is held and its awaited reaction is waited for
+    (`API.md` HS8); one that a reaction, the journal or `onError` opens; one that an observer asked for in a wake
+    and that Crafter runs when that wake is over (T26), before the call of the step returns, or before the function
+    of a parked step. What the developer sees, the same in all of them: nothing is thrown and no `STEP_LOCKED`
+    record is made; the gate is asked and the action function runs at the call (S1.3, S1.4), so inside that
+    transaction, where it reads what the transaction has written so far; the proposal is presented once the chain
+    in progress is over (once the parked step has had its turn), **after that transaction has returned**, as a
+    step of its own with its own outcome, and the promise of the call resolves then (S9). A transaction that is
+    refused or that throws after the call takes back its own writes and not the call: the proposal is presented all
+    the same, and examined against the state that is (S2 asks the gate again). A jump throws `INSTANCE_BUSY` (RS3).
+    **The first sentence of S5c holds in every phase**: Ravioli has its turn again only once the function of the
+    developer that opened the transaction has returned, the continuation of a chain after an awaited reaction is
+    always a microtask (U2), and the function of a parked step is a root transaction of its own (T26); so the
+    transaction is closed when the proposal is presented.
   - `'waking'`: the call waits its turn (S7, S8; the queued transaction of T26 stays the signal of the end of
     the wake); a jump throws `INSTANCE_BUSY` (RS3), whoever woke the observers;
-  - `'rest'`, or Ravioli's own lock set: as written above (S1.2 to S1.5).
+  - `'rest'`: as written above (S1.3 to S1.5).
 
-  The four tests tagged `[C67]` in `test/r3-arbitration.test.ts` (A16 twice: S1.1; A21 twice: S5c) stay known
-  reds until lot C67c is coded in Crafter and this reading in Ravioli; they wait for nothing else and no other
-  lot waits for them.
+  **Known gap of the alpha rule** (on the list "After the alpha" of `API.md`; no state is lost or mixed by it): the
+  same call, inside a transaction that Ravioli did not open, is discarded when nothing of Ravioli runs and waits
+  otherwise. With a parked step it depends on the order in which Crafter runs the queued transactions: the call
+  waits in a transaction run before the function of the parked step, and is discarded in one run after it. The one
+  rule (discarded in every phase) needs Ravioli to tell its own transaction from another's, and no flag of Ravioli
+  does it:
+  - "not locked" instead of "nothing runs" is refused: in the commit of Ravioli's own step (AC5) the lock is lifted
+    and the answer may be `'transaction'`; a call made there (a `hydrate`) would be discarded or would wait by a
+    point Crafter does not specify;
+  - a flag set around Ravioli's own calls of `container.transaction` and `container.hold` is refused: Crafter runs
+    the queued transactions of a wake before the call that started the wake returns (T26, S8), so the flag is still
+    set inside a transaction that is not Ravioli's;
+  - a flag set in the root function and lifted at its return is the lock (S4): it reads the commit as not Ravioli's.
+
+  It needs a read of Crafter: AC5 specified (one answer for the commit, that is not `'transaction'`), or a member
+  that tells who opened the root transaction. Asked of the Crafter lane after the alpha; nothing waits for it.
+
+  The four tests tagged `[C67]` in `test/r3-arbitration.test.ts` (A16 twice: S1.1; A21 twice: S5c) are no longer
+  known reds: `container.activity` is coded in Crafter (`7029c82`, lot C67c) and they pass with this reading in
+  Ravioli (read on the reviewed diff of the lot, 2026-12-21).
+  **Tests to add** (`test/r3-arbitration.test.ts`; a test author who is not the core author; committed alone,
+  before the fix of A25):
+  - A24 a. "[S5c] a root transaction opened on instance.container while a step is held and its awaited reaction is
+    waited for, calling an action: nothing is thrown, inside the transaction the model, `stepId`, `lastProposal`
+    and the journal are those of before the call, no STEP_LOCKED record is ever made; once the thenable is
+    fulfilled the held step is journaled, then the call is a step of its own, and its promise resolves". Green on
+    the reviewed diff.
+  - A24 b. "the same transaction throws after the call: its own write is undone, the call is a step all the
+    same". Green.
+  - A24 c. "[S8] two observers woken by a transaction opened on instance.container (A7 i): the first asks for a
+    transaction that calls `rename`, the second calls `hit`, each once: nothing is thrown, no STEP_LOCKED record,
+    the journal is [hit stepped, rename stepped]; with the two observers in the other order: [hit stepped, rename
+    discarded STEP_LOCKED]". Green; it pins the known gap, and changes with the rule of after the alpha.
+  - A25 a. "[S5c][S15] nothing of Ravioli runs, an action called inside a transaction opened on
+    instance.container, a journal that throws boom on the STEP_LOCKED record, without onError: the promise of the
+    call rejects with boom, console.error does not receive it, the transaction keeps its own write". Red.
+  - A25 b. "the same with an onError spy: the spy receives boom once, the promise resolves". Green.
+  - A25 c. "the same with an onError that throws: the promise rejects with what onError threw". Red.
+
+  **Fix** (the core author, after A25 is committed red; `call`, the branch of S5c only): the errors that
+  `flushDeferred` returns there are told as `finish` tells the soft errors of a chain, and not by `report`: none,
+  the promise resolves; without `onError`, the promise rejects with the error (one record, so one error); with
+  `onError`, it is given to `tell`, and the promise rejects with what `onError` threw if it threw, else resolves.
+  The test of the branch (`phase === 'idle' && !parked`) stands as reviewed: it is the rule above.
 
 ### The queue (D2)
 
@@ -661,8 +733,8 @@ step number, the control states and `lastProposal`.
   so the same holds for them, also when a reaction calls them: the write throws, the call throws it (S1.4) and
   nothing is queued. What a reaction proposes through `actions` goes on as S10 says.
   Not covered, and not closed in this lot:
-  - a reaction of a step examined inside a transaction that Ravioli did not open: the write is accepted there. It is
-    the known red of S5c, and goes with it;
+  - a reaction of a step examined inside a transaction that Ravioli did not open: the write was accepted there. It
+    was the known red of S5c and went with it (lot C67c): no step is examined inside such a transaction any more;
   - a transaction that a reaction opens itself on `instance.container`, and the change signal of a `custom` object
     (a method of the object, called by the reaction: outside a transaction Crafter opens a root transaction for it).
     Both write the model outside a step: they are the writes "made outside a step" that this lot does not rule (head

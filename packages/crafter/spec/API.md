@@ -52,6 +52,7 @@ below it, in this file and in `RAVIOLI-NEXT.md`.
 | `refuseSame` | +3.0 to +3.9 µs for 100 fields undone, inside the 60 ns per field accepted by question 1.5; the journal by accessor that would lower it is not made | choice 61, point 7 |
 | The walker's share of `list splice` | 1.047 against `6882cbe` at `5e4bcf4`, ranges overlapping; +5 to +6 % against `crafter-before` at 2 000 nodes; the verdict series of point 7 was not run | choices 61 (point 7) and 62 (criterion 5) |
 | C68b against its declared twin, in time | pass 1: `same` 4.11 with `$id` and 2.97 without at 2 000, 6.48 and 3.15 at 50 000; `one` 1.58 to 1.79; `all` 1.46 to 1.65; G4, G5 (b) and G6 beyond AM1 are not run again | choice 68 |
+| Ravioli S5c, one rule in every phase | no figure: an action called inside a transaction that Ravioli did not open is discarded `STEP_LOCKED` only when nothing of Ravioli runs; while a chain runs or a step is parked it waits its turn and is a step after that transaction (no state mixed). The one rule needs a read of this file: AC5 specified (an answer for the commit that is not `'transaction'`), or a member that tells who opened the root transaction | `RAVIOLI-NEXT.md`, S5c; choice 70, AC5 |
 
 The first two figures are those the lane reported on 2026-12-21; they are not read again for the alpha.
 
@@ -280,7 +281,7 @@ interface Container<M> {
                                               // free container"; choice 68; not coded yet)
   readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'   // where the container is: what `transaction(fn)`
                                               // called now would do ("Where the container is", below; choice 70; lot
-                                              // C67c, not coded yet)
+                                              // C67c, coded)
 }
 
 interface Computed<R> { get(): R }
@@ -456,7 +457,7 @@ non-empty string throws `INVALID_VALUE`.
 
 For a layer that must decide, before it opens anything, what a call made now may do (Ravioli: an action called from
 a computed, from an observer that wakes, or inside a transaction that Ravioli did not open; the tests tagged
-`[C67]`). **Not coded yet.**
+`[C67]`). **Coded: `7029c82` (lot C67c, 2026-12-21).**
 
 ```ts
 interface Container<M> { readonly activity: 'rest' | 'computed' | 'waking' | 'transaction' }
