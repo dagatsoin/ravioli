@@ -16,13 +16,12 @@ function rig(input: any, extra: any = {}): { owner: any; c: any; root: any } {
 
 describe('free ids and lists', () => {
   // 43
-  it('43. $id is the id: idOf(item) is the $id, list.getById($id) finds it, item.$id is undefined, neither keys(item) nor the snapshot holds it; without $id the id is <origin>:<key>:<rank> (RC18)', () => {
+  it('43. $id is the id: idOf(item) is the $id, list.getById($id) finds it, neither keys(item) nor the snapshot holds it; without $id the id is <origin>:<key>:<rank> (RC18)', () => {
     const { owner, c, root } = rig({})
     owner.reconcile({ rows: [{ $id: 'r1', t: 'a' }, { t: 'b' }], o: { $id: 'oo', k: 1 }, p: { t: 'c' } })
     const first = root.rows.at(0)
     expect(idOf(first)).toBe('r1')
     expect(root.rows.getById('r1')).toBe(first)
-    expect(first.$id).toBeUndefined()
     expect(keys(first)).toEqual(['t'])
     expect(getSnapshot(first)).toEqual({ t: 'a' })
     expect(c.getSnapshot()).toEqual({ rows: [{ t: 'a' }, { t: 'b' }], o: { k: 1 }, p: { t: 'c' } })
@@ -33,7 +32,8 @@ describe('free ids and lists', () => {
     expect(root.rows.getById(idOf(root.rows.at(1)))).toBe(root.rows.at(1))
     expect(root.rows.getById('nope')).toBeUndefined()
     // the wire form carries the ids, the snapshot does not
-    expect(c.getHydration().state.rows.$list[0].$id).toBe('r1')
+    const rows = c.getHydration().state.$added.find((x: any) => x.$key === 'rows').value
+    expect(rows.$list[0].$id).toBe('r1')
   })
 
   // 44

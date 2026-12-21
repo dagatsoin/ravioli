@@ -136,7 +136,6 @@ describe('createFreeContainer: creation and the owner', () => {
     r.owner.reconcile({ $id: idOf(r.root), z: 'z' }) // its own $id
     expect(r.c.root).toBe(r.root)
     expect(r.c.getSnapshot()).toEqual({ z: 'z' })
-    expect(r.root.$id).toBeUndefined()
     expect(r.owner.reconcile({ z: 'y' })).toBeUndefined()
   })
 

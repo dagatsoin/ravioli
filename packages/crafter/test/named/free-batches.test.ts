@@ -226,6 +226,30 @@ describe.each(MODES)('[%s]', mode => {
   })
 })
 
+// 55b
+describe('55b. a kind that changes to and from a date (B2; RC24)', () => {
+  it('55b. a kind that changes to and from a date, with a listener and inverse: true: a string then a date, a date then a string, null then a date, a date then a number: the batch and its inverse hold a remove and an add at the key and no replace; the reference applier replays both ways', () => {
+    const initial = (): any => ({ s: 'x', d1: new Date(T0), n: null, d2: new Date(T0 + 1), z: 1 })
+    const steps: Array<[string, any, any]> = [
+      ['a string then a date', { s: new Date(T0 + 2) }, { $custom: 'Date', state: T0 + 2 }],
+      ['a date then a string', { d1: 'text' }, 'text'],
+      ['null then a date', { n: new Date(T0 + 3) }, { $custom: 'Date', state: T0 + 3 }],
+      ['a date then a number', { d2: 7 }, 7],
+    ]
+    for (const [name, change, wire] of steps) {
+      const p = player('inverse', initial())
+      const key = Object.keys(change)[0]
+      const { batch } = p.play({ ...initial(), ...change }) // player: replays the batch and its inverse on the hydrations
+      expect([name, batch.patches.map((x: any) => x.op)]).toEqual([name, ['remove', 'add']])
+      expect([name, batch.inverse.map((x: any) => x.op)]).toEqual([name, ['remove', 'add']])
+      expect([name, batch.patches.map((x: any) => x.path)]).toEqual([name, ['/' + key, '/' + key]])
+      expect([name, batch.inverse.map((x: any) => x.path)]).toEqual([name, ['/' + key, '/' + key]])
+      expect([name, batch.patches[1].value]).toEqual([name, wire])
+      expect([name, opsOf(batch).includes('replace'), batch.inverse.some((x: any) => x.op === 'replace')]).toEqual([name, false, false])
+    }
+  })
+})
+
 // ---- a replica --------------------------------------------------------------------------------------------------------
 
 function pair(extra: any = {}): { src: any; rep: any; fed: any[]; feed: (to: any) => void; seen: any[] } {
@@ -326,6 +350,29 @@ describe('replicas of a free container', () => {
     const oc: any = createObservableContainer({ origin: 'q' })
     oc.observable({ a: 1 })
     expectCode(() => makeFree({ hydration: copyOf(oc.getHydration()) }), 'BAD_PATCH')
+  })
+
+  // 58b
+  it('58b. the replica refuses a replace at a key that holds an object: the wire of an object, a leaf, null, a date form: BAD_PATCH, nothing changed (B3; RC25)', () => {
+    const { rep, feed } = pair()
+    feed({ a: 1, o: { j: 1, deep: { x: 1 } } })
+    const before = copyOf(rep.container.getHydration())
+    const id = rep.container.batchId + 1
+    const forms: Array<[string, any]> = [
+      ['the wire of an object', { $id: 'zz', $added: [{ $key: 'j', value: 1 }] }],
+      ['the wire of an empty object', { $id: 'zz' }],
+      ['a leaf', 5],
+      ['null', null],
+      ['a date form', { $custom: 'Date', state: T0 }],
+    ]
+    for (const path of ['/o', '/o/deep']) {
+      for (const [name, value] of forms) {
+        const code = (() => { try { rep.applyBatch({ id, origin: 'o', patches: [{ op: 'replace', path, value }] }) } catch (e: any) { return e.code } return 'nothing' })()
+        expect([path, name, code]).toEqual([path, name, 'BAD_PATCH'])
+        expect(copyOf(rep.container.getHydration())).toEqual(before)
+        expect(rep.container.batchId).toBe(id - 1)
+      }
+    }
   })
 
   // 59

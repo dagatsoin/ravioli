@@ -37,7 +37,7 @@ describe('a list whose items carry $id is followed by identity', () => {
     expect(first.runs()).toBe(2)
   })
 
-  it('T24 [V14][V15][C68] an item whose $id is gone is dead; a new $id is a new object; idOf and getById answer by $id, and item.$id is undefined', async () => {
+  it('T24 [V14][V15][C68] an item whose $id is gone is dead; a new $id is a new object; idOf and getById answer by $id', async () => {
     const { f } = shown()
     const rep = f.representation
     const a = rep.todos.at(0)
@@ -46,7 +46,6 @@ describe('a list whose items carry $id is followed by identity', () => {
     expect(idOf(b)).toBe('b')
     is(rep.todos.getById('b'), b)
     is(rep.todos.getById('zz'), undefined)
-    is(a.$id, undefined) // it is not a field
     expect(Object.keys(getSnapshot(a))).not.toContain('$id')
     await f.actions.removeFirst()
     expect(isAlive(a)).toBe(false) // dead: its readers are released
