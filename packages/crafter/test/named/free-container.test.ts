@@ -423,3 +423,38 @@ describe('createFreeContainer: creation and the owner', () => {
     tr.dispose()
   })
 })
+
+describe('createFreeContainer: a date in an entry is read as the general walk reads it (RC13, RC14, W5; review F1)', () => {
+  const nativeGetTime = Date.prototype.getTime
+
+  it('RC13 / RC14 / W5: an Object.create(Date.prototype) where a date is held is INVALID_VALUE, as in the general walk, and nothing changes', () => {
+    const r = fr('listener', { d: new Date(T0), a: 1 })
+    const snap = copyOf(r.c.getSnapshot())
+    const before = r.got.length
+    const fake = Object.create(Date.prototype)
+    const e = thrownBy(() => r.owner.reconcile({ d: fake, a: 1 }))
+    expect(e && e.code).toBe('INVALID_VALUE')
+    expect(copyOf(r.c.getSnapshot())).toEqual(snap)
+    expect(r.root.d.getTime()).toBe(T0)
+    expect(r.c.batchId).toBe(0)
+    expect(r.c.lastBatch).toBeUndefined()
+    expect(r.got).toHaveLength(before)
+  })
+
+  it('RC13 / RC14 / W5: a Date subclass whose getTime lies (returns the time held) is read by its real time: the slot holds it and one replace patch is emitted', () => {
+    class Liar extends Date {
+      override getTime(): number { return T0 }
+    }
+    const r = fr('listener', { d: new Date(T0), a: 1 })
+    const liar = new Liar(T1)
+    expect(nativeGetTime.call(liar)).toBe(T1)
+    r.owner.reconcile({ d: liar, a: 1 })
+    expect(r.root.d.getTime()).toBe(T1)
+    expect(r.c.batchId).toBe(1)
+    expect(r.got).toHaveLength(1)
+    const patches = lastOf(r.c, r.got).patches
+    expect(patches).toHaveLength(1)
+    expect(patches[0].op).toBe('replace')
+    expect(patches[0].path).toBe('/d')
+  })
+})
