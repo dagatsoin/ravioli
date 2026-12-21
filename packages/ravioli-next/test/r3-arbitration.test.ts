@@ -466,8 +466,8 @@ describe('[A15][S2] a synchronous isCancelable action keeps the step number of i
   })
 })
 
-// ---- S1.1: KNOWN RED -------------------------------------------------------------------------------------------------------
-describe('[A16][S1.1][C67] KNOWN RED: an action called from the function of a computed', () => {
+// ---- S1.1 -------------------------------------------------------------------------------------------------------------------
+describe('[A16][S1.1][C67] an action called from the function of a computed', () => {
   it('[A16][C67] read by an observer while a step\'s observers wake: the call throws TRANSACTION_IN_COMPUTED and nothing is presented later', async () => {
     const run = build()
     const { f } = run
@@ -1082,8 +1082,8 @@ describe('[A20][S12b] the model is read-only for a reaction: a direct write thro
   })
 })
 
-// ---- A21: S5c, KNOWN RED [C67] ---------------------------------------------------------------------------------------------------
-describe('[A21][S5c][C67] KNOWN RED: an action called inside a transaction that Ravioli did not open', () => {
+// ---- A21: S5c [C67] --------------------------------------------------------------------------------------------------------------
+describe('[A21][S5c][C67] an action called inside a transaction that Ravioli did not open', () => {
   it('[A21][C67] the call is discarded STEP_LOCKED, no reaction runs, and when the transaction returns only its own write is in the model', async () => {
     let ran = 0
     const run = build(fraktarBase().addStepReaction({

@@ -310,6 +310,40 @@ describe('when a restore is refused', () => {
     expect(f.model.count).toBe(9)
   })
 
+  it('T51b [S5c][RS3] a restore and a reset called from a computed read while the instance is busy (during a held step, during the wake of the observers of a step) throw TRANSACTION_IN_COMPUTED, not INSTANCE_BUSY, and change nothing', async () => {
+    const writes: Write[] = []
+    const told: Array<[string, any, any]> = []
+    const run = build(boardBase().addStepReaction(persist(writes, { when: accepted('setTitle') })), boardInput())
+    const f: any = run.f
+    const given = nowOf(f)
+    const tryBoth = (label: string): number => {
+      told.push([label, thrown(() => f.restore(given)), thrown(() => f.reset(boardInput()))])
+      return f.model.count
+    }
+    // during a held step: the save of the step is pending, the instance is busy
+    await f.actions.setCount(9)
+    const held = f.actions.setTitle('held')
+    await settle()
+    const whileHeld = f.container.computed(() => tryBoth('held'))
+    whileHeld.get()
+    // during the wake of the observers of a step
+    const whileWaking = f.container.computed(() => (f.model.note === 'wake' ? tryBoth('wake') : -1))
+    f.container.autorun(() => { void whileWaking.get() })
+    writes[0].done()
+    await held
+    const waking = f.actions.setNote('wake')
+    await settle()
+    for (const w of writes.slice(1)) w.done()
+    await waking
+    await settle()
+    expect(told.map(([label]) => label)).toContain('held')
+    expect(told.map(([label]) => label)).toContain('wake')
+    for (const [label, restored, reseted] of told) expect([label, restored?.code, reseted?.code]).toEqual([label, 'TRANSACTION_IN_COMPUTED', 'TRANSACTION_IN_COMPUTED'])
+    expect(f.model.count).toBe(9)
+    expect(f.model.title).toBe('held')
+    expect(f.model.note).toBe('wake')
+  })
+
   it('T52 [RS7] a state the schema refuses: restore throws, the model, the step number, the control states and lastProposal are as before, nothing is replayed, and the next action is presented', async () => {
     const reactions = { n: 0 }
     const { f } = build(boardBase().addStepReaction({ runOnInit: false, do: () => { reactions.n++ } }), boardInput())
