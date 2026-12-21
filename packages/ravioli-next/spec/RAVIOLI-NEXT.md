@@ -1062,7 +1062,10 @@ Rules V1 to V23 are the representation, RS1 to RS16 (with RS5b) are `restore` an
   nothing is undone. The error is an error of the chain (S15): told once, to `onError` when given, and the promise
   of the call resolves; otherwise it rejects the promise of the call that started the chain. It is the value
   thrown, as it is; for an invalid result, the `CrafterError` that Crafter threw (`INVALID_VALUE`;
-  `CROSS_CONTAINER_MOVE` for an instance of the model). The queue goes on (S9). The run is not tried again for that
+  `CROSS_CONTAINER_MOVE` for a node of the model; `INVALID_VALUE` for a list, a map or a set of it, Crafter RC14 —
+  amended by the session 2026-12-21 after the review of the representation, Ravioli never rewrites Crafter's code).
+  A transformation that returns `undefined` (a forgotten `return`) is an invalid result, `INVALID_VALUE`, at
+  creation too (V22). The queue goes on (S9). The run is not tried again for that
   chain: the transformation runs at the end of the next chain in which a step stands, and the representation then
   shows the model as it is (1.9: "the representation is the last one which could be made").
 - **V22. At creation.** The first run (V8) that fails makes `create` throw that error: there is no representation
