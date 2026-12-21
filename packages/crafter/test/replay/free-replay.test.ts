@@ -9,7 +9,9 @@
  *  - an object whose `$id` is in two entries in a row is the same object;
  *  - a container created from the last entry has the same snapshot;
  *  - a refused entry (one in ten is made invalid) leaves the hydration of before, no batch, no number.
- * Not vacuous: over the run, an entry met a change of kind, a key that disappeared, and an object moved by its `$id`.
+ * Not vacuous: over the run, an entry met a change of kind, a key that disappeared, and an object moved by its `$id`; and (ruling
+ * on pass 1 of G6, W2 to W4) an entry in which a leaf differs before an object moved by its `$id`, and an entry refused after a
+ * leaf that differs. The test fails when the run met none of them.
  *
  * Environment (same names as replay.test.ts): CRAFTER_SEEDS, CRAFTER_STEPS, CRAFTER_SEED_START, CRAFTER_SEED
  */
@@ -154,7 +156,40 @@ const kindOf = (x: any): string => {
   return 'object'
 }
 
-interface Seen { node: any; keys: string[]; kinds: Record<string, string>; path: string | undefined }
+interface Seen { node: any; keys: string[]; kinds: Record<string, string>; path: string | undefined; leaves: Record<string, any> }
+
+const isLeaf = (x: any): boolean => typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean'
+
+/**
+ * Reads an entry in its own order (keys in order, array items in order, `Map` values in order) against the table of the objects
+ * before the call (ruling on pass 1 of G6: the walk in place writes leaves first and gives up for the general walk; what
+ * differs before what moves, or before a fault, is where it could be seen). `differ`: a leaf of an object whose identity is
+ * known (the root, or an object that an entry `$id` names and that was alive) holds another primitive than before.
+ * `leafBeforeMove`: an object named by an id of `moved` is met after such a leaf.
+ */
+function scan(entry: any, rootId: string, previous: Map<string, Seen>, moved: Set<string>): { differ: boolean; leafBeforeMove: boolean } {
+  let differ = false
+  let leafBeforeMove = false
+  const visit = (o: any, known: Seen | undefined): void => {
+    for (const k of Object.keys(o)) {
+      if (k === '$id') continue
+      const v = o[k]
+      if (isLeaf(v)) {
+        if (known !== undefined && k in known.leaves && known.leaves[k] !== v) differ = true
+      } else walk(v)
+    }
+  }
+  const walk = (v: any): void => {
+    if (v === null || typeof v !== 'object' || v instanceof Date || v instanceof Set) return
+    if (Array.isArray(v)) { v.forEach(walk); return }
+    if (v instanceof Map) { for (const x of v.values()) walk(x); return }
+    const id = typeof v.$id === 'string' ? v.$id : undefined
+    if (id !== undefined && differ && moved.has(id)) leafBeforeMove = true
+    visit(v, id !== undefined ? previous.get(id) : undefined)
+  }
+  visit(entry, previous.get(rootId))
+  return { differ, leafBeforeMove }
+}
 
 /** Every free object of the container, by id. */
 function table(root: any): Map<string, Seen> {
@@ -162,8 +197,12 @@ function table(root: any): Map<string, Seen> {
   const visit = (node: any): void => {
     const ks: string[] = keys(node)
     const kinds: Record<string, string> = {}
-    for (const k of ks) kinds[k] = kindOf(node[k])
-    out.set(idOf(node), { node, keys: ks, kinds, path: pathOf(node) })
+    const leaves: Record<string, any> = {}
+    for (const k of ks) {
+      kinds[k] = kindOf(node[k])
+      if (isLeaf(node[k])) leaves[k] = node[k]
+    }
+    out.set(idOf(node), { node, keys: ks, kinds, path: pathOf(node), leaves })
     for (const k of ks) walk(node[k])
   }
   const walk = (x: any): void => {
@@ -176,13 +215,13 @@ function table(root: any): Map<string, Seen> {
   return out
 }
 
-interface Met { kind: boolean; disappeared: boolean; moved: boolean }
+interface Met { kind: boolean; disappeared: boolean; moved: boolean; leafBeforeMove: boolean; refusedAfterLeaf: boolean }
 
 describe('random replay of the free container (RC13 to RC27)', () => {
   const seeds = SINGLE !== null ? [SINGLE] : Array.from({ length: SEEDS }, (_, i) => START + i)
 
   it(`63. ${seeds.length} seed(s) of ${STEPS} entries: the snapshot is the entry, a replica follows, the batches replay, ids keep objects, a refused entry leaves nothing`, () => {
-    const met: Met = { kind: false, disappeared: false, moved: false }
+    const met: Met = { kind: false, disappeared: false, moved: false, leafBeforeMove: false, refusedAfterLeaf: false }
     let refused = 0
     let reconciles = 0
     for (const seed of seeds) {
@@ -210,6 +249,8 @@ describe('random replay of the free container (RC13 to RC27)', () => {
 
         if (invalid) {
           refused++
+          // the fault (added at the end of the entry by `corrupt`) stands after a leaf that differs from the content in place
+          if (scan(entry, rootId, previous, new Set()).differ) met.refusedAfterLeaf = true
           let thrown: any
           try { owner.reconcile(given) } catch (e) { thrown = e }
           if (!(thrown instanceof CrafterError)) throw new Error(where(`an invalid entry was not refused with a CrafterError: ${String(thrown)}`))
@@ -255,13 +296,16 @@ describe('random replay of the free container (RC13 to RC27)', () => {
         }
 
         // what the run met
+        const movedIds = new Set<string>()
         for (const [id, before] of previous) {
           const after = now.get(id)
           if (after === undefined || after.node !== before.node) continue // it left
           if (before.keys.some(k => !after.keys.includes(k))) met.disappeared = true
           if (before.keys.some(k => after.keys.includes(k) && before.kinds[k] !== after.kinds[k])) met.kind = true
-          if (before.path !== after.path && before.path !== undefined) met.moved = true
+          if (before.path !== after.path && before.path !== undefined) { met.moved = true; movedIds.add(id) }
         }
+        // a leaf differs before an object that the entry moves by its `$id`, in the order of the entry
+        if (scan(given, rootId, previous, movedIds).leafBeforeMove) met.leafBeforeMove = true
         previousIds = ids
         previous = now
       }
@@ -269,7 +313,7 @@ describe('random replay of the free container (RC13 to RC27)', () => {
     expect(reconciles).toBeGreaterThan(0)
     if (seeds.length >= 50) {
       expect(refused).toBeGreaterThan(0)
-      expect(met).toEqual({ kind: true, disappeared: true, moved: true })
+      expect(met).toEqual({ kind: true, disappeared: true, moved: true, leafBeforeMove: true, refusedAfterLeaf: true })
     }
   })
 })

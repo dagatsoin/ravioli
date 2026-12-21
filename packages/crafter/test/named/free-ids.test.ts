@@ -6,8 +6,12 @@
  *
  * Tags: [Q n] rests on the provisional answer to question n of Daniel (choice 68); [SPEC-SILENT] the contract does not say.
  */
-import { idOf, isAlive, keys, getSnapshot } from '../../src'
+import { CrafterDate, idOf, isAlive, keys, getSnapshot } from '../../src'
+import { applyPatches, fingerprint } from '../replay/tools/applier'
 import { copyOf, expectCode, makeFree, opsOf, watch } from './c68-rig'
+
+const T0 = 1766102400000
+const T1 = T0 + 1000
 
 function rig(input: any, extra: any = {}): { owner: any; c: any; root: any } {
   const owner = makeFree({ origin: 'o', input, alwaysEmit: true, ...extra })
@@ -246,5 +250,401 @@ describe('free ids and lists', () => {
     // without the object that is new, nothing is minted: accepted
     dup.owner.reconcile({ a: { $id: 'o:1:0', v: 2 } })
     expect(dup.c.batchId).toBe(1)
+  })
+})
+
+// ---- choice 68, ruling on pass 1 of G6: the entry is read where it stands (W1 to W6); tests 67 to 69 --------------------------
+// The first-version code copied the entry and walked the copy; the ruling asks for a walk in place that gives up for the general
+// walk of choice 55, and that must write nothing that is seen (W3). Everything here is behaviour: what is kept, moved, born and
+// dead, which reader runs, the batch and its inverse (replayed by the reference applier), a replica, and what a refusal leaves.
+
+/** The container, with its replica made from the hydration before the call (`inverse: true`, `alwaysEmit`: `lastBatch`). */
+function prepared(input: any): { owner: any; c: any; root: any; before: any; replica: any } {
+  const { owner, c, root } = rig(input, { inverse: true })
+  const before = copyOf(c.getHydration())
+  const replica = makeFree({ hydration: copyOf(before), origin: 'r' })
+  return { owner, c, root, before, replica }
+}
+
+/** The last batch replays on the hydration before and its inverse gives it back (reference applier); the replica follows. */
+function expectReplayed(p: { c: any; before: any; replica: any }, what: string): void {
+  const batch = copyOf(p.c.lastBatch)
+  const after = copyOf(p.c.getHydration())
+  expect([what, 'the batch does not replay', fingerprint(applyPatches(copyOf(p.before.state), copyOf(batch.patches)))])
+    .toEqual([what, 'the batch does not replay', fingerprint(after.state)])
+  expect([what, 'the inverse does not replay', fingerprint(applyPatches(copyOf(after.state), copyOf(batch.inverse)))])
+    .toEqual([what, 'the inverse does not replay', fingerprint(p.before.state)])
+  p.replica.applyBatch(copyOf(batch))
+  expect([what, 'the replica differs', copyOf(p.replica.container.getHydration())]).toEqual([what, 'the replica differs', after])
+}
+
+/** What the snapshot of an entry is: `$id` dropped, at every depth. */
+function snapshotOf(v: any): any {
+  if (Array.isArray(v)) return v.map(snapshotOf)
+  if (v !== null && typeof v === 'object') {
+    const out: any = {}
+    for (const k of Object.keys(v)) if (k !== '$id') out[k] = snapshotOf(v[k])
+    return out
+  }
+  return v
+}
+
+describe('67. a leaf differs before an object named elsewhere (RC19, RC20, RC22; W3)', () => {
+  // 67
+  it('67. { a: { x: 1, y: 1 } } then { a: { x: 2, y: 1 }, b: { $id: <the id of the object under a>, x: 1, y: 1 } }: the object that was under a is under b, a new object is under a; the readers of x, y and keys of the moved object did not run', () => {
+    const p = prepared({ a: { x: 1, y: 1 } })
+    const { owner, c, root } = p
+    const m = root.a
+    const mid = idOf(m)
+    const onX = watch(c, () => { void m.x })
+    const onY = watch(c, () => { void m.y })
+    const onKeys = watch(c, () => { void keys(m) })
+    owner.reconcile({ a: { x: 2, y: 1 }, b: { $id: mid, x: 1, y: 1 } })
+    expect(root.b).toBe(m)
+    expect(isAlive(m)).toBe(true)
+    expect(idOf(m)).toBe(mid)
+    const fresh = root.a
+    expect(fresh).not.toBe(m)
+    expect(isAlive(fresh)).toBe(true)
+    expect(idOf(fresh)).not.toBe(mid)
+    expect(idOf(fresh)).toMatch(/^o:1:\d+$/)
+    expect(fresh.x).toBe(2)
+    expect(fresh.y).toBe(1)
+    expect([m.x, m.y]).toEqual([1, 1])
+    expect(keys(m)).toEqual(['x', 'y'])
+    expect(c.getSnapshot()).toEqual({ a: { x: 2, y: 1 }, b: { x: 1, y: 1 } })
+    expect([onX.runs, onY.runs, onKeys.runs]).toEqual([1, 1, 1])
+    expect(c.batchId).toBe(1)
+    expectReplayed(p, 'one leaf')
+  })
+
+  it('67. the same when the entry, at the old place, also takes a leaf key away, changes one from a number to a string and gives a date another time: the keys of the moved object are those of before in their order, and its date is the same object', () => {
+    const p = prepared({ a: { x: 1, y: 1, z: 1, n: 5, d: new Date(T0) } })
+    const { owner, c, root } = p
+    const m = root.a
+    const mid = idOf(m)
+    const date = m.d
+    expect(date).toBeInstanceOf(CrafterDate)
+    const onEach = ['x', 'y', 'z', 'n', 'd'].map(k => watch(c, () => { void m[k] }))
+    const onKeys = watch(c, () => { void keys(m) })
+    owner.reconcile({
+      a: { x: 2, y: 1, n: 'five', d: new Date(T1) },
+      b: { $id: mid, x: 1, y: 1, z: 1, n: 5, d: new Date(T0) },
+    })
+    expect(root.b).toBe(m)
+    expect(keys(m)).toEqual(['x', 'y', 'z', 'n', 'd'])
+    expect([m.x, m.y, m.z, m.n]).toEqual([1, 1, 1, 5])
+    expect(m.d).toBe(date)
+    expect(m.d.getTime()).toBe(T0)
+    const fresh = root.a
+    expect(fresh).not.toBe(m)
+    expect(idOf(fresh)).not.toBe(mid)
+    expect(keys(fresh)).toEqual(['x', 'y', 'n', 'd'])
+    expect([fresh.x, fresh.y, fresh.n]).toEqual([2, 1, 'five'])
+    expect(fresh.d.getTime()).toBe(T1)
+    expect(onEach.map(w => w.runs)).toEqual([1, 1, 1, 1, 1])
+    expect(onKeys.runs).toBe(1)
+    expect(c.getSnapshot().b).toEqual({ x: 1, y: 1, z: 1, n: 5, d: { $custom: 'Date', state: T0 } })
+    expectReplayed(p, 'old place changes keys, kind and date')
+  })
+
+  it('67. a list [{ v: 1 }, { v: 2 }, { v: 3 }] then [{ v: 10 }, { v: 20 }, { $id: <the id of row 0>, v: 1 }]: row 2 is the object that was row 0 and its reader of v did not run, rows 0 and 1 are new objects, the objects that were rows 1 and 2 are dead', () => {
+    const p = prepared({ rows: [{ v: 1 }, { v: 2 }, { v: 3 }] })
+    const { owner, c, root } = p
+    const [r0, r1, r2] = root.rows.toArray()
+    const id0 = idOf(r0)
+    const onV = watch(c, () => { void r0.v })
+    owner.reconcile({ rows: [{ v: 10 }, { v: 20 }, { $id: id0, v: 1 }] })
+    expect(root.rows.length).toBe(3)
+    expect(root.rows.at(2)).toBe(r0)
+    expect(isAlive(r0)).toBe(true)
+    expect(idOf(root.rows.at(2))).toBe(id0)
+    expect(r0.v).toBe(1)
+    for (const fresh of [root.rows.at(0), root.rows.at(1)]) {
+      expect([r0, r1, r2]).not.toContain(fresh)
+      expect(isAlive(fresh)).toBe(true)
+      expect(idOf(fresh)).toMatch(/^o:1:\d+$/)
+    }
+    expect(root.rows.at(0).v).toBe(10)
+    expect(root.rows.at(1).v).toBe(20)
+    expect(idOf(root.rows.at(0))).not.toBe(idOf(root.rows.at(1)))
+    expect(isAlive(r1)).toBe(false)
+    expect(isAlive(r2)).toBe(false)
+    expectCode(() => r1.v, 'DEAD_INSTANCE')
+    expect(onV.runs).toBe(1)
+    expect(c.getSnapshot()).toEqual({ rows: [{ v: 10 }, { v: 20 }, { v: 1 }] })
+    expectReplayed(p, 'list')
+  })
+})
+
+describe('68. a refused entry after leaves that differ leaves nothing (RC13; W3)', () => {
+  const before = (): any => ({ r: 1, rows: [{ v: 1, w: 1 }, { p: 1, q: 2, n: 5 }] })
+  // the leaves differ: the root, the first row, and the second row loses p, gains z and changes n from a number to a string
+  const changed = (): any => ({ r: 2, rows: [{ v: 2, w: 1 }, { q: 2, n: 'five', z: 1 }] })
+
+  const faults: Array<[string, string, (rootId: string) => any]> = [
+    ['a function', 'INVALID_VALUE', () => ({ tail: () => 1 })],
+    ['the same $id twice', 'INVALID_VALUE', () => ({ tail: [{ $id: 'dd' }, { $id: 'dd' }] })],
+    ['the root named below', 'CYCLE', rootId => ({ tail: { $id: rootId } })],
+  ]
+
+  it.each(faults)('68. %s, further in the order of the entry: the code is that of the fault and nothing changed: the snapshot, the hydration, keys of each object, batchId; no reader ran, no listener was called, and the next reconcile is judged against the content of before', (_name, code, fault) => {
+    const { owner, c, root } = rig(before())
+    const hydration = copyOf(c.getHydration())
+    const snapshot = copyOf(c.getSnapshot())
+    const [row0, row1] = root.rows.toArray()
+    const ids = [idOf(root), idOf(row0), idOf(row1)]
+    const read = (): any[] => [keys(root), keys(row0), keys(row1)]
+    const keysBefore = read()
+    const called: any[] = []
+    c.subscribe((b: any) => { called.push(b) })
+    const watchers = [
+      watch(c, () => { void root.r }),
+      watch(c, () => { void row0.v }),
+      watch(c, () => { void keys(row1) }),
+      watch(c, () => { void row1.n }),
+      watch(c, () => { void root.rows.length }),
+    ]
+    const entry = { ...changed(), ...fault(idOf(root)) }
+    expectCode(() => owner.reconcile(entry), code)
+    expect(copyOf(c.getHydration())).toEqual(hydration)
+    expect(copyOf(c.getSnapshot())).toEqual(snapshot)
+    expect(read()).toEqual(keysBefore)
+    expect([idOf(root), idOf(root.rows.at(0)), idOf(root.rows.at(1))]).toEqual(ids)
+    expect(root.rows.at(0)).toBe(row0)
+    expect(root.rows.at(1)).toBe(row1)
+    expect([root.r, row0.v, row1.p, row1.n, row1.z]).toEqual([1, 1, 1, 5, undefined])
+    expect(c.batchId).toBe(0)
+    expect(c.lastBatch).toBeUndefined()
+    expect(called).toHaveLength(0)
+    expect(watchers.map(w => w.runs)).toEqual([1, 1, 1, 1, 1])
+
+    // judged against the content of before: the same content is nothing, then the corrected entry is the one change
+    owner.reconcile(before())
+    expect(c.batchId).toBe(0)
+    expect(c.lastBatch).toBeUndefined()
+    expect(called).toHaveLength(0)
+    expect(watchers.map(w => w.runs)).toEqual([1, 1, 1, 1, 1])
+    owner.reconcile(changed())
+    expect(c.batchId).toBe(1)
+    expect(called).toHaveLength(1)
+    expect(c.getSnapshot()).toEqual(changed())
+    expect(root.rows.at(0)).toBe(row0)
+    expect(root.rows.at(1)).toBe(row1)
+    expect(keys(row1)).toEqual(['q', 'n', 'z'])
+    expect(watchers.map(w => w.runs)).toEqual([2, 2, 2, 2, 1])
+  })
+})
+
+describe('69. the way an entry is read is not seen: cases 44 to 51 with a leaf that differs before the change and one after it (RC19, RC20, RC22; W2 to W4)', () => {
+  // `pre` stands before the change in the order of the entry and `post` after it; both leaves differ.
+  const wrapFrom = (o: any): any => ({ pre: { l: 1 }, ...o, post: { l: 1 } })
+  const wrapTo = (o: any): any => ({ pre: { l: 2 }, ...o, post: { l: 2 } })
+  const mint = /^o:1:\d+$/
+
+  interface Case {
+    name: string
+    from: any
+    to: any
+    /** Takes the handles and the readers before the call; the returned function asserts after it. */
+    setup(root: any, c: any): (root: any, c: any) => void
+  }
+
+  const x = (): any => ({ $id: 'x', v: 1 })
+  const y = (): any => ({ $id: 'y', v: 2 })
+
+  const cases: Case[] = [
+    {
+      name: '44. a list by identity, the first item removed',
+      from: { rows: [{ $id: 'a', v: 1 }, { $id: 'b', v: 2 }, { $id: 'c', v: 3 }] },
+      to: { rows: [{ $id: 'b', v: 2 }, { $id: 'c', v: 3 }] },
+      setup(root, c) {
+        const [a, b, c3] = root.rows.toArray()
+        const holdsB = watch(c, () => { void b.v })
+        const holdsC = watch(c, () => { void c3.v })
+        const length = watch(c, () => { void root.rows.length })
+        return root2 => {
+          expect(root2.rows.at(0)).toBe(b)
+          expect(root2.rows.at(1)).toBe(c3)
+          expect(isAlive(a)).toBe(false)
+          expect([holdsB.runs, holdsC.runs, length.runs]).toEqual([1, 1, 2])
+        }
+      },
+    },
+    {
+      name: '45. the same items in another order',
+      from: { rows: [{ $id: 'a', v: 1 }, { $id: 'b', v: 2 }, { $id: 'c', v: 3 }] },
+      to: { rows: [{ $id: 'c', v: 3 }, { $id: 'a', v: 1 }, { $id: 'b', v: 2 }] },
+      setup(root, c) {
+        const [a, b, c3] = root.rows.toArray()
+        const onKey = watch(c, () => { void a.v; void b.v; void c3.v })
+        const onFirst = watch(c, () => { void root.rows.at(0) })
+        const onLength = watch(c, () => { void root.rows.length })
+        return root2 => {
+          expect([root2.rows.at(0), root2.rows.at(1), root2.rows.at(2)]).toEqual([c3, a, b])
+          expect(root2.rows.at(0)).toBe(c3)
+          expect(root2.rows.at(1)).toBe(a)
+          expect(root2.rows.at(2)).toBe(b)
+          expect([onKey.runs, onFirst.runs, onLength.runs]).toEqual([1, 2, 1])
+        }
+      },
+    },
+    {
+      name: '46. an item whose $id is gone is dead, a new $id is a new object',
+      from: { rows: [{ $id: 'a', v: 1 }, { $id: 'b', v: 2 }] },
+      to: { rows: [{ $id: 'b', v: 2 }, { $id: 'n', v: 9 }] },
+      setup(root) {
+        const [a, b] = root.rows.toArray()
+        return root2 => {
+          expect(isAlive(a)).toBe(false)
+          expectCode(() => a.v, 'DEAD_INSTANCE')
+          expect(root2.rows.at(0)).toBe(b)
+          const n = root2.rows.at(1)
+          expect(idOf(n)).toBe('n')
+          expect(isAlive(n)).toBe(true)
+          expect(n.v).toBe(9)
+        }
+      },
+    },
+    {
+      name: '47. without $id the rows are kept by position',
+      from: { rows: [{ v: 1 }, { v: 2 }, { v: 3 }] },
+      to: { rows: [{ v: 2 }, { v: 3 }] },
+      setup(root, c) {
+        const [rx, ry, rz] = root.rows.toArray()
+        const ids = root.rows.toArray().map((r: any) => idOf(r))
+        const onZero = watch(c, () => { void root.rows.at(0).v })
+        return root2 => {
+          expect(root2.rows.at(0)).toBe(rx)
+          expect(root2.rows.at(1)).toBe(ry)
+          expect([rx.v, ry.v]).toEqual([2, 3])
+          expect(isAlive(rz)).toBe(false)
+          expect(root2.rows.toArray().map((r: any) => idOf(r))).toEqual(ids.slice(0, 2))
+          expect(onZero.runs).toBe(2)
+        }
+      },
+    },
+    {
+      name: '48. scalars by value',
+      from: { l: [1, 2, 3] },
+      to: { l: [0, 1, 2, 3] },
+      setup(root) {
+        const l = root.l
+        return root2 => {
+          expect(root2.l).toBe(l)
+          expect(l.toArray()).toEqual([0, 1, 2, 3])
+        }
+      },
+    },
+    {
+      name: '49. a list where some items carry $id: an item without $id is a new object',
+      from: { rows: [{ $id: 'a', v: 1 }, { v: 2 }] },
+      to: { rows: [{ $id: 'a', v: 1 }, { v: 2 }] },
+      setup(root) {
+        const [a, plain] = root.rows.toArray()
+        const plainId = idOf(plain)
+        return root2 => {
+          expect(root2.rows.at(0)).toBe(a)
+          expect(root2.rows.at(1)).not.toBe(plain)
+          expect(isAlive(plain)).toBe(false)
+          expect(idOf(root2.rows.at(1))).not.toBe(plainId)
+          expect(idOf(root2.rows.at(1))).toMatch(mint)
+        }
+      },
+    },
+    {
+      name: '51. an object that carries its $id elsewhere: from a list to another',
+      from: { open: [x(), y()], done: [] },
+      to: { open: [y()], done: [x()] },
+      setup(root, c) {
+        const ox = root.open.at(0)
+        const oy = root.open.at(1)
+        const w = watch(c, () => { void ox.v })
+        return (root2, c2) => {
+          expect(root2.done.at(0)).toBe(ox)
+          expect(root2.open.at(0)).toBe(oy)
+          expect([isAlive(ox), idOf(ox), w.runs]).toEqual([true, 'x', 1])
+          const ops = opsOf(c2.lastBatch)
+          expect(ops).toContain('move')
+          expect(ops).not.toContain('remove')
+        }
+      },
+    },
+    {
+      name: '51. an object that carries its $id elsewhere: from a list to a key',
+      from: { open: [x()] },
+      to: { open: [], k: x() },
+      setup(root, c) {
+        const ox = root.open.at(0)
+        const w = watch(c, () => { void ox.v })
+        return (root2, c2) => {
+          expect(root2.k).toBe(ox)
+          expect([isAlive(ox), idOf(ox), w.runs]).toEqual([true, 'x', 1])
+          const ops = opsOf(c2.lastBatch)
+          expect(ops).toContain('move')
+          expect(ops).not.toContain('remove')
+        }
+      },
+    },
+    {
+      name: '51. an object that carries its $id elsewhere: from a key into a list',
+      from: { k: x(), open: [] },
+      to: { open: [x()] },
+      setup(root, c) {
+        const ox = root.k
+        const w = watch(c, () => { void ox.v })
+        return root2 => {
+          expect(root2.open.at(0)).toBe(ox)
+          expect(root2.k).toBeUndefined()
+          expect([isAlive(ox), idOf(ox), w.runs]).toEqual([true, 'x', 1])
+        }
+      },
+    },
+    {
+      name: '51. an object that carries its $id elsewhere: under a new object',
+      from: { open: [x()] },
+      to: { open: [], fresh: { inner: x() } },
+      setup(root, c) {
+        const ox = root.open.at(0)
+        const w = watch(c, () => { void ox.v })
+        return root2 => {
+          expect(root2.fresh.inner).toBe(ox)
+          expect([isAlive(ox), idOf(ox), w.runs]).toEqual([true, 'x', 1])
+          expect(idOf(root2.fresh)).toMatch(mint)
+        }
+      },
+    },
+  ]
+
+  it.each(cases)('$name, with a leaf that differs in an object before it and one after it: the objects kept, moved, born and dead and the minted ids are those of the case, the leaves are the entry\'s, the readers that run are those of the case and of the two leaves, the batch and its inverse replay, a replica follows', (cs: Case) => {
+    const p = prepared(wrapFrom(cs.from))
+    const { owner, c, root } = p
+    const pre = root.pre
+    const post = root.post
+    const onPre = watch(c, () => { void pre.l })
+    const onPost = watch(c, () => { void post.l })
+    const asserts = cs.setup(root, c)
+    const entry = wrapTo(cs.to)
+    owner.reconcile(entry)
+    expect(root.pre).toBe(pre)
+    expect(root.post).toBe(post)
+    expect([pre.l, post.l]).toEqual([2, 2])
+    expect([onPre.runs, onPost.runs]).toEqual([2, 2])
+    asserts(root, c)
+    expect(c.getSnapshot()).toEqual(snapshotOf(entry))
+    expect(c.batchId).toBe(1)
+    expectReplayed(p, cs.name)
+  })
+
+  it('50. the same $id twice, with a leaf that differs before it and one after it: INVALID_VALUE, the message gives the $id and the two places, and nothing changed', () => {
+    const { owner, c, root } = rig(wrapFrom({ open: [{ $id: 'k1', v: 1 }], done: [] }))
+    const hydration = copyOf(c.getHydration())
+    const onPre = watch(c, () => { void root.pre.l })
+    const onPost = watch(c, () => { void root.post.l })
+    const e = expectCode(() => owner.reconcile(wrapTo({ open: [{ $id: 'dup-id', v: 1 }], done: [{ $id: 'dup-id', v: 2 }] })), 'INVALID_VALUE')
+    for (const s of ['dup-id', '/open/0', '/done/0']) expect([s, String(e.message).includes(s)]).toEqual([s, true])
+    expect(copyOf(c.getHydration())).toEqual(hydration)
+    expect(c.batchId).toBe(0)
+    expect([onPre.runs, onPost.runs]).toEqual([1, 1])
   })
 })

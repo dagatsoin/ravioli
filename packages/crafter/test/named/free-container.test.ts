@@ -260,7 +260,7 @@ describe('createFreeContainer: creation and the owner', () => {
   })
 
   // 31
-  it('31. the entry is read once and not kept: a getter is called once, the entry changed afterwards changes nothing, and nothing in it is frozen (RC13)', () => {
+  it('31. the entry is not kept: a getter is read as a plain key, its result is the value the key holds, and it is called at least once; the entry changed afterwards changes nothing, and nothing in it is frozen (RC13, amended on pass 1 of G6, question 8)', () => {
     const r = fr('listener')
     let calls = 0
     const entry: any = {
@@ -273,7 +273,9 @@ describe('createFreeContainer: creation and the owner', () => {
       d: new Date(T0),
     }
     r.owner.reconcile(entry)
-    expect(calls).toBe(1)
+    expect(calls).toBeGreaterThanOrEqual(1)
+    expect(r.root.g).toBe(1)
+    const calledByTheCall = calls
     const snap = copyOf(r.c.getSnapshot())
     const n = r.c.batchId
     entry.o.k = 99
@@ -288,7 +290,7 @@ describe('createFreeContainer: creation and the owner', () => {
     expect(r.c.batchId).toBe(n)
     expect(r.root.o.k).toBe(1)
     expect(r.root.l.length).toBe(2)
-    expect(calls).toBe(1)
+    expect(calls).toBe(calledByTheCall) // nothing reads the entry after the call
     for (const frozenCandidate of [entry, entry.o, entry.l, entry.lo, entry.lo[0], entry.m, entry.s, entry.d]) {
       expect(Object.isFrozen(frozenCandidate)).toBe(false)
     }
