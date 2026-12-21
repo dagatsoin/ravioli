@@ -77,7 +77,7 @@ describe('a transformation that fails (V21)', () => {
     expect(repOf(f)).toEqual(before)
     await f.actions.setCount(2)
     expect(errors).toHaveLength(2)
-    expect(errors[1].code).toBe('CROSS_CONTAINER_MOVE')
+    expect(errors[1].code).toBe('INVALID_VALUE') // V21 amended: only a node is CROSS_CONTAINER_MOVE
     expect(repOf(f)).toEqual(before)
     await f.actions.setCount(3)
     expect(errors).toHaveLength(3)
@@ -92,6 +92,13 @@ describe('a transformation that fails at creation (V22)', () => {
   it('T37 [V22] a transformation that throws on the initial state makes create throw that error', () => {
     const factory = boardBase().setRepresentation(() => { throw boom })
     expect(thrown(() => factory.create(boardInput()))).toBe(boom)
+  })
+
+  it('T37 [V21][V22] a transformation that returns undefined on the initial state makes create throw INVALID_VALUE', () => {
+    const factory = boardBase().setRepresentation(() => undefined)
+    const error = thrown(() => factory.create(boardInput()))
+    expect(error).toBeDefined()
+    expect(error.code).toBe('INVALID_VALUE')
   })
 
   it('T38 [V22][S16] a transformation that fails at the end of the chain of the creation: create has returned, the error goes to onError, else to console.error', async () => {

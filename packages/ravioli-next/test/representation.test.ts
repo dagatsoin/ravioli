@@ -7,7 +7,7 @@
  * say, the most natural reading is written.
  */
 import {
-  accepted, boardBase, boardInput, build, collecting, counting, createObservableContainer, getSnapshot, is, isnt, kindOf, onModel,
+  accepted, boardBase, boardInput, build, collecting, counting, createFreeContainer, createObservableContainer, getSnapshot, is, isnt, kindOf, onModel,
   onRep, persist, quiet, repOf, settle, show, shown,
 } from './r5-rig'
 import type { Write } from './r5-rig'
@@ -311,9 +311,12 @@ describe('the representation: declaration, creation, what a step shows', () => {
 
   it('T19 [V5][SPEC-SILENT] a replica made from the hydration of the representation container and fed by its batches has the snapshot of the representation after each chain', async () => {
     const { f } = shown()
-    const replica = createObservableContainer({ hydration: f.representationContainer.getHydration() })
+    const replica = createFreeContainer({ hydration: f.representationContainer.getHydration() })
     f.representationContainer.subscribe((b: any) => { replica.applyBatch(b) })
-    const same = (): void => { expect(replica.getSnapshot()).toEqual([repOf(f)]) }
+    const same = (): void => {
+      expect(replica.container.getSnapshot()).toEqual(repOf(f))
+      expect(replica.container.getHydration()).toEqual(f.representationContainer.getHydration())
+    }
     same()
     await f.actions.setCount(3)
     same()
@@ -323,7 +326,7 @@ describe('the representation: declaration, creation, what a step shows', () => {
     same()
     await f.actions.setNote('not shown')
     same()
-    expect(replica.root.at(0)).toBeDefined()
+    expect(replica.container.root).toBeDefined()
   })
 
   it('T20 [V10] the object the transformation returned is not kept: changing it afterwards changes nothing', async () => {

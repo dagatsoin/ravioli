@@ -8,6 +8,11 @@
  */
 import { Equal, Expect } from './helpers'
 import { createContainer, List, Player } from '../rig'
+import type { StaticTransformation, Transformation } from '../../src' // type-only: the names the package index exports (V1)
+
+// [V1][T61] the two names are exported by the package index
+export type TransformationIsExported = Transformation<any, any>
+export type StaticTransformationIsExported = StaticTransformation<any>
 
 const init = { gold: 1, capacity: 1, inventory: [] as string[] }
 

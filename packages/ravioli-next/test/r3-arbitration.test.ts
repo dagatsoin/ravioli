@@ -259,7 +259,7 @@ describe('[A8, A9][S11][Q 4] what a reaction is given', () => {
     for (const a of args) expect(a === args[0]).toBe(true) // `=== `, not `toBe`: a failed `toBe` would print the model (circular)
     const a = args[0]
     expect(Object.isFrozen(a)).toBe(true)
-    expect(Object.keys(a).sort()).toEqual(['actions', 'controlStates', 'data', 'outcome', 'previousControlStates'])
+    expect(Object.keys(a).sort()).toEqual(['actions', 'controlStates', 'data', 'outcome', 'previousControlStates', 'representation'])
     expect(Object.isFrozen(a.controlStates)).toBe(true)
     expect(Object.isFrozen(a.previousControlStates)).toBe(true)
     expect([...a.controlStates]).toEqual([])

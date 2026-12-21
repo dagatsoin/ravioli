@@ -3,13 +3,6 @@
  * representation, restore and reset (lot R5)", rules V1 to V23 and RS1 to RS16). It builds on `queue-rig.ts` (R3) and
  * `awaited-rig.ts` (R4).
  *
- * Names the contract gives and the rig reads (nothing of lot R5 is coded: every test that needs them is red by construction):
- *  - `factory.setRepresentation(transformation)`, `factory.setRepresentation(controlState, transformation)`,
- *    `factory.setStaticRepresentation(fn)` (V1, V4, V18);
- *  - `instance.representation`, `instance.representationContainer` (V3, V5), `instance.restore(step)`, `instance.reset(data)`
- *    (RS1);
- *  - `args.representation` in what a reaction is given (V9).
- *
  * Choices of the rig where the contract is silent (reported with the tests, tag [SPEC-SILENT]):
  *  - the representation container is read as the container of `observable()` (`createObservableContainer`, API.md "Observable
  *    objects without schema"): `autorun`, `subscribe`, `getHydration`, `getSnapshot` and `root`; its replica is another
@@ -17,7 +10,7 @@
  *  - an item of a list carries `$id: label` (labels are unique in a test: the `$id` of an item is then known in advance).
  */
 import {
-  bool, CrafterError, createContainer as crafterContainer, createObservableContainer, getSnapshot, idOf, isAlive, list, model, num, str,
+  bool, CrafterError, createContainer as crafterContainer, createFreeContainer, createObservableContainer, getSnapshot, idOf, isAlive, list, model, num, str,
 } from '@warfog/crafter'
 import { accepted, persist, rejected } from './awaited-rig'
 import type { Write } from './awaited-rig'
@@ -25,7 +18,7 @@ import { build, createContainer, deferred, ReasonCode, refuse, settle } from './
 import type { Run } from './queue-rig'
 
 export {
-  accepted, bool, build, CrafterError, crafterContainer, createContainer, createObservableContainer, deferred, getSnapshot, idOf, isAlive, list, model, num,
+  accepted, bool, build, CrafterError, crafterContainer, createContainer, createFreeContainer, createObservableContainer, deferred, getSnapshot, idOf, isAlive, list, model, num,
   persist, ReasonCode, refuse, rejected, settle, str,
 }
 export type { Run, Write }
