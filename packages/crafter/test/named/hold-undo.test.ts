@@ -8,8 +8,8 @@
  */
 import * as v8 from 'v8'
 import * as vm from 'vm'
-import { CrafterDate, CrafterError, idOf, isAlive, isRefusal, refuse } from '../../src'
-import { copyOf, expectCode, replicaOf, Todo, todo } from './fixtures'
+import { createContainer, CrafterDate, CrafterError, idOf, isAlive, isRefusal, refuse } from '../../src'
+import { copyOf, expectCode, replicaOf, Todo, todo, Tree } from './fixtures'
 import { boom, Doc, docTable, Gauge, Mode, R, ROWS, rig, show, Socket, thrown } from './hold-undo-rig'
 
 const LATER = (c: any) => (root: any): void => {
@@ -419,6 +419,38 @@ describe('21. memory after an undo (HS17)', () => {
     expect(gone.deref()).toBeUndefined() // the handles are still referenced here, and hold nothing of it
     expect(handles).toHaveLength(2)
     expect(handles.every((h: any) => h.undoable === false)).toBe(true)
+  })
+})
+
+describe('[C67b] 21b-parent. a parent removed by a held step is collectable after the release (HS17)', () => {
+  it('21b-parent. the step moves a child out of its parent and removes the parent: after the release nothing keeps the parent (the moved child does not keep its link before)', async () => {
+    v8.setFlagsFromString('--expose-gc')
+    const gc: () => void = vm.runInNewContext('gc')
+    expect(typeof gc).toBe('function')
+    const WeakRefCtor = (globalThis as any).WeakRef
+    expect(typeof WeakRefCtor).toBe('function')
+    const c: any = createContainer(Tree, {
+      input: { name: 'r', kids: [{ name: 'p', kids: [{ name: 'c', kids: [] }] }, { name: 'q', kids: [] }] } as any,
+      origin: 'o',
+    })
+    c.subscribe(() => undefined)
+    const root = c.root
+    const child = root.kids.at(0).kids.at(0)
+    const parentRef = new WeakRefCtor(root.kids.at(0))
+    c.hold((r: any) => {
+      const q = r.kids.at(1)
+      q.kids.push(r.kids.at(0).kids.at(0)) // the child moves out of its parent
+      r.kids.splice(0, 1) // the parent goes
+    })
+    expect(isAlive(child)).toBe(true)
+    c.held.release()
+    for (let i = 0; i < 5; i++) {
+      await new Promise(resolve => setImmediate(resolve))
+      gc()
+    }
+    expect(parentRef.deref()).toBeUndefined()
+    expect(child.name).toBe('c') // the child, held here, is alive and in its new place
+    expect(root.kids.at(0).kids.at(0)).toBe(child)
   })
 })
 

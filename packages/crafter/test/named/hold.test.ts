@@ -765,3 +765,270 @@ describe('[C67b] undoable and undo() (HS12, HS13 in the part that C67a leaves ou
     expect(h2.undo()).toBe(true)
   })
 })
+
+// ---- tests added after the review of C67a (choice 67, spec b8b467d): 11c, 3b, 3c, 8e, 10b, 7b, 9c ----
+
+/** A container with no autorun, no onError unless given; `alwaysEmit` on request. */
+const bare = (options: any = {}): any => createContainer(Board, { input: INPUT(), origin: 'o', ...options } as any)
+
+describe('11c. alwaysEmit with no listener at the hold: no batch is lost (HS6)', () => {
+  it('11c. a transaction while held is built (lastBatch is it); a listener added then receives every batch from the held one, the objects built, the last being lastBatch', () => {
+    const c = bare({ alwaysEmit: true })
+    c.hold((root: any) => { root.name = 'H' })
+    const b1 = c.lastBatch
+    expect(b1.id).toBe(1)
+    c.transaction((root: any) => { root.tags.push('t') })
+    const b2 = c.lastBatch
+    expect(b2.id).toBe(2)
+    expect(b2).not.toBe(b1)
+    const late: any[] = []
+    c.subscribe((b: any) => late.push(b))
+    c.held.release()
+    expect(late).toHaveLength(2)
+    expect(late[0]).toBe(b1)
+    expect(late[1]).toBe(b2)
+    expect(late[1]).toBe(c.lastBatch)
+  })
+
+  it('11c-b. a listener of the hold leaves, a step commits, another comes: nothing is dropped', () => {
+    const c = bare({ alwaysEmit: true })
+    const first: any[] = []
+    const second: any[] = []
+    const off = c.subscribe((b: any) => first.push(b))
+    c.hold((root: any) => { root.name = 'H' })
+    off()
+    c.transaction((root: any) => { root.tags.push('t') }) // nobody listens: built all the same
+    c.subscribe((b: any) => second.push(b))
+    c.transaction((root: any) => { root.tags.push('u') })
+    c.held.release()
+    expect(first).toHaveLength(0)
+    expect(second.map((b: any) => b.id)).toEqual([1, 2, 3])
+    expect(second[2]).toBe(c.lastBatch)
+  })
+})
+
+describe('[Q 4] 3b. a listener never receives a number that is missing (HS9 b, HS16)', () => {
+  const run = (useHold: boolean): { first: number[]; second: number[]; next: number[] } => {
+    const c = bare()
+    const first: number[] = []
+    const second: number[] = []
+    const off = c.subscribe((b: any) => first.push(b.id))
+    const step1 = (root: any): void => { root.name = 'H' }
+    if (useHold) c.hold(step1)
+    else c.transaction(step1)
+    off()
+    c.transaction((root: any) => { root.tags.push('t') }) // 2: nobody listens, no batch
+    c.subscribe((b: any) => second.push(b.id))
+    c.transaction((root: any) => { root.tags.push('u') }) // 3
+    if (useHold) c.held.release()
+    const atRelease = second.slice()
+    c.transaction((root: any) => { root.tags.push('v') }) // 4
+    return { first, second: atRelease, next: second.slice() }
+  }
+
+  it('3b. a listener at the hold leaves, a step commits, another subscribes, a step commits: it receives 3 alone, the first nothing; the next plain step gives it 4; as the twin', () => {
+    const held = run(true)
+    expect(held.first).toEqual([])
+    expect(held.second).toEqual([3])
+    expect(held.next).toEqual([3, 4])
+    // the twin: plain steps, the same listeners: the late one has the same
+    const twin = run(false)
+    expect(twin.second).toEqual([3])
+    expect(twin.next).toEqual([3, 4])
+    expect(twin.first).toEqual([1]) // the first left after batch 1 on the twin, which delivered it at once
+  })
+
+  it('3b-2. the second subscribes right after the first left, no step between: it receives batch 1', () => {
+    const c = bare()
+    const second: number[] = []
+    const off = c.subscribe(() => undefined)
+    c.hold((root: any) => { root.name = 'H' })
+    off()
+    c.subscribe((b: any) => second.push(b.id))
+    c.held.release()
+    expect(second).toEqual([1])
+  })
+
+  it('3b-3. a step commits with nobody listening and none after: it receives nothing at the release, then 3 at the next step', () => {
+    const c = bare()
+    const second: number[] = []
+    const off = c.subscribe(() => undefined)
+    c.hold((root: any) => { root.name = 'H' })
+    off()
+    c.transaction((root: any) => { root.tags.push('t') }) // 2: no batch
+    c.subscribe((b: any) => second.push(b.id))
+    c.held.release()
+    expect(second).toEqual([])
+    c.transaction((root: any) => { root.tags.push('u') })
+    expect(second).toEqual([3])
+  })
+})
+
+describe('3c. a listener added or removed by a listener during the release counts from the next batch (HS9 c)', () => {
+  it('3c. one added while batch 1 is given receives from batch 2; one removed then is still called for batch 1 and not for batch 2', () => {
+    const r = rig('listener')
+    const added: number[] = []
+    const removed: number[] = []
+    let offRemoved: () => void = () => undefined
+    r.c.subscribe((b: any) => {
+      if (b.id !== 1) return
+      r.c.subscribe((x: any) => added.push(x.id))
+      offRemoved()
+    })
+    offRemoved = r.c.subscribe((b: any) => removed.push(b.id))
+    r.c.hold((root: any) => { root.name = 'H' })
+    r.c.transaction((root: any) => { root.tags.push('t') })
+    r.c.held.release()
+    expect(r.got.map((b: any) => b.id)).toEqual([1, 2])
+    expect(added).toEqual([2])
+    expect(removed).toEqual([1])
+  })
+})
+
+describe('[Q 5] 8e. what the listener of batch 1 reads at the release (HS9 a, d)', () => {
+  it('8e. held undefined, batchId 2, the state of after 2, a hydration of number 2 equal to the one read after the release; a replica made from it applies the next step', () => {
+    const c = bare()
+    const read: any[] = []
+    const seen: any[] = []
+    c.subscribe((b: any) => {
+      seen.push(b)
+      if (b.id !== 1) return
+      read.push({
+        held: c.held,
+        batchId: c.batchId,
+        name: c.root.name,
+        tags: c.root.tags.toArray(),
+        hydration: copyOf(c.getHydration()),
+        snapshot: copyOf(c.getSnapshot()),
+      })
+    })
+    c.hold((root: any) => { root.name = 'H' })
+    c.transaction((root: any) => { root.tags.push('t') })
+    c.held.release()
+    expect(read).toHaveLength(1)
+    expect(read[0].held).toBeUndefined()
+    expect(read[0].batchId).toBe(2)
+    expect(read[0].name).toBe('H')
+    expect(read[0].tags).toEqual(['x', 'y', 't'])
+    expect(read[0].hydration.batch).toBe(2)
+    expect(read[0].hydration).toEqual(copyOf(c.getHydration()))
+    expect(read[0].snapshot).toEqual(copyOf(c.getSnapshot()))
+    // a replica made from that hydration skips the ids up to 2 and applies the next step
+    const replica: any = createContainer(Board, { hydration: copyOf(read[0].hydration), origin: 'r' } as any)
+    for (const b of seen) if (b.id > 2) replica.applyBatch(copyOf(b))
+    c.transaction((root: any) => { root.name = 'next' })
+    for (const b of seen) if (b.id > 2) replica.applyBatch(copyOf(b))
+    expect(replica.batchId).toBe(3)
+    expect(replica.getSnapshot()).toEqual(c.getSnapshot())
+  })
+})
+
+describe('[Q 6] 10b. an onError that rethrows during the release (HS9 e)', () => {
+  it('10b. two listeners (the first throws), two batches waiting: both called for both, a queued transaction ran, release throws what onError threw, the handle is spent, the next step gives the next number', () => {
+    const err = new Error('first listener, batch 1')
+    const c = bare({ onError: (e: unknown) => { throw e } })
+    const first: number[] = []
+    const second: number[] = []
+    let queued: any = 'unset'
+    c.subscribe((b: any) => {
+      first.push(b.id)
+      if (b.id === 1) throw err
+    })
+    c.subscribe((b: any) => {
+      second.push(b.id)
+      if (b.id === 1) queued = c.transaction((root: any) => { root.tags.push('q') })
+    })
+    c.hold((root: any) => { root.name = 'H' })
+    const handle = c.held
+    c.transaction((root: any) => { root.tags.push('t') })
+    expect(thrown(() => handle.release())).toBe(err)
+    expect(queued).toBeUndefined()
+    expect(first).toEqual([1, 2, 3]) // 3: the transaction queued by a listener, run after the last batch
+    expect(second).toEqual([1, 2, 3])
+    expect(c.root.tags.toArray()).toEqual(['x', 'y', 't', 'q'])
+    expect(c.held).toBeUndefined()
+    expect(handle.undoable).toBe(false)
+    expect(handle.undo()).toBe(false)
+    expect(() => handle.release()).not.toThrow()
+    c.transaction((root: any) => { root.name = 'next' })
+    expect(first).toEqual([1, 2, 3, 4])
+    expect(second).toEqual([1, 2, 3, 4])
+    c.hold((root: any) => { root.name = 'again' }) // hold may be called again
+    expect(c.held).toBeDefined()
+  })
+})
+
+describe('7b. the order of the errors of hold (HS3)', () => {
+  it('7b. TRANSACTION_IN_COMPUTED, then INVALID_VALUE (no transaction open), then HOLD_NOT_AT_REST, then STEP_HELD', () => {
+    const c = bare()
+    // a computed read inside an open transaction
+    const comp = c.computed(() => c.hold(() => 1))
+    c.transaction(() => { expectCode(() => comp.get(), 'TRANSACTION_IN_COMPUTED') })
+    // no step held: a key that is not one is a fault of the call
+    expectCode(() => c.hold(() => 1, { key: true }), 'INVALID_VALUE')
+    expect(c.held).toBeUndefined()
+
+    c.hold((root: any) => { root.name = 'H' })
+    const handle = c.held
+    // inside a transaction while a step is held: HOLD_NOT_AT_REST, not STEP_HELD
+    c.transaction(() => { expectCode(() => c.hold(() => 1), 'HOLD_NOT_AT_REST') })
+    // at rest while held: STEP_HELD
+    expectCode(() => c.hold(() => 1), 'STEP_HELD')
+    // a bad key while held: INVALID_VALUE first, the function does not run, the step is still held
+    let ran = false
+    expectCode(() => c.hold(() => { ran = true }, { key: true }), 'INVALID_VALUE')
+    expect(ran).toBe(false)
+    expect(c.held).toBe(handle)
+    // that key inside a transaction: HOLD_NOT_AT_REST
+    c.transaction(() => { expectCode(() => c.hold(() => 1, { key: true }), 'HOLD_NOT_AT_REST') })
+    // a computed inside a transaction while held: still TRANSACTION_IN_COMPUTED first
+    const comp2 = c.computed(() => c.hold(() => 1))
+    c.transaction(() => { expectCode(() => comp2.get(), 'TRANSACTION_IN_COMPUTED') })
+    expect(c.held).toBe(handle)
+  })
+})
+
+describe('9c. a spent handle answers before HOLD_NOT_AT_REST (HS11)', () => {
+  it('9c. inside a transaction, in a wake phase, from a computed and from a listener of its own release: release() does nothing, undo() returns false, nothing is thrown', () => {
+    const r = rig('listener')
+    r.c.hold((root: any) => { root.name = 'H' })
+    const spent = r.c.held
+    spent.release()
+    expect(r.c.held).toBeUndefined()
+
+    r.c.transaction((root: any) => {
+      expect(() => spent.release()).not.toThrow()
+      expect(spent.undo()).toBe(false)
+      root.tags.push('t')
+    })
+    expect(r.root.tags.toArray()).toEqual(['x', 'y', 't'])
+
+    const comp = r.c.computed(() => { spent.release(); return spent.undo() })
+    expect(comp.get()).toBe(false)
+
+    const woke: boolean[] = []
+    let armed = false
+    r.c.autorun(() => {
+      void r.root.name
+      if (armed) { spent.release(); woke.push(spent.undo()) }
+    })
+    armed = true
+    r.c.transaction((root: any) => { root.name = 'W' })
+    expect(woke).toEqual([false])
+    expect(r.errors).toHaveLength(0)
+
+    // from a listener of its own release (a second step: its handle is spent while its batch is given)
+    r.c.hold((root: any) => { root.name = 'H2' })
+    const second = r.c.held
+    const answers: any[] = []
+    r.c.subscribe((b: any) => {
+      if (b.id !== second.id) return
+      second.release()
+      answers.push(second.undo(), second.undoable)
+    })
+    second.release()
+    expect(answers).toEqual([false, false])
+    expect(r.errors).toHaveLength(0)
+    expect(r.c.held).toBeUndefined()
+  })
+})
