@@ -6,7 +6,7 @@
  * must not move. Public API first; the last describe reads `$cells` / `$gone` (see held-id-index-internals.test.ts).
  * Green on the code before the change: these tests pin behaviour.
  */
-import { idOf, isAlive, refuse } from '../../src'
+import { idOf, isAlive, isRefusal, refuse } from '../../src'
 import { Board, boardRig, copyOf, replicaOf, Todo, todo } from './fixtures'
 import { boom, rig } from './hold-undo-rig'
 
@@ -47,7 +47,8 @@ describe('rule: a refused root transaction rolls back exactly its own writes, af
       rt.todos.pop()
       return refuse('no')
     })
-    expect(r).toMatchObject({})
+    expect(isRefusal(r)).toBe(true)
+    expect((r as any).reason).toBe('no')
     expect(hyd(c)).toBe(before)
     expect(c.batchId).toBe(id)
     expect(batches.length).toBe(n)
@@ -91,7 +92,8 @@ describe('rule: a nested transaction abandoned inside a step that already touche
         rt2.scores.set('inner', 1)
         return refuse('inner no')
       })
-      expect(r).toMatchObject({})
+      expect(isRefusal(r)).toBe(true)
+      expect((r as any).reason).toBe('inner no')
       expect(rt.labels.has('inner')).toBe(false)
       expect(rt.labels.has('outer')).toBe(true)
       expect(rt.scores.get('s0')).toBe(100)
@@ -143,7 +145,8 @@ describe('rule: a nested transaction abandoned inside a step that already touche
       })
       return refuse('o')
     })
-    expect(r).toMatchObject({})
+    expect(isRefusal(r)).toBe(true)
+    expect((r as any).reason).toBe('o')
     expect(hyd(c)).toBe(before)
     expect(batches.length).toBe(n)
   })
@@ -358,6 +361,35 @@ describe('white-box: after each root step, $cells and $gone of every touched col
       })
       expectClean(root)
     }
+  })
+
+  it('release clears the held step\'s own copy of the touched cells: op, on and ov of a replaced map value and of a removed list node', () => {
+    const { c, root } = boardRig()
+    c.transaction((rt: any) => { rt.scores.set('k', 1) })
+    const mapCell = root.scores.$idx.get('k')
+    const middle = root.todos.at(1)
+    const listCell = root.todos.$idx.get(idOf(middle))
+    expect(mapCell).toBeDefined()
+    expect(listCell).toBeDefined()
+    c.hold((rt: any) => {
+      rt.scores.set('k', 2)
+      rt.todos.splice(1, 1)
+    })
+    // the live arrays are emptied at the end of the step; only the journal's copy still names the cells
+    expect(root.scores.$cells.length).toBe(0)
+    expect(root.todos.$cells.length).toBe(0)
+    expect(mapCell.ov).toBe(1)
+    expect(listCell.op).not.toBeNull()
+    expect(listCell.on).not.toBeNull()
+    c.held.release()
+    expect(mapCell.op).toBeNull()
+    expect(mapCell.on).toBeNull()
+    expect(mapCell.ov).toBeUndefined()
+    expect(listCell.op).toBeNull()
+    expect(listCell.on).toBeNull()
+    expect(listCell.ov).toBeUndefined()
+    expect(root.scores.get('k')).toBe(2)
+    expect(root.todos.length).toBe(2)
   })
 
   it('after the release of a held step', () => {
