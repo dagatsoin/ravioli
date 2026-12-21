@@ -105,10 +105,11 @@ function table(root: any): Map<string, any> {
 
 const reconcileIn = (r: R, entry: any): void => { r.c.transaction(() => { r.c.reconcile(entry) }) }
 
+// RC6, a JSON copy of a by-reference frozen field is a step, which test 9 checks.
 /** The user snapshot of the rig, copied. */
-const snapOf = (r: R, change: Record<string, any> = {}): any => ({ ...copyOf(r.c.getSnapshot()), ...change })
+const snapOf = (r: R, change: Record<string, any> = {}): any => ({ ...copyOf(r.c.getSnapshot()), cfg: r.root.cfg, ...change })
 /** The wire form of the rig, copied. */
-const wireEntry = (r: R, change: Record<string, any> = {}): any => ({ ...wireOf(r.c), ...change })
+const wireEntry = (r: R, change: Record<string, any> = {}): any => ({ ...wireOf(r.c), cfg: r.root.cfg, ...change })
 
 /** Every id of the table is the same instance, or dead when it left. */
 function expectUnchanged(before: Map<string, any>, r: R): void {
@@ -187,7 +188,7 @@ describe('root.reconcile', () => {
         void r.root.when
       })
       const snap = r.c.getSnapshot()
-      const wire = wireOf(r.c)
+      const wire = wireEntry(r)
       r.c.transaction(() => {
         r.c.reconcile(snap)
         expect(r.c.hasNetChange()).toBe(false)
@@ -549,7 +550,7 @@ describe('root.reconcile', () => {
     // 15
     it('15. two calls in one transaction: the state is the last entry and the batch the net; back to the first state: no batch (RC2, RC6)', () => {
       const r = rig(mode)
-      const e1 = snapOf(r, { name: 'one', tags: ['p'] })
+      const e1 = snapOf(r, { name: 'one', scores: { a: 7 } })
       const e2 = snapOf(r, { name: 'two' })
       r.c.transaction(() => {
         r.c.reconcile(e1)
@@ -557,12 +558,12 @@ describe('root.reconcile', () => {
       })
       expect(r.c.getSnapshot()).toEqual(e2)
       expect(r.c.batchId).toBe(1)
-      // the tags of the first entry are back to what they were: the net holds the name only
+      // the map value of the first entry is back to what it was: the net holds the name only
       expectLast(mode, r.c, r.got, [{ op: 'replace', path: '/name', value: 'two' }], [{ op: 'replace', path: '/name', value: 'n' }])
       const back = rig(mode)
-      const first = copyOf(back.c.getSnapshot())
+      const first = snapOf(back)
       back.c.transaction(() => {
-        back.c.reconcile(snapOf(back, { name: 'one', tags: ['p'] }))
+        back.c.reconcile(snapOf(back, { name: 'one', scores: { a: 7 } }))
         back.c.reconcile(first)
         expect(back.c.hasNetChange()).toBe(false)
       })
