@@ -1,6 +1,9 @@
 # Release notes: 2.0.0-alpha.0
 
-Alpha of Ravioli 2.0 and of its new core, Crafter. Branch `feature/crafter-coeur`, code-complete at `da74aee`.
+Alpha of Ravioli 2.0 and of its new core, Crafter. Branch `feature/crafter-coeur`, code-complete at `da74aee`;
+after these notes were first written, one product commit was added on Daniel's decision: `ed28567` (the
+end-of-transaction cleanup empties its touched-cell arrays in place; tests `393f031`, `d8df49a`; full Crafter suite
+3 214 / 3 214 green, tsc clean).
 Nothing is published: no npm release, no tag, no push to `master`. Publishing is Daniel's.
 
 ## What is in this alpha, and what is not
@@ -207,3 +210,11 @@ The run was on GLaDOS, Node 22.23.4, MobX 6.15.0, with 9 cases × 0 and 1 000 re
 50 000 nodes, and the median of 5 passes. Crafter is faster than MobX on 27 of the 36 rows. Everything else is at or
 below 1.78× MobX, except two rows above 2×: "set member (rotating)" at 50 000 nodes, 2.10× with 0 readers and 2.51×
 with 1 000 readers (worst).
+
+Diagnosis of that case (`SET-MEMBER.md`): the cost of a step does not grow with the model (the set holds at most
+1 000 members whatever the size); most of the excess comes from the bench protocol, which forces a full garbage
+collection before each window, after which steps cost about double for a while (a warm-up after it is on the
+roadmap). `ed28567` removed a per-step allocation of the cleanup: measured before / after in one series, the time
+of a step does not change and a rotating step allocates 32 bytes less (664 → 632 B). The ratio to MobX at 50 000
+nodes reads 1.91× (0 readers) and 1.99× (1 000 readers) after it, under the same protocol; the flag stays on the
+after-the-alpha list.
