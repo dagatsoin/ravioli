@@ -5458,6 +5458,88 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
          `5e4bcf4`: an empty nested transaction, an update of 5 writes, the first and the later writes of a slot,
          the bytes of the creating cases, every refusal against its kept twin (`refx10` apart), `refx10000` under
          the flat 0.2 µs.
+       - **`list splice`: what enters the chain of the lot (design arbiter, Fable, 2026-12-21 by the dates of the
+         commits, after Daniel's two decisions above; report `~/dev/_perf-ravioli/bench/results/mac/LIST-SPLICE.md`).**
+         The cause of the +4.2 % of `efe9d0d` is read: the ids kept in a generic `Idx` (a marker for every removed
+         id, a rebuild of the Map, `has` then `set` at each creation) where `02a307b` had a plain `Map`. The rulings
+         move neither the threshold nor the reading Daniel accepted.
+         - **The chain written above was incomplete.** "Its own commits" are all the commits made under this choice:
+           after `efe9d0d`, also `ed2a2a5` (fixes 9, 10 and 11 of point 6; fix 9 is the id of a dead node leaving
+           the index for good, ordered against that very marker) and `454ff1c` (the inverse index of point 6).
+           Neither was measured against its parent: the bisect had no build of them, and their effect sat in the
+           walker's range, `6882cbe` to `5e4bcf4`. They enter the chain, each against its parent (`513bbca` has the
+           `src/` of `07ee613`, the parent of `ed2a2a5`; `ed2a2a5` has that of `157bc00`, the parent of `454ff1c`).
+         - **A commit of another lot is counted for one thing only: the repair of code this lot introduced.** Four
+           conditions, all required. An arbitration ordered it as the repair of this lot's share before it was
+           measured (lot Q: `WALKER-TX-ACCEPTANCE.md`, sections 3 and 5, the text Daniel's yes was given on). It
+           changes the code the lot's commit introduced, on the cause a profile named. Only that part is counted: a
+           commit that mixes it with anything else is split by a build that holds that part alone, measured against
+           the parent of the commit in the same series. The share is counted once, for the lot whose code is
+           repaired, and in no other verdict. **A gain made elsewhere pays for nothing**: a faster walk or a faster
+           computed value does not pay for the id index. Reason: the rule exists so that a loss cut into shares stays
+           in view; a repair credited to two lots, or the gain of one lot set against the loss of another, is the
+           same cut the other way round. And "to be fixed before the lot is accepted" means a later commit: the name
+           of the lot on it changes nothing to what a developer pays.
+         - **Applied to `5903dbb`** (lot Q). fixA (`SlotIdx.add`, one look-up at a creation instead of `has` then
+           `set`; owner `efe9d0d`, written in `LOT-Q-M1-M2.md` before the commit) is counted. fixC (`toRelease` only
+           for what has channels; owner `02a307b`, the deferred release of the computed review fixes) is **not**.
+           The ×0.978 of the whole commit therefore does not enter the chain, and 1.040 is not a figure of this lot;
+           on PC2 copies fixA alone read 0.986 and fixC alone 0.979. `f8db3da` (ids by slot, F3), `5e4bcf4` (the
+           marker put back for a refused birth after F3) and `18a878b` (lot P) are the walker's and stay in its
+           verdict.
+         - **No verdict on the figures in hand.** The Mac is not the judging machine (two copies of one build differ
+           by 0.6 to 1.2 % there, and one pair read 1.015, 1.033 and 1.048), and the chain has factors nobody
+           measured: 1.020 × 1.042 × 0.986 = 1.048 without `ed2a2a5` and `454ff1c`; lower is **expected, not
+           measured** (the rebuild of the index that fix 9 removes was 166 of the +375 ns of `efe9d0d`). **Verdict
+           series**: PC2, `list splice`, 2 000 nodes, 14 passes alone under the lock, order rotated (`wf-sw.sh` then
+           `bi.js`, section 6 of the report), builds `c0d72c8`, `714e414`, `02a307b`, `efe9d0d`, `513bbca`,
+           `ed2a2a5`, `454ff1c`, `18a878b`, `18a878b` with the `build.ts` and `nodes.ts` hunks of `5903dbb` (fixA
+           alone), `5903dbb`, the tip, and a second copy of the tip. The verdict is the product `714e414 / c0d72c8`
+           × `efe9d0d / 02a307b` × `ed2a2a5 / 513bbca` × `454ff1c / ed2a2a5` × `fixA alone / 18a878b`: at most
+           1.05, met; above, a MISS with no rounding and no margin, and the figures go to Daniel with the tip
+           against `c0d72c8` and its owners: nothing is reworded here to pass it. Reported beside: the tip against
+           `c0d72c8` with the owner of each share, `5903dbb / fixA alone` as what is given back to `02a307b`, the
+           gap of the two copies of the tip. `SlotIdx.dropIf`, the optional fix of the report (0.997 for a gap of
+           1.011 between two copies), is not a condition: a gain no series shows is not committed in the name of
+           this criterion.
+         - **For another lot.** These four rulings are the method wherever a lot is judged on its own commits. They
+           give the walker nothing by themselves: choice 62 reads its criteria at the tip against `crafter-before`,
+           and reading one of them on the walker's own commits would be a new reading that accepts a figure, which
+           is Daniel's to decide. What is counted here for `transaction` (`ed2a2a5`, `454ff1c`, fixA) cannot be
+           counted for the walker as well.
+       - **`refuseSame` minus `keepSame`: a real cost, on a unit the formula never priced (same arbiter, same date;
+         `~/dev/_perf-ravioli/bench/results/pc2/REFX10-WARM.md`, both sections).** With the corrected bench, alone,
+         14 passes: +3.68 µs [+1.79, +5.22] for 1.7 µs if a field slot counts as a unit (100 slots the parent had
+         written, undone). It is not the bench: the undo of a field costs 30 to 38 ns per entry over the kept case
+         once the loop of `Core.abandon` has run on more than one shape (8 model types with no warm-up at all: +2.2
+         to +3.0 µs), and nothing over it when it has seen one shape only, which is what the old bench measured
+         (−318 ns) and what an application is not. Skipping the `instanceof` tests changes nothing; the cost is the
+         keyed read and write of `n.$v[prop]`.
+         - **It is a MISS of the criterion as the bench reads it; the refusal side of the lot is not accepted until
+           it is settled.** `refuseOwn` (100 slots the parent had not written) is +0.04 µs, and every other refused
+           case holds its limit under the corrected bench (K = 1; K = 8 is not in the report).
+         - **It is not ruled a defect to fix now.** The loop does the least an undo by a log can do per entry (one
+           read, one write, two tests, one flag); what costs is one loop shared by every model of the application,
+           which the engine cannot specialise, where the forward write is specialised at each accessor. Reducing it
+           needs another journal: an entry that carries an accessor of the field made once per type (or the store
+           and a slot number) in place of the node and the name. That changes what `putSlot` writes in line (389
+           bytes of bytecode for a limit of 460), `keepLevel`, `compactFields`, `rollback` and the notebook, that is
+           the path whose budgets matter (35 / 60 ns per first write). No prototype exists, so the gain is unknown.
+           Estimate: one day for a prototype on a copy with its measure, then three to four days (tests first by
+           another author, review, the nested matrix and the main bench again). **Not in the alpha**, and not
+           started before Daniel's answer.
+         - **It is a question for Daniel**: the other way out is a price, and a price that turns a MISS into a pass
+           is his. The 15 ns of the formula were measured on the cells of a collection (the prototype of fix 10: 10
+           ns per cell), which all have one shape; point 6 names "cell, header or link" and no field; the bench took
+           15 ns for a field by analogy. **Proposed, not in force without his yes: 60 ns per field slot the level
+           wrote**; the 15 ns stay for a cell, a header or a link, and the 0.2 µs stay. Reason that holds without
+           the figures: 60 ns is what section 4 already allows for the first write of a slot with several model
+           types, and nothing grounds an undo that must cost a quarter of the write it undoes. Under it `refuseSame`
+           is allowed 6.2 µs, met by every series (+3.0 to +3.9 µs). What a developer pays: about 0.04 µs per field
+           undone, 3.7 µs on a refusal that undoes 100 fields the parent had written. If he says no: the journal
+           above, after a measured prototype, and the lot waits for it.
+       - **Where the acceptance stands after these rulings.** Not accepted. It takes the verdict series of `list
+         splice` at 1.05 or under, and Daniel's answer on the field slot of a refusal.
 
     **Tests to add** (test author, before the code; numbered after the 59 of choice 58):
     - `test/named/transaction.test.ts`:
