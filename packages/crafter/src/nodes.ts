@@ -242,6 +242,17 @@ export class SlotIdx<V> {
     const i = this.m.get(k)
     return i !== undefined && i >= 0
   }
+  /** `set` for a key that must not be live: false (nothing written) when it is, one look-up instead of `has` then `set`. */
+  add(k: string, v: V): boolean {
+    let i = this.m.get(k)
+    if (i !== undefined && i >= 0) return false
+    if (i !== undefined) this.dead--
+    i = this.free.length > 0 ? (this.free.pop() as number) : this.a.length
+    this.m.set(k, i)
+    this.live++
+    this.a[i] = v
+    return true
+  }
   set(k: string, v: V): this {
     let i = this.m.get(k)
     if (i === undefined || i < 0) {

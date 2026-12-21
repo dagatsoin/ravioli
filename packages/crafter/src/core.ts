@@ -1117,12 +1117,16 @@ export class Core {
    */
   kill(n: ModelNode): boolean {
     // dead earlier in this commit: it was marked then, and its ancestor must learn it
-    if (!n.$live) return this.hot !== null && this.hot.has(n)
+    // (channels made on it since, by a tracked read of a snapshot that reaches it, are released here: `letGo` is idempotent)
+    if (!n.$live) {
+      if (n.$chans !== null) this.release(n)
+      return this.hot !== null && this.hot.has(n)
+    }
     n.$live = false
     if (this.ids.get(n.$id) === n) this.ids.drop(n.$id)
     this.killed[this.killN++] = n
-    this.release(n)
     let hot = n.$chans !== null
+    if (hot) this.release(n)
     // the props that hold a marked child: noted for `descend` (one push per marked child, an array only if there is one)
     let kids: string[] | null = null
     for (const prop of n.$t.keys as string[]) {
@@ -1137,8 +1141,8 @@ export class Core {
           kids.push(prop)
         }
       } else if (v instanceof Coll) {
-        this.release(v)
         let h = v.$chans !== null || v.$kch !== null || v.$hch !== null || v.$pch !== null
+        if (h) this.release(v)
         for (let t = v.$head; t; t = t.next) if (t.v instanceof ModelNode && this.kill(t.v)) h = true
         if (h) {
           ;(this.hot ||= new Set()).add(v)

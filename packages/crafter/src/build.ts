@@ -64,8 +64,7 @@ export const BuildOps = {
     n.$c = this
     n.$t = t
     n.$id = this.newId()
-    if (this.ids.has(n.$id)) this.fail('DUPLICATE_ID', `id "${n.$id}" is already held by the container`)
-    this.ids.set(n.$id, n)
+    if (!this.ids.add(n.$id, n)) this.fail('DUPLICATE_ID', `id "${n.$id}" is already held by the container`)
     if (bornStep >= 0) {
       n.$linkStep = this.stepNo
       this.linkTouched.push(n)
