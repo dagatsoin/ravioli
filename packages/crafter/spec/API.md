@@ -402,8 +402,8 @@ non-empty string throws `INVALID_VALUE`.
 For a layer that must not let a step leave before something outside has confirmed it, and must take the step back
 when it has not (Ravioli: an awaited reaction, decision D1 of Daniel: the batch of a step is held until the save has
 finished; if the save fails the step is undone and its number is given back). It is the "journal of a step kept on
-demand, and a function that undoes a kept step" of the plan. **Coded**: `hold`, `held` and `release()` (lot C67a;
-`undoable` is always `false` and `undo()` returns `false` until lot C67b, which is not coded yet). A container that never calls `hold` runs the code of today: the cost rules are in
+demand, and a function that undoes a kept step" of the plan. **Coded**: `hold`, `held` and `release()` (lot C67a)
+and `undo()` (lot C67b: the state of before given back while `undoable`, never cut by a rethrowing `onError`). A container that never calls `hold` runs the code of today: the cost rules are in
 choice 67.
 
 ```ts

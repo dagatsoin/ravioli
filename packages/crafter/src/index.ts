@@ -45,8 +45,8 @@ export interface Container<M extends AnyType> {
   /** The atomic unit: a root transaction, or a nested one (a savepoint) when called inside another. Returns what `fn` returns. */
   transaction<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
   /**
-   * A root transaction whose batch is withheld from the listeners of `subscribe` until `release()` (HS1 to HS11; lot C67a:
-   * `undoable` is always `false` and `undo()` returns `false`). Throws `STEP_HELD`, `HOLD_NOT_AT_REST`.
+   * A root transaction whose batch is withheld from the listeners of `subscribe` until `release()` (HS1 to HS17; lots C67a and
+   * C67b: `held.undo()` gives the state of before back while `undoable`). Throws `STEP_HELD`, `HOLD_NOT_AT_REST`.
    * @implements choice 67
    */
   hold<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
