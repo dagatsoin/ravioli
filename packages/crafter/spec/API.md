@@ -7347,7 +7347,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
         batch is the differences.*
       - (b) Each case against `branch replace` of the same tree assigned at a field of the root: no LOSS.
         *Reason: the root is a node like another and the walk is the same code; the member adds the check of
-        one `$id`.*
+        one `$id`.* (The twin is the same tree given as an entry at a field, not the `c.create` variant: "Ruled
+        on the gate of lot C68a", below.)
       - (c) Time per node at 50 000 at most twice the time per node at 2 000 (judgement). *Reason: one walk;
         beyond a memory effect, a larger ratio is a path that is no longer linear (the bound of G5.8 of
         Ravioli's gate).*
@@ -7355,7 +7356,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
         name is one lookup in the id index and one insertion in a set; a place read by position is neither.*
       - (e) Bytes: the heap after 10 000 identical reconciles against after 1 000 inside the A/A spread; no
         byte retained per node kept. *Reason: choice 55: a node that does not change allocates nothing and
-        journals nothing, and the entry is not kept (RC3).*
+        journals nothing, and the entry is not kept (RC3).* (How this reading is taken, and the 62 KB of the
+        gate: "Ruled on the gate of lot C68a", below.)
     - **G4. Used, the free container** (C68b). Cases: the two shapes of the study, "a list mirrored with two
       aggregates" (its 6.2, 51 readers) and "another shape: groups, filter, sort, aggregates" (its 6.4, 71
       readers); the entry of each reconcile is built before the window and is not timed. Steps: `same` (an equal
@@ -7594,6 +7596,83 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       condition of `apply.ts` given back to their parent, on the uncommitted tree. (5) Run 2 of G6 on GLaDOS.
       (6) The second review, on the uncommitted diff, G1 read on the two build folders. (7) The whole suite
       (known reds: the two above), the judge (G2, G4, G5), then the commit of the code.
+
+    **Ruled on the gate of lot C68a** (design arbiter, Fable, 2026-12-21. The gate: `74b6dea` against `97ccac6`
+    on GLaDOS, `~/dev/_perf-ravioli/bench/results/glados/C68A-GATE.md`, raw data in `C68A-GATE-data/`. Read for
+    this ruling: the report, the raw lines, the driver `~/dev/_perf-ravioli/c68a/c68a-driver.js`, the code of
+    `74b6dea`. Nothing was run for it.) **C68a is accepted.** Two points were sent up, G3 (e) and the reading of
+    `branch replace` in G3 (b); G1, G2 and G3 (a), (c), (d) were not sent up and are not read again here.
+    - **G3 (e), the 62 KB: a cost paid once, not a retention. PASS, the letter to be closed by measure M.** The
+      figure: after 10 000 identical reconciles the heap is 62 104 B above the heap after 1 000 (63 016 B at
+      50 000 nodes), within 8 B from one process to the next (five processes at 2 000, three at 50 000).
+      - *What the code says* (read at `74b6dea`). On an identical entry the member runs `assertStep`, the checks
+        of RC4 and `rcSame`, which answers yes, and returns: no context is made, `rcSame` only reads, and the
+        step that closes has touched nothing (`prepare`, `judgeRefs`, `computeChanged`, `seal`, `sweep` go over
+        empty stores). The member keeps no field and no variable of the module; the one table on the path
+        (`fieldOf`) fills once per type. On an entry that differs, the context is a local of the call and the
+        walk is the one of an entry assigned at a field, whose files are byte-identical (G1). There is no place
+        in the lot where a byte per reconcile or per node could be kept.
+      - *What the figures say.* The same growth at 2 000 and at 50 000 nodes: nothing per node, which is the
+        second half of (e). 62 KB over 9 000 reconciles is 6.9 B per reconcile, less than one word: no store
+        takes an entry per reconcile.
+      - *What it is* (attributed, not measured; M3 tells). The code that runs once per step and not once per
+        node (`transaction`, `rootStep`, `begin`, `prepare`, `seal`, `wake`, the member, the closures of the
+        driver) has run 1 000 times at the first reading and 10 000 at the second: V8 compiles it at its upper
+        tier in between, and compiled code counts in the used heap. The code that runs per node got there in
+        the first steps, which is why the size of the tree does not show.
+      - *Why `plain` shows 8 KB: the order, and the control is not one.* The `mem` mode runs `root`, then
+        `plain`, then `idle` in one process, against the protocol at the head of "Cost and bench" (one variant
+        per process). A heap reading is cumulative and this order was not rotated: `plain` finds the step code
+        already compiled by the 10 000 steps of `root` and pays for its own entry point only. So 8 408 B is not
+        the figure of the twin, and `idle` (56 B) is a process that does nothing: the noise of the reading, not
+        an A/A of the case. The first half of (e), "inside the A/A spread", was **not judged** by this run,
+        neither met nor missed.
+      - The plateau that the report quotes (+960 B from 10 000 to 40 000 reconciles) has no line in the data
+        folder: the eight `mem-*` files are all readings at 1 000 and 10 000. It agrees with the above, and this
+        ruling does not rest on it.
+      - **How a heap reading of this choice is taken** ((e) here, and G5 (b), which has the same words): one
+        variant per process; the A/A is the twin alone in a process of its own, read at the same points; an
+        idle process is reported as the noise of the reading and is no control.
+      - **Measure M** (GLaDOS; `~/crafter-builds/c68a/build-A`; `node --expose-gc`; every process under `flock
+        ~/crafter.lock nice -n 10`; `c68a-driver.js`, mode `mem`, with two additions, outside the repository:
+        `--kind root|plain|idle`, so that a process builds and runs one variant, and four readings instead of
+        two, after 1 000, 10 000, 40 000 and 160 000 identical reconciles, each `heapUsed` after two forced
+        gc plus the used size of every space of `v8.getHeapSpaceStatistics()`. n = 2 000, three processes per
+        kind, alternated; one more process of `plain` at n = 50 000, read at 1 000 and 10 000. About ten
+        minutes of the lane; the raw lines go to `C68A-GATE-data-drv/`.)
+        - **M1, the first half of (e).** The growth from 1 000 to 10 000 of `root` alone, minus that of `plain`
+          alone: at most 10 KB (judgement: 8 408 B is what an entry point of its own cost `plain` in the run
+          of the gate). Expected: both near 62 KB.
+        - **M2, paid once.** The growth of `root` from 10 000 to 40 000 and from 40 000 to 160 000: each at
+          most that of `plain` plus 10 KB. A growth that follows the count (8 B or more per reconcile: 240 KB,
+          then 960 KB) is a store.
+        - **M3, the attribution** (reported, no verdict hangs on it). One process of `root` under `node
+          --jitless --expose-gc`, read at 1 000 and 10 000: under 10 KB if the 62 KB are compiled code.
+        - M1 and M2 met: (e) is closed, PASS to the letter. M1 missed with M2 met: a cost paid once on the
+          member's own path, larger than expected; two heap snapshots (`v8.writeHeapSnapshot`, at 1 000 and at
+          10 000) name what holds it, and it comes back to the arbiter before anything is changed. M2 missed:
+          the lot is reopened and comes back to the arbiter.
+        - M does not hold what is built on C68a (`restore` and `reset` of Ravioli): the member has no place to
+          keep a byte, and a miss of M2 would be a store of the kernel that an entry assigned at a field
+          fills as well.
+    - **G3 (b), "`branch replace` of the same tree": the reading of the gate stands. PASS.** In `bench.js`,
+      `branch replace` is `r.branch = c.create(Branch, ...)`: an instance of a fixed size (two leaves, a nested
+      model, a list of 10 models) built and put in place beside a filler it does not touch. Its time does not
+      depend on n, and its path is the instance assignment of choice 62, not the walk. (b) asks for "the same
+      tree assigned at a field of the root" and gives its reason, "the walk is the same code": the twin is the
+      whole tree, branch and filler, given as an entry at a field of a wrapper (what `bench.js` calls `branch
+      plain`, on its small branch). That is what the gate compared: `root` against `plain`, 0.954 to 1.021, one
+      row at 1.105 with ranges that overlap, no LOSS; the instance rebuilt (`create`) is beside it as a
+      reference (0.08 to 0.19 of its time). In G3 the words `branch replace` name the tree of those cases, not
+      the `c.create` variant.
+      - The time windows of (b) also shared a process (three variants, windows rotated). Accepted for (b): a
+        time window is not cumulative, each variant was measured in every position after the warm-up of all
+        three, and the two sides run the same functions. It is a departure from "one variant per process" all
+        the same, and it is not taken again for G4, whose twin is other code.
+    - **Still due from G3.** The permanent cases `root reconcile` are not in `bench.js` (the gate wrote nothing
+      in the repository). They are added in the lane's turn, a bench file and nothing else: the tree of the
+      driver (`BranchRoot`: the branch and the filler) at the root, the twin `plain` at a field of a wrapper,
+      `create` as a reference, the cases of G3.
 
     **Questions for Daniel** (what a developer sees; until he answers, the recommendation applies).
 
