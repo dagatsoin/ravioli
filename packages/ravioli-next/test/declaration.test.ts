@@ -21,7 +21,7 @@ describe('[row 1, 2] the typed chain and create', () => {
   it('[row 1] createContainer(schema) returns a factory with the seven builder calls and create', () => {
     const f: any = createContainer(Hero)
     for (const call of [
-      'addAcceptor', 'addControlState', 'addExclusion', 'addActions', 'addTransformation', 'addStaticTransformation', 'addStepReaction', 'create',
+      'addAcceptor', 'addControlState', 'addExclusion', 'addActions', 'setRepresentation', 'setStaticRepresentation', 'addStepReaction', 'create',
     ]) expect([call, typeof f[call]]).toEqual([call, 'function'])
   })
 

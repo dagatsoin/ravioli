@@ -18,8 +18,8 @@ describe('a builder call copies', () => {
       ['addControlState', () => base.addControlState('rich', (m: any) => m.gold > 50)],
       ['addExclusion', () => base.addExclusion(['rich', 'poor'])],
       ['addActions', () => base.addActions({ other: () => [] })],
-      ['addTransformation', () => base.addTransformation((m: any) => ({ gold: m.gold }))],
-      ['addStaticTransformation', () => base.addStaticTransformation(() => ({}))],
+      ['setRepresentation', () => base.setRepresentation(({ data }: any) => ({ gold: data.gold }))],
+      ['setStaticRepresentation', () => base.setStaticRepresentation(() => ({}))],
       ['addStepReaction', () => base.addStepReaction(() => undefined)],
     ]
     for (const [name, call] of calls) {
