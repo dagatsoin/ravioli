@@ -254,6 +254,7 @@ describe('container.activity (choice 70)', () => {
     // no source: an autorun and a computed that read only `activity` never run again
     {
       const { c, root } = rig()
+      expect(c.activity).toBe('rest')
       let runs = 0
       c.autorun(() => { void c.activity; runs++ })
       let computes = 0
