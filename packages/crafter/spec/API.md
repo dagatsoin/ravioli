@@ -6061,9 +6061,10 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 
     **Bench, added** (the same driver and protocol as above). **D. The pairs of a long list**, no reader: a list
     of `N` elements, `N` = 1 000 and 10 000; `clear()` then `N` created instances pushed in one transaction, and
-    an array of `N` instances assigned. Criterion 6: `t(10 000)` is at most 15 times `t(1 000)` (a pairing with
-    one walk per element gives 100 times); what the case may lose against `crafter-before` is criterion 5. The
-    threshold is the arbiter's and has no measure behind it.
+    an array of `N` instances assigned. Criterion 6 (**decided by Daniel, 2026-12-22**, replacing "`t(10 000)` at
+    most 15 times `t(1 000)`", which had no measure behind it): **`t(10 000) / t(1 000)` is at most 1.05 times the
+    same ratio of `crafter-before`, both read in one series** (a pairing with one walk per element still fails it
+    several times over); what the case may lose against `crafter-before` is criterion 5.
 
     **Arbitration of the acceptance (design arbiter, Fable, 2026-12-21).** The matrix after the fixes of the first
     arbitration (`f8db3da`, `~/dev/_perf-ravioli/bench/results/pc2/WALKER-FIXES.md`), item 8 (`5febb95`,
@@ -6074,7 +6075,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     wording above judges.** Points 3 and 4 move no threshold. Every other threshold stands as written; the lot is
     not accepted as measured (`types x1 create` loses 7 % against the build of before with no reader at all: a fix
     of the code, not of a threshold).
-    1. **Criterion 6, the pairs of a long list (proposed).** Was: `t(10 000)` at most 15 times `t(1 000)`.
+    1. **Criterion 6, the pairs of a long list (proposed; accepted by Daniel on 2026-12-22, in force).** Was:
+       `t(10 000)` at most 15 times `t(1 000)`.
        Proposed: **`t(10 000) / t(1 000)` is at most 1.05 times the same ratio of `crafter-before`, both read in
        one series.** Reason: the criterion tells a pairing in `O(N)` from one walk per element, and 15 was written
        with no measure; the build of before, which pairs nothing, gives 15.1 to 15.9 (two series) once the class
