@@ -96,7 +96,8 @@ which D12 removes. Rule V1.)
 
 - One function name, `transaction`. The root transaction (the step) and nested transactions differ only by a comment
   at the call site.
-- `step` is the name of the clock unit: the step number, one logical clock that never goes back (D5).
+- `step` is the name of the clock unit: the step number. The clock that never goes back is the pair (epoch, step)
+  (D5 as Daniel amended it on 2026-12-20): the step number alone comes back after a `restore` or a `reset` (RS5).
 - A proposal does not use the word: its atomic group is built by `all(...)` (Daniel, 2026-12-20). Ravioli runs each
   group as one nested transaction of Crafter. The transactions of Crafter (`container.transaction(fn)`, `API.md` section 4) are opened by Ravioli, never by an
   action, a condition or a mutator. **(arbiter's choice)**
@@ -875,10 +876,12 @@ instance the step removed is dead during the save and alive again after an undo)
 Status: **arbiter's choices**, 2026-12-21 (design arbiter, Fable), on the decisions of Daniel of 2026-12-20
 ("Representation" above: reconciliation only in 2.0, a step is shown once finished with its reactions, `$id`, the
 words `transformation` and `representation`), on D4 (`restore` by comparison, element by element by id, one ordinary
-batch; `reset` is a `restore` to a creation state), D5 (one clock that never goes back), D9, D12 (no deprecated
-name), N27 (the place of `lastProposal` and of the journal belonged to this contract) and on parity rows 68 to 71,
-73 to 76, 35, 45, 52 and 54. The reference is Ravioli 1.9, read on the branch `release` at `c0cf9a4` (no tag is
-named `1.9.0`: the commit "chore(release): 1.9.0" is `4853e31`) (`packages/ravioli/src/lib/instance.ts`: `refresh`,
+batch; `reset` is a `restore` to a creation state), D5 as Daniel amended it on 2026-12-20 (functional question 12:
+branches are placed by a pair (epoch, step); after a return to the state of step 90 the instance is at step 90, in a
+new epoch, and its next step is 91), D9, D12 (no deprecated name), N27 (the place of `lastProposal` and of the
+journal belonged to this contract) and on parity rows 68 to 71, 73 to 76, 35, 45, 52 and 54. The reference is
+Ravioli 1.9, read on the branch `release` at `c0cf9a4` (no tag is named `1.9.0`: the commit
+"chore(release): 1.9.0" is `4853e31`) (`packages/ravioli/src/lib/instance.ts`: `refresh`,
 `endChain`, `restore`, `reset`, `jump`; `lib/derivate.ts`; `rollback.spec.ts`, `representation.spec.ts`,
 `intentQueue.spec.ts` 999 to 1108 and 1563 to 2121, `stepReactionFailure.spec.ts` 263, `stepUndo.spec.ts` 629 and
 916 to 971; the README, "What an observer sees meanwhile" and "Who presents a proposal"). Tests first, by a distinct
@@ -887,7 +890,14 @@ to Daniel at the end; until he answers, the recommendation applies. **Crafter's 
 needs from Crafter is listed under "What this lot asks of Crafter", and the tests that wait for it are tagged
 `[C68]`.
 
-Rules V1 to V23 are the representation, RS1 to RS16 are `restore` and `reset`.
+**Amended on 2026-12-21, the step number after a jump** (RS5 and the new RS5b, with RS1, RS4, RS6 to RS8, RS12,
+RS14, RS16, G5.11, tests T43, T45, T53, T56, T62 and the new T63 to T65, and question 7). The first writing of RS5
+let the step number go on after a jump (at step 100, back to the state of step 90: step 101), as D5 read on
+2026-12-19. Daniel had changed that numbering on 2026-12-20 (functional question 12), and confirmed his reading on
+2026-12-21: after a return to the state of step 90 the instance is at step 90, in a new epoch, and its next step is
+91.
+
+Rules V1 to V23 are the representation, RS1 to RS16 (with RS5b) are `restore` and `reset`.
 
 ### Names and declaration
 
@@ -1043,14 +1053,16 @@ Rules V1 to V23 are the representation, RS1 to RS16 are `restore` and `reset`.
 ### `restore` and `reset`
 
 `restore` and `reset` are the two jumps of 1.9, and 1.9 has no other: there is no jump to a step by its number. The
-buffer of recent steps of D4 (going back inside it by the inverse batches) and the epochs of D5 are not in this lot
-(RS5, and the end of this section).
+buffer of recent steps of D4 (going back inside it by the inverse batches) is not in this lot. The pair
+(epoch, step) of D5 has no contract in Crafter yet: the numbering Daniel decided is applied by Ravioli alone, by
+the provisional mechanism of RS5b.
 
 - **RS1. Names and forms.** `instance.restore(step)` and `instance.reset(data)`, as 1.9; `rollback` is not a name
   of 2.0 (D12). Both return nothing.
   `step` is `{ data, controlStates, previousControlStates?, outcome? }`: what a step reaction was given (S11), with
   `data` copied (`getSnapshot(data)`, or `instance.container.getHydration().state`, which carries the ids). It is
-  the 1.9 `{ data, delta }` under the names S11 gave to what a reaction receives (question 6). `data`, for both,
+  the 1.9 `{ data, delta }` under the names S11 gave to what a reaction receives (question 6). The step number of
+  the given state is read in `outcome.step` (RS5): `step` has no other member for it. `data`, for both,
   is an entry of the model (`API.md`, "Assigning an entry: reconciliation"): an Input, a user snapshot, or a wire
   form. Nothing given is kept: changing `step` or `data` afterwards changes nothing.
 - **RS2. A jump is not a proposal** (as 1.9: "the given data is taken as it is"). No action function, no
@@ -1071,28 +1083,89 @@ buffer of recent steps of D4 (going back inside it by the inverse batches) and t
   - the control states are, for `restore`, those given (copied, frozen), not computed: one that depends on the
     past could not be (1.9). For `reset` they are computed as at creation, on the reconciled model and with no
     past (no previous control state, no accepted mutation), and the exclusions are checked as at creation;
-  - `lastProposal` is `undefined` (RS8) and the step number is the one of RS5.
+  - `lastProposal` is `undefined` (RS8); the step number and the epoch are those of RS5.
   The observers of the model and of the step state wake once, in one phase, on the whole jump (1.9: "notified once
   for the whole rollback").
-- **RS5. The step number goes on** (D5). A jump that changes the model is a step for the clock: `stepId` is one
-  more than before, and its batch has that number. A jump to the state the model already has takes no number and
-  no batch. The number never goes back: not to the number the given state had when it was recorded (1.9
-  `restore`), not to the number of the creation (1.9 `reset`), and `step` carries no number. This is D5 as the
-  contract holds it today; the pair (epoch, step) that Daniel decided on 2026-12-20 has no contract in Crafter yet,
-  and will amend this rule (question 7).
+- **RS5. A jump lands on the number of the given state, in a new epoch** (Daniel, 2026-12-20, functional question
+  12, his reading confirmed on 2026-12-21: branches are placed by a pair (epoch, step), as in Raft; "(0, 100), then
+  a return to the state of step 90, then (1, 91)"). After a `restore` to the state of step k, `stepId` is k, and the
+  next step that is accepted is k + 1: at step 100, back to the state of step 90, the instance is at step 90 and
+  its next step is 91, as in 1.9, and as after the undo of a held step (U7). The jump takes no number of its own:
+  there is no step 101.
+  - **k is `step.outcome.step`**, the number the record of the given step carries (`ProposalOutcome`: "the step
+    number once the proposal was examined"): a `step` that a reaction recorded lands on its own number. Nothing
+    compares k with the number the instance has (RS2), and it may be above it (1.9: `rollback.spec.ts` 390). A
+    `step` given without `outcome` is what a reaction is given at creation (S11): its number is 0 (question 7; 1.9
+    refused such a step and sent to `reset`). An `outcome` whose `step` is not a non-negative safe integer is
+    refused (RS7).
+  - **`reset` lands on 0**, the number of the creation (1.9: `rollback.spec.ts` 126; 2.0 has no `initialStepId`:
+    every instance is created at step 0) (question 7).
+  - **Every jump that lands opens a new epoch.** `instance.epoch` is 0 at creation and one more after each
+    `restore` or `reset` that landed, whatever the model, the number and the control states were before it (as the
+    counter of RS14). Nothing else moves it: not a step, not a proposal refused or without net change, not a jump
+    that throws (RS3, RS7), and not the undo of a held step, which gives the number back inside the same epoch
+    (U7: nothing of that step had left the instance). The epoch never comes back, and the pair
+    (`epoch`, `stepId`) is the clock that never goes back: pairs compare by epoch, then by step.
+  - **`stepId` is the step number alone**: a number, as in 1.9 and as everywhere it is copied (`outcome.step`,
+    `meta.stepId`, `meta.proposalStepId`). The same number may come twice in the life of an instance, in two
+    epochs. `instance.epoch` is a read-only number, a member of the instance beside `stepId` (V5) and observed as
+    it is, with `instance.container`: a reader of `epoch` wakes at each jump that landed and at no step; a reader
+    of `stepId` wakes when the number differs, in the one wake phase of the landing (RS4) (question 7).
+- **RS5b. Until Crafter has the pair (provisional).** Crafter's container has one batch number, which grows by one
+  at each batch and which `applyBatch` checks (`BATCH_GAP`, `API.md` section 3); no contract of Crafter has an
+  epoch yet (the lot is queued: `API.md` RC30). Until that lot Ravioli applies RS5 alone, and Crafter's numbering
+  is left as it is:
+  - **Ravioli holds the pair itself.** The step number and the epoch are values of the instance, as the control
+    states and `lastProposal` are (V5), written in the transaction of the landing. They are in no batch, no
+    snapshot and no hydration.
+  - **The batch number goes on.** The batch of a jump is an ordinary batch, which takes the next batch number of
+    `instance.container` (`batchId + 1`), and so do the batches of the steps that follow. At step 100, after a
+    return to the state of step 90: the batch of the jump is batch 101 and the batch of step 91 is batch 102. So
+    the step number and the batch number of the model's container are one number until the first jump (row 36),
+    and two numbers after it: `batch.id`, `container.batchId` and `getHydration().batch` are not the step number
+    any more, and the step number is read in `instance.stepId` only.
+  - **A replica follows with no `BATCH_GAP`.** A subscriber receives the batch of the jump as any batch; a replica
+    applies it, then the batches of the steps that follow, each being the next one. Nothing a subscriber or a
+    replica receives carries the pair or says that a jump happened (RS6): until the lot, the pair is known on the
+    instance that jumped and nowhere else.
+  - **Ids stay unique.** The default keys of Crafter follow the batch number (`API.md`, section 3: "its next
+    default step key is `batchId + 1`"), which does not come back: what step 91 of the new epoch creates never
+    takes an id that the abandoned step 91 gave.
+  - The representation container (V5) has its own batch numbering, which a jump does not touch.
+  - **What the epoch lot of Crafter must deliver**, for this rule to go:
+    1. the pair on the container (an epoch beside the batch number), pairs compared by epoch then by step, and
+       `BATCH_GAP` judged on the pair;
+    2. a landing for the owner: in the root transaction that reconciles the root (K5), the container is put on
+       (epoch + 1, k), k being given, also when nothing of the model differs, and when k is the number it has or a
+       number above;
+    3. what a replica receives for a jump, so that it lands on the same pair and the same state, and accepts the
+       first step of the new epoch, (epoch + 1, k + 1), with no gap; it learns the new pair even when the jump
+       changed nothing in the model;
+    4. the pair in the hydration, and a container made from it that goes on from that pair;
+    5. ids and default keys that stay unique across epochs: (0, 91), abandoned, and (1, 91) never give the same
+       id;
+    6. the undo of a held step as it is: the number given back, in the same epoch (HS13, HS16).
+
+    Then `stepId` and `epoch` read the pair of the container, the batch number is the step number again, and RS5b
+    goes; RS5 stays. Ravioli then says, with that lot: whether a record (`lastProposal`, the journal) carries the
+    epoch, and what an instance fed by the batches of another shows (question 11 of lot R3).
 - **RS6. What leaves.** The subscribers of `instance.container` receive one ordinary batch, the differences
-  between the two states by the emission rule (`API.md` section 6), numbered next; none when nothing differs. A
-  replica applies it as any batch and keeps the instances that the state still names. Nothing in the batch says
-  that it was a jump. `getHydration()` then gives the given state under the new number.
+  between the two states by the emission rule (`API.md` section 6), which takes the next batch number of the
+  container (RS5b: it is not the step number); none when nothing differs. A replica applies it as any batch and
+  keeps the instances that the state still names. Nothing in the batch says that it was a jump. `getHydration()`
+  then gives the given state under that batch number.
 - **RS7. A landing that fails changes nothing.** `data` that the schema refuses (`INVALID_VALUE`, `SCHEMA_ERROR`),
-  a commit check (`DANGLING_REFERENCE`, `REQUIRED_SLOT_VACATED`), and for a `reset` a predicate that throws
+  a commit check (`DANGLING_REFERENCE`, `REQUIRED_SLOT_VACATED`), an `outcome` whose `step` is not a non-negative
+  safe integer (a `CrafterError` of code `INVALID_VALUE`, RS5), and for a `reset` a predicate that throws
   (`CONTROL_STATE_FAILED`) or a broken exclusion (`EXCLUSION_VIOLATED`): the call throws that error; the model, the
-  step number, the control states, `lastProposal` and the representation are as before; no batch leaves, nothing
-  is replayed (1.9: "should not have its arrival replayed"), and the instance is not busy. (1.9 could leave the
-  model half written there; the transaction of Crafter can not.)
+  step number, the epoch, the control states, `lastProposal` and the representation are as before; no batch leaves,
+  nothing is replayed (1.9: "should not have its arrival replayed"), and the instance is not busy. (1.9 could leave
+  the model half written there; the transaction of Crafter can not.)
 - **RS8. No record.** A jump is told by no outcome: after it `lastProposal` is `undefined`, until the next record
   (1.9 `lastAttempt`: "it belongs to the abandoned timeline"), and the journal receives no line for it. `seq` is
-  not reset: the next record takes the next number (S18) (question 9).
+  not reset: the next record takes the next number (S18), and its `step` is counted from the number of the landing
+  (k + 1 when it is a step, k when it is not). So in the journal `seq` goes on while `step` comes back, with no
+  line between the two; a record carries no epoch (RS5b) (question 9).
 - **RS9. Locked while it lands.** While the transaction of the landing runs the instance is locked as while a step
   is built (S4, S5): an action called there (by a control state predicate of a `reset`, by the factory or the
   `hydrate` of a `custom` object) is discarded with `STEP_LOCKED`. Its record is journaled at the commit of the
@@ -1117,21 +1190,27 @@ buffer of recent steps of D4 (going back inside it by the inverse batches) and t
 - **RS12. A jump is not undone** (as 1.9: "a restore or a reset is not a step: it is not taken back when the save
   which follows it fails"). Its transaction is never held (U4): its batch leaves at its commit, before the
   reactions that replay the arrival. An awaited reaction that fails while it replays the arrival has no step to
-  undo, as at creation (U6): the given state stands, the reactions declared after it run, and what waited has its
-  turn (it is not discarded: there is no `PRECEDING_STEP_UNDONE`) (question 10).
+  undo, as at creation (U6): the given state stands, with its number and its epoch (RS5), the reactions declared
+  after it run, and what waited has its turn (it is not discarded: there is no `PRECEDING_STEP_UNDONE`) (question
+  10). The step that the reactions propose on the arrival is step k + 1 of the new epoch; when it is held and
+  undone (U7) the instance is back at step k, in that same epoch.
 - **RS13. The errors after the landing** (an observer, a reaction, a step the reactions propose, the
   transformation) have no promise to go to: they are told as at creation (S16), to `onError` when given, otherwise
   to `console.error`, and the jump stands. `restore` and `reset` throw only when the landing did not happen (RS3,
   RS7). **(arbiter's choice)**
 - **RS14. A jump makes a cancelable action stale** (row 35). The counter of U13 moves at every jump that landed,
   whether or not the model changed: an `isCancelable` action called before it is discarded `STALE_PROPOSAL` at its
-  turn, `meta.proposalStepId` being the step number at its call. An `isAsync` action that is not cancelable, called
-  before the jump and resolved after it, is presented on the state the jump gave, `isAllowed` asked again (S2).
+  turn, `meta.proposalStepId` being the step number at its call. It is stale also when the jump lands on the very
+  number the instance had at the call (called at step 90, ten steps, then a return to the state of step 90): the
+  counter is compared, never the step number (U13; 1.9 said of such a proposal that the container "is at the step
+  90 again, after a rollback, a reset or a step which was taken back"). An
+  `isAsync` action that is not cancelable, called before the jump and resolved after it, is presented on the state
+  the jump gave, `isAllowed` asked again (S2).
 - **RS15. Nothing waits behind a jump.** By RS3, when a jump lands the queue is empty and no step is held: a jump
   discards no call and releases or undoes no step.
-- **RS16. `reset(data)`** puts the instance on a creation state: RS2 to RS15, with the control states computed and
-  the creation replayed. `data` is given by the caller: the instance keeps no copy of the input it was created with
-  (as 1.9).
+- **RS16. `reset(data)`** puts the instance on a creation state: RS2 to RS15, with the control states computed,
+  the step number 0 in a new epoch (RS5) and the creation replayed. `data` is given by the caller: the instance
+  keeps no copy of the input it was created with (as 1.9).
 
 ### What this lot asks of Crafter
 
@@ -1146,7 +1225,9 @@ pass without one of them is tagged `[C68]`.
   RS4 and RS6 use.
 - **K3** (asked with lot R3): a container whose root transactions are opened by its owner only. It makes V5 ("nobody
   but Ravioli writes it") and S12b complete.
-- **The pair (epoch, step)** of Daniel's decision of 2026-12-20: RS5 changes when it has a contract.
+- **The pair (epoch, step)** of Daniel's decision of 2026-12-20 (lot queued, `API.md` RC30): what that lot must
+  deliver for Ravioli is listed in RS5b. No test of this lot waits for it: RS5 and RS5b need nothing of Crafter
+  that `API.md` does not have.
 
 ### Gate 5: the speed and memory gate of lot R5
 
@@ -1194,7 +1275,7 @@ transformation, the same readers and the same given states. Sizes: 2 000 and 50 
 | G5.8 | cost per item of `one` at 50 000: at most twice the cost per item at 2 000 (judgement) | the mechanism is one walk; beyond a memory effect, a larger ratio is a path that is no longer linear |
 | G5.9 | `one`, other shape, 2 000 items, on GLaDOS: the whole step at most 5 ms | the premise of the decision of 2026-12-20 ("under 5 ms up to 3 000 to 4 000 items"): the product must hold it, or the decision goes back to Daniel. No absolute bound at 50 000: not its range |
 | G5.10 | C against 1.9.0 and against 1.8.0, same given state: no LOSS on any case | as G5.3 |
-| G5.11 | counted: `restore` to the same state: no batch, no number, no reader run; one leaf: one patch; one removed and one added: two patches; the same at both sizes | RS5, RS6, D4: the batch is the differences |
+| G5.11 | counted: `restore` to the same state, given with the number the instance has: no batch, the step number and the batch number as they were, no run of a reader of the model, of `stepId` or of the control states; one leaf: one patch; one removed and one added: two patches; the same at both sizes | RS5, RS6, D4: the batch is the differences |
 | G5.12 | `restore` with every leaf that differs, and `reset`: no LOSS against `create` from the same data; `restore` to the same state: not above the former | a jump keeps the nodes a creation builds: it can not need more work |
 | G5.13 | after a jump and a collection: the heap of the instance at most 1.05 times that of an instance created from the same data (judgement); an instance removed by a jump is collectable | RS1: nothing of the state before, and nothing of `data`, is kept; D4's buffer is not in this lot |
 | G5.14 | B, memory: the heap after 10 000 steps against after 1 000: inside the A/A spread; bytes per represented item: at most those of 1.9, and at most 1.1 times a model node of the same leaves (judgement) | V10: a result is garbage once reconciled; a represented item is a Crafter node and nothing more |
@@ -1295,12 +1376,15 @@ of `packages/ravioli-next/test/`.
     longer names is dead" (RS4). Red, `[C68]`.
   - T42. "the control states are those given, a control state that depends on the past included" (RS4; 1.9
     `rollback.spec.ts` 63). Red.
-  - T43. "the step number is one more after a restore that changes the model, the same after a restore to the same
-    state, and never the number the state had" (RS5). Red.
+  - T43. "after a restore the step number is the one the given step carries (outcome.step), not one more than
+    before; the next step takes that number plus one; a restore to the state and the number the instance has
+    leaves the number; the batch number of the container goes on by one per batch" (RS5, RS5b; 1.9
+    `rollback.spec.ts` 96). Red.
   - T44. "an observer of the model, stepId, the control states and lastProposal runs once for the whole restore"
     (RS4). Red.
-  - T45. "a subscriber receives one batch, numbered next, that holds the differences only; a replica that applies
-    it has the given state; no batch when nothing differs" (RS6). Red, `[C68]`.
+  - T45. "a subscriber receives one batch, which takes the next batch number of the container and holds the
+    differences only; a replica that applies it has the given state; no batch when nothing differs" (RS6, RS5b).
+    Red, `[C68]`.
   - T46. "after a restore lastProposal is undefined and the journal has no line for it; the next record takes the
     next seq" (RS8). Red.
   - T47. "the arrival is replayed: a reaction with runOnInit false runs, with the control states, the previous
@@ -1319,13 +1403,25 @@ of `packages/ravioli-next/test/`.
   - T52. "a state the schema refuses: restore throws, the model, the step number, the control states and
     lastProposal are as before, nothing is replayed, and the next action is presented" (RS7). Red.
   - T53. "a cancelable action called before a restore and resolved after it is discarded STALE_PROPOSAL, also when
-    the restore changed nothing; one that is not cancelable is presented on the given state" (RS14; it replaces
-    the `it.todo` of `undo-step.test.ts`, row 35). Red.
+    the restore changed nothing and lands on the number of the call; one that is not cancelable is presented on
+    the given state" (RS14; it replaces the `it.todo` of `undo-step.test.ts`, row 35). Red.
   - T54. "rollback and representationRef are not members of an instance" (RS1, V1; D12). Green.
   - T55. "the step and the data given are not kept: changing them afterwards changes nothing" (RS1). Red.
+  - T63. "the epoch is 0 at creation and one more after each restore and each reset that landed, a restore to
+    the same state and the same number included; a step, a refused proposal, a restore that throws and the undo of
+    a held step leave it, and that undo gives back the number of the landing; a reader of the epoch runs once per
+    jump and at no step" (RS5, RS12). Red.
+  - T64. "a replica fed by the batches follows a restore and the steps after it with no BATCH_GAP: at step 3,
+    back to the state of step 1, the batch of the jump is batch 4 and the batch of step 2 is batch 5, while stepId
+    reads 1 then 2" (RS5b, RS6). Red.
+  - T65. "a step given without outcome lands on step 0; an outcome whose step is above the number the instance has
+    is taken as it is; one whose step is not a non-negative integer makes restore throw INVALID_VALUE and changes
+    nothing; the next record after a restore carries the number of the landing plus one, and the next seq" (RS5,
+    RS7, RS8). Red.
 - `reset.test.ts`:
   - T56. "reset puts the model on the given data, computes the control states as at creation, with no past, and
-    the step number goes on" (RS4, RS5, RS16; 1.9 `rollback.spec.ts` 126, 145). Red.
+    the step number is 0, in a new epoch; the next step is step 1" (RS4, RS5, RS16; 1.9 `rollback.spec.ts` 126,
+    145). Red.
   - T57. "the creation is replayed: the reactions that run at creation run, with no outcome; one with runOnInit
     false does not" (RS10). Red.
   - T58. "a predicate that throws, and data that breaks an exclusion: reset throws, the model included is as
@@ -1341,9 +1437,10 @@ of `packages/ravioli-next/test/`.
     V18). Red.
 - `types/restore.ts`:
   - T62. "restore takes { data, controlStates, previousControlStates?, outcome? }, reset takes an input of the
-    model, both return void; rollback does not compile" (RS1). Red.
+    model, both return void; epoch is a number that can not be assigned; rollback does not compile" (RS1, RS5).
+    Red.
 
-That is 62 tests: 61 red and 1 green today, 10 of them tagged `[C68]` (they need `$id` or open keys in the
+That is 65 tests: 64 red and 1 green today, 10 of them tagged `[C68]` (they need `$id` or open keys in the
 representation container, K4, or the root reconciled by id, K5). Existing tests that change with V1: the two
 rows `addTransformation` and `addStaticTransformation` of `builder.test.ts` (test 37) and the member list of
 `declaration.test.ts` take the names `setRepresentation` and `setStaticRepresentation`.
@@ -1377,10 +1474,21 @@ Batch 2, `restore` and `reset`:
 6. **What `restore` is given**: `{ data, controlStates, previousControlStates?, outcome? }`, that is what a step
    reaction received, with `data` copied; `reset(data)` as 1.9 (RS1). Recommended: yes, because it is the 1.9
    `{ data, delta }` under the names a reaction already reads in 2.0.
-7. **After a `restore` or a `reset` the step number goes on**: at step 100, back to the state of step 90, the
-   instance is at step 101; it does not come back to 90 as in 1.9, nor to 0 after a `reset` (RS5). Recommended:
-   yes until the epochs exist, because it is D5 as the contract holds it and a replica follows the jump as one
-   ordinary batch.
+7. **The step number after a jump is decided** (Daniel, 2026-12-20, confirmed on 2026-12-21): after a return to
+   the state of step 90 the instance is at step 90, in a new epoch, and its next step is 91 (RS5). It is not a
+   question any more. Three points that the decision does not say stay open; the recommendation applies to each
+   until the answer:
+   - a. **`reset` puts the instance at step 0**, in a new epoch; its next step is step 1. Recommended: yes, because
+     it is the number of the creation, as in 1.9, and a `reset` is a return to a creation state.
+   - b. **A state given to `restore` without its `outcome` lands on step 0.** The number of a state is read in the
+     record a reaction received with it (`outcome.step`); the state of the creation has no record. Recommended:
+     yes, because every state that a reaction recorded then comes back on its own number, the creation included.
+     (The other ways: refuse such a state, as 1.9 did; or keep the number the instance has.)
+   - c. **The epoch is read at `instance.epoch`, and `stepId` stays the step number alone**: after the return,
+     `stepId` reads 90 and `epoch` reads 1; the records and the batches carry no epoch in 2.0 (RS5, RS5b).
+     Recommended: yes, because the pair is what tells step 90 of the first line from step 90 after a return,
+     `stepId` keeps the meaning it has in 1.9, and the rest waits for the contract of the epochs in Crafter. (The
+     other ways: `stepId` is the pair; or no epoch is shown until Crafter's lot.)
 8. **A jump asked while the instance is busy throws `INSTANCE_BUSY`** (RS3); 1.9 wrote a warning on the console
    and did nothing. Recommended: yes, because a jump that silently did not happen leaves the caller on a state it
    believes restored.
@@ -1397,9 +1505,9 @@ before 1.8).
 
 Not in this lot, and not settled by it:
 
-- **The epochs** (Daniel, 2026-12-20: "(0, 100), then a return to the state of step 90, then (1, 91)"). Two
-  readings stand: the jump itself is (1, 91), or the instance lands on (1, 90) and its next step is (1, 91), which
-  is the number 1.9 gives. Neither has a contract in Crafter; RS5 applies D5 as written until one does.
+- **The pair (epoch, step) in Crafter**: in the batches, in `BATCH_GAP`, in the hydration and in the ids. The lot
+  is queued; RS5b says what Ravioli does meanwhile and what that lot must deliver. Until it, a batch number is not
+  a step number after a jump, and a replica does not learn the pair.
 - **The buffer of recent steps of D4** (256 steps, going back by the inverse batches) and a jump to a step by its
   number: 1.9 has none, and Crafter has no contract for it.
 - **A write made outside a step** (a batch applied to an instance, a transaction opened on `instance.container`):
