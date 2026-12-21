@@ -14,6 +14,8 @@
 import { build, callOf, createContainer, deferred, fraktarBase, guard, list, mentions, model, num, refuse, rejection, settle, str } from './queue-rig'
 import type { Run } from './queue-rig'
 import { Item } from './rig'
+import { start } from './awaited-rig'
+import type { Write } from './awaited-rig'
 
 /** An autorun that runs `act` once, the first time `when` holds (an observer that acts on what it sees). */
 function onceWhen(f: any, when: () => boolean, act: () => void): void {
@@ -1303,5 +1305,140 @@ describe('[A23 e][S8][S9] the queue is not stalled by a discard made in a wake',
     await settle()
     expect(onError.mock.calls).toHaveLength(0)
     expect(receivedPark(onError.mock.calls)).toBe(false)
+  })
+})
+
+// ---- A24: S5c, the call waits when a chain runs or a step is parked (alpha rule and its known gap) ---------------------------
+describe('[A24][S5c] an action called inside a transaction that Ravioli did not open, while a step is held or parked', () => {
+  const held = (): { run: Run; f: any; writes: Write[] } => {
+    const writes: Write[] = []
+    const run = start(writes)
+    return { run, f: run.f, writes }
+  }
+
+  it('[A24 a][S5c] a held step, a call inside a foreign transaction waits, then makes its own step after the transaction returned', async () => {
+    const { run, f, writes } = held()
+    const first = f.actions.setHP(5)
+    expect(writes).toHaveLength(1)
+    const before = { stepId: f.stepId, last: f.lastProposal }
+    let call: { promise?: Promise<void>; thrown?: unknown } | undefined
+    let inside: any
+    f.container.transaction(() => {
+      f.model.inventory.push('tx')
+      call = callOf(() => f.actions.addItem('x'))
+      inside = { stepId: f.stepId, last: f.lastProposal, journaled: run.journal.length, inventory: [...f.model.inventory], hp: f.model.hp }
+    })
+    expect(call?.thrown).toBeUndefined()
+    expect(inside).toEqual({ stepId: before.stepId, last: before.last, journaled: 0, inventory: ['tx'], hp: 5 })
+    expect(mentions(run.journal, 'STEP_LOCKED')).toBe(false)
+    writes[0].done()
+    await first
+    await settle()
+    expect(writes).toHaveLength(2)
+    writes[1].done()
+    await expect(call?.promise).resolves.toBeUndefined()
+    expect(run.journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
+    expect(run.journal[0].accepted[0].mutation.type).toBe('setHP')
+    expect(run.journal[1].accepted[0].mutation.type).toBe('addItem')
+    expect(run.journal[1].step).toBe(run.journal[0].step + 1)
+    expect([...f.model.inventory]).toEqual(['tx', 'x'])
+    expect(mentions(run.journal, 'STEP_LOCKED')).toBe(false)
+  })
+
+  it('[A24 b][S5c] the foreign transaction throws after the call: its own write is undone, the call is a step all the same', async () => {
+    const { run, f, writes } = held()
+    const first = f.actions.setHP(5)
+    let call: { promise?: Promise<void>; thrown?: unknown } | undefined
+    let thrown: unknown
+    try {
+      f.container.transaction(() => {
+        f.model.inventory.push('tx')
+        call = callOf(() => f.actions.addItem('x'))
+        throw boom
+      })
+    } catch (e) { thrown = e }
+    expect(thrown).toBe(boom)
+    expect(call?.thrown).toBeUndefined()
+    expect([...f.model.inventory]).toEqual([])
+    writes[0].done()
+    await first
+    await settle()
+    writes[1].done()
+    await expect(call?.promise).resolves.toBeUndefined()
+    expect(run.journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
+    expect([...f.model.inventory]).toEqual(['x'])
+    expect(mentions(run.journal, 'STEP_LOCKED')).toBe(false)
+  })
+
+  const parkedChain = async (observers: 'rename-first' | 'hit-first'): Promise<Run> => {
+    const run = build(fraktarBase())
+    const { f } = run
+    const askRename = (): void => onceWhen(f, () => f.model.hp === 7, () => { f.container.transaction(() => { void f.actions.rename('x') }) })
+    const callHit = (): void => onceWhen(f, () => f.model.hp === 7, () => { void f.actions.hit(1) })
+    if (observers === 'rename-first') { askRename(); callHit() } else { callHit(); askRename() }
+    f.container.transaction(() => { f.model.hp = 7 })
+    await settle()
+    return run
+  }
+
+  it('[A24 c][S8] a parked chain, the transaction of the observer asked first: the call waits, [hit stepped, rename stepped]', async () => {
+    const run = await parkedChain('rename-first')
+    expect(run.journal.map(o => [o.accepted[0].mutation.type, o.status])).toEqual([['addHP', 'stepped'], ['setName', 'stepped']])
+    expect(mentions(run.journal, 'STEP_LOCKED')).toBe(false)
+  })
+
+  it('[A24 c][S8] a parked chain, the other order (the known gap): [hit stepped, rename discarded STEP_LOCKED]', async () => {
+    const run = await parkedChain('hit-first')
+    expect(run.journal[0].status).toBe('stepped')
+    expect(run.journal[0].accepted[0].mutation.type).toBe('addHP')
+    expect(run.journal[1]).toMatchObject({ status: 'discarded', action: 'rename' })
+    expect(run.journal).toHaveLength(2)
+    expect(run.journal[1].reason.code).toBe('STEP_LOCKED')
+  })
+})
+
+// ---- A25: S5c, S15: the errors of the journal on the STEP_LOCKED record belong to the chain of that call --------------------------
+describe('[A25][S5c][S15] the journal throws on the STEP_LOCKED record of a call made inside a foreign transaction, while idle', () => {
+  const bang = new Error('bang')
+  const throwing = (): any => ({ journal: () => { throw boom } })
+  const callInside = (f: any): { promise?: Promise<void>; thrown?: unknown } => {
+    let call: { promise?: Promise<void>; thrown?: unknown } | undefined
+    f.container.transaction(() => {
+      f.model.potions = 5
+      call = callOf(() => f.actions.rename('x'))
+    })
+    return call as { promise?: Promise<void>; thrown?: unknown }
+  }
+
+  it('[A25 a][S15] without onError: the promise rejects with boom, console.error never receives it, the transaction keeps its own write', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const { f } = build(fraktarBase(), undefined, throwing())
+      const call = callInside(f)
+      expect(call.thrown).toBeUndefined()
+      await expect(call.promise).rejects.toBe(boom)
+      await settle()
+      expect(spy.mock.calls.filter(args => args.includes(boom))).toHaveLength(0)
+      expect(f.model.potions).toBe(5)
+      expect(f.model.name).toBe('Fraktar')
+    } finally { spy.mockRestore() }
+  })
+
+  it('[A25 b][S15] with onError: the spy receives boom once, the promise resolves', async () => {
+    const onError = jest.fn()
+    const { f } = build(fraktarBase(), undefined, { ...throwing(), onError })
+    const call = callInside(f)
+    await expect(call.promise).resolves.toBeUndefined()
+    await settle()
+    expect(onError.mock.calls.filter(args => args[0] === boom)).toHaveLength(1)
+    expect(f.model.potions).toBe(5)
+  })
+
+  it('[A25 c][S15] with an onError that throws: the promise rejects with what onError threw', async () => {
+    const onError = jest.fn((_error: unknown): void => { throw bang })
+    const { f } = build(fraktarBase(), undefined, { ...throwing(), onError })
+    const call = callInside(f)
+    await expect(call.promise).rejects.toBe(bang)
+    expect(onError.mock.calls.filter(args => args[0] === boom)).toHaveLength(1)
   })
 })
