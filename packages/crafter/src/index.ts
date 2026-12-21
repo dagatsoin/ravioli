@@ -55,6 +55,11 @@ export interface Container<M extends AnyType> {
   hold<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
   /** The step that is held, if any. */
   readonly held: HeldStep | undefined
+  /**
+   * Where the container is: what `transaction(fn)` called now would do (AC1 to AC4; lot C67c). A read without effect.
+   * @implements choice 70
+   */
+  readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
@@ -144,6 +149,11 @@ class ContainerImpl {
   /** @implements choice 67 (lot C67a) */
   hold(fn: (root: any) => any, options?: TransactionOptions): any { return (this.hs ??= new Hold(this.core)).hold(fn, options) }
   get held(): HeldStep | undefined { return this.hs === null ? undefined : this.hs.held }
+  /** @implements choice 70 (lot C67c): the order `transaction` judges a call, over three fields the kernel already keeps. */
+  get activity(): 'rest' | 'computed' | 'waking' | 'transaction' {
+    const k = this.core
+    return k.computing > 0 ? 'computed' : k.waking ? 'waking' : k.depth > 0 ? 'transaction' : 'rest'
+  }
   applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
   autorun(fn: () => void): () => void { return this.core.autorun(fn) }
   computed(fn: () => any, options?: { compare?: 'reference' | 'content' }): ComputedImpl { return this.core.computed(fn, options) }
