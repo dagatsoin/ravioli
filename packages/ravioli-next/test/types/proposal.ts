@@ -67,6 +67,18 @@ export type OutcomeShape = [
   Expect<Equal<ProposalOutcome<Mutation>['failed'][number]['path'], number[]>>,
   Expect<Equal<ProposalOutcome<Mutation>['seq'], number>>,
   Expect<Equal<ProposalOutcome<Mutation>['step'], number>>,
-  Expect<Equal<ProposalOutcome<Mutation>['status'], 'stepped' | 'unchanged' | 'rejected' | 'discarded'>>,
+  Expect<Equal<ProposalOutcome<Mutation>['status'], 'stepped' | 'unchanged' | 'rejected' | 'discarded' | 'undone'>>,
 ]
+
+// [R4 T14][U8] an `undone` record carries the error and its message
+type Undone = Extract<ProposalOutcome<Mutation>, { status: 'undone' }>
+export type UndoneHasTheError = Expect<Equal<Undone['error'], unknown>>
+export type UndoneHasTheMessage = Expect<Equal<Undone['message'], string>>
+
+// [R4 T14][U1] `awaited?: boolean` is an option of a reaction; `awaitAsync` is not (D12)
+export const awaitedReaction = createContainer(Player).addStepReaction({ awaited: true, do: () => Promise.resolve() })
+export const notAwaitedReaction = createContainer(Player).addStepReaction({ awaited: false, do: () => undefined })
+export const awaitedOptional = createContainer(Player).addStepReaction({ do: () => undefined })
+// @ts-expect-error `awaitAsync` was removed, it does not compile in a reaction literal
+export const oldAlias = createContainer(Player).addStepReaction({ awaitAsync: true, do: () => Promise.resolve() })
 export const modelUnused = model('Unused', { n: num, s: str, l: list(str) })

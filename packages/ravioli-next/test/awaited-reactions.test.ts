@@ -14,8 +14,8 @@
  * Decisions that differ from 1.9: none read from Daniel; the 1.9 rule "awaited reactions are awaited one after the other, and the
  * next step waits" is kept.
  *
- * [OPEN] points (contract silent, most literal reading, listed in the report):
- *  - the alias `awaitAsync` (1.9 name before 1.8) is kept as the parity row says; row 97 (aliases) may drop it in R5;
+ * Settled by the arbitration: `awaitAsync` is not an option (D12, U1: deprecated names removed, no compatibility layer).
+ * [OPEN] point (contract silent, most literal reading, listed in the report):
  *  - `instance.stepId` while the awaited reaction runs: the step number of the held step (1.9), not the one before.
  */
 import { Adventurer, build, createContainer, persist, settle, start, stateOf, subscriber, Write } from './awaited-rig'
@@ -160,7 +160,7 @@ describe('[row 56] an awaited reaction is awaited before the next step', () => {
     await expect(Promise.all([a, b])).resolves.toBeDefined()
   })
 
-  describe('[OPEN][row 56] the option names: `awaited`, and its 1.9 alias `awaitAsync` (renamed.spec.ts)', () => {
+  describe('[row 56][D12][U1] the option name: `awaited`; `awaitAsync` is not read (renamed.spec.ts)', () => {
     const counter = (options: Record<string, unknown>) => {
       const writes: Array<() => void> = []
       const { f } = build(
@@ -174,9 +174,9 @@ describe('[row 56] an awaited reaction is awaited before the next step', () => {
     }
     it.each([
       ['awaited', { awaited: true }, true],
-      ['awaitAsync', { awaitAsync: true }, true],
-      ['awaited false over awaitAsync true', { awaited: false, awaitAsync: true }, false],
-      ['awaited true over awaitAsync false', { awaited: true, awaitAsync: false }, true],
+      ['awaitAsync alone is not read', { awaitAsync: true }, false],
+      ['awaited false', { awaited: false, awaitAsync: true }, false],
+      ['awaited true', { awaited: true, awaitAsync: false }, true],
     ])('%s', async (_name, options, waits) => {
       const { f, writes } = counter(options as Record<string, unknown>)
       void f.actions.setHP(1)

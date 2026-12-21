@@ -6,7 +6,7 @@
  * Decisions that every R4 file rests on (spec/RAVIOLI-NEXT.md, "Next-action predicate (NAP)", D1 validated by Daniel,
  * 2026-12-20, functional question 10; D1 of the plan: the batch is held until the awaited reactions end, nothing leaves
  * before the save has finished, the number of an undone step is given back):
- *  - an awaited reaction is `{ awaited: true, do }` (1.9 name `awaited`, alias `awaitAsync`; parity row 56);
+ *  - an awaited reaction is `{ awaited: true, do }` (1.9 name `awaited`; `awaitAsync` is not read, D12; parity row 56);
  *  - the names that the contract does not give are read as the 1.9 ones: `ReasonCode.stepNotUndone`, `ReasonCode.precedingStepUndone`
  *    (keys provisional, as the others; the values are the 1.9 codes, row 44).
  *

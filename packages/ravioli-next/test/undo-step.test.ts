@@ -17,8 +17,9 @@
  *
  * [OPEN] points (the contract says "the form of that outcome belongs to the contract of awaited reactions, to write"); each is
  * tagged [OPEN] in the title of its test, with the most literal reading:
- *  - O1 the record of the undone step is `lastProposal` and a line of the journal, with its `seq`, a `status` that is not
- *    `stepped` (the journal never names it as a step), and the mutations it accepted still told in `accepted`;
+ *  - O1 (ruled: U8, status `undone`) the record of the undone step is `lastProposal` and the only line of the journal for its
+ *    `seq`, `status: 'undone'` (the journal never names it as a step), `error` and `message`, and the mutations it accepted
+ *    still told in `accepted`;
  *  - O2 the record of a proposal that waited behind it: `status: 'discarded'`, `action`, `reason.code === 'PRECEDING_STEP_UNDONE'`
  *    and `reason.meta.stepId` the number the undone step had taken (1.9: `stepId`, the number of the undone step);
  *  - O3 the error of the awaited reaction is told as a reaction that throws (S15): to `onError` when given, else it rejects the
@@ -103,10 +104,13 @@ describe('[row 57][D1] a step whose write fails is undone', () => {
     writes[0].fail(down)
     await settle()
     expect(f.lastProposal.seq).toBe(1)
-    expect(f.lastProposal.status).not.toBe('stepped')
+    expect(f.lastProposal.status).toBe('undone') // [T2, U8]
+    expect(f.lastProposal.step).toBe(0) // the step number of before
+    expect(f.lastProposal.error).toBe(down) // the very object
+    expect(f.lastProposal.message).toBe(down.message)
     expect(f.lastProposal.accepted.map((a: any) => a.mutation)).toEqual([{ type: 'setHP', payload: 5 }])
     expect(journal.filter((o: any) => o.status === 'stepped')).toHaveLength(0) // no journal line names it as a step
-    expect(journal.some((o: any) => o.seq === 1)).toBe(true) // its outcome is in the journal, with its number
+    expect(journal.filter((o: any) => o.seq === 1)).toHaveLength(1) // its outcome is in the journal, once, with its number
   })
 
   it('[row 57][O1][OPEN] a step that succeeded after an undone one has the next `seq`, and `seq` still has no gap', async () => {
@@ -415,12 +419,11 @@ describe('[row 35][row 36][D1] a cancelable action called before a step that is 
     await settle()
     const pending = f.actions.drink(15) // called after the undo: nothing happened since
     gate.resolve()
-    await pending
     await settle()
-    expect(f.model.hp).toBe(15)
+    expect(f.model.hp).toBe(15) // presented, not stale: the step is held, its write runs
     expect(f.stepId).toBe(1)
     writes[1].done()
-    await settle()
+    await pending
   })
 
   it.todo('[row 35] a cancelable action called before a `restore` or a `reset` is stale - lot R5')
@@ -429,8 +432,9 @@ describe('[row 35][row 36][D1] a cancelable action called before a step that is 
 describe('[row 54][row 57] what the reactions of an undone step did', () => {
   it('[row 57] what they proposed for it is not presented: it was the consequence of a step which did not happen', async () => {
     const writes: Write[] = []
-    const { f } = start(writes, {
-      before: [{ debugName: 'loot', runOnInit: false, when: accepted('setHP'), do: ({ actions }: any) => actions.addItem('potion') }],
+    let potion: Promise<void> | undefined
+    const { f, journal } = start(writes, {
+      before: [{ debugName: 'loot', runOnInit: false, when: accepted('setHP'), do: ({ actions }: any) => { potion = actions.addItem('potion') } }],
     }, { onError: () => undefined })
     void f.actions.setHP(5)
     await settle()
@@ -439,6 +443,11 @@ describe('[row 54][row 57] what the reactions of an undone step did', () => {
     expect(stateOf(f)).toEqual({ hp: 10, inventory: [] })
     expect(f.stepId).toBe(0)
     expect(writes).toHaveLength(1) // the potion was never a step, so never written
+    // [T10, U10] the undone record, then the record of the call the reaction made
+    expect(journal.map((o: any) => o.status)).toEqual(['undone', 'discarded'])
+    expect(journal[1]).toMatchObject({ action: 'addItem', reason: { code: 'PRECEDING_STEP_UNDONE' } })
+    expect(journal[1].reason.meta.stepId).toBe(1)
+    await expect(potion).resolves.toBeUndefined()
   })
 
   it('[row 57] what they did stays done: only the model comes back', async () => {
@@ -540,7 +549,11 @@ describe('[row 57][S10] a step started by a reaction, and a step started at crea
     expect(sub.ids()).toEqual([1]) // the potion step never left
     expect(journal.filter((o: any) => o.status === 'stepped').map((o: any) => o.seq)).toEqual([1])
     expect(f.lastProposal.accepted.map((a: any) => a.mutation.type)).toEqual(['addItem'])
-    expect(f.lastProposal.status).not.toBe('stepped')
+    expect(f.lastProposal.status).toBe('undone') // [T2]
+    expect(f.lastProposal.step).toBe(1)
+    expect(f.lastProposal.error).toBe(down)
+    expect(f.lastProposal.message).toBe(down.message)
+    expect(journal.filter((o: any) => o.seq === f.lastProposal.seq)).toHaveLength(1)
     expect(errors).toEqual([down]) // told once, to the chain [O3]
     await expect(first).resolves.toBeUndefined()
     await expect(potion.call).resolves.toBeUndefined() // the promise of the call of the reaction resolves (question 7)
@@ -570,6 +583,7 @@ describe('[row 57][O5][OPEN] a step that can not be taken back whole stands whol
     const writes: Write[] = []
     const errors: any[] = []
     const { f } = start(writes, {}, { onError: (e: unknown) => { errors.push(e) } })
+    const sub = subscriber(f)
     void f.actions.setHP(5)
     void f.actions.addItem('sword')
     await settle()
@@ -579,9 +593,334 @@ describe('[row 57][O5][OPEN] a step that can not be taken back whole stands whol
     expect(ReasonCode.stepNotUndone).toBe('STEP_NOT_UNDONE')
     expect(errors.some(e => e?.code === 'STEP_NOT_UNDONE')).toBe(true)
     expect(f.model.hp).toBe(7) // not a state which never existed: nothing of the step was taken back
-    expect(f.stepId).toBe(2) // the step stands; the sword waited behind it and had its turn
-    expect(f.model.inventory[0]).toBe('sword')
+    expect(f.lastProposal.status).toBe('stepped') // [T3] the step stands as a step (the step number after a write outside a step is not ruled)
+    expect([...f.model.inventory]).toEqual(['sword']) // the sword waited behind it and had its turn
+    const refused = errors.find(e => e?.code === 'STEP_NOT_UNDONE')
+    expect(refused.cause).toBe(down)
     writes[1]?.done()
+    await settle()
+    expect(sub.ids().length).toBeGreaterThanOrEqual(2)
+    sub.ids().forEach((id, i) => { if (i > 0) expect(id).toBe(sub.ids()[i - 1] + 1) }) // consecutive ids
+  })
+
+  it('[row 57][T4][U12] the write outside the step is on another field than the one the step wrote: STEP_NOT_UNDONE all the same', async () => {
+    const writes: Write[] = []
+    const errors: any[] = []
+    const { f } = start(writes, {}, { onError: (e: unknown) => { errors.push(e) } })
+    void f.actions.setHP(5)
+    await settle()
+    f.container.transaction((m: any) => { m.inventory.push('found') }) // the inventory: the step wrote hp
+    writes[0].fail(down)
+    await settle()
+    const refused = errors.find(e => e?.code === 'STEP_NOT_UNDONE')
+    expect(refused?.cause).toBe(down)
+    expect(f.model.hp).toBe(5) // nothing taken back
+    expect([...f.model.inventory]).toEqual(['found'])
+    expect(f.lastProposal.status).toBe('stepped')
+  })
+
+  it('[row 57][T5][U12] after STEP_NOT_UNDONE the chain goes on: the reaction declared after runs, the step is journaled stepped, its batch leaves', async () => {
+    const writes: Write[] = []
+    const errors: any[] = []
+    const runs: string[] = []
+    const { f, journal } = start(writes, { after: [{ runOnInit: false, do: () => { runs.push('after') } }] }, { onError: (e: unknown) => { errors.push(e) } })
+    const sub = subscriber(f)
+    void f.actions.setHP(5)
+    await settle()
+    f.container.transaction((m: any) => { m.hp = 7 })
+    writes[0].fail(down)
+    await settle()
+    expect(errors.map(e => e?.code)).toContain('STEP_NOT_UNDONE')
+    expect(runs).toEqual(['after'])
+    expect(journal.map((o: any) => o.status)).toEqual(['stepped'])
+    expect(sub.batches.length).toBeGreaterThanOrEqual(1) // the batch of the step left
+  })
+})
+
+describe('[row 57][T6-T9][U4][U5] a held step, while the save runs', () => {
+  it('[T6][U5][S19] no journal line while the save runs; one stepped line when it ends; a call discarded under its lock is journaled before it', async () => {
+    const writes: Write[] = []
+    const { f, journal } = start(writes, {}, { onError: () => undefined })
+    void f.actions.setHP(5)
+    await settle()
+    expect(journal).toHaveLength(0)
+    const stale = f.actions.setHP(6) // waits behind the held step
+    await settle()
+    expect(journal).toHaveLength(0)
+    writes[0].done()
+    await settle()
+    expect(journal.filter((o: any) => o.status === 'stepped')).toHaveLength(1)
+    expect(journal.filter((o: any) => o.seq === 1)).toHaveLength(1)
+    writes[1].done() // the call that waited is presented, held on its own
+    await settle()
+    await stale
+  })
+
+  it('[T6][U5][S19] a call refused during a save that succeeds: every record is journaled in the order of its `seq`', async () => {
+    const writes: Write[] = []
+    const { f, journal } = build(
+      createContainer(Adventurer)
+        .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+        .addActions({
+          setHP: (hp: number) => [{ type: 'setHP', payload: hp }],
+          locked: { isAllowed: () => false, action: () => [{ type: 'setHP', payload: 1 }] },
+        })
+        .addStepReaction(persist(writes)),
+      { hp: 10, inventory: [] },
+      { onError: () => undefined },
+    )
+    void f.actions.setHP(5)
+    await settle()
+    void f.actions.locked()
+    await settle()
+    writes[0].done()
+    await settle()
+    const stepped = journal.findIndex((o: any) => o.status === 'stepped')
+    const discarded = journal.findIndex((o: any) => o.status === 'discarded')
+    expect(stepped).toBeGreaterThanOrEqual(0)
+    expect(discarded).toBeGreaterThanOrEqual(0)
+    expect(journal.map((o: any) => o.seq)).toEqual([...journal.map((o: any) => o.seq)].sort((a, b) => a - b)) // order by seq
+  })
+
+  it('[T7][U4][U8] `lastProposal` during the save is the stepped record; an observer of it runs at the commit and once more at the undo, with the same seq', async () => {
+    const writes: Write[] = []
+    const { f } = start(writes, {}, { onError: () => undefined })
+    const seen: Array<[number, string]> = []
+    const stop = f.container.autorun(() => { const p = f.lastProposal; if (p) seen.push([p.seq, p.status]) })
+    void f.actions.setHP(5)
+    await settle()
+    expect(f.lastProposal.status).toBe('stepped')
+    expect(f.lastProposal.seq).toBe(1)
+    writes[0].fail(down)
+    await settle()
+    expect(seen).toEqual([[1, 'stepped'], [1, 'undone']])
+    stop()
+  })
+
+  it('[T8][U4] `getHydration()` during the save throws STEP_HELD; it answers once the save has ended', async () => {
+    const writes: Write[] = []
+    const { f } = start(writes, {}, { onError: () => undefined })
+    void f.actions.setHP(5)
+    await settle()
+    let code: unknown
+    try { f.container.getHydration() } catch (e: any) { code = e?.code }
+    expect(code).toBe('STEP_HELD')
+    writes[0].done()
+    await settle()
+    expect(() => f.container.getHydration()).not.toThrow()
+  })
+
+  it('[T9][U10] a call that is not allowed, made during the save, opens nothing: the save fails, the step is undone, its record comes after, PRECEDING_STEP_UNDONE', async () => {
+    const writes: Write[] = []
+    const { f, journal } = build(
+      createContainer(Adventurer)
+        .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+        .addActions({
+          setHP: (hp: number) => [{ type: 'setHP', payload: hp }],
+          locked: { isAllowed: () => false, action: () => [{ type: 'setHP', payload: 1 }] },
+        })
+        .addStepReaction(persist(writes)),
+      { hp: 10, inventory: [] },
+      { onError: () => undefined },
+    )
+    void f.actions.setHP(5)
+    await settle()
+    const call = f.actions.locked()
+    await settle()
+    writes[0].fail(down)
+    await settle()
+    await call
+    expect(f.model.hp).toBe(10) // undone all the same: nothing opened a transaction meanwhile
+    expect(journal.map((o: any) => o.status)).toEqual(['undone', 'discarded'])
+    expect(journal[1].reason.code).toBe('PRECEDING_STEP_UNDONE')
+    expect(journal[1].action).toBe('locked')
+  })
+})
+
+describe('[row 57][T11-T13][U6][U12] what undoes, what does not, and when it is released', () => {
+  const hero = () => createContainer(Adventurer)
+    .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+    .addActions({ setHP: (hp: number) => [{ type: 'setHP', payload: hp }] })
+
+  it('[T11][U6] the `when` of an awaited reaction that throws does not undo the step', async () => {
+    const errors: unknown[] = []
+    const { f } = build(
+      hero().addStepReaction({ awaited: true, runOnInit: false, when: () => { throw down }, do: () => Promise.resolve() }),
+      { hp: 10, inventory: [] },
+      { onError: (e: unknown) => { errors.push(e) } },
+    )
+    await f.actions.setHP(5)
+    await settle()
+    expect(f.model.hp).toBe(5)
+    expect(f.stepId).toBe(1)
+    expect(f.lastProposal.status).toBe('stepped')
+    expect(errors).toEqual([down])
+  })
+
+  it('[T11][U6][S16] an awaited reaction that fails at creation has no step to undo: onError, the instance is there', async () => {
+    const errors: unknown[] = []
+    const { f } = build(
+      hero().addStepReaction({ awaited: true, do: () => Promise.reject(down) }),
+      { hp: 10, inventory: [] },
+      { onError: (e: unknown) => { errors.push(e) } },
+    )
+    await settle()
+    expect(f).toBeDefined()
+    expect(errors).toEqual([down])
+    expect(f.model.hp).toBe(10)
+  })
+
+  it('[T12][U5] released at the end of the pass: with a reaction declared after the awaited one, the subscriber has the batch after that reaction ran', async () => {
+    const writes: Write[] = []
+    const order: string[] = []
+    const { f } = start(writes, { after: [{ runOnInit: false, do: () => { order.push('after') } }] })
+    f.container.subscribe(() => { order.push('batch') })
+    void f.actions.setHP(5)
+    await settle()
+    writes[0].done()
+    await settle()
+    expect(order).toEqual(['after', 'batch'])
+  })
+
+  it('[T13][U10][U13] an isAsync action that is not cancelable, called before the step and resolved after the undo, is presented', async () => {
+    const writes: Write[] = []
+    const gate = deferred()
+    const { f } = build(
+      hero().addActions({ slow: { isAsync: true, action: async (hp: number) => { await gate.promise; return [{ type: 'setHP', payload: hp }] } } })
+        .addStepReaction(persist(writes)),
+      { hp: 10, inventory: [] },
+      { onError: () => undefined },
+    )
+    const slow = f.actions.slow(15)
+    void f.actions.setHP(5)
+    await settle()
+    writes[0].fail(down)
+    await settle()
+    gate.resolve()
+    await settle()
+    expect(f.model.hp).toBe(15)
+    writes[1]?.done()
+    await slow
+  })
+})
+
+describe('[row 57][review] throws between the commit and the release', () => {
+  const hero = (writes: Write[], reaction: any) => build(
+    createContainer(Adventurer)
+      .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+      .addActions({ setHP: (hp: number) => [{ type: 'setHP', payload: hp }], addItem: (i: string) => [{ type: 'addItem', payload: i }] })
+      .addAcceptor('addItem', { mutator: (m: any, i: string) => { m.inventory.push(i) } })
+      .addStepReaction(reaction)
+      .addStepReaction(persist(writes)),
+    { hp: 10, inventory: [] },
+    { onError: (e: unknown) => { caught.push(e) } },
+  )
+  let caught: unknown[]
+  beforeEach(() => { caught = [] })
+
+  it('an awaited `do` returning an object whose `then` getter throws: the step is undone, onError receives the error', async () => {
+    const writes: Write[] = []
+    const { f } = hero(writes, { awaited: true, runOnInit: false, do: () => ({ get then() { throw down } }) })
+    await f.actions.setHP(5)
+    await settle()
+    expect(f.model.hp).toBe(10)
+    expect(f.stepId).toBe(0)
+    expect(f.lastProposal.status).toBe('undone')
+    expect(caught).toEqual([down])
+  })
+
+  it('a rejection with a null-prototype object: the step is undone, `message` is a string, the queued calls are discarded and resolve', async () => {
+    const writes: Write[] = []
+    const nothing = Object.create(null)
+    const { f, journal } = hero(writes, { awaited: true, runOnInit: false, do: () => Promise.reject(nothing) })
+    const first = f.actions.setHP(5)
+    const a = f.actions.addItem('sword')
+    const b = f.actions.addItem('shield')
+    await settle()
+    expect(f.model.hp).toBe(10)
+    expect(f.lastProposal.status === 'discarded' || f.lastProposal.status === 'undone').toBe(true)
+    const undone = journal.find((o: any) => o.status === 'undone')
+    expect(undone).toBeDefined()
+    expect(typeof undone.message).toBe('string')
+    expect(undone.error).toBe(nothing)
+    const refused = journal.filter((o: any) => o.status === 'discarded')
+    expect(refused.map((o: any) => o.reason.code)).toEqual(['PRECEDING_STEP_UNDONE', 'PRECEDING_STEP_UNDONE'])
+    await expect(Promise.all([a, b])).resolves.toEqual([undefined, undefined])
+    await first
+  })
+
+  it('a hand-made thenable that calls onFulfilled synchronously inside `then` releases the step', async () => {
+    const writes: Write[] = []
+    const { f, journal } = hero(writes, { awaited: true, runOnInit: false, do: () => ({ then: (done: () => void) => { done() } }) })
+    const sub = subscriber(f)
+    void f.actions.setHP(5)
+    await settle()
+    expect(writes).toHaveLength(1) // the thenable ended: the reaction declared after it ran
+    writes[0].done()
+    await settle()
+    expect(f.model.hp).toBe(5)
+    expect(f.lastProposal.status).toBe('stepped')
+    expect(journal.map((o: any) => o.status)).toEqual(['stepped'])
+    expect(sub.ids()).toEqual([1])
+    expect(caught).toEqual([])
+  })
+
+  it('two awaited reactions in a step, the second fails: the first `once` is given back and the step is undone whole', async () => {
+    const writes: Write[] = []
+    const runs: number[] = []
+    const { f } = build(
+      createContainer(Adventurer)
+        .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+        .addActions({ setHP: (hp: number) => [{ type: 'setHP', payload: hp }] })
+        .addStepReaction({ awaited: true, once: true, runOnInit: false, do: ({ data }: any) => { runs.push(data.hp); return Promise.resolve() } })
+        .addStepReaction(persist(writes)),
+      { hp: 10, inventory: [] },
+      { onError: () => undefined },
+    )
+    void f.actions.setHP(5)
+    await settle()
+    expect(runs).toEqual([5])
+    writes[0].fail(down)
+    await settle()
+    expect(f.model.hp).toBe(10)
+    expect(f.stepId).toBe(0)
+    expect(f.lastProposal.status).toBe('undone')
+    void f.actions.setHP(7)
+    await settle()
+    expect(runs).toEqual([5, 7]) // its run was given back
+    writes[1]?.done()
+    await settle()
+  })
+
+  it('[U10][U13] an observer calling a cancelable action during the undo wake: it is presented, not stale', async () => {
+    const writes: Write[] = []
+    const { f } = build(
+      createContainer(Adventurer)
+        .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+        .addActions({
+          setHP: (hp: number) => [{ type: 'setHP', payload: hp }],
+          heal: { isCancelable: true, action: () => [{ type: 'setHP', payload: 99 }] },
+        })
+        .addStepReaction(persist(writes)),
+      { hp: 10, inventory: [] },
+      { onError: () => undefined },
+    )
+    let last = f.stepId
+    let asked = false
+    const stop = f.container.autorun(() => {
+      const s = f.stepId
+      if (s < last && !asked) { asked = true; void f.actions.heal() }
+      last = s
+    })
+    void f.actions.setHP(5)
+    await settle()
+    writes[0].fail(down)
+    await settle()
+    expect(asked).toBe(true)
+    expect(f.model.hp).toBe(99)
+    writes[1]?.done()
+    await settle()
+    stop()
   })
 })
 
