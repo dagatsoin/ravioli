@@ -21,6 +21,8 @@ export const RavioliCode = Object.freeze({
   stepNotUndone: 'STEP_NOT_UNDONE',
   /** `restore` or `reset` called while the instance is busy (RS3) */
   instanceBusy: 'INSTANCE_BUSY',
+  /** an action called from the function of a computed (S1.1), judged up front from `container.activity`; Crafter's own code, same string */
+  transactionInComputed: 'TRANSACTION_IN_COMPUTED',
   /** a value a jump refuses and Crafter did not see: an `outcome.step` that is not a non-negative safe integer (RS5, RS7) */
   invalidValue: 'INVALID_VALUE',
 })

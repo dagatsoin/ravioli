@@ -598,6 +598,25 @@ class Engine {
    * then the proposal takes its turn (`submit`). No lock covers the gate or the function (S4, S5b).
    */
   private call(name: string, decl: ActionDecl<any, string, string>, args: unknown[]): Promise<void> {
+    const activity = this.container.activity
+    // S1.1, judged up front: the function of a computed is running, whatever else is (nothing is recorded, nothing is queued)
+    if (activity === 'computed') {
+      throw ravioliError(RavioliCode.transactionInComputed, 'an action is not called from the function of a computed value')
+    }
+    // S5c: a transaction that Ravioli did not open is open (Ravioli is idle and nobody wakes): the call is discarded STEP_LOCKED, now
+    if (this.phase === 'idle' && !this.parked && activity === 'transaction') {
+      this.discardLocked(name)
+      const errors = this.flushDeferred()
+      if (errors.length === 0) return Promise.resolve()
+      // S15: the record is this call's chain; the rule of `finish`: no `onError`, the journal's error rejects; else `onError` tells, what it throws rejects
+      let failures = errors
+      if (this.options.onError !== undefined) {
+        failures = []
+        this.tell(errors, failures)
+        if (failures.length === 0) return Promise.resolve()
+      }
+      return Promise.reject(failures.length === 1 ? failures[0] : aggregate(failures))
+    }
     if (this.phase === 'locked') {
       this.discardLocked(name)
       return Promise.resolve()
@@ -953,9 +972,23 @@ class Engine {
 
   // ---- restore and reset (lot R5, RS1 to RS16) ----------------------------------------------------------------------------------
 
+  /** RS3, after the computed check: a transaction that Ravioli did not open is open, or observers of the container wake. */
+  private foreign(): boolean {
+    const activity = this.container.activity
+    return activity === 'transaction' || activity === 'waking'
+  }
+
+  /** S5c, AC1: the function of a computed is running: judged first, before the arguments and before the busy and foreign checks. */
+  private jumpInComputed(): void {
+    if (this.container.activity === 'computed') {
+      throw ravioliError(RavioliCode.transactionInComputed, '`restore` and `reset` are not called from the function of a computed value')
+    }
+  }
+
   /** RS1 to RS10: the instance lands on the given state, at the step number of `step.outcome` (0 without), in a new epoch. */
   restore(step: any): void {
-    if (this.phase !== 'idle' || this.parked) throw busy()
+    this.jumpInComputed()
+    if (this.phase !== 'idle' || this.parked || this.foreign()) throw busy()
     if (step === null || typeof step !== 'object' || !('data' in step) || !Array.isArray(step.controlStates)) {
       throw ravioliError(RavioliCode.invalidValue, '`restore` takes { data, controlStates, previousControlStates?, outcome? }')
     }
@@ -971,7 +1004,8 @@ class Engine {
 
   /** RS16: a `restore` to a creation state. */
   reset(data: unknown): void {
-    if (this.phase !== 'idle' || this.parked) throw busy()
+    this.jumpInComputed()
+    if (this.phase !== 'idle' || this.parked || this.foreign()) throw busy()
     this.quiet(() => this.jump(data, undefined, 0, Object.freeze([]), undefined))
   }
 
