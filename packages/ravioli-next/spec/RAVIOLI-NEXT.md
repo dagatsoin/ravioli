@@ -984,8 +984,9 @@ Rules V1 to V23 are the representation, RS1 to RS16 are `restore` and `reset`.
 ### `$id` and the items of a list
 
 - **V14. `$id` is the identity of an object of the representation** (Daniel, 2026-12-20). A plain object of the
-  result may carry `$id`, a non-empty string. It is not a field: `item.$id` reads `undefined`; `idOf(item)` gives
-  it and `list.getById($id)` finds the item. `id` stays an ordinary field of the application.
+  result may carry `$id`, a non-empty string. It is not a field of the application: what `item.$id` reads is not
+  specified (Crafter choice 68, RC18 as amended in `812176e`; a question to Daniel, the recommendation applies);
+  `idOf(item)` gives it and `list.getById($id)` finds the item. `id` stays an ordinary field of the application.
 - **V15. A list whose items carry `$id` is followed by identity.** An item that the result still names is the same
   object, wherever it stands in the list: a reader that holds it keeps reading it, and is woken only if a value it
   reads differs. An item whose `$id` the result no longer gives is removed: it is dead, and its readers are
