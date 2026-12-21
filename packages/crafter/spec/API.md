@@ -2627,8 +2627,13 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
 - **RC13. `owner.reconcile(entry)` is one root transaction in which the root takes the content of the entry.** It is
   `transaction` in what this heading does not name: called while the observers of this container wake it is queued
   and runs after the phase (T26: the owner reads the result at `batchId` then); from the function of a computed it
-  throws `TRANSACTION_IN_COMPUTED` (T27). It returns nothing. The entry is read once and copied: a getter is read
-  once, Crafter keeps nothing of the entry and freezes nothing in it, and changing it afterwards changes nothing.
+  throws `TRANSACTION_IN_COMPUTED` (T27). It returns nothing. **The entry is read where it stands and nothing of it
+  is kept**: Crafter keeps nothing of the entry and freezes nothing in it, and changing it afterwards changes
+  nothing. It may be read more than once during the call, as an entry of a container with a schema is (choice 55:
+  the names first, then the walk): a getter is read as a plain key at each read, and an entry whose getters do not
+  answer the same at each read is not specified. (Until pass 1 of G6 this rule said "the entry is read once and
+  copied: a getter is read once": that copy is part of what pass 1 measured above the bound. Provisional,
+  question 8 of choice 68.)
   **A refused entry leaves nothing**: the transaction is undone whole (values, keys, kinds, ids, deaths), no batch,
   no number, nobody woken, and the `CrafterError` is thrown to the caller as it is. A call made from a getter of
   the entry is not specified.
@@ -7311,7 +7316,10 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
           CROSS_CONTAINER_MOVE; a List of another container is INVALID_VALUE and its message names a copy"
           (RC14).
       31. "the entry is read once and not kept: a getter is called once, the entry changed afterwards changes
-          nothing, and nothing in it is frozen" (RC13).
+          nothing, and nothing in it is frozen" (RC13). (Amended on pass 1 of G6, question 8: "the entry is not
+          kept: a getter is read as a plain key, its result is the value the key holds, and it is called at
+          least once; the entry changed afterwards changes nothing, and nothing in it is frozen". The line
+          "called once" goes.)
       32. "an entry equal to the content: no batch, no number, no reader run, no listener" (RC22).
       33. "one leaf differs: one replace, and only the reader of that key runs" (RC22, RC24).
       34. "owner.reconcile called by an observer of the container while it wakes runs after the phase, as a root
@@ -7476,11 +7484,23 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
         and nothing accumulates: a kind is replaced, a key that left leaves no trace.*
       - (d) `keys`, `null`, `kinds`: the time above `same` is the same at 2 000 and at 50 000 (overlapping
         ranges); for `keys` and `null`, at most twice their twin (judgement). *Reason: what changed is 20 keys,
-        whatever the size; a free key is, for the wire and the readers, the key of a map.*
+        whatever the size; a free key is, for the wire and the readers, the key of a map.* (Made precise on
+        pass 1 of G6, before any measure of these cases: the keys of `keys` and the kinds of `kinds` are those
+        of leaves, `null` and dates included. A key that brings or takes away an object or a collection needs
+        the names of the whole entry (choice 55), so its time follows the size: such a case is under (b) and
+        (c) where it has a twin, and reported where it has none.)
       - (e) Creation from an input: at most 2 times `createContainer` of the twin from the same data
         (judgement). *Reason: as (b); the build is the walk without the comparison.*
       - (f) With a listener, the time above the same case without one: no LOSS against the twin's. *Reason:
         the patches are the same patches.*
+      - (g) **Bytes allocated per step** (added on pass 1 of G6; judgement; read as `g6.js` reads them, mode
+        `bytes`). `same`: nothing per object: at most the twin's bytes plus 1 KB, at both sizes. `one`, `all`
+        and every case of G4 that has a twin: at most 1.1 times the twin's bytes, or the twin's plus 1 KB when
+        that is more. *Reason: choice 55, "Cost": a node that does not change allocates nothing and journals
+        nothing, an entry that names nothing builds no set, and an entry is read where it stands; what a case
+        allocates is then what its twin allocates for the same changes (the journal of its writes, the set of
+        its names, the arrays of a list). A ratio alone says nothing on `same`, where the twin's figure is the
+        cost of an empty transaction.*
     - **G5. Memory** (C68b).
       - (a) Bytes per free object, `(heap(2N) - heap(N)) / N` for rows of three leaves in a list, N = 25 000:
         at most 1.1 times a declared node of the same three leaves (judgement). *Reason: rows that have the
@@ -7517,7 +7537,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       figures come back to the arbiter before anything is built on the layout: the contract does not change,
       the way an object holds its keys does ("How it may be built"). **Not done in that order**: the lot was
       coded whole before any figure. What happens now, in two runs, and the figures that stop the lot: "Ruled
-      after the blocking review of lot C68b", below.
+      after the blocking review of lot C68b", below. **Run 1 stopped the lot** (`same` above twice its twin):
+      what is built instead, and the spike that comes first this time: "Ruled on pass 1 of G6 of lot C68b",
+      below.
     - The thresholds marked "judgement" have no measure behind them: if one is missed, the figure comes back to
       the arbiter before anything is changed. The premise of the decision of 2026-12-20 (a step under 5 ms up
       to a few thousand items) is judged on the product, by G5.9 of Ravioli's gate, not here. Reported without
@@ -7691,7 +7713,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       go on; else back to the arbiter. (4) The same core author: LY1 to LY4, the line of `emit.ts` and the
       condition of `apply.ts` given back to their parent, on the uncommitted tree. (5) Run 2 of G6 on GLaDOS.
       (6) The second review, on the uncommitted diff, G1 read on the two build folders. (7) The whole suite
-      (known reds: the two above), the judge (G2, G4, G5), then the commit of the code.
+      (known reds: the two above), the judge (G2, G4, G5), then the commit of the code. (Run 1 came back above
+      the bound at step 3: from there on the order is the one of "Ruled on pass 1 of G6 of lot C68b", below.)
 
     **Ruled on the gate of lot C68a** (design arbiter, Fable, 2026-12-21. The gate: `74b6dea` against `97ccac6`
     on GLaDOS, `~/dev/_perf-ravioli/bench/results/glados/C68A-GATE.md`, raw data in `C68A-GATE-data/`. Read for
@@ -7770,6 +7793,208 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       driver (`BranchRoot`: the branch and the filler) at the root, the twin `plain` at a field of a wrapper,
       `create` as a reference, the cases of G3.
 
+    **Ruled on pass 1 of G6 of lot C68b** (design arbiter, Fable, 2026-12-21. The run: GLaDOS, the diff as it
+    stands uncommitted on `812176e`, `~/dev/_perf-ravioli/bench/results/glados/C68B-G6-PASS1.md`, raw data in
+    `C68B-G6-PASS1-data/` and `C68B-G6-PASS1-same14/`, the bench `~/dev/_perf-ravioli/c68b-g6/g6.js`. Read for
+    this ruling: the report, raw lines of its three modes, the bench, `free.ts` and the branches of `open.ts`
+    and `index.ts` as they stand, `reconcile.ts`. Nothing was run for it.) **The stop is confirmed, by the time
+    of `same`. The layouts are kept as ruled (LY1 to LY4); what changes is how an entry is read. Both bounds
+    stand.**
+    - **The figures.** Time against the twin (G4 (b), at most 2): `same` 4.11 with `$id` and 2.97 without at
+      2 000, 6.48 and 3.15 at 50 000, run again alone over 14 passes: missed. `one` 1.58 to 1.79 and `all`
+      1.46 to 1.65: inside. G5 (a) (at most 1.1): 0.99 without `$id`, 0.47 with: inside. Bytes allocated per
+      step: about 216 B per row without `$id` and 294 with, on `same` as on `one` (0.43 to 14.7 MB per step,
+      where the twin allocates 145 to 593 B on `same`).
+    - **Which bound was missed: one, G4 (b), on `same`.** "The bytes at most 1.1 times" of run 1 is G5 (a), the
+      bytes an object *retains* (the sentence lists the cases of G6 "and G5 (a)"), and it is met. The report set
+      the bytes *allocated per step* against it: no rule of this choice bounded those, so no written bound on
+      bytes was missed. This reading passes nothing: one case of time above 2 stops the lot, those bytes are
+      the trace of the fault below, and G4 (g), added above, now bounds them (the figures of pass 1 miss it on
+      every case).
+    - **The two bounds stand as written; no revision goes to Daniel.** *Twice the twin* (G4 (b)): its reason
+      rests on no figure, and pass 1 is the case it describes: above 2 "the walk does per key or per object
+      something the contract does not ask (a layout copied, a set built, a second walk)", and the profile
+      shows a copy of the entry, a set of names and an id looked up for rows that did not move. On `same` the
+      twin's act is a comparison that writes nothing; the free container owes the same act, with a key found
+      by its name where the twin reads a slot of its class: the room of 2 is for that and for nothing else.
+      *1.1* (G5 (a)): met; its reason (the bound of G5.14 of Ravioli's gate) is untouched.
+    - **Why `same` costs** (the code, and the profile of `same` at 50 000 with `$id`). The twin answers `same`
+      by `rcSame`: one comparison of the entry with the tree, read only; no name is read, no id is looked up,
+      nothing is allocated. The free container has no such path. Every reconcile (1) copies the entry whole
+      (`normRec`, `normVal`: one object per row, `validKey` per key) and builds the set of its names
+      (`nameOf`): 28 % of the time and the 10 % of the collector; (2) then runs the general walk of choice 55
+      on the copy: per row one lookup in the id index (`rcMatch`), `Object.keys` of the row and two loops over
+      its keys (`freeKept`), two lookups in the index of the list (`rcSettle`): about 40 %, and `rcModelList`
+      10 %. The same fixed cost is in `one` and `all` (81 ms at 50 000 with `$id`, whether nothing or one leaf
+      changed), where the twin's own general walk hides it. **None of it is the layout**: an object whose
+      keys do not change consults no table (LY3 (a)), and G5 (a) is met.
+    - **The other form is set aside** (the keys of an object as the fields of a class that it changes; run 1
+      asked that it be weighed on a miss). It changes how a slot is reached from a key. It removes neither the
+      copy, nor the names, nor the id lookups, which are the cost; and it adds a change of class to every
+      object whose keys change. If the spike below misses on `same` with a profile whose weight is the lookup
+      of a key by its name, it is weighed again, on that profile.
+    - **The design: the entry is read where it stands, and what changes no identity is written in one walk.**
+      All of it is in `free.ts` (free under G1); no engine file changes for it.
+      - **W1. No copy.** Nothing copies an entry nor a part of it: `normRec` and `normVal` go, with `NMap`,
+        `NSet` and the path kept while reading. What the copy checked is checked where a value is read (W4).
+        Nothing of the entry is kept all the same: a leaf is a value, a date becomes a `CrafterDate`, the
+        items of an array, of a `Map` and of a `Set` are read into the cells.
+      - **W2. The walk in place, first and always.** `freeReconcile` makes its checks of the top as today (an
+        instance, a plain object, the `$id` of the root), then walks the root against the entry in place. The
+        walk answers *done* or *gives up*; when it gives up, the general walk (W4) runs from the top of the
+        entry, on the tree as the walk in place left it. The walk in place of a node `n` against a value `e`:
+        - (a) `e` is a plain object (RC14) and `e.$id` is absent or is the id of `n`; else it gives up.
+        - (b) Each own enumerable key of `e` other than `$id` whose value is not `undefined` is read once and
+          looked up in the layout of `n`. The layout holds it as a string, a number or a boolean and the value
+          is of that kind (a number: finite): compared with `===` (so `-0` is `0`), written by `putSlot` when
+          it differs. As `null`, and the value is `null`: nothing. As a date, and the value is a valid `Date`
+          or `CrafterDate`: nothing when the time is the same, else (e). As an object, and the value is a plain
+          object: the walk in place of the object the key holds; an instance: nothing when it is that object.
+          As a list, and the value is an array: (c). As a `Map` or a `Set`, and the value is one: (d). A
+          collection instance: nothing when it is the collection the key holds. The layout lacks the key, or
+          holds it with another kind, or the keys read are fewer than the keys of the layout (a key is gone):
+          (e).
+          Anything else: it gives up. How the keys of `e` are enumerated without an array per object is the
+          author's, by the spike (`for...in` on a record, whose prototype is `Object.prototype` or `null`,
+          with a count against the keys of the layout; `Object.keys` only where the keys differ).
+        - (c) A list of objects: the same length; item `i` is a plain object whose `$id` is absent or is the
+          id of the object at position `i`, walked in place against it; the items all carry `$id` or none
+          does (RC20: an item without `$id` in a list by identity is a new object). A list of primitives: the
+          same length and the same values in the same order. A list that never held an item: an empty array.
+          Else it gives up (a difference of primitives is Myers, which mints cell ids).
+        - (d) A `Map`: the same keys in the same order, of the kind of the map; a value that is a primitive is
+          equal, one that is an object is walked in place against the occupant of the key. A `Set`: the same
+          values in the same order. Else it gives up.
+        - (e) The object has more to take than a primitive over a primitive of its kind: its keys or its kinds
+          differ, or a date takes another time. **In the spike: it gives up.** In the lot: when every key
+          that comes, goes, changes kind or changes time holds a string, a number, a boolean, `null` or a date
+          before and after, and each new key passes `validKey`, the object is **noted and not written**: the
+          walk goes on (its other keys are walked in place), and once the whole walk is *done* each noted
+          object takes its keys and its values by the routine of the general walk for one object (the relayout
+          of the diff under LY2 to LY4: the kept keys in their order, a key that changes kind at its rank, the
+          new keys at the end in the order of the entry, `$keys`). When the walk gives up, the notes are
+          dropped. The notes are one list of the call, held by the state of the free container and emptied at
+          each call. When one of those keys holds an object or a collection, before or after: it gives up.
+      - **W3. Why the result is the general walk's.** *Done.* Every object of the entry stood at the place of
+        the node RC19 gives it: with `$id`, that id is the id of the occupant; without, the occupant, which no
+        object of the entry names elsewhere (every `$id` met is the id of the occupant of its own place, and
+        two places hold two nodes). For the same reason no `$id` stands twice and the root is not named below.
+        No object came, left or moved, and the general walk would have written those leaves and those keys
+        and nothing else. *Given up.* It has put primitives over primitives of their kind, at keys that nodes
+        of before the call had, and nothing else: no key, no kind, no date, no node. The general walk then
+        gives every node the content RC19 says: a node it keeps for the same object of the entry finds it
+        written; a node the entry names elsewhere is written again, whole; a node that leaves, leaves. The
+        batch, its inverse and the wake-ups are the net of the transaction (RC22, RC24): a primitive written
+        and written back is no patch and wakes nobody (test 67 pins it). Keys and dates wait for *done*
+        because they would be seen: a key taken away in place and given back by the general walk would come
+        back at the end of the keys (RC15), and a date written and written back would be another object of
+        the same time. A free container holds no `custom` value and no reference (RC30), so a write has no
+        effect outside the journal. Choice 55 says of a named node that
+        it receives "no write" for the content given at its old place: here it may receive one that the
+        general walk covers; nothing that is seen differs, and the rule stands to the letter for a container
+        with a schema, whose code does not change. The ids: the walk in place mints none, so every id is
+        minted by the general walk "at that point of the reading" (choice 55), as before.
+      - **W4. The general walk reads the entry too.** (1) *The names*: a first reading in place, the `rcNames`
+        of choice 55 for a free entry: the `$id` of every plain object (a non-empty string, else
+        `INVALID_VALUE`), the instances, the items of an array of objects, the values of a `Map`; of a leaf,
+        nothing but the read that tells it is one. The set is made at the first name: an entry that names
+        nothing builds none, and its lists by position take the branch without names. The same `$id` twice:
+        `INVALID_VALUE` with the two places, both found by a second search of the entry on the path of the
+        error (no path is kept while reading). The root named below: `CYCLE`, `INVALID_VALUE` when the top
+        names it too. (2) *The walk* (`freeKept`, `freeFill`, the collections) reads the entry itself, and
+        makes where it reads a value the checks the copy made: a finite number, `-0`, a valid date,
+        `undefined` is absent, `validKey` for a key the layout lacks (a key it has was checked when it came),
+        the keys of a `Map` of one kind, an instance of this container. **One read per key and per visit of
+        an object: the kind a layout records for a key and the value its slot takes come from the same
+        read** (`freeKept` and `freeRelayout` read `e[k]` up to three times today: safe on a copy, not on an
+        entry). A kept object whose keys and kinds are those of its layout: one loop and no array of its keys
+        (the loop of W2 (b); one routine may serve both walks). A `Map` given to `rcColl` needs the array of
+        its cells: allowed, on the general walk only, and read by G4 (g) on the `Map` case. (3) *Errors* are
+        thrown where they are found and the transaction is undone whole (RC13), the writes of the walk in
+        place with the rest. An entry that has two faults is refused for one of them, and which one is not
+        specified (a `$id` given twice is now seen before a function that stands earlier in the entry): no
+        test pins an order.
+      - **W5. What the walk in place never does** (read line by line at the review). It creates no node, no
+        collection and no cell; it detaches and removes nothing; it mints no id; it reads no id index and
+        builds no set, no array and no object per object visited; **it throws nothing** (what it does not
+        recognise, a function, a `NaN`, a class instance, an instance of another container, a key that is
+        not a name, it leaves to the general walk, which refuses with its codes and its messages); it calls
+        nothing of the caller but the reads of the entry. While it walks, its only write is `putSlot` of a
+        string, a number or a boolean over one of the same kind; what (e) notes is written once the walk is
+        done, never before. *Reason: W3 holds by these bans and by nothing else.* A wider walk in place (a key
+        that takes a new object, a list of primitives that differs) is not refused for good: it comes back to
+        the arbiter with figures, before the code, because each one mints ids.
+      - **W6. What it should cost** (read on the code, not measured; no bound is one of these). `same`: one
+        read of each key of the entry, one lookup of the key in the layout, one comparison, no byte per
+        object: near its twin. `one` and `all`: the same walk and the writes: under their twin, which leaves
+        its comparison at the first leaf that differs, reads the names and walks again. `keys` and `null`: in
+        place, so the time above `same` does not follow the size (G4 (d)). `pushpop`, `reverse`, an object
+        moved, a `Map` or a `Set` that differs: the general walk, which now costs what the twin's costs plus
+        the lookups by name.
+      - *Set aside.* The copy made faster or made only on the general walk (a step that adds one row to
+        50 000 would still allocate 10 MB, and read from pass 1, not measured, be about 2.5 times its twin
+        without `$id`). A comparison first that only answers yes or no, as the twin's `rcSame`: `one`, `keys`
+        and `null` would then run the general walk, whose time follows the size (G4 (d)). The entry read once
+        without a copy: the names of the part already read are needed when the walk gives up, which is a set
+        built on `same` or a second read.
+    - **RC13 changes: the entry may be read more than once** (section 5; test 31). *Old rule:* "the entry is
+      read once and copied: a getter is read once". *New rule:* the entry is read where it stands, nothing of
+      it is kept, it may be read more than once, and an entry whose getters do not answer the same at each
+      read is not specified. It is what choice 55 already does with the entries of a container with a schema
+      (the names first, then the walk). A developer sees it only through a getter in the data: question 8,
+      applied until Daniel answers. *For the Ravioli lane*: the title of V10 ("plain data, read once and
+      copied") follows: "plain data, of which nothing is kept"; no test of `representation.test.ts` reads a
+      getter.
+    - **Tests to change and to add** (the test author; committed alone, red where the code lacks). Changed:
+      31 (above). Added to `test/named/free-ids.test.ts`: **67.** "a leaf differs before, in the order of the
+      entry, an object named elsewhere. `{ a: { x: 1, y: 1 } }` then `{ a: { x: 2, y: 1 }, b: { $id: <the id
+      of the object under a>, x: 1, y: 1 } }`: the object that was under `a` is under `b` and a new object is
+      under `a`; a reader of `x`, one of `y` and one of `keys` of the moved object did not run; the same when
+      the entry, at the old place, also takes a leaf key away, changes one from a number to a string and
+      gives a date another time: the keys of the moved object are those of before in their order, and its
+      date is the same object. A list,
+      `[{ v: 1 }, { v: 2 }, { v: 3 }]` then `[{ v: 10 }, { v: 20 }, { $id: <the id of row 0>, v: 1 }]`: row 2
+      is the object that was row 0 and its reader of `v` did not run, rows 0 and 1 are new objects, the
+      objects that were rows 1 and 2 are dead. Each batch and its inverse are replayed by the reference
+      applier, and a replica follows" (RC19, RC20, RC22; W3). **68.** "a refused entry after leaves that
+      differ: an entry that gives another value to a leaf of the root and of the first row, takes a leaf key
+      from the second row, gives it a new one and changes one from a number to a string, and then, further in
+      the order of the entry, holds a function, or the same `$id` twice, or the root named below: the code is
+      that of the fault, and nothing changed: the snapshot, the hydration, `keys` of each object, `batchId`;
+      no reader ran, no listener was called, and the next reconcile is judged against the content of before"
+      (RC13; W3). **69.** "the way an entry is read is not seen: each case of tests 44 to 51 again with, in
+      the same entry, a leaf that differs in an object that stands before the change and in one that stands
+      after it: the objects kept, moved, born and dead and the minted ids are those of the case, the leaves
+      are the entry's, the readers that run are those of the case and of the two leaves, the batch and its
+      inverse are replayed by the reference applier, a replica follows" (RC19, RC20, RC22; W2 to W4). And
+      test 63 fails when its run met no entry in which a leaf differs before an object moved by its `$id`,
+      and none refused after a leaf that differs. That is 71 tests for choice 68: 24 for C68a, 47 for C68b.
+    - **The order of work from here** (it replaces steps 3 to 7 of the order ruled after the review).
+      (1) Now, beside the rest: the test author (31, 67 to 69, the oracle of 63). (2) **The spike, before any
+      other line**: a core author who did not write the diff, whose brief opens with the ban "nothing beyond
+      W2 without (e), and its call in `freeReconcile`, before the figures are back". In `free.ts` only; the
+      copy and the general walk stay as they are behind it; no line of the layouts. (3) **Pass 1b**, on GLaDOS
+      (PC2 only if the lane of GLaDOS is held, and then for the whole run: a ratio is taken to the twin of
+      its own session): the cases of `g6.js` as they are, `same`, `one` and `all` at 2 000 and 50 000, with
+      `$id` and without, modes `time`, `bytes` and `mem`. Bounds: G4 (b) on the 12 combinations, G4 (g) on the
+      three cases, G5 (a). One case is added to the bench and reported without verdict: `pushpop` (a row added
+      at the end, then taken away), with `$id` and without, which runs the general walk as it stands. A miss,
+      run again alone over 14 passes: the figures and a profile of the worst case come back to the arbiter,
+      and nothing else is written.
+      (4) Inside the bounds: the same author, on the uncommitted tree: W4, W2 (e), LY1 to LY4, the line of
+      `emit.ts` and the condition of `apply.ts` given back to their parent. (5) **Pass 2** on GLaDOS: the
+      cases of pass 1b; `pushpop` and `reverse`, with `$id` and without, under G4 (b) and (g); `keys` and
+      `null` under G4 (d); `fresh keys`, `window`, `wide` and `containers` with their bounds; W and C
+      reported. A bound missed: back to the arbiter, nothing is committed. (6) The second review, on the
+      uncommitted diff: G1 on the two build folders, W5 line by line, the one read per key of W4. (7) The
+      whole suite (known reds: the two of `kill-channels-released`), the judge (G2, G4, G5), then the commit
+      of the code.
+    - **The Ravioli lane does not wait for C68b.** `restore` and `reset` rest on `container.reconcile` alone,
+      and C68a is accepted with its letter closed (measure M: M1 and M2 met,
+      `~/dev/_perf-ravioli/bench/results/glados/C68A-MEM-M.md`): lot R5 codes them now, with the `[C68]`
+      tests that need RC1 to RC8 only. The representation (the `[C68]` tests that need RC13 to RC27) waits
+      for the commit of C68b: nothing of the API it uses changes with this ruling but the sentence of RC13.
+
     **Questions for Daniel** (what a developer sees; until he answers, the recommendation applies).
 
     Batch 1:
@@ -7806,3 +8031,12 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        item, or a change of all the code that must stay fast, for a read that nobody needs. (The other way that
        costs nothing is to promise that it reads the id: set aside, it would make a member of the engine a
        public name for good.)
+
+    Batch 4 (added on pass 1 of G6 of C68b):
+    8. **The data given to a free container may be read more than once.** `owner.reconcile(data)` (for
+       Ravioli: the object that the representation function returns) is no longer copied before it is
+       compared. If the data holds getters, each may be called more than once in one update, and a getter
+       that does not give the same answer each time gives a result that is not promised (the contract said
+       "a getter is read once" until now). Recommended: yes: that copy, made at every update, is a large part
+       of what made an update that changes nothing 3 to 6 times slower than on a declared container, and data
+       computed by a function holds values, not getters.
