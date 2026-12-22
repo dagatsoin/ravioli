@@ -87,40 +87,29 @@ function walk(o: object): string | undefined {
 }
 
 /**
- * The first member of the mutation (`payload` or any other than `type`) that is not plain data, or undefined. The caller has seen
- * that `mutation` is a mutation (an object whose `type` is a string).
+ * The fault of the payload of the mutation (`at` starts with 'payload'), or undefined when it is plain data. The caller has seen
+ * that `mutation` is a mutation (an object whose `type` is a string); nothing else of it is read (A2-P9).
  */
-export function plainFault(mutation: object): PlainFault | undefined {
-  const top = getProto(mutation)
-  if (top !== OBJECT_PROTO && top !== null) return { at: [], found: nameOf(mutation) }
-  const m = mutation as Record<string, unknown>
+export function plainFault(mutation: object, payload?: unknown): PlainFault | undefined {
+  // A2-P9: only `payload` is read (by the caller, who gives it); the carrier object is not examined (no keys, no prototype).
+  const value = arguments.length > 1 ? payload : (mutation as { payload?: unknown }).payload
+  if (typeof value !== 'object') {
+    if (value === undefined) return undefined // a mutation without payload
+    const found = scalarFault(value)
+    return found === undefined ? undefined : { at: ['payload'], found }
+  }
+  if (value === null) return undefined
   // `above` and `trail` are shared by every instance: a payload getter that calls another instance breaks A2-D1/D3.
   // Emptied at the head and in the `finally`, so a throw (a getter, a stack overflow) leaves nothing held.
   above.length = 0
   trail.length = 0
   try {
-    for (const key in m) {
-      if (key === 'type' || !hasOwn.call(m, key)) continue
-      const value = m[key]
-      const t = typeof value
-      if (t === 'string' || t === 'boolean' || t === 'undefined') continue
-      let found: string | undefined
-      if (t === 'object') {
-        if (value === null) continue
-        above[0] = mutation
-        found = walk(value as object)
-        if (found !== undefined) {
-          const keys = trail
-          trail = [] // a new list: the finally empties that one, not the keys handed back
-          keys.push(key)
-          return { at: keys.reverse(), found }
-        }
-      } else {
-        found = scalarFault(value)
-        if (found !== undefined) return { at: [key], found }
-      }
-    }
-    return undefined
+    const found = walk(value)
+    if (found === undefined) return undefined
+    const keys = trail
+    trail = [] // a new list: the finally empties that one, not the keys handed back
+    keys.push('payload')
+    return { at: keys.reverse(), found }
   } finally {
     above.length = 0
     trail.length = 0

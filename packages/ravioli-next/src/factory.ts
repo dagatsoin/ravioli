@@ -1185,10 +1185,9 @@ class Engine {
     return Object.freeze(evaluateControlStates(this.def.controlStates, { data: this.raw.root, previous, accepted }))
   }
 
-  /** A2-P6: the refusal of a mutation that is not plain data; undefined for a plain one and for an item that is not a mutation. */
-  private examineData(mutation: unknown): Verdict | undefined {
-    if (!isMutation(mutation)) return undefined
-    const bad = plainFault(mutation)
+  /** A2-P6: the refusal of a mutation whose payload `payload` (read by the caller) is not plain data; undefined when it is plain. */
+  private examineData(mutation: Mutation, payload: unknown): Verdict | undefined {
+    const bad = plainFault(mutation, payload)
     if (bad === undefined) return undefined
     return {
       kind: 'rejected',
@@ -1199,10 +1198,17 @@ class Engine {
   /** One mutation: unknown acceptor, condition, mutator; the acceptor runs in its own nested transaction (N8, N21). */
   private examine(mutation: unknown, checked = false): Verdict {
     if (!isMutation(mutation)) return { kind: 'rejected', reason: { code: ReasonCode.malformedItem } }
-    // A2-P6: plain data, or refused before the acceptor is looked up (the order is MALFORMED_ITEM, NOT_SERIALISABLE, UNKNOWN_ACCEPTOR)
+    // A2-P6: the payload is plain data, or the mutation is refused before the acceptor is looked up (the order is MALFORMED_ITEM,
+    // NOT_SERIALISABLE, UNKNOWN_ACCEPTOR). A2-P9, A2-G4: the payload is read once; an absent, null or primitive one costs one `typeof`
+    // and comparisons (no call, no loop, no try); the walk is called for an object, a number that is not finite, a function, a symbol
+    // or a bigint.
     if (!checked) {
-      const refused = this.examineData(mutation)
-      if (refused !== undefined) return refused
+      const p = mutation.payload
+      const t = typeof p
+      if (t !== 'string' && t !== 'undefined' && t !== 'boolean' && (t === 'number' ? (p as number) - (p as number) !== 0 : p !== null)) {
+        const refused = this.examineData(mutation, p)
+        if (refused !== undefined) return refused
+      }
     }
     const acceptor = this.def.acceptors.get(mutation.type)
     if (acceptor === undefined) return { kind: 'rejected', reason: { code: ReasonCode.unknownAcceptor } }
@@ -1286,8 +1292,14 @@ class Engine {
           // A2-P6: a group with a member that is not plain data is refused whole before any of it runs (one walk per member)
           let unplain = -1
           for (let k = 0; k < members.length; k++) {
-            const v = this.examineData(members[k])
-            if (v !== undefined) { unplain = k; verdicts[k] = v; break }
+            const member = members[k]
+            if (!isMutation(member)) continue // MALFORMED_ITEM, told when it runs
+            const p = member.payload // the same inline test as in `examine`
+            const t = typeof p
+            if (t !== 'string' && t !== 'undefined' && t !== 'boolean' && (t === 'number' ? (p as number) - (p as number) !== 0 : p !== null)) {
+              const v = this.examineData(member, p)
+              if (v !== undefined) { unplain = k; verdicts[k] = v; break }
+            }
           }
           const kept = unplain >= 0 ? (cause = unplain, refuse(undefined)) : this.raw.transaction(() => {
             for (let k = 0; k < members.length; k++) {
