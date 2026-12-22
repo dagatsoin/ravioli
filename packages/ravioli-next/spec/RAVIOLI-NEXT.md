@@ -1819,7 +1819,9 @@ interface UndoneOutcome<M>   { proposalId: ProposalId; seq: number; step: number
 - **A2-P7. What "serialisable" promises.** The proposal part of a record (`proposalId`, and each `mutation` of
   `accepted`, `rejected` under any code but `MALFORMED_ITEM` and `NOT_SERIALISABLE`, and `failed`) equals itself
   after `JSON.parse(JSON.stringify(...))`, read as JSON reads it: what A2-P5 does not look at (a symbol key, a
-  key that is not enumerable, a named key of an array) is not written, and is not in the promise. The proposal
+  key that is not enumerable, a named key of an array) is not written, and is not in the promise; `-0` is
+  accepted and comes back as `0`, as JSON writes it (review of 2026-12-22). The check keeps no state from one
+  proposal to the next, also when a getter of the payload throws during the walk. The proposal
   can be built again from its record: the path `[i]` is the item i of the list, `[i, j]` the mutation j of the
   group at i (N4). A record as a whole is not promised to be JSON: it may carry an error (`failed`, `undone`)
   or the `meta` an acceptor gave.
