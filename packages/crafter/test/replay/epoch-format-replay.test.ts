@@ -51,12 +51,11 @@ function apiFor(epoch: number | undefined, run: Run): any {
     createContainer: (type: any, options: any) => {
       let target: any = (crafter as any).createContainer(type, options)
       if (options !== undefined && options.origin === 'p' && options.input !== undefined) {
-        if (epoch !== undefined) {
-          const h = JSON.parse(JSON.stringify(target.getHydration()))
-          const { input, ...rest } = options
-          void input
-          target = (crafter as any).createContainer(type, { ...rest, hydration: { ...h, epoch } })
-        }
+        // both runs (epoch 0 and epoch N) are rebuilt from the JSON copy of the hydration, so that they differ only by epoch
+        const h = JSON.parse(JSON.stringify(target.getHydration()))
+        const { input, ...rest } = options
+        void input
+        target = (crafter as any).createContainer(type, { ...rest, hydration: epoch === undefined ? h : { ...h, epoch } })
         target.subscribe((b: any) => {
           run.batches.push(JSON.stringify(b))
           run.epochs.push(b.epoch)

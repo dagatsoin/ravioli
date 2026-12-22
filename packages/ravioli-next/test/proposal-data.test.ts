@@ -164,6 +164,34 @@ describe('[A2-P5][A2-P6] a proposal is plain data', () => {
     expect(probe.mutator).toBe(1)
   })
 
+  it('25. a mutation that is a class instance whose `type` is a prototype getter (its own members plain) is refused NOT_SERIALISABLE at [], found = the class name', () => {
+    class Sneaky { get type(): string { return 'sink' } payload = { fine: true } }
+    const { f, probe } = sink()
+    f.actions.raw(new Sneaky())
+    const o = f.lastProposal
+    expect(o.status).toBe('rejected')
+    expect(o.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
+    expect(o.rejected[0].reason.meta.at).toEqual([])
+    expect(o.rejected[0].reason.meta.found).toBe('Sneaky')
+    expect(probe.mutator).toBe(0)
+  })
+
+  it('25. an array subclass instance in the payload is refused NOT_SERIALISABLE, found = the class name; so is an array with an extra own non-index key', () => {
+    class Bunch extends Array<number> {}
+    const { f, probe } = sink()
+    const bunch = Bunch.from([1, 2])
+    f.actions.raw({ type: 'sink', payload: bunch })
+    expect(f.lastProposal.status).toBe('rejected')
+    expect(f.lastProposal.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
+    expect(f.lastProposal.rejected[0].reason.meta).toEqual({ at: ['payload'], found: 'Bunch' })
+    const tagged: any = [1, 2]
+    tagged.extra = 'x'
+    f.actions.raw({ type: 'sink', payload: { list: tagged } })
+    expect(f.lastProposal.status).toBe('rejected')
+    expect(f.lastProposal.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
+    expect(probe.mutator).toBe(0)
+  })
+
   // 26
   it('26. in a plain list the other items are examined; in a group the group is refused whole: the culprit NOT_SERIALISABLE, the others TRANSACTION_REFUSED with its path as cause', () => {
     const plain = sink()

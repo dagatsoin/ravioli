@@ -9,7 +9,7 @@
  * The tests read `ReasonCode` at run time (step-rig.ts), so a missing export fails here only.
  */
 import * as ravioli from '../src'
-import { ReasonCode, refuse } from './step-rig'
+import { ReasonCode } from './step-rig'
 import { player } from './rig'
 
 describe('[row 44] ReasonCode', () => {
@@ -39,7 +39,7 @@ describe('[row 44] ReasonCode', () => {
       ReasonCode.conditionFailed, ReasonCode.unknownAcceptor, ReasonCode.malformedItem,
     ])
     const m = player({ gold: 100, capacity: 5, inventory: [] })
-    m.present({ type: 'mut', payload: { result: refuse() } })
+    m.present({ type: 'mut', payload: { refuse: true } })
     expect(m.outcome().rejected[0].reason.code).toBe(ReasonCode.mutatorRefused)
     const g = player({ gold: 30, capacity: 5, inventory: [] })
     g.actions.buyTaxedAtomic('sword', 50)

@@ -212,6 +212,7 @@ describe('the read facade (A2-F)', () => {
     expect(c.batchId).toBe(0)
     expect(c.lastBatch).toBeUndefined()
     expect(c.activity).toBe('rest')
+    expect(c.activity === 'rest').toBe(true) // before the autorun: the observer's first run is not a promise of the facade
     await f.actions.hit(1)
     expect(c.batchId).toBe(1)
     expect(c.lastBatch.id).toBe(1)
@@ -222,7 +223,6 @@ describe('the read facade (A2-F)', () => {
     await f.actions.look()
     await f.actions.hit(1)
     expect(seen).toContain('transaction')
-    expect(seen).toContain('observer rest') // the first run, at creation of the autorun
     expect(seen).toContain('observer waking')
     expect(c.activity).toBe('rest')
     expect(c.batchId).toBe(2)

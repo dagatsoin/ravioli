@@ -92,7 +92,7 @@ owner.container = owner.container
 // FreeContainer: reads, observers, no write
 export type ContainerKeys = Expect<Equal<
   keyof FreeContainer<Doc>,
-  'root' | 'batchId' | 'lastBatch' | 'getSnapshot' | 'getHydration' | 'subscribe' | 'autorun' | 'computed' | 'untracked' | 'tracker'
+  'root' | 'batchId' | 'lastBatch' | 'getSnapshot' | 'getHydration' | 'subscribe' | 'autorun' | 'computed' | 'untracked' | 'tracker' | 'epoch'
 >>
 const c = owner.container
 export const batchId: number = c.batchId

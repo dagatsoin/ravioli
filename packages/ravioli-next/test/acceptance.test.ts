@@ -3,7 +3,7 @@
  * three stages; partial acceptance; refusals by the condition and by the mutator; faults. Red until
  * `packages/ravioli-next` exists (rig.ts imports '../src').
  */
-import { all, duo, pay, player, refuse, tax } from './rig'
+import { all, duo, pay, player, tax } from './rig'
 
 const full = () => player({ gold: 100, capacity: 1, inventory: ['shield'] })
 const rich = () => player({ gold: 100, capacity: 5, inventory: [] })
@@ -36,7 +36,7 @@ describe('examination of the items', () => {
 
   it('10. a refused condition: the mutator is not called (N8)', () => {
     const r = rich()
-    r.present({ type: 'cond', payload: { result: refuse('NO') } })
+    r.present({ type: 'cond', payload: { refuse: true, reason: 'NO' } })
     expect(r.calls.mutatorOfProbe).toBe(0)
     expect(r.gold()).toBe(100)
     expect(r.outcome().rejected[0].reason).toEqual({ code: 'NO' })
@@ -86,22 +86,22 @@ describe('a refusal in the mutator', () => {
   })
 
   it('15. the reason: a string becomes { code }, an object with a code is published as it is, anything else takes the default code of its place and goes to meta (N19)', () => {
-    const reasons = (type: 'cond' | 'mut', result: any): any => {
+    const reasons = (type: 'cond' | 'mut', payload: any): any => {
       const r = rich()
-      r.present({ type, payload: { result } })
+      r.present({ type, payload })
       expect(r.gold()).toBe(100) // refused: nothing kept
       return r.outcome().rejected[0].reason
     }
     const object = { code: 'X', message: 'm', meta: { k: 1 } }
-    expect(reasons('cond', refuse('S'))).toEqual({ code: 'S' })
-    expect(reasons('cond', refuse(object))).toEqual(object)
-    expect(reasons('cond', refuse(5))).toEqual({ code: 'CONDITION_FAILED', meta: 5 })
-    expect(reasons('cond', refuse({ nope: 1 }))).toEqual({ code: 'CONDITION_FAILED', meta: { nope: 1 } })
-    expect(reasons('cond', refuse())).toEqual({ code: 'CONDITION_FAILED' })
-    expect(reasons('mut', refuse('S'))).toEqual({ code: 'S' })
-    expect(reasons('mut', refuse(object))).toEqual(object)
-    expect(reasons('mut', refuse(5))).toEqual({ code: 'MUTATOR_REFUSED', meta: 5 })
-    expect(reasons('mut', refuse())).toEqual({ code: 'MUTATOR_REFUSED' })
+    expect(reasons('cond', { refuse: true, reason: 'S' })).toEqual({ code: 'S' })
+    expect(reasons('cond', { refuse: true, reason: object })).toEqual(object)
+    expect(reasons('cond', { refuse: true, reason: 5 })).toEqual({ code: 'CONDITION_FAILED', meta: 5 })
+    expect(reasons('cond', { refuse: true, reason: { nope: 1 } })).toEqual({ code: 'CONDITION_FAILED', meta: { nope: 1 } })
+    expect(reasons('cond', { refuse: true })).toEqual({ code: 'CONDITION_FAILED' })
+    expect(reasons('mut', { refuse: true, reason: 'S' })).toEqual({ code: 'S' })
+    expect(reasons('mut', { refuse: true, reason: object })).toEqual(object)
+    expect(reasons('mut', { refuse: true, reason: 5 })).toEqual({ code: 'MUTATOR_REFUSED', meta: 5 })
+    expect(reasons('mut', { refuse: true })).toEqual({ code: 'MUTATOR_REFUSED' })
   })
 
   it('16. the bound action returns a promise that resolves with undefined once the proposal is processed, whatever became of it (N20)', async () => {

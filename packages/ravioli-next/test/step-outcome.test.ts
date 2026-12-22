@@ -132,15 +132,15 @@ describe('[row 26] a condition and a mutator read the step', () => {
     const shop = createContainer(Bag)
       .addAcceptor('add', { mutator: (m: any, { label }: { label: string }) => { m.items.push(current.instance.container.create(Item, { label })) } })
       .addAcceptor('touch', {
-        condition: (m: any, { node }: { node: any }) => { seen.push(['condition', node === m.items.toArray()[0]]); return true },
-        mutator: (m: any, { node }: { node: any }) => { seen.push(['mutator', node === m.items.toArray()[0]]) },
+        condition: (m: any, { id }: { id: string }) => { seen.push(['condition', current.instance.idOf(m.items.toArray()[0]) === id]); return true },
+        mutator: (m: any, { id }: { id: string }) => { seen.push(['mutator', current.instance.idOf(m.items.toArray()[0]) === id]) },
       })
       .addActions({ raw: (...items: any[]) => items })
     const f = shop.create({ gold: 0, items: [] }) as any
     current.instance = f
     f.actions.raw({ type: 'add', payload: { label: 'x' } })
     const node = f.model.items.toArray()[0]
-    f.actions.raw({ type: 'touch', payload: { node } })
+    f.actions.raw({ type: 'touch', payload: { id: f.idOf(node) } })
     expect(seen).toEqual([['condition', true], ['mutator', true]])
   })
 

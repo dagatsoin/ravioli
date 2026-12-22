@@ -61,12 +61,15 @@ export function makeShop(calls: Calls, options: ShopOptions = {}): any {
       mutator: (m: any, { item }: { item: string }) => { calls.storeMutator++; m.inventory.push(item) },
     })
   return withStore
-    // `cond`: the condition answers `result` as it is; `mut`: the mutator returns `result` as it is, after one write
+    // `cond`: the condition answers `result` as it is; `mut`: the mutator returns `result` as it is, after one write.
+    // A refusal is not data: the payload says `{ refuse: true, reason? }` and the acceptor builds the refusal itself.
     .addAcceptor('cond', {
-      condition: (_m: any, p: { result: any }) => p.result,
+      condition: (_m: any, p: any) => (p.refuse === true ? ('reason' in p ? refuse(p.reason) : refuse()) : p.result),
       mutator: (m: any) => { calls.mutatorOfProbe++; m.gold += 1 },
     })
-    .addAcceptor('mut', { mutator: (m: any, p: { result: any }) => { m.gold += 1; return p.result } })
+    .addAcceptor('mut', {
+      mutator: (m: any, p: any) => { m.gold += 1; return p.refuse === true ? ('reason' in p ? refuse(p.reason) : refuse()) : p.result },
+    })
     // faults
     .addAcceptor('boom', { mutator: (m: any) => { m.gold += 1; throw new Error('boom') } })
     .addAcceptor('boomCondition', { condition: () => { throw new Error('boom in condition') }, mutator: () => undefined })
