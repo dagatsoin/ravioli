@@ -8,6 +8,7 @@
  * and the three new ones follow them (`mutatorRefused`, `transactionRefused`, `malformedItem`). D13 may rename them later.
  * The tests read `ReasonCode` at run time (step-rig.ts), so a missing export fails here only.
  */
+import * as ravioli from '../src'
 import { ReasonCode, refuse } from './step-rig'
 import { player } from './rig'
 
@@ -51,5 +52,17 @@ describe('[row 44] ReasonCode', () => {
     expect(ReasonCode.stepNotUndone).toBe('STEP_NOT_UNDONE')
     expect(ReasonCode.reactionsDidNotSettle).toBe('REACTIONS_DID_NOT_SETTLE')
     expect(ReasonCode.reactionThrew).toBeUndefined() // S17: a reaction that throws is an error, not a code
+  })
+
+  it('29. [2.0.0-alpha.2][A2-F4][A2-P6] ReasonCode.notSerialisable is "NOT_SERIALISABLE" and RavioliCode.containerReadOnly is "CONTAINER_READ_ONLY"; the table stays frozen, with no value twice', () => {
+    expect(ReasonCode.notSerialisable).toBe('NOT_SERIALISABLE')
+    const { RavioliCode } = ravioli as any
+    expect(RavioliCode.containerReadOnly).toBe('CONTAINER_READ_ONLY')
+    expect(Object.isFrozen(RavioliCode)).toBe(true)
+    expect(Object.isFrozen(ReasonCode)).toBe(true)
+    const values = Object.values(ReasonCode)
+    expect(new Set(values).size).toBe(values.length)
+    const own = Object.values(RavioliCode)
+    expect(new Set(own).size).toBe(own.length)
   })
 })

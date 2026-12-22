@@ -82,3 +82,23 @@ export const awaitedOptional = createContainer(Player).addStepReaction({ do: () 
 // @ts-expect-error `awaitAsync` was removed, it does not compile in a reaction literal
 export const oldAlias = createContainer(Player).addStepReaction({ awaitAsync: true, do: () => Promise.resolve() })
 export const modelUnused = model('Unused', { n: num, s: str, l: list(str) })
+
+// [2.0.0-alpha.2][A2-P1] `proposalId` is `{ readonly origin: string; readonly n: number }` on an examined and on an undone outcome
+// (read after narrowing by `status`), and is not a member of a discarded one
+type Examined = Extract<ProposalOutcome<Mutation>, { status: 'stepped' | 'unchanged' | 'rejected' }>
+type Discarded = Extract<ProposalOutcome<Mutation>, { status: 'discarded' }>
+export type ExaminedHasTheId = Expect<Equal<Examined['proposalId'], { readonly origin: string; readonly n: number }>>
+export type UndoneHasTheId = Expect<Equal<Undone['proposalId'], { readonly origin: string; readonly n: number }>>
+declare const outcome: ProposalOutcome<Mutation>
+export const idOfASteppedOne: { readonly origin: string; readonly n: number } | undefined = outcome.status === 'stepped' ? outcome.proposalId : undefined
+export const idOfAnUndoneOne: string | undefined = outcome.status === 'undone' ? outcome.proposalId.origin : undefined
+// @ts-expect-error a discarded call was never a proposal: it has no `proposalId`
+export type DiscardedHasNoId = Discarded['proposalId']
+declare const dropped: Discarded
+// @ts-expect-error nor can it be read from a value narrowed to `discarded`
+export const droppedId = dropped.proposalId
+declare const examined: Examined
+// @ts-expect-error the id is read-only
+examined.proposalId.n = 3
+// @ts-expect-error and its members are read-only too
+examined.proposalId = { origin: 'o', n: 1 }

@@ -9,6 +9,7 @@
  * the console.
  */
 import { createContainer, guard, model, num, refuse, settle, str } from './queue-rig'
+import { rawContainer } from './rig'
 
 const Probe = model('Probe', { hp: num, n: num, name: str, potions: num })
 const input = () => ({ hp: 10, n: 0, name: 'a', potions: 1 })
@@ -183,7 +184,7 @@ describe('[R4 review] the plain path and the awaited path give the same results'
   it('a call made in a transaction that Ravioli did not open (A21, known red in R3: only the parity is asserted)', async () => {
     await differential(async spent => {
       const run = instance(proto(spent))
-      run.f.container.transaction(() => {
+      rawContainer(run.f).transaction(() => {
         run.f.model.potions = 5
         run.call('inner', () => run.f.actions.rename('x'))
       })
@@ -200,7 +201,7 @@ describe('[R4 review] the plain path and the awaited path give the same results'
       run.f.container.autorun(() => {
         if (run.f.model.hp === 7 && !asked) { asked = true; run.call('parked', () => run.f.actions.rename('after')) }
       })
-      run.f.container.transaction(() => { run.f.model.hp = 7 })
+      rawContainer(run.f).transaction(() => { run.f.model.hp = 7 })
       return observe(run)
     }, a => {
       expect(a.model.name).toBe('after')
@@ -250,7 +251,7 @@ describe('[R4 review] the plain path and the awaited path give the same results'
           run.call('second', () => run.f.actions.drink())
         }
       })
-      run.f.container.transaction(() => { run.f.model.hp = 7 })
+      rawContainer(run.f).transaction(() => { run.f.model.hp = 7 })
       return observe(run)
     }, a => {
       expect(a.model.potions).toBe(0)

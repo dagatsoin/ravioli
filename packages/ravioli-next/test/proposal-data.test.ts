@@ -1,0 +1,236 @@
+/**
+ * 2.0.0-alpha.2, A2-P5 and A2-P6: a proposal is plain data that goes through JSON unchanged; a mutation that is not is refused
+ * `NOT_SERIALISABLE` when it is examined (spec/RAVIOLI-NEXT.md, "2.0.0-alpha.2", "Identified proposals"; tests 23 to 28 of its
+ * list, in its order). Written before the code: red until the walk exists.
+ *
+ * Reading of the contract where it is silent (reported with the tests):
+ *  - `meta.found` is asserted to the letter where the contract names it ('Date', 'function', 'undefined', 'hole', 'cycle', the name
+ *    of a class: so 'Map', 'Set' and the class of an instance); for a symbol, a bigint, NaN, Infinity and a node of the model it is
+ *    only asserted to be a non-empty string (the contract gives no word for them).
+ *  - `meta.at` of a cycle is the path of the reference that closes it (the value found again), and of an `undefined` in an array or
+ *    of a hole the path of that element.
+ */
+import { build, createContainer, settle } from './queue-rig'
+import { quiet } from './r5-rig'
+import { all, Bag, Player } from './rig'
+
+beforeEach(quiet)
+afterEach(() => { jest.restoreAllMocks() })
+
+interface Probe { condition: number; mutator: number; seen: any[] }
+
+/** A model with one acceptor, `sink`, that takes anything and counts what it was asked. */
+function sink(): { f: any; probe: Probe } {
+  const probe: Probe = { condition: 0, mutator: 0, seen: [] }
+  const run = build(
+    createContainer(Player)
+      .addAcceptor('sink', {
+        condition: () => { probe.condition++; return true },
+        mutator: (m: any, p: unknown) => { probe.mutator++; probe.seen.push(p); m.gold += 1 },
+      })
+      .addActions({ raw: (...items: any[]) => items }),
+    { gold: 0, capacity: 1, inventory: [] },
+  )
+  return { f: run.f, probe }
+}
+
+/** The same on a model that has a node, so that a case can put a node of the model in a payload. */
+function sinkOnBag(): { f: any; probe: Probe } {
+  const probe: Probe = { condition: 0, mutator: 0, seen: [] }
+  const run = build(
+    createContainer(Bag)
+      .addAcceptor('sink', {
+        condition: () => { probe.condition++; return true },
+        mutator: (m: any, p: unknown) => { probe.mutator++; probe.seen.push(p); m.gold += 1 },
+      })
+      .addActions({ raw: (...items: any[]) => items }),
+    { gold: 0, items: [{ label: 'x' }] },
+  )
+  return { f: run.f, probe }
+}
+
+class Point { constructor(public x = 1) {} }
+
+interface Bad {
+  name: string
+  /** the value as it sits at the place */
+  make(f: any): unknown
+  /** the keys from the place down to the culprit (an element of an array, the reference of a cycle) */
+  below?: Array<string | number>
+  /** exact `found`, or undefined when the contract gives no word */
+  found?: string
+  onBag?: boolean
+}
+
+const BAD: Bad[] = [
+  { name: 'a function', make: () => () => 1, found: 'function' },
+  { name: 'a symbol', make: () => Symbol('s') },
+  { name: 'a bigint', make: () => BigInt(5) },
+  { name: 'NaN', make: () => NaN },
+  { name: 'Infinity', make: () => Infinity },
+  { name: '-Infinity', make: () => -Infinity },
+  { name: 'a Date', make: () => new Date(0), found: 'Date' },
+  { name: 'a Map', make: () => new Map([['a', 1]]), found: 'Map' },
+  { name: 'a Set', make: () => new Set([1]), found: 'Set' },
+  { name: 'an instance of a class', make: () => new Point(), found: 'Point' },
+  { name: 'a node of the model', make: (f: any) => f.model.items.at(0), onBag: true },
+  { name: 'undefined in an array', make: () => [1, undefined, 3], below: [1], found: 'undefined' },
+  { name: 'a hole', make: () => [1, , 3], below: [1], found: 'hole' }, // eslint-disable-line no-sparse-arrays
+  { name: 'a cycle', make: () => { const o: any = { a: 1 }; o.self = o; return o }, below: ['self'], found: 'cycle' },
+]
+
+/** Where the bad value sits: the payload itself, or two levels down. */
+const PLACES: Array<{ name: string; wrap(bad: unknown): unknown; at: Array<string | number> }> = [
+  { name: 'at the top of the payload', wrap: bad => bad, at: ['payload'] },
+  { name: 'two levels down', wrap: bad => ({ a: { b: bad } }), at: ['payload', 'a', 'b'] },
+]
+
+describe('[A2-P5][A2-P6] a proposal is plain data', () => {
+  // 23
+  it('23. refused NOT_SERIALISABLE, with meta.at and meta.found, the mutator not called: a function, a symbol, a bigint, NaN, Infinity, a Date, a Map, a Set, an instance of a class, a node of the model, undefined in an array, a hole, a cycle; each at the top of the payload and two levels down', () => {
+    for (const bad of BAD) {
+      for (const place of PLACES) {
+        const { f, probe } = bad.onBag === true ? sinkOnBag() : sink()
+        const mutation = { type: 'sink', payload: place.wrap(bad.make(f)) }
+        f.actions.raw(mutation)
+        const label = `${bad.name} ${place.name}`
+        const o = f.lastProposal
+        expect([label, o.status]).toEqual([label, 'rejected'])
+        expect([label, o.accepted.length, o.failed.length]).toEqual([label, 0, 0])
+        expect([label, o.rejected.length]).toEqual([label, 1])
+        const reason = o.rejected[0].reason
+        expect([label, reason.code]).toEqual([label, 'NOT_SERIALISABLE'])
+        expect([label, typeof reason.message]).toEqual([label, 'string'])
+        expect([label, reason.meta.at]).toEqual([label, [...place.at, ...(bad.below ?? [])]])
+        expect([label, typeof reason.meta.found, reason.meta.found.length > 0]).toEqual([label, 'string', true])
+        if (bad.found !== undefined) expect([label, reason.meta.found]).toEqual([label, bad.found])
+        expect([label, o.rejected[0].path]).toEqual([label, [0]])
+        expect(o.rejected[0].mutation === mutation).toBe(true) // the mutation given, as it is (N23)
+        expect([label, probe.condition, probe.mutator]).toEqual([label, 0, 0]) // its acceptor is not called
+      }
+    }
+  })
+
+  // 24
+  it('24. accepted: null, booleans, finite numbers, strings, nested arrays and objects, an object without prototype, a member whose value is undefined, the same object twice, no payload', () => {
+    const shared = { n: 1 }
+    const bare = Object.create(null)
+    bare.k = [1, 'two', null]
+    const payloads: unknown[] = [
+      null, true, false, 0, -0, 1.5, -2, 1e300, '', 'text',
+      [], [1, [2, [3, [null, true, 'x']]]], {}, { a: { b: { c: [1, { d: 'e' }] } } },
+      bare,
+      { a: undefined, b: 1 }, // a member whose value is undefined is read as absent
+      { first: shared, second: shared }, // the same object met twice is two copies
+      [shared, shared],
+    ]
+    const { f, probe } = sink()
+    for (const payload of payloads) {
+      const before = probe.mutator
+      f.actions.raw({ type: 'sink', payload })
+      const o = f.lastProposal
+      expect([payload, o.status]).toEqual([payload, 'stepped'])
+      expect(probe.mutator).toBe(before + 1)
+      expect(o.accepted).toHaveLength(1)
+    }
+    expect(probe.seen).toHaveLength(payloads.length)
+    // no payload, and a payload that is undefined, which is read as absent
+    f.actions.raw({ type: 'sink' })
+    expect(f.lastProposal.status).toBe('stepped')
+    f.actions.raw({ type: 'sink', payload: undefined })
+    expect(f.lastProposal.status).toBe('stepped')
+    // another member whose value is undefined
+    f.actions.raw({ type: 'sink', payload: 1, extra: undefined })
+    expect(f.lastProposal.status).toBe('stepped')
+    expect(probe.mutator).toBe(payloads.length + 3)
+  })
+
+  // 25
+  it('25. another member of the mutation object is checked as the payload is', () => {
+    const { f, probe } = sink()
+    const mutation = { type: 'sink', payload: { fine: true }, when: new Date(0) }
+    f.actions.raw(mutation)
+    const o = f.lastProposal
+    expect(o.status).toBe('rejected')
+    expect(o.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
+    expect(o.rejected[0].reason.meta).toEqual({ at: ['when'], found: 'Date' })
+    expect(probe.mutator).toBe(0)
+    // a member that is plain data is fine
+    f.actions.raw({ type: 'sink', payload: { fine: true }, when: 1766102400000, tags: ['a', { b: null }] })
+    expect(f.lastProposal.status).toBe('stepped')
+    // and a bad one deep inside another member
+    f.actions.raw({ type: 'sink', meta: { list: [1, () => 2] } })
+    expect(f.lastProposal.rejected[0].reason.meta).toEqual({ at: ['meta', 'list', 1], found: 'function' })
+    expect(probe.mutator).toBe(1)
+  })
+
+  // 26
+  it('26. in a plain list the other items are examined; in a group the group is refused whole: the culprit NOT_SERIALISABLE, the others TRANSACTION_REFUSED with its path as cause', () => {
+    const plain = sink()
+    plain.f.actions.raw(
+      { type: 'sink', payload: 1 },
+      { type: 'sink', payload: new Date(0) },
+      { type: 'sink', payload: 3 },
+    )
+    const o = plain.f.lastProposal
+    expect(o.accepted.map((x: any) => x.path)).toEqual([[0], [2]])
+    expect(o.rejected.map((x: any) => [x.path, x.reason.code])).toEqual([[[1], 'NOT_SERIALISABLE']])
+    expect(plain.probe.seen).toEqual([1, 3])
+
+    const grouped = sink()
+    grouped.f.actions.raw(all(
+      { type: 'sink', payload: 1 },
+      { type: 'sink', payload: () => 1 },
+      { type: 'sink', payload: 3 },
+    ), { type: 'sink', payload: 4 })
+    const g = grouped.f.lastProposal
+    expect(g.accepted.map((x: any) => x.path)).toEqual([[1]]) // the item after the group is still examined
+    const byPath = (p: number[]): any => g.rejected.find((x: any) => x.path.join() === p.join())
+    expect(byPath([0, 1]).reason.code).toBe('NOT_SERIALISABLE')
+    expect(byPath([0, 1]).reason.meta).toEqual({ at: ['payload'], found: 'function' })
+    expect(byPath([0, 0]).reason).toEqual({ code: 'TRANSACTION_REFUSED', meta: { cause: [0, 1] } })
+    expect(byPath([0, 2]).reason).toEqual({ code: 'TRANSACTION_REFUSED', meta: { cause: [0, 1] } })
+    expect(grouped.probe.seen).toEqual([4]) // nothing of the group was run
+    expect(grouped.f.model.gold).toBe(1)
+  })
+
+  // 27
+  it('27. the order for one item: a non-plain payload under an unknown type is NOT_SERIALISABLE; an item that is not a mutation stays MALFORMED_ITEM', () => {
+    const { f } = sink()
+    f.actions.raw({ type: 'ghost', payload: new Date(0) })
+    expect(f.lastProposal.rejected.map((x: any) => x.reason.code)).toEqual(['NOT_SERIALISABLE'])
+    f.actions.raw({ type: 'ghost', payload: 1 })
+    expect(f.lastProposal.rejected.map((x: any) => x.reason.code)).toEqual(['UNKNOWN_ACCEPTOR'])
+    // not a mutation (no string `type`): MALFORMED_ITEM, and it is not walked, whatever it holds
+    const items: any[] = [{ payload: new Date(0) }, { type: 5, payload: () => 1 }, 7, null, [new Map()], { all: 'no', payload: new Set() }]
+    f.actions.raw(...items)
+    expect(f.lastProposal.rejected.map((x: any) => [x.path, x.reason.code])).toEqual(items.map((_, i) => [[i], 'MALFORMED_ITEM']))
+  })
+
+  // 28
+  it('28. the mutations of the record are the objects given, and nothing of a payload is frozen or changed', async () => {
+    const { f, probe } = sink()
+    const payload = { list: [1, { deep: 'x' }], nested: { n: 2 }, undef: undefined as unknown }
+    const mutation = { type: 'sink', payload, extra: { e: [1] } }
+    const snapshot = JSON.stringify(mutation)
+    f.actions.raw(mutation)
+    await settle()
+    const o = f.lastProposal
+    expect(o.accepted[0].mutation).toBe(mutation)
+    expect(o.accepted[0].mutation.payload).toBe(payload)
+    expect(JSON.stringify(mutation)).toBe(snapshot)
+    expect(Object.keys(payload)).toEqual(['list', 'nested', 'undef']) // the member that is undefined is still there
+    for (const part of [mutation, payload, payload.list, payload.list[1], payload.nested, mutation.extra, mutation.extra.e]) {
+      expect(Object.isFrozen(part)).toBe(false)
+      expect(Object.isSealed(part)).toBe(false)
+    }
+    expect(probe.seen[0]).toBe(payload)
+    // a refused one is the same object too
+    const bad = { type: 'sink', payload: { when: new Date(0), list: [1] } }
+    f.actions.raw(bad)
+    expect(f.lastProposal.rejected[0].mutation).toBe(bad)
+    expect(Object.isFrozen(bad)).toBe(false)
+    expect(Object.isFrozen(bad.payload)).toBe(false)
+    expect(Object.isFrozen(bad.payload.list)).toBe(false)
+  })
+})

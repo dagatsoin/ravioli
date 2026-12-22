@@ -131,6 +131,16 @@ export function player(
   }
 }
 
+/**
+ * The Crafter container the engine kept (RAVIOLI-NEXT.md, "2.0.0-alpha.2", A2-F1 and the list of tests): `instance.container`
+ * is a read facade, so a test that has to write through the container (a transaction that Ravioli did not open, a batch
+ * applied to the instance, the held step) reaches the raw one here. THE one place of the tests that knows a private name of
+ * the engine. The contract does not name the field: the name chosen is `raw`, so the engine keeps its Crafter container
+ * in a private field `raw` (no member is added to the public code for this helper). Until the code of the lot exists the
+ * field is absent and the tests that use this helper fail on it.
+ */
+export const rawContainer = (instance: any): any => instance.raw
+
 // ---- provisional accesses for an instance made by a test itself (the builder tests) -------------------------------
 export const goldOf = (instance: any): number => instance.model.gold
 export const inventoryOf = (instance: any): string[] => instance.model.inventory.toArray()

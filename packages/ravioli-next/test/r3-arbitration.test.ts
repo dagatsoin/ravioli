@@ -13,7 +13,7 @@
  */
 import { build, callOf, createContainer, deferred, fraktarBase, guard, list, mentions, model, num, refuse, rejection, settle, str } from './queue-rig'
 import type { Run } from './queue-rig'
-import { Item } from './rig'
+import { Item, rawContainer } from './rig'
 import { start } from './awaited-rig'
 import type { Write } from './awaited-rig'
 
@@ -159,7 +159,7 @@ describe('[A4-A6][S1][Q 5] the gate and the action function run at the call', ()
 
 // ---- S8: whatever woke the observers ---------------------------------------------------------------------------------------
 describe('[A7][S8][Q 3] an action called by an observer waits its turn, whatever woke the observer', () => {
-  it('[A7 i] an observer woken by a transaction opened on instance.container: no throw, the model is unchanged inside the wake, the step is taken when the transaction returns', async () => {
+  it('[A7 i] an observer woken by a transaction that Ravioli did not open (rig: the raw container): no throw, the model is unchanged inside the wake, the step is taken when the transaction returns', async () => {
     const run = build()
     const { f } = run
     let thrown: unknown
@@ -169,7 +169,7 @@ describe('[A7][S8][Q 3] an action called by an observer waits its turn, whatever
       try { promise = f.actions.rename('after') } catch (e) { thrown = e }
       during = f.model.name
     })
-    f.container.transaction(() => { f.model.hp = 7 })
+    rawContainer(f).transaction(() => { f.model.hp = 7 })
     expect(thrown).toBeUndefined()
     expect(during).toBe('Fraktar')
     expect(f.model.name).toBe('after') // the step was taken when `transaction` returned
@@ -182,7 +182,7 @@ describe('[A7][S8][Q 3] an action called by an observer waits its turn, whatever
     const source = guard(factory.create({ hp: 10, name: 'Fraktar', potions: 1 }))
     const run = build(factory)
     const { f } = run
-    source.container.subscribe((b: any) => f.container.applyBatch(b))
+    source.container.subscribe((b: any) => rawContainer(f).applyBatch(b))
     let thrown: unknown
     let during: string | undefined
     let promise: Promise<void> | undefined
@@ -208,7 +208,7 @@ describe('[A7][S8][Q 3] an action called by an observer waits its turn, whatever
     const { f } = run
     const promises: Array<Promise<void>> = []
     onceWhen(f, () => f.model.hp === 7, () => { promises.push(f.actions.rename('first'), f.actions.heal(2)) })
-    f.container.transaction(() => { f.model.hp = 7 })
+    rawContainer(f).transaction(() => { f.model.hp = 7 })
     expect(run.steps()).toEqual([['setName first'], ['addHP 5'], ['addHP 2']])
     await expect(Promise.all(promises)).resolves.toEqual([undefined, undefined])
   })
@@ -237,7 +237,7 @@ describe('[A8, A9][S11][Q 4] what a reaction is given', () => {
     for (let i = 0; i < 10; i++) factory = factory.addStepReaction({ runOnInit: false, when: () => false, do: () => undefined })
     const { f } = build(factory)
     f.actions.hit(1) // the `once` reaction runs and is spent
-    const spy = jest.spyOn(f.container, 'getSnapshot')
+    const spy = jest.spyOn(rawContainer(f), 'getSnapshot')
     try {
       f.actions.hit(1)
       f.actions.hit(1)
@@ -564,7 +564,7 @@ describe('[A7 v, vi][S8, S9, S15] the first run of an autorun that throws, the o
     const run = build(undefined, undefined, { onError: spy })
     const { f } = run
     onceWhen(f, () => f.model.hp === 7, () => { void f.actions.rename('after') })
-    f.container.transaction(() => { f.model.hp = 7 })
+    rawContainer(f).transaction(() => { f.model.hp = 7 })
     await settle()
     expect(f.model.name).toBe('after')
     expect(spy.mock.calls.length).toBe(0)
@@ -581,7 +581,7 @@ describe('[A7 v, vi][S8, S9, S15] the first run of an autorun that throws, the o
       if (throwerFirst) thrower()
       onceWhen(f, () => f.model.hp === 7, () => { void f.actions.rename('after') })
       if (!throwerFirst) thrower()
-      f.container.transaction(() => { f.model.hp = 7 })
+      rawContainer(f).transaction(() => { f.model.hp = 7 })
       await settle()
       expect(spy.mock.calls.length).toBe(1)
       expect(spy.mock.calls[0].length).toBe(1)
@@ -603,7 +603,7 @@ describe('[A7 v, vi][S8, S9, S15] the first run of an autorun that throws, the o
         if (throwerFirst) thrower()
         onceWhen(f, () => f.model.hp === 7, () => { void f.actions.rename('after') })
         if (!throwerFirst) thrower()
-        f.container.transaction(() => { f.model.hp = 7 })
+        rawContainer(f).transaction(() => { f.model.hp = 7 })
         await settle()
         expect(spy.mock.calls.filter(args => args.includes(boom)).length).toBe(1)
         expect(receivedPark(spy.mock.calls)).toBe(false)
@@ -625,7 +625,7 @@ describe('[A7 ii][S8][Q 11] the batch that follows a local step of a replica', (
     const batches: any[] = []
     source.container.subscribe((b: any) => {
       batches.push(b)
-      if (batches.length === 1) f.container.applyBatch(b) // the second one is applied by hand, below
+      if (batches.length === 1) rawContainer(f).applyBatch(b) // the second one is applied by hand, below
     })
     onceWhen(f, () => f.model.hp < 10, () => { void f.actions.rename('after') })
     source.actions.hit(1)
@@ -635,7 +635,7 @@ describe('[A7 ii][S8][Q 11] the batch that follows a local step of a replica', (
     source.actions.hit(1)
     expect(batches.length).toBe(2)
     let thrown: any
-    try { f.container.applyBatch(batches[1]) } catch (e) { thrown = e }
+    try { rawContainer(f).applyBatch(batches[1]) } catch (e) { thrown = e }
     expect(thrown?.code).toBe('BATCH_GAP')
     expect(f.model.hp).toBe(9)
     expect(f.model.name).toBe('after')
@@ -913,18 +913,18 @@ describe('[A20][S12b] the model is read-only for a reaction: a direct write thro
   // The wake phases of Crafter (S8): the step of the call that waited is presented when the wake is over.
   interface Wake { run: Run; fire(): void; promise(): Promise<void> | undefined }
   const wakes: Array<[string, (reaction: any, opts: any) => Wake]> = [
-    ['a transaction opened on instance.container (A7 i)', (reaction, opts) => {
+    ['a transaction that Ravioli did not open (rig: the raw container) (A7 i)', (reaction, opts) => {
       const run = build(shelfBase().addStepReaction(reaction), shelfInput, opts)
       const { f } = run
       let promise: Promise<void> | undefined
       onceWhen(f, () => f.model.hp === 7, () => { promise = f.actions.rename('after') })
-      return { run, fire: () => f.container.transaction(() => { f.model.hp = 7 }), promise: () => promise }
+      return { run, fire: () => rawContainer(f).transaction(() => { f.model.hp = 7 }), promise: () => promise }
     }],
     ['applyBatch on a replica (A7 ii)', (reaction, opts) => {
       const source = guard(shelfBase().create(shelfInput))
       const run = build(shelfBase().addStepReaction(reaction), shelfInput, opts)
       const { f } = run
-      source.container.subscribe((b: any) => f.container.applyBatch(b))
+      source.container.subscribe((b: any) => rawContainer(f).applyBatch(b))
       let promise: Promise<void> | undefined
       onceWhen(f, () => f.model.hp < 10, () => { promise = f.actions.rename('after') })
       return { run, fire: () => { source.actions.hit(1) }, promise: () => promise }
@@ -1095,7 +1095,7 @@ describe('[A21][S5c][C67] an action called inside a transaction that Ravioli did
     }))
     const { f } = run
     let call: { promise?: Promise<void>; thrown?: unknown } | undefined
-    f.container.transaction(() => {
+    rawContainer(f).transaction(() => {
       f.model.potions = 5
       call = callOf(() => f.actions.rename('x'))
     })
@@ -1122,7 +1122,7 @@ describe('[A21][S5c][C67] an action called inside a transaction that Ravioli did
     expect(before.last).toBeDefined()
     let thrown: unknown
     try {
-      f.container.transaction(() => {
+      rawContainer(f).transaction(() => {
         f.model.potions = 0
         void callOf(() => f.actions.rename('x'))
         throw boom
@@ -1164,17 +1164,17 @@ interface WakeSetting { run: Run; f: any; wake(act: () => void): void }
 
 /** The three wakes that Ravioli did not start: `wake(act)` makes `act` run once, in an observer, in the wake of the write. */
 const WAKES: Array<[string, (opts?: any) => WakeSetting]> = [
-  ['a transaction opened on instance.container (A7 i)', (opts = {}) => {
+  ['a transaction that Ravioli did not open (rig: the raw container) (A7 i)', (opts = {}) => {
     const run = build(fraktarBase(), NO_POTION, opts)
     const { f } = run
-    return { run, f, wake: act => { onceWhen(f, () => f.model.hp === 7, act); f.container.transaction(() => { f.model.hp = 7 }) } }
+    return { run, f, wake: act => { onceWhen(f, () => f.model.hp === 7, act); rawContainer(f).transaction(() => { f.model.hp = 7 }) } }
   }],
   ['applyBatch on a replica (A7 ii)', (opts = {}) => {
     const factory = fraktarBase()
     const source = guard(factory.create(NO_POTION))
     const run = build(factory, NO_POTION, opts)
     const { f } = run
-    source.container.subscribe((b: any) => f.container.applyBatch(b))
+    source.container.subscribe((b: any) => rawContainer(f).applyBatch(b))
     return { run, f, wake: act => { onceWhen(f, () => f.model.hp < 10, act); source.actions.hit(1) } }
   }],
   ['the first run of an autorun (A7 iv)', (opts = {}) => {
@@ -1323,7 +1323,7 @@ describe('[A24][S5c] an action called inside a transaction that Ravioli did not 
     const before = { stepId: f.stepId, last: f.lastProposal }
     let call: { promise?: Promise<void>; thrown?: unknown } | undefined
     let inside: any
-    f.container.transaction(() => {
+    rawContainer(f).transaction(() => {
       f.model.inventory.push('tx')
       call = callOf(() => f.actions.addItem('x'))
       inside = { stepId: f.stepId, last: f.lastProposal, journaled: run.journal.length, inventory: [...f.model.inventory], hp: f.model.hp }
@@ -1351,7 +1351,7 @@ describe('[A24][S5c] an action called inside a transaction that Ravioli did not 
     let call: { promise?: Promise<void>; thrown?: unknown } | undefined
     let thrown: unknown
     try {
-      f.container.transaction(() => {
+      rawContainer(f).transaction(() => {
         f.model.inventory.push('tx')
         call = callOf(() => f.actions.addItem('x'))
         throw boom
@@ -1373,10 +1373,10 @@ describe('[A24][S5c] an action called inside a transaction that Ravioli did not 
   const parkedChain = async (observers: 'rename-first' | 'hit-first'): Promise<Run> => {
     const run = build(fraktarBase())
     const { f } = run
-    const askRename = (): void => onceWhen(f, () => f.model.hp === 7, () => { f.container.transaction(() => { void f.actions.rename('x') }) })
+    const askRename = (): void => onceWhen(f, () => f.model.hp === 7, () => { rawContainer(f).transaction(() => { void f.actions.rename('x') }) })
     const callHit = (): void => onceWhen(f, () => f.model.hp === 7, () => { void f.actions.hit(1) })
     if (observers === 'rename-first') { askRename(); callHit() } else { callHit(); askRename() }
-    f.container.transaction(() => { f.model.hp = 7 })
+    rawContainer(f).transaction(() => { f.model.hp = 7 })
     await settle()
     return run
   }
@@ -1403,7 +1403,7 @@ describe('[A25][S5c][S15] the journal throws on the STEP_LOCKED record of a call
   const throwing = (): any => ({ journal: () => { throw boom } })
   const callInside = (f: any): { promise?: Promise<void>; thrown?: unknown } => {
     let call: { promise?: Promise<void>; thrown?: unknown } | undefined
-    f.container.transaction(() => {
+    rawContainer(f).transaction(() => {
       f.model.potions = 5
       call = callOf(() => f.actions.rename('x'))
     })

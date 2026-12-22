@@ -11,6 +11,7 @@ import {
   onRep, persist, quiet, repOf, settle, show, shown,
 } from './r5-rig'
 import type { Write } from './r5-rig'
+import { rawContainer } from './rig'
 
 beforeEach(quiet)
 afterEach(() => { jest.restoreAllMocks() })
@@ -192,7 +193,7 @@ describe('the representation: declaration, creation, what a step shows', () => {
     const { f } = build(boardBase().setRepresentation(c.fn).addStepReaction(persist(writes)), boardInput(), options)
     const call = f.actions.setCount(1)
     await settle()
-    f.container.transaction((m: any) => { m.note = 'sneak' }) // a write outside the step: it can not be undone whole
+    rawContainer(f).transaction((m: any) => { m.note = 'sneak' }) // a write outside the step: it can not be undone whole
     writes[0].fail(down)
     await call
     expect(errors.some(e => e?.code === 'STEP_NOT_UNDONE')).toBe(true)
