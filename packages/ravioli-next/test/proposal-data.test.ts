@@ -145,37 +145,7 @@ describe('[A2-P5][A2-P6] a proposal is plain data', () => {
     expect(probe.mutator).toBe(payloads.length + 3)
   })
 
-  // 25
-  it('25. another member of the mutation object is checked as the payload is', () => {
-    const { f, probe } = sink()
-    const mutation = { type: 'sink', payload: { fine: true }, when: new Date(0) }
-    f.actions.raw(mutation)
-    const o = f.lastProposal
-    expect(o.status).toBe('rejected')
-    expect(o.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
-    expect(o.rejected[0].reason.meta).toEqual({ at: ['when'], found: 'Date' })
-    expect(probe.mutator).toBe(0)
-    // a member that is plain data is fine
-    f.actions.raw({ type: 'sink', payload: { fine: true }, when: 1766102400000, tags: ['a', { b: null }] })
-    expect(f.lastProposal.status).toBe('stepped')
-    // and a bad one deep inside another member
-    f.actions.raw({ type: 'sink', meta: { list: [1, () => 2] } })
-    expect(f.lastProposal.rejected[0].reason.meta).toEqual({ at: ['meta', 'list', 1], found: 'function' })
-    expect(probe.mutator).toBe(1)
-  })
-
-  it('25. a mutation that is a class instance whose `type` is a prototype getter (its own members plain) is refused NOT_SERIALISABLE at [], found = the class name', () => {
-    class Sneaky { get type(): string { return 'sink' } payload = { fine: true } }
-    const { f, probe } = sink()
-    f.actions.raw(new Sneaky())
-    const o = f.lastProposal
-    expect(o.status).toBe('rejected')
-    expect(o.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
-    expect(o.rejected[0].reason.meta.at).toEqual([])
-    expect(o.rejected[0].reason.meta.found).toBe('Sneaky')
-    expect(probe.mutator).toBe(0)
-  })
-
+  // 25 (A2-P9 withdrew two of the three tests under this number; 34 and 35 replace them)
   it('25. an array subclass instance in the payload is refused NOT_SERIALISABLE, found = the class name', () => {
     class Bunch extends Array<number> {}
     const { f, probe } = sink()
@@ -414,5 +384,125 @@ describe('[A2-P5][A2-P6] a proposal is plain data', () => {
     expect(f.lastProposal.status).toBe('stepped')
     expect(f.lastProposal.rejected.length).toBe(0)
     expect(probe.mutator).toBe(before + 1)
+  })
+
+  // 34 (A2-P9 (a))
+  it('34. another member of a mutation is not looked at: beside a plain payload, a member that holds a Date, one that holds a function two levels down, a bigint, a cycle, and an enumerable getter that throws: each mutation is accepted, its mutator is called once with the payload, the getter is never called, and the record holds the object given', () => {
+    const cycle: any = { a: 1 }
+    cycle.self = cycle
+    let getterCalls = 0
+    const payload = { fine: true }
+    const withGetter: any = { type: 'sink', payload }
+    Object.defineProperty(withGetter, 'trap', { enumerable: true, get() { getterCalls++; throw new Error('getter') } })
+    const mutations: any[] = [
+      { type: 'sink', payload, when: new Date(0) },
+      { type: 'sink', payload, deep: { a: { fn: () => 1 } } },
+      { type: 'sink', payload, big: BigInt(5) },
+      { type: 'sink', payload, cycle },
+      withGetter,
+    ]
+    for (const mutation of mutations) {
+      const { f, probe } = sink()
+      f.actions.raw(mutation)
+      const o = f.lastProposal
+      const status = o.status
+      const rejected = o.rejected.length
+      const accepted = o.accepted.length
+      const seenCount = probe.mutator
+      const seenPayload = probe.seen[0] === payload
+      const held = o.accepted[0]?.mutation === mutation
+      expect([status, rejected, accepted, seenCount, seenPayload, held]).toEqual(['stepped', 0, 1, 1, true, true])
+    }
+    expect(getterCalls).toBe(0)
+  })
+
+  // 35 (A2-P9 (b))
+  it('35. the object that carries a mutation is not examined: an instance of a class with its own `type` and `payload`, one whose `type` is a getter of its prototype, an object without prototype and a frozen object are accepted with a plain payload, and refused NOT_SERIALISABLE with meta.at [\'payload\', \'when\'], found \'Date\', with a Date in the payload; the same four inside a group', () => {
+    class Own { type = 'sink'; constructor(public payload: unknown) {} }
+    class Sneaky { constructor(public payload: unknown) {} get type(): string { return 'sink' } }
+    const bare = (payload: unknown): any => { const o = Object.create(null); o.type = 'sink'; o.payload = payload; return o }
+    const frozen = (payload: unknown): any => Object.freeze({ type: 'sink', payload })
+    const makers: Array<[string, (payload: unknown) => any]> = [
+      ['class instance', p => new Own(p)],
+      ['prototype getter', p => new Sneaky(p)],
+      ['no prototype', bare],
+      ['frozen', frozen],
+    ]
+    for (const [name, make] of makers) {
+      for (const grouped of [false, true]) {
+        const label = `${name}${grouped ? ' in a group' : ''}`
+        const wrap = (m: any): any[] => (grouped ? [{ all: [m] }] : [m])
+        // accepted with a plain payload
+        const good = sink()
+        const fine = { fine: true }
+        const mutation = make(fine)
+        good.f.actions.raw(...wrap(mutation))
+        const o = good.f.lastProposal
+        const path = grouped ? [0, 0] : [0]
+        expect([label, o.status, o.rejected.length, good.probe.mutator]).toEqual([label, 'stepped', 0, 1])
+        expect([label, o.accepted[0].path, o.accepted[0].mutation === mutation, good.probe.seen[0] === fine]).toEqual([label, path, true, true])
+        // refused with a Date in the payload, at ['payload', 'when']
+        const bad = sink()
+        bad.f.actions.raw(...wrap(make({ when: new Date(0) })))
+        const r = bad.f.lastProposal
+        const culprit = r.rejected.find((x: any) => x.reason.code === 'NOT_SERIALISABLE')
+        expect([label, r.status, culprit?.path, culprit?.reason.meta, bad.probe.mutator]).toEqual([label, 'rejected', path, { at: ['payload', 'when'], found: 'Date' }, 0])
+      }
+    }
+  })
+
+  // 36 (A2-P9, A2-G4)
+  it('36. the keys of a mutation are never listed and its prototype is never read: a Proxy around a mutation, examined alone and inside a group, with a number as payload, with an object as payload and with a payload that is refused, sees no ownKeys, no getPrototypeOf, no has and no getOwnPropertyDescriptor, and its get sees type and payload only; Object.keys, Object.getOwnPropertyNames, Object.entries, Object.values and Reflect.ownKeys, spied, are never given a mutation', () => {
+    const traps: string[] = []
+    const gets: string[] = []
+    const proxies = new Set<unknown>()
+    const proxied = (payload: unknown): any => {
+      const target = { type: 'sink', payload }
+      const handler: ProxyHandler<any> = {
+        ownKeys: t => { traps.push('ownKeys'); return Reflect.ownKeys(t) },
+        getPrototypeOf: t => { traps.push('getPrototypeOf'); return Reflect.getPrototypeOf(t) },
+        has: (t, k) => { traps.push('has'); return Reflect.has(t, k) },
+        getOwnPropertyDescriptor: (t, k) => { traps.push('getOwnPropertyDescriptor'); return Reflect.getOwnPropertyDescriptor(t, k) },
+        get: (t, k, r) => { gets.push(String(k)); return Reflect.get(t, k, r) },
+      }
+      const p = new Proxy(target, handler)
+      proxies.add(p)
+      return p
+    }
+    const given: Array<[string, unknown]> = []
+    const watch = (owner: any, name: string, label: string): void => {
+      const real = owner[name]
+      jest.spyOn(owner, name).mockImplementation(function (this: unknown, ...args: any[]) {
+        given.push([label, args[0]])
+        return real.apply(this, args)
+      })
+    }
+    watch(Object, 'getOwnPropertyNames', 'Object.getOwnPropertyNames')
+    watch(Object, 'keys', 'Object.keys')
+    watch(Object, 'values', 'Object.values')
+    watch(Object, 'entries', 'Object.entries')
+    watch(Reflect, 'ownKeys', 'Reflect.ownKeys')
+    const payloads = [7, { a: [1, { b: 'c' }] }, { when: new Date(0) }]
+    const outcomes: Array<[string, string]> = []
+    const { f } = sink()
+    for (const payload of payloads) {
+      f.actions.raw(proxied(payload))
+      outcomes.push(['alone', f.lastProposal.status])
+      f.actions.raw({ all: [proxied(payload)] })
+      outcomes.push(['group', f.lastProposal.status])
+    }
+    jest.restoreAllMocks()
+    // the traps are read before any assertion that prints or compares a record
+    const seenTraps = [...new Set(traps)]
+    const seenGets = [...new Set(gets)].sort()
+    const onMutation = given.filter(([, arg]) => proxies.has(arg)).map(([label]) => label)
+    expect(seenTraps).toEqual([])
+    expect(seenGets.filter(k => k !== 'type' && k !== 'payload')).toEqual([])
+    expect(onMutation).toEqual([])
+    expect(outcomes).toEqual([
+      ['alone', 'stepped'], ['group', 'stepped'],
+      ['alone', 'stepped'], ['group', 'stepped'],
+      ['alone', 'rejected'], ['group', 'rejected'],
+    ])
   })
 })

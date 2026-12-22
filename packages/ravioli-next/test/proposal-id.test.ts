@@ -288,4 +288,45 @@ describe('[A2-P1][A2-P2] the id of a proposal', () => {
     expect(again.outcome().accepted.map((x: any) => [x.path, x.mutation])).toEqual(o.accepted.map((x: any) => [x.path, x.mutation]))
     expect(again.outcome().rejected.map((x: any) => [x.path, x.reason.code])).toEqual(o.rejected.map((x: any) => [x.path, x.reason.code]))
   })
+
+  // 37 (A2-P9, A2-P7 as amended)
+  it('37. a proposal whose mutations carry another member (a Date, a function), in a plain list and in a group, is built again from the paths of its record with the type and the payload of each mutation, through JSON; given to a second instance of the same factory, it gives the same snapshot and, path for path, the same three lists', () => {
+    const more = (m: any, extra: any): any => ({ ...m, ...extra })
+    const items: any[] = [
+      more(pay(10), { when: new Date(0) }),
+      all(more(pay(5), { fn: () => 1 }), more(store('x'), { when: new Date(1), deep: { fn: () => 2 } })),
+      more({ type: 'cond', payload: { result: false } }, { when: new Date(2) }), // rejected
+      more({ type: 'boom' }, { fn: () => 3 }), // failed
+      more({ type: 'ghost', payload: { deep: [1, { two: null }] } }, { when: new Date(3) }), // rejected: UNKNOWN_ACCEPTOR
+    ]
+    const viaJson = (x: any): any => JSON.parse(JSON.stringify(x))
+    const first = player({ gold: 100, capacity: 5, inventory: [] })
+    first.present(...items)
+    const o = first.outcome()
+    const parts = [...o.accepted, ...o.rejected, ...o.failed]
+    expect(parts).toHaveLength(6) // pay, pay, store, cond, boom, ghost
+    expect(o.rejected.map((x: any) => x.reason.code)).toEqual(['CONDITION_FAILED', 'UNKNOWN_ACCEPTOR']) // the Date and the function refuse nothing
+    // built again from the paths, each mutation as { type, payload }, through JSON
+    const rebuilt: any[] = []
+    for (const part of parts) {
+      const [i, j] = part.path
+      const bare = { type: part.mutation.type, payload: part.mutation.payload }
+      if (j === undefined) rebuilt[i] = bare
+      else {
+        rebuilt[i] = rebuilt[i] ?? { all: [] }
+        rebuilt[i].all[j] = bare
+      }
+    }
+    const second = player({ gold: 100, capacity: 5, inventory: [] })
+    second.present(...viaJson(rebuilt))
+    const p = second.outcome()
+    const lists = (r: any): any => ({
+      status: r.status,
+      accepted: r.accepted.map((x: any) => [x.path, x.mutation.type, viaJson(x.mutation.payload ?? null)]),
+      rejected: r.rejected.map((x: any) => [x.path, x.reason.code]),
+      failed: r.failed.map((x: any) => [x.path, x.mutation.type]),
+    })
+    expect(lists(p)).toEqual(lists(o))
+    expect([second.gold(), second.inventory()]).toEqual([first.gold(), first.inventory()])
+  })
 })

@@ -58,6 +58,8 @@ function adapter18() {
   const version = require(path.join(PKG, "package.json")).version;
   return {
     version,
+    // A2-G8 (c): the element i of a list: `list[i]` in 1.8.0
+    item: (list, i) => list[i],
     make(nodes, cs) {
       const input = plainModel(nodes);
       input.byId = new Map(Object.entries(input.byId));
@@ -86,6 +88,8 @@ function adapterNext() {
   const Root = model("Root", { counter: num, list: list(Item), byId: map(Item), party: set(num) });
   return {
     version: "ravioli-next",
+    // A2-G8 (c): a Crafter list gives its element by `.at(i)`; `list[i]` is undefined on 2.0
+    item: (list, i) => list.at(i),
     // extra (2.0 only, the intent queue and reactions of R3): "queue" adds the actions `bump` and `outer` (which calls `inner`
     // from its action function); "reactions" adds ten reactions whose `when` says no (each `do` counts, to prove none ran).
     make(nodes, cs, exclusion, extra) {
@@ -151,6 +155,13 @@ function refused(what, rig) {
     err.gate = true;
     throw err;
   }
+  // A2-G8 (c): a gate that measures failures says so (a mutator that threw is a failed mutation, N21).
+  const failed = last && last.failed && last.failed[0];
+  if (failed) {
+    const err = new Error(`case "${what}": the last proposal holds a failed mutation (${failed.message}): the gate measures failures, not steps`);
+    err.gate = true;
+    throw err;
+  }
 }
 
 (async () => {
@@ -166,7 +177,7 @@ function refused(what, rig) {
     data.counter = step;
   });
   await each("element field", rig, (data, step) => {
-    data.list[step % Math.min(100, data.list.length)].name = `x${step}`;
+    lib.item(data.list, step % Math.min(100, data.list.length)).name = `x${step}`;
   });
   await each("push / pop", rig, (data, step, mk) => {
     if (step % 2) data.list.pop();
