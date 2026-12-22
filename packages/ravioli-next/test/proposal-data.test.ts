@@ -386,4 +386,33 @@ describe('[A2-P5][A2-P6] a proposal is plain data', () => {
     const stringified = given.filter(([label, arg]) => label === 'JSON.stringify' && parts.has(arg)).map(([label]) => label)
     expect(stringified).toEqual([])
   })
+
+  // 33 (A2-P8): the walk leaves no state behind, whatever happened in it
+  it('33. a walk that threw leaves nothing behind: after an own getter that throws once, a proposal that reuses the very sub-object being walked is accepted, not refused as a cycle', () => {
+    const { f, probe } = sink()
+    let armed = true
+    const shared: any = {
+      n: 1,
+      get boom() { if (armed) { armed = false; throw new Error('getter') } return 2 },
+    }
+    try { f.actions.raw({ type: 'sink', payload: { shared } }) } catch { /* whatever Ravioli does with a throwing getter */ }
+    expect(armed).toBe(false) // the getter was read, and threw
+    const before = probe.mutator
+    f.actions.raw({ type: 'sink', payload: { again: shared } })
+    const o = f.lastProposal
+    expect([o.status, o.rejected.map((x: any) => [x.reason.code, x.reason.meta])]).toEqual(['stepped', []])
+    expect(probe.mutator).toBe(before + 1)
+  })
+
+  it('33. after a scalar fault deep in a payload, a later proposal that reuses a sub-object of the first is accepted', () => {
+    const { f, probe } = sink()
+    const shared = { list: [1, { k: 'v' }] }
+    f.actions.raw({ type: 'sink', payload: { shared, deep: { deeper: [NaN] } } })
+    expect(f.lastProposal.rejected.map((x: any) => x.reason.code)).toEqual(['NOT_SERIALISABLE'])
+    const before = probe.mutator
+    f.actions.raw({ type: 'sink', payload: { shared } })
+    expect(f.lastProposal.status).toBe('stepped')
+    expect(f.lastProposal.rejected.length).toBe(0)
+    expect(probe.mutator).toBe(before + 1)
+  })
 })
