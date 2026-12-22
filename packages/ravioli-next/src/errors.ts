@@ -25,6 +25,8 @@ export const RavioliCode = Object.freeze({
   transactionInComputed: 'TRANSACTION_IN_COMPUTED',
   /** a value a jump refuses and Crafter did not see: an `outcome.step` that is not a non-negative safe integer (RS5, RS7) */
   invalidValue: 'INVALID_VALUE',
+  /** `transaction`, `hold`, `applyBatch`, `reconcile` called on `instance.container`, or `held` read on it (A2-F4) */
+  containerReadOnly: 'CONTAINER_READ_ONLY',
 })
 
 /** `cause`, when given, is the value that made this error (a predicate's thrown value: the same object, not a copy). */

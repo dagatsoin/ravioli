@@ -4,7 +4,7 @@
  * observable object is a model node whose descriptor is deduced from its value (infer.ts); the container's root is a
  * hidden model whose one list holds the top-level objects (`core.flat` hides it from the paths and the wire form).
  */
-import { Batch, Computed as ComputedImpl, Core, ListNode, ModelNode } from './core'
+import { Batch, Computed as ComputedImpl, Core, epochOf, hydrationOf, ListNode, ModelNode } from './core'
 import { CrafterError } from './schema'
 import { CrafterDate } from './date'
 import { DYN, normalize, Norm, ROOT_PROP, ROOT_T, rtOfWire } from './infer'
@@ -21,7 +21,7 @@ export type Observed<T> =
 
 type OptionalKeyOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[keyof T] & string
 
-export interface Hydration { batch: number; state: any }
+export interface Hydration { batch: number; epoch?: number; state: any }
 export interface ObservableContainerOptions {
   origin?: string
   hydration?: Hydration
@@ -42,6 +42,7 @@ export interface RootList extends Iterable<object> {
 export interface ObservableContainer {
   readonly root: RootList
   readonly batchId: number
+  readonly epoch: number
   readonly lastBatch: Batch | undefined
   observable: typeof observable
   update: typeof update
@@ -91,6 +92,7 @@ class ObsContainer {
     this.root = new RootListImpl(list)
     const h = options.hydration
     if (h) {
+      core.epoch = epochOf(h.epoch, 'a hydration')
       const items = h.state?.$list
       if (h.state === null || typeof h.state !== 'object' || !Array.isArray(items)) badWire('the state of an observable container is { $list: [...] }')
       for (const e of items) {
@@ -107,11 +109,12 @@ class ObsContainer {
   }
 
   get batchId(): number { return this.core.batchId }
+  get epoch(): number { return this.core.epoch }
   get lastBatch(): Batch | undefined { return this.core.lastBatch }
 
   transaction(fn: () => any, options?: { key?: string | number }): any { return this.core.transaction(fn, options) }
   getSnapshot(): unknown[] { return this.core.snapshot(this.list) }
-  getHydration(): Hydration { return { batch: this.core.batchId, state: this.core.wireOf(this.list) } }
+  getHydration(): Hydration { return hydrationOf(this.core, this.list) }
   subscribe(listener: (b: Batch) => void): () => void {
     this.core.subscribers.push(listener)
     return () => {

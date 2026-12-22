@@ -36,6 +36,7 @@ import {
   accepted, Adventurer, build, createContainer, crafterContainer, persist, rejected, ReasonCode, settle, start, stateOf, subscriber, Write,
   deferred,
 } from './awaited-rig'
+import { rawContainer } from './rig'
 
 beforeEach(() => {
   jest.spyOn(console, 'info').mockImplementation(() => undefined)
@@ -587,7 +588,7 @@ describe('[row 57][O5][OPEN] a step that can not be taken back whole stands whol
     void f.actions.setHP(5)
     void f.actions.addItem('sword')
     await settle()
-    f.container.transaction((m: any) => { m.hp = 7 }) // not a step of Ravioli: D2's "outside a step" case, on the slot the step wrote
+    rawContainer(f).transaction((m: any) => { m.hp = 7 }) // not a step of Ravioli: D2's "outside a step" case, on the slot the step wrote
     writes[0].fail(down)
     await settle()
     expect(ReasonCode.stepNotUndone).toBe('STEP_NOT_UNDONE')
@@ -609,7 +610,7 @@ describe('[row 57][O5][OPEN] a step that can not be taken back whole stands whol
     const { f } = start(writes, {}, { onError: (e: unknown) => { errors.push(e) } })
     void f.actions.setHP(5)
     await settle()
-    f.container.transaction((m: any) => { m.inventory.push('found') }) // the inventory: the step wrote hp
+    rawContainer(f).transaction((m: any) => { m.inventory.push('found') }) // the inventory: the step wrote hp
     writes[0].fail(down)
     await settle()
     const refused = errors.find(e => e?.code === 'STEP_NOT_UNDONE')
@@ -627,7 +628,7 @@ describe('[row 57][O5][OPEN] a step that can not be taken back whole stands whol
     const sub = subscriber(f)
     void f.actions.setHP(5)
     await settle()
-    f.container.transaction((m: any) => { m.hp = 7 })
+    rawContainer(f).transaction((m: any) => { m.hp = 7 })
     writes[0].fail(down)
     await settle()
     expect(errors.map(e => e?.code)).toContain('STEP_NOT_UNDONE')
@@ -829,7 +830,7 @@ describe('[row 57][review] throws between the commit and the release', () => {
     expect(f.lastProposal.status).toBe('undone')
     expect(caught).toEqual([down])
     // [review B] nothing stays held: the container is at rest and the next step is an ordinary one
-    expect(f.container.held).toBeUndefined()
+    expect(rawContainer(f).held).toBeUndefined()
     expect(() => f.container.getHydration()).not.toThrow()
     let resolved = false
     const next = f.actions.setHP(7).then(() => { resolved = true })
@@ -859,7 +860,7 @@ describe('[row 57][review] throws between the commit and the release', () => {
       const sword = f.actions.addItem('sword')
       await settle()
       const thrown = broken()
-      f.container.held.undo = () => { throw thrown }
+      rawContainer(f).held.undo = () => { throw thrown }
       writes[0].fail(down)
       await settle()
       expect(f.model.hp).toBe(5)
@@ -875,21 +876,21 @@ describe('[row 57][review] throws between the commit and the release', () => {
       await settle()
       await expect(sword).resolves.toBeUndefined()
       expect([...f.model.inventory]).toEqual(['sword'])
-      expect(f.container.held).toBeUndefined()
+      expect(rawContainer(f).held).toBeUndefined()
     })
 
     it('the state is the step at the failure itself: status stepped, held released, control states as the step left them', async () => {
       const { f, writes } = setup()
       void f.actions.setHP(0)
       await settle()
-      f.container.held.undo = () => { throw broken() }
+      rawContainer(f).held.undo = () => { throw broken() }
       writes[0].fail(down)
       await settle()
       expect(f.lastProposal.status).toBe('stepped')
       expect(f.lastProposal.seq).toBe(1)
       expect(f.stepId).toBe(1)
       expect([...f.controlStates].sort()).toEqual(['IS_DEAD', 'JUST_DIED'])
-      expect(f.container.held).toBeUndefined()
+      expect(rawContainer(f).held).toBeUndefined()
     })
 
     it('a listener that throws at the release reaches the errors of the chain, not report() only', async () => {
@@ -898,7 +899,7 @@ describe('[row 57][review] throws between the commit and the release', () => {
       f.container.subscribe(() => { throw listenerError })
       void f.actions.setHP(5)
       await settle()
-      f.container.held.undo = () => { throw broken() }
+      rawContainer(f).held.undo = () => { throw broken() }
       writes[0].fail(down)
       await settle()
       expect(errors).toContain(listenerError)

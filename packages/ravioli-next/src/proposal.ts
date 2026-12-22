@@ -10,6 +10,20 @@ export type Item<M> = M | Group<M>
 export type Proposal<M> = ReadonlyArray<Item<M>>
 export type Part<M> = M | Group<M> | ReadonlyArray<Part<M>>
 
+/**
+ * The identity of a proposal the model examined (A2-P1 to A2-P3): `origin` is the option `origin` of `create` (default `'o'`), `n`
+ * counts the proposals of the instance that were examined, from 1, without a gap. Two ids are equal when both members are.
+ */
+export interface ProposalId { readonly origin: string; readonly n: number }
+
+/**
+ * An acceptor: a `condition` and a `mutator`.
+ *
+ * An acceptor (its condition and its mutator) must be deterministic: it reads the model and the payload, and nothing else. No
+ * clock, no random number, no call outside. What varies (a time, a draw, a new id, a server's answer) is computed by the action
+ * and travels in the payload, as plain data. Side effects (saving, sending, logging, timers) belong in step reactions.
+ * Ravioli does not check it (A2-D1 to A2-D4).
+ */
 export type Acceptor<Model, P = unknown> = {
   condition?: (model: Model, payload: P) => true | Refusal<string | Reason>
   mutator: (model: Model, payload: P) => void | Refusal<string | Reason>
@@ -17,6 +31,7 @@ export type Acceptor<Model, P = unknown> = {
 
 /** What became of a proposal that was examined (S17: the three lists are filled). */
 export interface ExaminedOutcome<M> {
+  readonly proposalId: ProposalId
   seq: number
   step: number
   status: 'stepped' | 'unchanged' | 'rejected'
@@ -45,6 +60,8 @@ export interface DiscardedOutcome {
  * only line the journal has for that proposal; `step` is the number after the undo.
  */
 export interface UndoneOutcome<M> {
+  /** The id of the record it replaces (A2-P3). */
+  readonly proposalId: ProposalId
   seq: number
   step: number
   status: 'undone'

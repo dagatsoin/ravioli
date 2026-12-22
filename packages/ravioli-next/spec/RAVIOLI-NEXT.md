@@ -99,6 +99,9 @@ which D12 removes. Rule V1.)
 - `refuse(reason)` may also be used inside the mutator; the writes of that acceptor are then undone (its nested
   transaction rolls back to its savepoint) and the other acceptors go on.
 - A refusal is never returned to the action: its reason is published in the representation and journaled (D10).
+- **An acceptor is deterministic** (normative for application code; lot 2.0.0-alpha.2, A2-D1 to A2-D5): it reads
+  the model and the payload, and nothing else: no clock, no random number, no call outside. What varies travels in
+  the payload, as plain data (A2-P5); side effects live in step reactions.
 
 ## Transactions
 
@@ -1614,6 +1617,643 @@ Not in this lot, and not settled by it:
 - **A write made outside a step** (a batch applied to an instance, a transaction opened on `instance.container`):
   what it does to the representation is not specified, with what it does to the step number, the control states
   and `lastProposal` (left open by lot R3), and with the follower of question 11 of lot R3, which stays unnamed.
+  (Lot 2.0.0-alpha.2, A2-F: neither can be done on an instance any more.)
+
+## 2.0.0-alpha.2: the read facade, the format, identified proposals, deterministic acceptors
+
+Status: **a contract, no code yet**, by the design arbiter (Fable), 2026-12-22, on Daniel's four points for the
+alpha.2 (`ROADMAP.md`, "2.0.0-alpha.2"). The tests come first, by a distinct author; then the code, with its
+blocking review. No question is put to Daniel (his standing rule): each point is closed here with its reason in
+one line, and the ones a developer sees are listed in "Choices made, open to challenge" at the end. Crafter's side
+is `API.md`, choice 73 (rules A2-B1 to A2-B10, guards A2-G1 to A2-G3).
+
+**Scope: four points and nothing else.** (1) `instance.container` is a read facade; (2) the step and its epoch in
+batches and in the hydration; (3) proposals are plain data with an id; (4) the documented rule of deterministic
+acceptors. **Not in this lot**: history, going back in time, `rewindTo`, a fork, prediction and provisional steps,
+the stamp in the state, the link layer, a sequence number of transport, a hash, and any public "version" counter.
+They are the separate track of the branch `feature/crafter-epoques` (`ROADMAP.md`). From that track this lot
+takes the facade of its TL10b (without the detached part), the id of its TL4 (without `on` and without the key of
+the root transaction) and the rule of its TL5 (without the replay); where this text differs from that draft, the
+draft is re-read on this text.
+
+### The read facade (A2-F)
+
+```ts
+interface ReadContainer<M extends AnyType> {            // exported by Ravioli; what `instance.container` is
+  readonly root: Instance<M>                            // the model: `instance.model`
+  readonly batchId: number
+  readonly epoch: number                                // API.md, A2-B1
+  readonly lastBatch: Batch | undefined
+  readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'
+  getSnapshot(): SnapshotOf<M>
+  getHydration(): Hydration
+  subscribe(listener: (batch: Batch) => void): () => void
+  autorun(fn: () => void): () => void
+  computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
+  untracked<R>(fn: () => R): R
+  tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void }
+  hasNetChange(): boolean
+  createAtom(name: string): Atom
+  create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
+}
+interface RavioliInstance<M, ...> { readonly container: ReadContainer<M> }
+// representationContainer: ReadContainer<M> without a transformation (V3, V4);
+//                          ReadContainer<M> | FreeContainer<any> with one (V5)
+```
+
+- **A2-F1. `instance.container` is a read facade; Ravioli keeps the Crafter container for itself.** The facade is
+  one frozen object, the same for the life of the instance. Without a transformation
+  `instance.representationContainer` is that same object (V3, V4); with one it is the `FreeContainer` of V5, as
+  today. Ravioli's own code (the step, the hold, the landing, the step state) uses the container it kept, by the
+  calls it makes today. *Why: D2, "Ravioli is the only writer", was a rule a developer could break in one line;
+  it is now what the surface says. Approved by Daniel as a breaking change.*
+- **A2-F2. What the facade gives: the reads and the observers of the Crafter container, unchanged.** `root`,
+  `batchId`, `epoch`, `lastBatch`, `activity`, `getSnapshot`, `getHydration` (which throws `STEP_HELD` while a
+  step is held, HS6), `subscribe`, `autorun`, `computed`, `untracked`, `tracker`: each answers what the same
+  member of the Crafter container answers, at the same moment. *Why `subscribe` stays: receiving the batches is
+  a read; a mirror, a store and a log need it (A2-F7).*
+- **A2-F3. Three members stay that are not reads of the model, and write nothing by themselves.** `create(type,
+  input)` builds a node for the step that is open: placing it is the acceptor's write, and outside a step it
+  throws Crafter's `WRITE_OUTSIDE_STEP`, as today. `hasNetChange()` is a read (`false` outside a transaction).
+  `createAtom(name)` makes a source outside the tree and the batches (AT1); its `reportChanged()` is a write only
+  inside a transaction, so only inside an acceptor. *Why: a mutator needs `create`, and none of the three opens a
+  transaction.*
+- **A2-F4. The members that write are not in the type, and throw at run time.** `transaction`, `hold`,
+  `applyBatch` and `reconcile` are functions of the facade that throw; `held` is a getter that throws. Each
+  throws a `CrafterError` of the new Ravioli code **`CONTAINER_READ_ONLY`**, at the head of the call, whatever is
+  running (at rest, in a mutator, in an observer that wakes, in a computed, in a reaction): nothing is opened,
+  nothing is queued, nothing is doomed, nothing changes. Thrown inside an acceptor it is that acceptor's error
+  (N21). The message names the member and its replacement (the table below). They are not enumerable own
+  members: printing or comparing the facade calls none. *Why a new code and not `WRITE_OUTSIDE_STEP`: one code,
+  one meaning ("General form"). `WRITE_OUTSIDE_STEP` stays Crafter's "a write with no transaction open", which
+  still happens on an instance (a field assigned outside an acceptor); the new code says "this door is closed"
+  and where the other door is. Why `held` throws: `undefined` would answer "no step is held", which may be
+  false, and a `HeldStep` is a handle that writes (`release`, `undo`).*
+- **A2-F5. The guarantee is on the documented surface.** No documented member of the instance or of the facade
+  writes the model or gives something that does. The fields of the engine that TypeScript marks private (the
+  Crafter container among them, as the owner of the representation container already is) are not part of the
+  contract: JavaScript reaches them, and code that does is outside the contract. *Why no wall at run time: at the
+  ES2019 target a `#private` field is a `WeakMap` read on every step, against the cost guard, and the other
+  private fields of the engine would stay open anyway.*
+- **A2-F6. What is left of "a write that Ravioli did not make".** With the facade, a transaction opened by a
+  developer on the container and a batch applied to an instance no longer exist. Two writes remain, as in the
+  alpha: (a) a write straight on a node outside a step, which Crafter refuses with `WRITE_OUTSIDE_STEP` before
+  anything is written (S12b); (b) **the change signal of a `custom` object** called outside an acceptor, for
+  which Crafter opens a root transaction by itself. (b) is not closed by this lot (refusing it needs a member of
+  Crafter: S12b, request K3). **Normative for application code: an object of a `custom` field of the model is
+  changed inside acceptors only.** The rules that speak of "a transaction that Ravioli did not open" or of "a
+  write made outside a step" (S5c, S8, S12b, U12, RS3) stay as written, read on (b): they are now the defence
+  of Ravioli's code, not a use a developer has. The last paragraph of S8 and question 11 of lot R3 (an instance
+  fed by the batches of another) leave with `applyBatch`: an instance does not follow another (A2-F7).
+- **A2-F7. A mirror is a Crafter container, never an instance.** Whoever wants a copy that follows an instance
+  creates a Crafter container from the schema he gave to Ravioli and from the hydration of the instance, and
+  feeds it the batches the facade gives:
+
+  ```ts
+  // createContainer is Crafter's
+  const mirror = createContainer(schema, { hydration: instance.container.getHydration() })
+  const stop = instance.container.subscribe(batch => mirror.applyBatch(batch))
+  ```
+
+  Taken in the same turn, at rest, the hydration and the subscription miss no batch (while a step is held
+  `getHydration()` throws `STEP_HELD`; its batch comes at the release, U5). A `restore` and a `reset` send an
+  ordinary batch (RS6): the mirror follows with no `BATCH_GAP` (RS5b). The mirror has no control state, no
+  `lastProposal` and no step number of Ravioli: it is the model, and it can be read, observed and snapshot as
+  any container. Across a wire the batch and the hydration are the JSON of `API.md` section 6. **Neither
+  `factory.historySchema` nor `create(input, { hydration })` is added**: the schema of the model is the
+  developer's own, and an instance is put on a received state by `restore`. *Why: a mirror needs nothing of
+  Ravioli, so Ravioli adds nothing for it.*
+
+**Migration (for the release notes of 2.0.0-alpha.2).** Jared is on Ravioli 1.x and is not concerned; the
+package has no example and no README to change.
+
+| 2.0.0-alpha.1 | 2.0.0-alpha.2 |
+|---|---|
+| `instance.container.transaction(fn)` to write the model | declare an acceptor and an action: `await instance.actions.x(payload)`; several writes that hold together: `all(...)` in the proposal |
+| the same, from a step reaction | `actions.x(payload)` in the reaction: it is the next step (S10) |
+| the same, in a test, to put the model in a state | `factory.create(input)` with that state, or `instance.restore({ data, controlStates })` |
+| `instance.container.hold(fn)` | an `awaited` step reaction (U1 to U4): Ravioli holds the step itself |
+| `instance.container.held`, `held.release()`, `held.undo()` | none: the held step is Ravioli's, released when its awaited reactions resolve and undone when one fails (U5 to U8); "is a step held": `getHydration()` throws `STEP_HELD` |
+| `instance.container.reconcile(entry)` | `instance.restore({ data: entry, controlStates })`, or `instance.reset(entry)` |
+| `instance.container.applyBatch(batch)`, an instance that follows another | a mirror (A2-F7): a Crafter container made from `getHydration()` and fed by `subscribe`; to put an instance on a received state: `restore` |
+| `instance.container.create(type, input)` in a mutator | unchanged |
+| `root`, `batchId`, `lastBatch`, `activity`, `getSnapshot`, `getHydration`, `subscribe`, `autorun`, `computed`, `untracked`, `tracker`, `hasNetChange`, `createAtom` | unchanged; `epoch` is new (A2-B) |
+| the type `Container<M>` for `instance.container` and `instance.representationContainer` | `ReadContainer<M>`, exported by Ravioli; a function that only reads takes it (a Crafter `Container<M>` is one too) |
+| a payload that is not plain data (a `Date`, a `Map`, a class instance, a node of the model, a function) | plain data: a number for a date, `idOf(node)` or `getSnapshot(node)` for a node (A2-P5) |
+| a `refuse(...)` value in a payload | pass the reason as data; the acceptor calls `refuse(reason)` itself (A2-P5) |
+
+### The format: the step and its epoch (A2-B, Ravioli's side)
+
+- **A2-B11. The container of an instance is in epoch 0, always, in this lot.** Ravioli creates it from an input
+  and nothing of this lot changes the epoch of a container (`API.md`, A2-B2). So the batches a subscriber of
+  `instance.container` receives and the hydration it gives are those of 2.0.0-alpha.1, to the character: no
+  `epoch` key. A batch or a snapshot stored with the alpha.1 is read as it is.
+- **A2-B12. RS5 and RS5b stand, provisional as they were.** `instance.epoch` is Ravioli's count of the jumps that
+  landed, and `instance.stepId` its step number; `instance.container.epoch` and `batchId` are the pair of the
+  batches. They are one pair until the first `restore` or `reset`, and two after it: `instance.epoch` is 1 where
+  `container.epoch` stays 0, as `stepId` is 90 where `batchId` is 101. A record carries no epoch (RS8). Making
+  them one pair again is the fork of Crafter (the other track: `API.md` choice 71, RV1 to RV3). *Why left so:
+  the only thing that can open an epoch on a container is a fork, and the fork is not in this lot.*
+
+### Identified proposals (A2-P)
+
+```ts
+interface ProposalId { readonly origin: string; readonly n: number }
+interface ExaminedOutcome<M> { proposalId: ProposalId; seq: number; step: number; /* ...as today */ }
+interface UndoneOutcome<M>   { proposalId: ProposalId; seq: number; step: number; /* ...as today */ }
+// DiscardedOutcome: no proposalId
+```
+
+- **A2-P1. Every proposal the model examines has an id: `{ origin, n }`**, a frozen plain object, carried by its
+  record as `proposalId`: in `lastProposal`, in the line of the journal, in the `outcome` a reaction is given.
+  Two ids are equal when both members are. *Why an object and not a text `origin#n`: nothing to parse and
+  nothing to escape (an origin may hold any character). Why on the record: it is the one object Ravioli builds
+  for a proposal; the model, the state and the batches carry nothing of it (A2-P4).*
+- **A2-P2. `origin` is the option `origin` of `create`, the one Crafter's container already takes** (default
+  `'o'`). One option, one meaning: who writes here. It is in the ids of the nodes (`API.md` section 6) and in
+  the ids of the proposals. **Ids are unique in the life of one instance; between instances they are unique
+  only if the origins differ, which is the caller's to give** (one origin to one writer, as for the ids of
+  nodes; an instance created again after a restart starts at 1 again under its origin). *Why no default that
+  would be unique by itself: it would need a clock or a draw, which the rule forbids.*
+- **A2-P3. `n` counts the proposals of this instance that the model examined: 1, 2, 3, without gap.** It is taken
+  when the proposal is presented (its turn, S6 to S8), in the order of examination, by a counter of the
+  instance: no clock, no randomness. Every examined proposal takes one, whatever its status (`stepped`,
+  `unchanged`, `rejected`), the one the reactions of a step compose included (S10). A proposal undone whole by
+  a commit check or by a predicate that throws (N21b: no record) takes none: the next takes the number it
+  would have had. The `undone` record of a held step (U8) carries the id of the record it replaces. A
+  discarded call (S17) was never a proposal: its record has no `proposalId` and takes no `n`. `restore` and
+  `reset` do not reset it (as `seq`, RS8).
+- **A2-P4. What does not change.** `seq` numbers every record as before (S18), discarded calls included: it
+  orders the journal, where `proposalId` names a proposal. `step`, `status`, the three lists, `meta.stepId` and
+  `meta.proposalStepId` are as they were. **Nothing is added to the model, to the state, to a batch nor to the
+  key of a root transaction**: the model and Crafter do not know what an action is, nor which proposal made a
+  step. The stamp of a step in the state is history, the other track. *Why not now: nothing of the four points
+  reads it.*
+- **A2-P5. A proposal is plain data that goes through JSON unchanged.** A mutation is its `type` (a string, N2)
+  and its `payload`, and nothing else of the object that carries them (A2-P9, which withdraws "the whole object,
+  any other member included"). The payload of every mutation of a proposal is made of: `null`, a boolean, a
+  finite number, a string, an array without hole of such values, an object whose prototype is `Object.prototype` or `null` and whose own
+  enumerable string keys hold such values. A member whose value is `undefined` is read as absent (a mutation
+  without payload). The same object met twice is two copies. Refused: `undefined` in an array, a hole, a
+  function, a symbol, a `bigint`, `NaN` and the infinities, a `Date`, a `Map`, a `Set`, an instance of a class,
+  a node of the model, a cycle. **Not looked at, as JSON does not write them**: symbol keys, own keys that are
+  not enumerable, and the own keys of an array besides its indices (the `index` and `input` of a
+  `String.prototype.match` result; A2-P8). An acceptor reads none of them: normative for application code and
+  not checked, as A2-D4. This completes N2 ("plain data, read by its shape"). *Why JSON and not the structured
+  clone: the journal and a wire carry JSON, and a `Date` or a `Map` that a clone keeps would be lost there.*
+- **A2-P6. Enforced when the mutation is examined: refused with `NOT_SERIALISABLE`.** A mutation that A2-P5
+  refuses is rejected with the reason `{ code: 'NOT_SERIALISABLE', message, meta: { at, found } }`: `at` is the
+  list of keys from the mutation to the value (`['payload', 'when']`), `found` says what it is (`'Date'`,
+  `'function'`, `'undefined'`, `'hole'`, `'cycle'`, the name of the class...). Its acceptor is not called. As for
+  `MALFORMED_ITEM` (N5): alone in a plain list, the other items go on; in a group, the group is refused whole
+  (N25): a group is refused before any member runs, and the first member that is not plain data is the cause,
+  even when an earlier member would have failed otherwise (review of 2026-12-22). The object that carries the
+  mutation is not examined (A2-P9: the rule "the mutation itself must be a plain object, or it is refused with
+  `at: []` and `found` its class name" is withdrawn; `at` always starts with `'payload'`). In the payload, an
+  array must be a plain `Array` (its prototype `Array.prototype`: an instance of a
+  subclass is refused, `found` its class name) and is walked by its indices, 0 to `length - 1`; its other own
+  keys are not looked at (A2-P5; the rule "no own key besides its indices", added by the review, is withdrawn
+  by A2-P8). The order for one item: `MALFORMED_ITEM`, then `NOT_SERIALISABLE`, then `UNKNOWN_ACCEPTOR`. What is
+  neither a mutation nor a group stays `MALFORMED_ITEM` and is not walked. The check writes and freezes nothing:
+  the mutations of the record are those given (N23). *Why a refusal and not a throw: it is how Ravioli tells
+  every fault of a proposal (N5, `UNKNOWN_ACCEPTOR`), with the partial acceptance of D3. Why always on: a
+  payload that cannot be written is found at its first proposal, not on the day a journal is stored (A2-P8).*
+- **A2-P7. What "serialisable" promises (amended by A2-P9: the promise is on `type` and `payload`).** The
+  proposal part of a record (`proposalId`, and the `type` and the `payload` of each `mutation` of
+  `accepted`, `rejected` under any code but `MALFORMED_ITEM` and `NOT_SERIALISABLE`, and `failed`) equals itself
+  after `JSON.parse(JSON.stringify(...))`, read as JSON reads it: what A2-P5 does not look at (a symbol key, a
+  key that is not enumerable, a named key of an array) is not written, and is not in the promise; `-0` is
+  accepted and comes back as `0`, as JSON writes it (review of 2026-12-22). **A mutation written as its type
+  says, a plain object with those two members, is then JSON as it stands**, and so is a list of them:
+  `JSON.stringify` of the mutations of a record needs nothing more. Of another member of the object that
+  carries a mutation nothing is promised: JSON would write it with the rest, and it may be lost, come back
+  changed or make `JSON.stringify` throw (a `bigint`, a cycle); who stores mutations that carry more writes
+  `type` and `payload`. The check keeps no state from one
+  proposal to the next, also when a getter of the payload throws during the walk. The proposal
+  can be built again from its record, each mutation as `{ type, payload }`: the path `[i]` is the item i of the
+  list, `[i, j]` the mutation j of the group at i (N4). Examined again on the same state, the proposal built so
+  gives the same step (A2-D1: an acceptor is given the payload and nothing else of the mutation). A record as a
+  whole is not promised to be JSON: it may carry an error (`failed`, `undone`) or the `meta` an acceptor gave.
+- **A2-P8. One check, always on, the same in every build; its cost is one pass over what the mutation holds
+  (arbitration of 2026-12-22, on the measures of A2-G6).** The walk of A2-P6 runs at every examined mutation,
+  with no option and no build mode. It visits each value once and does a bounded work per value. **It never
+  lists the keys of an array** (no `Object.getOwnPropertyNames`, no `Object.keys`, no `for...in` on one): an
+  array costs one read of its prototype, then one read per index. That is why the named keys of an array left
+  the rule (A2-P5): the arbiter knows no test of them that is cheaper than listing every index as a string (not
+  measured: reasoned on the engine), and that list was 111 µs of the 205 of the second case of A2-G6. The cost
+  is bounded by A2-G6: checking a mutation costs no more than writing it once with `JSON.stringify`.
+  *Why not "in development builds only" (the fallback A2-G6 named): Ravioli has no build mode, and knowing one
+  takes an environment variable or the flag of a bundler, which the package reads nowhere; and the verdict of a
+  proposal would then depend on the build, where A2-D1 makes it a function of the state and the proposal (a
+  mutation accepted in production and refused on the developer's machine). Why no option of `create` that
+  switches it off (`checkProposals: false`): it is the same second verdict, chosen by hand, and A2-P7 would
+  hold on some instances only. Adding the option later breaks nothing, and withdrawing it would: it is the door
+  kept if A2-G6 cannot be held or if an application shows the need, and it is not opened now. Why this is
+  "near-zero cost of what is not used": a mutation without payload, or with a primitive, costs one test (one
+  `typeof` written in the engine, no call: A2-P9 and A2-G4. The "measured: no `LOSS`" first written here was
+  wrong on `c47928f`: A2-G9); beyond that the cost follows the data the application chose to put in the
+  proposal, and stays under the cost of writing that data once.*
+- **A2-P9. A mutation is its `type` and its `payload`; the object that carries them is not examined
+  (arbitration of 2026-12-22 on the cost of the step; the measures are in A2-G9).** Of a mutation object Ravioli
+  reads two members: `type`, to recognise it (N2) and to find its acceptor, and `payload`, which it checks
+  (A2-P5, A2-P6) and gives to the acceptor. It reads nothing else of that object, at any moment of a step: its
+  keys are never listed (no `for...in`, no `Object.keys`), its other members are never read, its prototype is
+  not read. So:
+  (a) **another member is not part of the proposal**: it is neither checked nor refused, whatever it holds (a
+  `Date`, a function, a cycle; a getter, which is never called);
+  (b) **the object may be anything N2 calls a mutation** (an object, not an array, whose `type` is a string): an
+  instance of a class, an object without prototype, a frozen object. The refusal "the mutation itself is not a
+  plain object, `at: []`" is withdrawn, and `meta.at` always starts with `'payload'`;
+  (c) the record holds the object given, as it is (N23), and A2-P7 promises its `type` and its `payload`.
+  **Normative for application code, and not checked (as A2-D4)**: a mutation is written `{ type, payload }`,
+  both as plain members (not accessors); what must travel is in the payload; the other member names of a
+  mutation are Ravioli's, which may give one a meaning later. A control state predicate, a reaction and the
+  `journal` sink are given the objects of the record: what they would read there besides `type` and `payload`
+  is not the proposal, is not in a proposal built again from a journal (A2-P7), and a predicate that decides on
+  it breaks A2-D1.
+  *Why: the walk of `c47928f` listed the keys of every mutation, to check its other members, and read its
+  prototype; that is the regression of A2-G9 (1.13 to 1.33 times the step of the alpha.1 on small steps), on a
+  path where the payload is a number and there is nothing to walk.
+  Why "not looked at" and not "refused": telling that a mutation has another member takes listing its keys, and
+  the list is the cost (variant `fa`, which keeps it and drops the rest: 1.28 on the step with a number, 1.03 to
+  1.10 on the small cases). JavaScript gives neither the count of the keys of an object nor a test of its shape
+  that does not list them (reasoned on the engine, as for the arrays of A2-P8), and a count kept per object
+  would be a `WeakMap` read per mutation, dearer than the list.
+  Why not a mutation that Ravioli builds, so that its shape is known: an action is the developer's function and
+  returns objects he wrote (`addActions({ bump: n => [{ type: 'set', payload: n }] })`; "Actions": kept as
+  1.9). Building them is another form of action, outside the four points, or a copy per mutation: an allocation
+  at every step, and the end of "the objects given" (N23).
+  Why not the option of A2-P8 (`checkProposals`), the door A2-G6 named first: off by default it gives A2-P6 up;
+  on by default it leaves the regression where every application starts.
+  Why it keeps the vision: an acceptor was never given anything but the payload, so a step was already a
+  function of the state, the `type` and the `payload`, and that is what is checked, promised and replayed; the
+  alpha.1 read nothing else of a mutation, so nothing breaks for it; what a developer does not put in a
+  mutation costs him nothing; and a name that nobody reads today can be given a meaning later without breaking
+  a contract.*
+
+### Deterministic acceptors, effects in reactions (A2-D; normative for application code)
+
+- **A2-D1. An acceptor is deterministic.** A `condition` and a `mutator` read the model and the payload they are
+  given, and nothing else: no clock (`Date.now()`, `new Date()`), no random number, no call outside (network,
+  file, storage), no variable outside them that changes, no other instance. The same model and the same
+  proposal give the same verdict and the same writes, on every machine and at every time. The same holds for a
+  control state predicate, which is evaluated inside the step and can refuse it (an exclusion). *Why: a step
+  is then a function of (state, proposal); a journal can be read again, a mirror and a test give what the
+  first run gave.*
+- **A2-D2. What varies travels in the proposal.** A time, a draw, a new identifier, the answer of a server: the
+  action computes it, or is given it, and puts it in the payload, as plain data (A2-P5). The acceptor reads it
+  there. (An id that Crafter mints for a node created in a mutator is deterministic already: `API.md` section 6.)
+- **A2-D3. Side effects live in reactions.** Saving, sending, logging, starting a timer, calling another
+  action: in a step reaction (`addStepReaction`; what it calls through `actions` is the next step, S10), or in
+  the `journal` sink. Never in a condition, a mutator, a control state predicate or a transformation. An object
+  of a `custom` field is changed inside acceptors only (A2-F6).
+- **A2-D4. Ravioli does not check it.** Nothing at run time tells a clock from a field. An acceptor that breaks
+  the rule works on one machine and gives another state when its proposals are examined again: the fault is the
+  application's.
+- **A2-D5. Where the rule is written for the user.** (a) Here, and in one line under "Acceptors". (b) In the doc
+  comments of the public types, written with the code of the lot: `Acceptor` (`src/proposal.ts`), `addAcceptor`,
+  `addControlState` and `addStepReaction` (`src/factory.ts`). (c) In `RELEASE-NOTES-2.0.0-alpha.2.md`, section
+  "Rules for application code", with the migration table above. The user documentation of 2.0 is those release
+  notes and the doc comments: `packages/ravioli-next` has no README, and the `README.md` and `doc/` at the root
+  describe Ravioli 1.x. The text for (b) and (c):
+  > An acceptor (its condition and its mutator) must be deterministic: it reads the model and the payload, and
+  > nothing else. No clock, no random number, no call outside. What varies (a time, a draw, a new id, a server's
+  > answer) is computed by the action and travels in the payload, as plain data. Side effects (saving, sending,
+  > logging, timers) belong in step reactions.
+
+### Errors and codes
+
+| code | kind | raised when |
+|---|---|---|
+| `CONTAINER_READ_ONLY` | new, an error of Ravioli (`RavioliCode.containerReadOnly`) | `transaction`, `hold`, `applyBatch`, `reconcile` called on `instance.container`, or `held` read on it (A2-F4) |
+| `NOT_SERIALISABLE` | new, a reason code (`ReasonCode.notSerialisable`) | a mutation that is not plain data (A2-P6) |
+| `WRITE_OUTSIDE_STEP` | Crafter's, unchanged | a write on a node, or `create`, outside a step |
+
+### What changes in the rules above
+
+- **Types and V3 to V5**: `instance.container` is `ReadContainer<M>`; `RepContainerOf` reads `ReadContainer<M>`
+  where it read `Container<M>`.
+- **"Transactions"**: Crafter's transactions are opened by Ravioli, never by an action, a condition or a mutator,
+  **and no longer by anybody through the instance** (A2-F4).
+- **S5c, S8, S12b, U12, RS3, and "Not in this lot" of lot R5**: read as A2-F6 says. No behaviour of Ravioli's
+  code changes there: the branches stay, and so do their tests (below).
+- **N2, N26, S17**: completed by A2-P5 and A2-P6 (the code `NOT_SERIALISABLE`), and by A2-P3 (a discarded record
+  has no `proposalId`). **N24, S18**: `seq` unchanged (A2-P4).
+- **N2, N23**: unchanged, and read with A2-P9: what N2 calls a mutation is one, whatever object carries it; the
+  record holds that object (N23), of which `type` and `payload` are the proposal.
+
+### Cost guard (what must not regress)
+
+- **A2-G4. The step path (amended by A2-P9).** On the diff, the step of an instance differs from its parent's
+  by: one counter, the member `proposalId` in the outcome that is frozen, and, for each examined mutation, **one
+  test of its payload written in `examine` itself**: a `typeof`, its comparisons, and one subtraction for a
+  number (`NaN` and the infinities). A payload that is absent, `null`, a boolean, a string or a finite number is
+  accepted by that test: for it no function is called that the alpha.1 did not call, there is no loop and no
+  `try`, no variable outside the function is written, nothing is allocated. Only a payload that is an object, or
+  a scalar the test does not accept, goes to the walk: `plainFault(mutation)`, which keeps its name and its
+  argument (`bench/payload.js` calls it, A2-G6). In the walk: the prototype of the mutation is not read and its
+  keys are not listed (A2-P9); it reads `payload`; the two shared lists are emptied, and the `try`/`finally`
+  stands, around the walk of an object only (the lazy reset of the variant `fa`); no list of the keys of an
+  array (A2-P8). On the path of an item of a plain list `isMutation` is called once, as in the alpha.1 (on
+  `c47928f` `examineData` called it a second time); in a group, the pass of A2-P6 that comes before the group
+  makes the same test per member and calls it once more. Ravioli's own calls go to the
+  container it kept: no call of a step goes through the facade. The facade is one object made in `create`.
+- **A2-G5. No regression against 2.0.0-alpha.1.** The gate of lot R4 (`packages/ravioli-next/bench/gate.js`,
+  aggregated by `bench/gate-agg.js`; protocol of "Gate 5": 10 passes, versions rotating, one process per version
+  and per pass, under the machine's lock), the lot against its parent `b7332de`: cases A (steps without a
+  transformation), B (with one) and C (jumps), at 2 000 and 50 000 items: **no `LOSS`** (a median ratio above
+  1.05 with ranges that do not overlap; run again alone over 14 passes before it counts). Bytes per step: the
+  parent's plus one object of two fields per examined proposal (the id), stated here before any measure; bytes
+  per instance: the parent's plus the facade.
+- **A2-G6. A payload that is large: the walk against `JSON.stringify` (arbitration of 2026-12-22; the threshold
+  is written before the next measure).** What came back with the lot (`d0e05ea` against `b7332de`, the Mac under
+  load, 10 passes, µs per proposal): a number as payload 3.8 → 4.1 (1.08×, ranges that overlap: no `LOSS`);
+  1 000 flat objects 3.2 → 94 (29.7×); 1 000 objects with a one-element array each 1.3 → 205 (162×). The walk
+  alone is 89.7 and 204.6, so 95 to 100 % of the difference; in the second case `Object.getOwnPropertyNames` on
+  the arrays is 111 of them (32 for the outer array, 78 for the 1 000 inner ones). **For a large payload the
+  ratio against the parent is reported and is not the criterion**: the parent does not look at the payload, so
+  that ratio measures the size of the payload and not the walk. The criterion, in four cases:
+  1. a mutation whose payload is 1 000 objects `{ id, name, x }`;
+  2. a mutation whose payload is 1 000 objects `{ id, name, tags: ['a'] }`;
+  3. a mutation whose payload is an array of 10 000 numbers (where a list of keys per index costs the most);
+  4. a step whose payload is a number.
+
+  For 1 to 3: the time of the walk of the mutation (`plainFault`) over the time of `JSON.stringify` of the same
+  mutation, both in one process, in windows that alternate; 10 passes, one process per pass, protocol of "Gate
+  5". **The median of the 10 ratios is at or under 1.00, in each of the three cases.** For 4: no `LOSS` against
+  the parent (the rule of A2-G5). The reference is the `JSON.stringify` of the Node that runs the gate (22.21
+  on 2026-12-22); another Node is another reference, and is said with the figures. Expected, and not measured:
+  without the lists of keys the walk is near 58 and 94 µs (by subtraction), and `JSON.stringify` of the two
+  mutations is thought to be near 100 and 130 µs on that machine: ratios of 0.6 to 0.7. A ratio above 1.00, or
+  a `LOSS` on case 4 or on A2-G5 that the walk explains, blocks the lot and comes back to the arbiter with the
+  figures; the door studied first is then the option of A2-P8. (It came back on `c47928f`, for case 4 and for
+  A2-G5: A2-G9. The door taken is A2-P9, which says why it is not the option. Cases 1 to 3 and their threshold
+  are unchanged.)
+- **A2-G7. Against MobX**: Crafter's guard, `API.md` A2-G3 (every row at or under 2× stays there; measured with
+  the lot: 1.61× at worst). Ravioli adds no criterion against MobX.
+- **A2-G8. The bench files are part of the guard and live in the package (arbitration of 2026-12-22).**
+  (a) `bench/gate.js` gave a function as the payload of its action `live`. Since A2-P6 that proposal is refused:
+  the gate of A2-G5 no longer measures a step on this lot (its figures came from a copy,
+  `_perf-ravioli/alpha2-bench/gate-p.js`). It is changed as that copy is, in the adapter of 2.0 only: the
+  adventure is kept in a variable of the rig, which `run` sets before the call; the action proposes `{ type:
+  'live', payload: 0 }`; the acceptor calls the adventure that is kept. It is one step and one acceptor per
+  call, as before, and the same file runs on the parent: both sides of A2-G5 are measured with it. Its acceptor
+  reads a variable outside it, against A2-D1, on purpose: the bench measures a step, it is not an application.
+  Each case also reads, once after its warm-up and outside the timed loop, that the last proposal was not
+  rejected, and fails with the name of the case when it was: a gate that measures refusals says so. The adapter
+  of 1.8.0 is unchanged.
+  (b) `bench/payload.js` is new, from `_perf-ravioli/alpha2-bench/g6.js`: the four cases of A2-G6, the time of
+  `JSON.stringify` beside the time of the walk, their ratio per case, and the step of each case for the report
+  against the parent (on a build without the walk it gives the steps only). It reads `plainFault` in the build
+  folder: the one place of the benches that knows an internal file; no export is added for it.
+  Both are test-side changes: by a test author who is not the author of the code, in one commit that holds
+  nothing else, before the code of the walk.
+  (c) (arbitration of 2026-12-22 on the cost of the step) The case "element field" of `bench/gate.js` writes
+  `data.list[i].name`. A Crafter list gives its element by `.at(i)`: on 2.0 `data.list[i]` is `undefined`, the
+  mutator throws, and the case times a mutation that fails (N21), on the lot and on the parent alike, where its
+  name says a write to a field of an element (reported with the diagnosis of A2-G9; the test author confirms it
+  first, by reading `lastProposal.failed` after one call). Two changes. Each adapter gives the element,
+  `item(list, i)`: `list[i]` in the adapter of 1.8.0, which measures what it measured; `list.at(i)` in the
+  adapter of 2.0; the case calls it. And the guard of (a) also fails a case whose last proposal holds a
+  `failed` mutation, with the name of the case and the message of the error: a gate that measures failures says
+  so. Another case that this guard then stops comes back to the arbiter with its name, and is not repaired in
+  passing. Test-side: by a test author who is not the author of the code, in one commit that holds nothing
+  else, before the measures of A2-G9. The figures of "element field" taken before that commit are those of a
+  failed step: they are not compared with the ones taken after it, on either side.
+- **A2-G9. The regression of `c47928f`, and what accepts A2-P9 (arbitration of 2026-12-22 on the cost of the
+  step; no threshold changes).** What came back (the Mac, `_perf-ravioli/alpha2-bench/diag/`, 24 passes with the
+  builds rotating, one process per build and per pass; the model of 22 nodes, 1 000 steps after 5 of warm-up;
+  the step with a number is case 4 of `bench/payload.js`, 300 steps after 300), as the median ratio to the
+  alpha.1, in two runs:
+
+  | case | `c47928f` | walk skipped (`plain`) | lazy reset, keys listed (`fa`) | `payload` only (`fb`) |
+  |---|---|---|---|---|
+  | one field | 1.13, 1.15 | 1.04, 1.04 | 1.08 | 1.06 |
+  | one field, 3 control states | 1.15, 1.17 | 1.05, 1.10 | 1.10 | 1.08 to 1.10 |
+  | action call, queue idle | 1.14, 1.12 | 1.02, 1.03 | 1.03 | 1.03 |
+  | action called from an action | 1.27, 1.25 | 1.05, 1.04 | 1.09 | 1.06 |
+  | a step whose payload is a number | 1.33, 1.40 | 1.01, 1.03 | 1.28 | 1.13 to 1.17 |
+
+  In a loop that is warm (1.5 million steps with a number, µs per step, one or two runs each): the alpha.1 0.61
+  and 0.64, `plain` 0.64, `fb` 0.64 and 0.65, `fa` 0.65 and 0.71, `c47928f` 0.77 (0.80 in the diagnosis). The
+  profile gives `plainFault` 25 % of the time of that step: the two lists emptied at its head and in its
+  `finally`, the `try`, and the `for...in` on the mutation, for a payload that is a number. The frozen id, the
+  facade and the format cost nothing that is seen (`plain` with and without the freeze: the same). The steps of
+  these benches include the warm-up of V8 (code that is not compiled yet, where a call and a list of keys cost
+  many times what they cost warm), which widens the gap: it is part of what the gate measures, and it is not
+  changed.
+
+  **To accept the lot** (a background agent; the lot with A2-P9 against the alpha.1, `b7332de`; 10 passes at
+  least, the two versions alternating and their order rotating with the pass, one process per version and per
+  pass, under the machine's lock; the steps and the warm-up of each bench as they are today):
+  1. A2-G5 on the cases A of `bench/gate.js` (after A2-G8 (c)), at 2 000 and at 50 000 items;
+  2. A2-G5 on its small cases, the first four rows above;
+  3. A2-G5 on the step of case 4 of `bench/payload.js` (a payload that is a number);
+  4. A2-G6, cases 1 to 3, unchanged: the median of the ratios at or under 1.00.
+
+  The verdict is the rule of A2-G5, unchanged: **no `LOSS`** (a median ratio above 1.05 with ranges that do not
+  overlap; run again alone over 14 passes before it counts). Reported beside it and not a criterion: the warm
+  loop above (`diag/prof.js`), expected within 0.02 µs of the alpha.1.
+  Expected, and said before the measure: the column `plain`, 1.01 to 1.05, since the path of a primitive is
+  then a `typeof` and no call. **No built variant is the design decided**: `fb` is the nearest, and on that
+  path it still reads the prototype of the mutation and makes four calls the design does not make
+  (`examineData`, a second `isMutation`, `plainFault`, `scalarFault`); `plain` is its floor. That floor is
+  itself at 1.02 to 1.05, once 1.10 with ranges that overlap: what is left there is not the check, and no
+  design of the check goes under it.
+  **If a `LOSS` remains**, the lot is blocked and comes back to the arbiter with the figures, and with a build
+  that skips the check measured in the same passes, to tell the check from the rest. The threshold of A2-G5,
+  the number of steps and the warm-up of the benches are not the arbiter's to move: a revision that turns a
+  miss into a pass is Daniel's.
+- A2-G4 is a condition of the lot, checked on the diff. A2-G5 and A2-G6 are run by a background agent and
+  reported with the lot; a `LOSS`, or a ratio of A2-G6 above 1.00, blocks the lot until the arbiter has seen it.
+
+### Tests (a test author who is not the author of the code; before the code, committed alone)
+
+Rig: `build` of `test/queue-rig.ts`; the "Fraktar" hero of lot R3. **One helper is added to `test/rig.ts`:
+`rawContainer(instance)`**, which returns the Crafter container the engine kept. It is the one place of the tests
+that knows a private name of the engine; no member is added to the code for it.
+
+- `test/container-facade.test.ts` (A2-F):
+  1. "instance.container is the same frozen object at every read; without a transformation
+     representationContainer is that object".
+  2. "its members are exactly the list of A2-F2 to A2-F4, and the five that write are not enumerable".
+  3. "transaction, hold, applyBatch and reconcile throw CONTAINER_READ_ONLY at rest: the model, stepId, batchId,
+     lastProposal and the journal are as before, no batch leaves; the message names the member and its
+     replacement".
+  4. "held throws CONTAINER_READ_ONLY, at rest and while a step is held".
+  5. "the same four throw CONTAINER_READ_ONLY in a mutator (the mutation is in failed, N21; the other items go
+     on), in an observer that wakes, in a computed and in a reaction; nothing is queued".
+  6. "the reads: root is instance.model; batchId and lastBatch follow the steps; activity is 'rest', then
+     'transaction' in a mutator and 'waking' in an observer; getSnapshot; getHydration throws STEP_HELD while a
+     step is held".
+  7. "the observers: subscribe receives one batch per step and none for a refused proposal; autorun, computed,
+     tracker and untracked run as often as on a Crafter container given the same writes".
+  8. "create builds a node inside a mutator; outside a step it throws WRITE_OUTSIDE_STEP".
+  9. "hasNetChange is false at rest and true in a mutator after a write; an atom of createAtom, observed by an
+     autorun and reported changed in a mutator, wakes it once at the commit".
+  10. "a mirror made from getHydration() and fed by subscribe follows ten steps, a restore and a reset with no
+      BATCH_GAP: equal snapshots after each" (A2-F7).
+  11. "what remains: a field assigned outside a step throws WRITE_OUTSIDE_STEP; the signal of a custom object
+      outside an acceptor writes one batch and leaves stepId as it was" (A2-F6).
+  12. "epoch on the facade is 0 for the life of the instance; after a restore instance.epoch is 1 and
+      container.epoch is 0" (A2-B12).
+- `test/types/container-facade.ts`: `transaction`, `hold`, `held`, `applyBatch` and `reconcile` do not compile on
+  `instance.container`; `ReadContainer` is exported; a Crafter `Container<M>` is a `ReadContainer<M>` and not
+  the reverse; `representationContainer` is `ReadContainer<M>` without a transformation.
+- `test/batch-format.test.ts` (A2-B11): 13. "the batches and the hydration of an instance carry no epoch key,
+  before and after a restore and a reset; a batch and a snapshot written by the alpha.1 (two literals kept in
+  the test) are applied to a mirror and given to restore".
+- `test/proposal-id.test.ts` (A2-P1 to A2-P4):
+  14. "the first examined proposal has proposalId { origin: 'o', n: 1 }, frozen; with create(input, { origin:
+      'a' }) the origin is 'a', in the ids of the nodes too".
+  15. "n goes up by one for a stepped, an unchanged and a rejected proposal; a call discarded UNAUTHORIZED,
+      STEP_LOCKED or STALE_PROPOSAL has no proposalId and takes no n; seq numbers them all, as before".
+  16. "the proposal that the reactions of a step compose takes the next n; proposals that waited take theirs in
+      the order they are examined".
+  17. "a proposal undone whole by a broken exclusion or by a predicate that throws takes no n".
+  18. "a held step that is undone: the 'undone' record carries the proposalId and the seq of the published one;
+      the next proposal takes the next n".
+  19. "restore and reset do not reset n".
+  20. "two instances of one factory and one origin, given the same calls, make equal proposalIds; Date.now and
+      Math.random, spied, are never called by Ravioli in create, a step, a discard and a jump".
+  21. "lastProposal, the line of the journal and the outcome a reaction is given are one record, with the id".
+  22. "the proposal part of a record goes through JSON unchanged, and the proposal is built again from the
+      paths of the record: a plain list, a group, both" (A2-P7).
+- `test/proposal-data.test.ts` (A2-P5, A2-P6):
+  23. "refused NOT_SERIALISABLE, with meta.at and meta.found, the mutator not called: a function, a symbol, a
+      bigint, NaN, Infinity, a Date, a Map, a Set, an instance of a class, a node of the model, undefined in an
+      array, a hole, a cycle; each at the top of the payload and two levels down".
+  24. "accepted: null, booleans, finite numbers, strings, nested arrays and objects, an object without
+      prototype, a member whose value is undefined, the same object twice, no payload".
+  25. "another member of the mutation object is checked as the payload is".
+  26. "in a plain list the other items are examined; in a group the group is refused whole: the culprit
+      NOT_SERIALISABLE, the others TRANSACTION_REFUSED with its path as cause".
+  27. "the order for one item: a non-plain payload under an unknown type is NOT_SERIALISABLE; an item that is
+      not a mutation stays MALFORMED_ITEM".
+  28. "the mutations of the record are the objects given, and nothing of a payload is frozen or changed".
+- `test/proposal-data.test.ts`, after the arbitration of 2026-12-22 (A2-P8); a test author who is not the author
+  of the walk, in one commit, before the code:
+  - changed: the test the review added under the number 25, "an array subclass instance in the payload is
+    refused NOT_SERIALISABLE, found = the class name; so is an array with an extra own non-index key", loses its
+    second half, in its title and in its body. The subclass stays refused.
+  30. "what JSON does not write is not looked at: accepted, and the mutator is given the very object: an array
+      with a named own key, an array with a named key that holds a function, the result of
+      String.prototype.match, an object with a symbol key that holds a function, an object with a
+      non-enumerable key that holds a Date" (A2-P5).
+  31. "an array is walked by its indices: a function, an undefined and a hole at the last index of an array of
+      10 000 are refused with that index in meta.at; an array of length 1e9 that holds two elements is refused
+      'hole' at its first hole" (A2-P6).
+  32. "the walk lists the keys of no array: Object.getOwnPropertyNames, Object.keys, Object.values,
+      Object.entries and Reflect.ownKeys, spied, are never given an array of the payload while a proposal with
+      nested arrays is examined, accepted or refused; JSON.stringify is never given the mutation nor a part of
+      it" (A2-P8).
+
+  Red before the code: 30 (its three arrays) and 32. 31 is green on `d0e05ea`: it guards the rewrite.
+  (The file also holds two tests under the number 33, for the sentence of A2-P7 on the state the check keeps: a
+  walk that threw, and a walk that found a fault, leave nothing behind. They are unchanged.)
+- `test/proposal-data.test.ts` and `test/proposal-id.test.ts`, after the arbitration on the cost of the step
+  (A2-P9); a test author who is not the author of the walk, in one commit, before the code:
+  - withdrawn: two of the three tests under the number 25, "another member of the mutation object is checked as
+    the payload is" (34 replaces it) and "a mutation that is a class instance whose `type` is a prototype
+    getter ... is refused NOT_SERIALISABLE at []" (35 replaces it). The third, the array subclass in the
+    payload, stays.
+  - unchanged, and they guard the rewrite: 23 (every bad scalar at the top of the payload is refused at
+    `['payload']`: the test of A2-G4 written in the engine), 24 (every good scalar, no payload, and `extra:
+    undefined`), 26 to 28, 30 to 33.
+  34. "another member of a mutation is not looked at: beside a plain payload, a member that holds a Date, one
+      that holds a function two levels down, a bigint, a cycle, and an enumerable getter that throws: each
+      mutation is accepted, its mutator is called once with the payload, the getter is never called, and the
+      record holds the object given" (A2-P9 (a)).
+  35. "the object that carries a mutation is not examined: an instance of a class with its own `type` and
+      `payload`, one whose `type` is a getter of its prototype, an object without prototype and a frozen object
+      are accepted with a plain payload, and refused NOT_SERIALISABLE with meta.at ['payload', 'when'], found
+      'Date', with a Date in the payload; the same four inside a group" (A2-P9 (b)).
+  36. "the keys of a mutation are never listed and its prototype is never read: a Proxy around a mutation,
+      examined alone and inside a group, with a number as payload, with an object as payload and with a payload
+      that is refused, sees no `ownKeys`, no `getPrototypeOf`, no `has` and no `getOwnPropertyDescriptor`, and
+      its `get` sees `type` and `payload` only; `Object.keys`, `Object.getOwnPropertyNames`, `Object.entries`,
+      `Object.values` and `Reflect.ownKeys`, spied, are never given a mutation" (A2-P9, A2-G4). The traps are
+      read before any assertion that prints or compares the record. If the engine reads another key of the
+      Proxy, the author reports the key and its place to the arbiter and does not widen the list.
+  37. In `test/proposal-id.test.ts`, beside 22 (unchanged): "a proposal whose mutations carry another member (a
+      Date, a function), in a plain list and in a group, is built again from the paths of its record with the
+      `type` and the `payload` of each mutation, through JSON; given to a second instance of the same factory,
+      it gives the same snapshot and, path for path, the same three lists" (A2-P7 as amended).
+
+  Red before the code: 34, 35 (the two class instances, refused at `[]` today), 36 (`ownKeys` and
+  `getPrototypeOf` are seen today) and 37 (the Date is refused today). No test times anything: the cost is
+  A2-G4, read on the diff, and A2-G9, measured.
+- `test/reason-codes.test.ts`, extended: 29. "ReasonCode.notSerialisable is 'NOT_SERIALISABLE' and
+  RavioliCode.containerReadOnly is 'CONTAINER_READ_ONLY'".
+- `test/types/proposal.ts`, extended: `proposalId` is `{ readonly origin: string; readonly n: number }` on an
+  examined and on an undone outcome, and is not a member of a discarded one (read after narrowing by `status`).
+
+That is 34 tests: 32 run, 2 of types (and the two that the review of 2026-12-22 added under the number 25, one
+of which changes above). With A2-P9: four more that run (34 to 37), and two of the three under the number 25
+withdrawn. The two bench files of A2-G8 come with them, in a commit of their own; the change of A2-G8 (c) is
+one more commit of its own. A2-D has no
+test: it is checked by the reviewer, on the doc comments and on the release notes (A2-D5).
+
+**Existing tests that change, and how.** They write through `instance.container`, or read `held` on it: 35 lines
+in 5 files. **Each line is rewritten mechanically, `f.container.x` becoming `rawContainer(f).x`; no assertion
+changes**, and a title that says "opened on instance.container" says "that Ravioli did not open (rig: the raw
+container)". *Why kept and not dropped: the code of S5c, S8, U12 and RS3 stays, since the signal of a `custom`
+object still reaches it (A2-F6); only the door these tests used moved to the rig.*
+
+| file | lines (at `b7332de`) | what |
+|---|---|---|
+| `test/r3-arbitration.test.ts` | 172, 211, 567, 584, 606, 921, 1098, 1125, 1170, 1326, 1354, 1376, 1379, 1406 | `transaction` (14) |
+| `test/r3-arbitration.test.ts` | 185, 628, 638, 927, 1177 | `applyBatch` (5) |
+| `test/plain-awaited-parity.test.ts` | 186, 203, 253 | `transaction` (3) |
+| `test/undo-step.test.ts` | 590, 612, 630 | `transaction` (3) |
+| `test/undo-step.test.ts` | 832, 862, 878, 885, 892, 901 | `held` read, and `held.undo` replaced (6) |
+| `test/reset.test.ts` | 119, 120, 164 | `applyBatch` (1), `transaction` (2) |
+| `test/representation.test.ts` | 195 | `transaction` (1) |
+
+Unchanged: `container.create` in a mutator (`test/rig.ts` 153, `test/step-outcome.test.ts` 133, 298, 302) and
+every read and observer. `test/types/representation.ts` 47 is re-read on the type `ReadContainer`. A test that
+compares a whole examined record with a literal gains `proposalId` (none was found by reading; the author runs
+the suite on the new types to be sure), and a test whose payload is not plain data comes back to the arbiter
+with its line. (Correction after the review of 2026-12-22: reading had missed four — `acceptance.test.ts` tests
+10 and 15 and `reason-codes.test.ts` row 44 carried a `refuse(...)` value, `step-outcome.test.ts` row 26 a node;
+their payloads now carry `{ refuse: true, reason? }` and `{ id: idOf(node) }`, no assertion changed.)
+
+### Choices made, open to challenge
+
+1. **A new code, `CONTAINER_READ_ONLY`**, against Crafter's `WRITE_OUTSIDE_STEP` raised by Ravioli (the draft of
+   the other track). A2-F4 says why.
+2. **`held` throws**, against "absent, so `undefined`".
+3. **`create`, `hasNetChange` and `createAtom` stay on the facade**, against a facade of reads and observers
+   only: a mutator needs the first, and none opens a transaction.
+4. **`epoch` is on the facade**, although it reads 0 for the life of an instance and is not `instance.epoch`
+   after a jump: it is the epoch of the batches, as `batchId` is their number (A2-B12).
+5. **The guarantee is on the documented surface** (A2-F5), against a wall at run time.
+6. **The existing tests keep their cases through the rig** (above), against rewriting each on a `custom` signal
+   or dropping it.
+7. **The id is `{ origin, n }` on the record, named `proposalId`**, against a text, and against an envelope
+   `{ id, items }` around the proposal.
+8. **`n` counts examined proposals and is not `seq`**: a discarded call is not a proposal.
+9. **One option `origin`, default `'o'`**, against a second option for the proposals: uniqueness between
+   instances is the caller's.
+10. **Plain data is checked at every proposal and a fault is a refusal, `NOT_SERIALISABLE`**, against a throw at
+    the call, and against a rule that is only written. A2-G6 is its guard. **Always on, in every build, with no
+    option** (A2-P8), against a check in development builds only and against an option of `create`.
+11. **No stamp in the state and no key `<origin>.<n>` on the root transaction** (A2-P4): history.
+12. **The named keys of an array are not looked at** (A2-P5, A2-P8), against the review's "no own key besides
+    its indices": finding one costs a list of every index, more than the rest of the walk.
+13. **The cost of the check is judged against `JSON.stringify` of the same mutation, at or under 1.00**
+    (A2-G6), against a ratio to the parent, which does not look at the payload, and against a bound in
+    microseconds, which is one machine's.
+14. **A mutation is its `type` and its `payload`: another member of the object is not looked at, and its
+    prototype is not read** (A2-P9), against checking the whole object (the first text of A2-P5, and the
+    review's "a class instance is refused at `[]`"), against refusing a mutation that carries more, and against
+    mutations that Ravioli would build. Listing the keys of each mutation was the regression of A2-G9; the
+    alpha.1 read nothing else either.
+15. **The promise of A2-P7 is on `type` and `payload`**, against "the mutation object equals itself through
+    JSON": true as it stands for a mutation written `{ type, payload }`, and not promised for what a developer
+    adds beside them.
+16. **The threshold of A2-G5 and the steps of the benches are left as they are** (A2-G9), against timing the
+    gate warm only: the design changed, not the measure.
 
 ## Set aside
 

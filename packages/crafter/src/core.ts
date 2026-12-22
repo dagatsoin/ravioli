@@ -39,7 +39,24 @@ export type Patch =
   | { op: 'replace'; path: string; value: any }
   | { op: 'move'; from: string; path: string; after?: string | null; keys?: 'number' }
   | { op: 'reorder'; path: string; order: string[] }
-export interface Batch { id: number; origin: string; patches: Patch[]; inverse?: Patch[] }
+/** `epoch` is left out when it is 0 (choice 73, A2-B3); read an absent one as 0 (A2-B4). */
+export interface Batch { id: number; epoch?: number; origin: string; patches: Patch[]; inverse?: Patch[] }
+
+/** The epoch of a batch or of a hydration: absent (or `undefined`) is 0; present, a non-negative safe integer or `BAD_PATCH` (A2-B4). */
+export function epochOf(v: unknown, what: string): number {
+  if (v === undefined) return 0
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) {
+    throw new CrafterError('BAD_PATCH', `the epoch of ${what} is a non-negative safe integer`)
+  }
+  return v
+}
+
+/** `{ batch, state }` in epoch 0 (the alpha's, to the character), `{ batch, epoch, state }` above (A2-B5). */
+export function hydrationOf(core: Core, root: any): { batch: number; epoch?: number; state: any } {
+  return core.epoch === 0
+    ? { batch: core.batchId, state: core.wireOf(root) }
+    : { batch: core.batchId, epoch: core.epoch, state: core.wireOf(root) }
+}
 
 // ---------------------------------------------------------------------------------------------------
 // observers
@@ -215,6 +232,8 @@ export class Core {
   idPrefix: string | null = null
   idRank = 0
   batchId = 0
+  /** The epoch of the container: the one it was born with (0, or its hydration's); nothing moves it (A2-B2). */
+  epoch = 0
   /** The step in progress has a net change but nobody listens: the number advances, no batch is built. */
   net = false
   clock = 0
@@ -1072,6 +1091,7 @@ export class Core {
         const patches = this.emit(this.beforeView, this.afterView)
         if (patches.length > 0) {
           batch = { id: this.batchId + 1, origin: this.origin, patches }
+          if (this.epoch !== 0) batch.epoch = this.epoch
           if (this.inverse) batch.inverse = this.emit(this.afterView, this.beforeView)
           if (this.alwaysEmit) this.lastBatch = batch
         }

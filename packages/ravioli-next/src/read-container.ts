@@ -1,0 +1,67 @@
+/**
+ * The read facade of an instance (spec/RAVIOLI-NEXT.md, "2.0.0-alpha.2", A2-F1 to A2-F5): what `instance.container` is. The
+ * reads and the observers of the Crafter container, unchanged; the members that write (`transaction`, `hold`, `held`,
+ * `applyBatch`, `reconcile`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
+ */
+import type { AnyType, Atom, Batch, Computed, Container, Hydration, InputOf, Instance, SnapshotOf } from '@warfog/crafter'
+import { RavioliCode, ravioliError } from './errors'
+
+/** What `instance.container` is: the reads and the observers of a Crafter container, and no write. A Crafter `Container<M>` is one. */
+export interface ReadContainer<M extends AnyType> {
+  readonly root: Instance<M>
+  readonly batchId: number
+  /** Beside `batchId`, the pair (epoch, step) of the batches (API.md, A2-B1). */
+  readonly epoch: number
+  readonly lastBatch: Batch | undefined
+  readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'
+  getSnapshot(): SnapshotOf<M>
+  getHydration(): Hydration
+  subscribe(listener: (batch: Batch) => void): () => void
+  autorun(fn: () => void): () => void
+  computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
+  untracked<R>(fn: () => R): R
+  tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void }
+  hasNetChange(): boolean
+  createAtom(name: string): Atom
+  create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
+}
+
+/** The member that is refused and the way to do it now (the migration table of the contract). */
+const REFUSED: ReadonlyArray<readonly [string, string]> = [
+  ['transaction', 'declare an acceptor and call an action (`await instance.actions.x(payload)`); several writes that hold together go in `all(...)`'],
+  ['hold', 'declare an `awaited` step reaction: Ravioli holds the step itself'],
+  ['applyBatch', 'build a mirror (a Crafter container made from `getHydration()` and fed by `subscribe`), or use `restore` to put the instance on a received state'],
+  ['reconcile', 'use `instance.restore({ data, controlStates })` or `instance.reset(entry)`'],
+  ['held', 'the held step is Ravioli\'s: use an `awaited` step reaction; to know whether a step is held, `getHydration()` throws `STEP_HELD`'],
+]
+
+const readOnly = (member: string, instead: string): never => {
+  throw ravioliError(RavioliCode.containerReadOnly, `\`instance.container.${member}\` is closed, the container of an instance is read-only (CONTAINER_READ_ONLY): ${instead}`)
+}
+
+/** The one frozen facade of a Crafter container: the same for the life of the instance (A2-F1). */
+export function readFacade<M extends AnyType>(raw: Container<M>): ReadContainer<M> {
+  const facade: any = {
+    get root() { return raw.root },
+    get batchId() { return raw.batchId },
+    get epoch() { return raw.epoch },
+    get lastBatch() { return raw.lastBatch },
+    get activity() { return raw.activity },
+    getSnapshot: () => raw.getSnapshot(),
+    getHydration: () => raw.getHydration(),
+    subscribe: (listener: (batch: Batch) => void) => raw.subscribe(listener),
+    autorun: (fn: () => void) => raw.autorun(fn),
+    computed: (fn: () => any, options?: any) => raw.computed(fn, options),
+    untracked: (fn: () => any) => raw.untracked(fn),
+    tracker: (onInvalidate: () => void) => raw.tracker(onInvalidate),
+    hasNetChange: () => raw.hasNetChange(),
+    createAtom: (name: string) => raw.createAtom(name),
+    create: (type: any, input: any) => raw.create(type, input),
+  }
+  for (const [member, instead] of REFUSED) {
+    // not enumerable: printing or comparing the facade calls none of them
+    if (member === 'held') Object.defineProperty(facade, member, { get: () => readOnly(member, instead), enumerable: false })
+    else Object.defineProperty(facade, member, { value: () => readOnly(member, instead), enumerable: false })
+  }
+  return Object.freeze(facade)
+}

@@ -3,6 +3,7 @@
  * `rollback.spec.ts` 126 and 145. `data` of `reset` is an Input of the model (RS1).
  */
 import { boardBase, boardInput, build, getSnapshot, is, quiet, thrown } from './r5-rig'
+import { rawContainer } from './rig'
 
 beforeEach(quiet)
 afterEach(() => { jest.restoreAllMocks() })
@@ -116,8 +117,8 @@ describe('reset', () => {
   })
 
   const wakes: Array<[string, (f: any, batches: any[]) => void]> = [
-    ['applyBatch', (f, batches) => { f.container.applyBatch(batches[0]) }],
-    ['a user transaction', f => { f.container.transaction(() => { f.model.count = 55 }) }],
+    ['applyBatch', (f, batches) => { rawContainer(f).applyBatch(batches[0]) }],
+    ['a user transaction', f => { rawContainer(f).transaction(() => { f.model.count = 55 }) }],
   ]
   const jumps: Array<[string, (f: any) => unknown]> = [
     ['reset', f => f.reset(boardInput())],
@@ -155,13 +156,13 @@ describe('reset', () => {
   }
 
   for (const [jump, doJump] of jumps) {
-    it(`T59c [RS3][S5c] a ${jump} called inside the function of a transaction that Ravioli did not open (opened on instance.container) throws INSTANCE_BUSY and changes nothing; that transaction commits its own write; the next action is presented`, async () => {
+    it(`T59c [RS3][S5c] a ${jump} called inside the function of a transaction that Ravioli did not open (rig: the raw container) throws INSTANCE_BUSY and changes nothing; that transaction commits its own write; the next action is presented`, async () => {
       const reacted = { n: 0 }
       const run = build(boardBase().addStepReaction({ runOnInit: false, do: () => { reacted.n++ } }), boardInput())
       const { f } = run
       const before = { step: f.stepId, epoch: f.epoch, steps: run.steps().length }
       let told: any
-      f.container.transaction(() => {
+      rawContainer(f).transaction(() => {
         f.model.count = 55
         told = thrown(() => doJump(f))
       })

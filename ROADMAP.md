@@ -4,6 +4,41 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
+## 2.0.0-alpha.2
+
+**Status** (2026-12-22): a contract, on `feature/alpha2` (from `dev` at `b7332de`, which holds 2.0.0-alpha.1); the
+tests come first, then the code. Four points and nothing else; the rules, their tests and the cost guard are in
+`packages/ravioli-next/spec/RAVIOLI-NEXT.md` ("2.0.0-alpha.2", rules A2-F, A2-B, A2-P, A2-D) and in
+`packages/crafter/spec/API.md` (choice 73, rules A2-B1 to A2-B10).
+
+1. **A read facade.** `instance.container` offers reads and observers only; every write of the model goes through
+   Ravioli (an action, `restore`, `reset`). A breaking change, approved by Daniel: `transaction`, `hold`, `held`,
+   `applyBatch` and `reconcile` leave the type and throw `CONTAINER_READ_ONLY`. A mirror is a Crafter container
+   made from `getHydration()` and fed by `subscribe`. The migration table is in `RAVIOLI-NEXT.md`.
+2. **The step and its epoch, in batches and in the hydration.** `{ id, epoch?, origin, patches, inverse? }` and
+   `{ batch, epoch?, state }`; an absent epoch is 0, so a batch and a snapshot of the alpha.1 are read as they
+   are; `applyBatch` judges the pair. Nothing of this lot changes the epoch of a container: no fork.
+3. **Identified proposals.** A proposal is plain data that goes through JSON unchanged (a fault is refused with
+   `NOT_SERIALISABLE`), and its record carries `proposalId: { origin, n }`: the origin of the instance and a counter,
+   with no clock and no randomness. The model and Crafter do not know what an action is.
+4. **A documented rule.** Acceptors are deterministic (no clock, no random number, no call outside); what varies
+   travels in the payload; side effects live in step reactions.
+
+**Cost guard**: no regression against 2.0.0-alpha.1 (Crafter: `bench/judge/judge.sh`, parent against lot; Ravioli:
+`packages/ravioli-next/bench/gate.js`), and every row of the MobX record at or under 2× stays there.
+
+**A separate track, not in this lot: going back in time, the history, the fork, the link layer.** Their contracts
+are on the branch `feature/crafter-epoques` (`635f4e9`: `API.md` choices 71 and 72, `RAVIOLI-NEXT.md` "History"),
+awaiting their own acceptance: the option `history`, `rewindTo`, a fork and its batch, prediction and provisional
+steps, the stamp of a step in the state, the link package.
+
+**Verdict on dropping "version"** (2026-12-22; the study: `~/dev/_perf-ravioli/STEP-WITHOUT-VERSION-FABLE.md` and
+`~/dev/_perf-ravioli/STEP-WITHOUT-VERSION-CONTRADICTOR-OPUS.md`). **The public API keeps one number: the step,
+with its epoch.** No public "version" counter is added. A model with no version at all was studied and does not
+hold as it stands: detecting a lost cycle on the mirror of a node that predicts, the signal of a `custom` object,
+a rewind across a fork, the ids at a restart, and a confirmation by the equality of patches each break it.
+Detecting a loss stays a matter of transport, or of a sequence number internal to it: never a public version.
+
 ## 2.0.0-alpha.1
 
 **Status** (Daniel, 2026-12-21): a corrective alpha on `dev` (local tag `2.0.0-alpha.1`, `2.0.0-alpha.0` kept on
