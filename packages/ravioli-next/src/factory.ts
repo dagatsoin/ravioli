@@ -12,11 +12,13 @@ import {
   violation,
 } from './control-state'
 import { RavioliCode, ravioliError } from './errors'
-import { compose, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Proposal, ProposalOutcome, Reason } from './proposal'
+import { compose, ExaminedOutcome, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Proposal, ProposalOutcome, Reason } from './proposal'
 import {
   CASCADE_LIMIT, discardRecord, Entry, isThenable, normalizeReaction, Phase, Reaction, ReactionDecl, runReaction, shouldRun, Wait,
 } from './queue'
 import { ReasonCode } from './reason-code'
+import { plainFault } from './plain-data'
+import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
 
 /** The mutation an acceptor takes: the payload is required when the acceptor declares one, optional when it declares none. */
@@ -74,7 +76,7 @@ export interface NoRepresentation { readonly noRepresentation: never }
 /** What `instance.representation` is: the model when nothing is declared (V3), else what the transformations return (V13). */
 export type RepOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? Instance<M> : Rep
 /** The container `instance.representationContainer` is: the model's (V3, V4), or the one Ravioli owns (V5). */
-export type RepContainerOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? Container<M> : Container<M> | FreeContainer<any>
+export type RepContainerOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? ReadContainer<M> : ReadContainer<M> | FreeContainer<any>
 /** A second transformation adds to the type of the first, as the types of bound transformations are a union (V13). */
 type AddRep<Rep, R> = [Rep] extends [NoRepresentation] ? R : Rep | R
 
@@ -94,7 +96,8 @@ export type StaticTransformation<M extends AnyType, Acc = any, Act = any, R = un
 
 export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string, Rep = NoRepresentation> {
   readonly model: Instance<M>
-  readonly container: Container<M>
+  /** A read facade (A2-F): the reads and the observers of the container, no write; the model changes through actions only. */
+  readonly container: ReadContainer<M>
   /** What the instance shows (V3 to V5): the model, a static value, or the root of the representation container. */
   readonly representation: RepOf<M, Rep>
   readonly representationContainer: RepContainerOf<M, Rep>
@@ -165,6 +168,13 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
     return new Factory<M, A2, B2, C2, R2>({ ...this.def, ...patch })
   }
 
+  /**
+   * Declares the acceptor of the mutations of type `name`.
+   *
+   * An acceptor (its condition and its mutator) must be deterministic: it reads the model and the payload, and nothing else. No
+   * clock, no random number, no call outside. What varies (a time, a draw, a new id, a server's answer) is computed by the action
+   * and travels in the payload, as plain data. Side effects (saving, sending, logging, timers) belong in step reactions.
+   */
   addAcceptor<N extends string, P = unknown>(
     name: N,
     acceptor: Acceptor<Instance<M>, P>,
@@ -176,6 +186,14 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
     return this.next({ acceptors: new Map(this.def.acceptors).set(name, copy) })
   }
 
+  /**
+   * Declares a control state: a predicate of the model, evaluated inside the step, which can refuse it (an exclusion).
+   *
+   * An acceptor (its condition and its mutator) must be deterministic: it reads the model and the payload, and nothing else. No
+   * clock, no random number, no call outside. What varies (a time, a draw, a new id, a server's answer) is computed by the action
+   * and travels in the payload, as plain data. Side effects (saving, sending, logging, timers) belong in step reactions.
+   * The same holds for a control state predicate, which is evaluated inside the step and can refuse it (A2-D1).
+   */
   addControlState<I extends string>(
     id: I,
     predicate: PredicateTree<CS, (args: PredicateArgs<Instance<M>, CS | I, MutationsOf<Acc>>) => boolean>,
@@ -228,6 +246,14 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
     return this.next({ staticTransformation: transformation as (args: any) => unknown })
   }
 
+  /**
+   * Declares a step reaction: what runs after a step, and the place for its side effects (what it calls through `actions` is the
+   * next step).
+   *
+   * An acceptor (its condition and its mutator) must be deterministic: it reads the model and the payload, and nothing else. No
+   * clock, no random number, no call outside. What varies (a time, a draw, a new id, a server's answer) is computed by the action
+   * and travels in the payload, as plain data. Side effects (saving, sending, logging, timers) belong in step reactions.
+   */
   addStepReaction(
     reaction: ReactionDecl<ReactionArgs<M, MutationsOf<Acc>, CS, BoundActions<Act, Acc>, Rep>>,
   ): Factory<M, Acc, Act, CS, Rep> {
@@ -360,8 +386,17 @@ class DrainState {
 }
 
 class Engine {
-  readonly container: Container<any>
+  /**
+   * The Crafter container the engine keeps and writes through (A2-F1). `private` is the whole wall (A2-F5): it is not part of
+   * the public type, and a `#private` field would cost a `WeakMap` read per step at the ES2019 target.
+   */
+  private readonly raw: Container<any>
+  /** What `instance.container` is (A2-F1): the one frozen read facade of `raw`. */
+  readonly container: ReadContainer<any>
   private seq = 0
+  /** A2-P3: the number of the proposals this instance examined; `restore` and `reset` leave it (as `seq`). */
+  private proposals = 0
+  private readonly origin: string
   /** The errors of the observers woken by the proposal in progress (R2 arbitration, section 5, point 4); null outside one. */
   private collected: unknown[] | null = null
   private readonly state: RunState<ProposalOutcome<any>>
@@ -410,8 +445,10 @@ class Engine {
       else this.report(e)
     }
     const { journal, onError: _own, ...crafter } = options
-    this.container = (crafterContainer as any)(def.schema, { input, ...crafter, onError })
-    this.state = new RunState<ProposalOutcome<any>>(this.container)
+    this.origin = options.origin ?? 'o'
+    this.raw = (crafterContainer as any)(def.schema, { input, ...crafter, onError })
+    this.container = readFacade(this.raw)
+    this.state = new RunState<ProposalOutcome<any>>(this.raw)
     const initial = this.evaluate([], [])
     const broken = findViolation(initial, def.exclusions)
     if (broken !== undefined) throw violation(broken, 'in the initial state, at creation')
@@ -422,8 +459,8 @@ class Engine {
     this.hasAwaited = this.reactions.some(r => r.awaited)
     // V4, V8: the representation exists when the reactions that run at creation run; a transformation that fails makes `create` throw (V22)
     if (def.staticTransformation !== undefined) {
-      this.representation = this.quiet(() => def.staticTransformation!({ data: this.container.root, actions: this.actions }))
-      this.representationContainer = this.container
+      this.representation = this.quiet(() => def.staticTransformation!({ data: this.raw.root, actions: this.actions }))
+      this.representationContainer = this.container // V4: the same facade, never the raw container
     } else if (def.transformations.length > 0) {
       const first = this.quiet(() => this.transform())
       if (first === undefined) throw new CrafterError('INVALID_VALUE', 'a transformation returns a plain object')
@@ -431,13 +468,13 @@ class Engine {
       this.representationContainer = this.repOwner.container
       this.representation = this.repOwner.container.root
     } else {
-      this.representation = this.container.root
+      this.representation = this.raw.root
       this.representationContainer = this.container
     }
     this.runInitialReactions()
   }
 
-  get model(): any { return this.container.root }
+  get model(): any { return this.raw.root }
 
   // ---- the representation (lot R5, V1 to V23) -----------------------------------------------------------------------------------
 
@@ -468,7 +505,7 @@ class Engine {
       if (name !== undefined && states.includes(name)) { chosen = declared[i]; break }
     }
     if (chosen === undefined) chosen = declared.find(d => d[0] === undefined)!
-    return chosen[1]({ data: this.container.root, controlStates: states })
+    return chosen[1]({ data: this.raw.root, controlStates: states })
   }
 
   /** An error of a reader of the representation (V23): an error of the chain being told, else of the instance. */
@@ -505,7 +542,7 @@ class Engine {
 
   /** Runs `fn` reading nothing that an observer could depend on (the step state is read through atoms of the container). */
   private quiet<R>(fn: () => R): R {
-    return this.container.untracked(fn)
+    return this.raw.untracked(fn)
   }
 
   // ---- the lock and the queue (lot R3) ------------------------------------------------------------------------------------
@@ -570,7 +607,7 @@ class Engine {
     try {
       try {
         // only atoms change: the transaction has no batch and no number; the observers of `lastProposal` wake at its commit
-        this.container.transaction(() => {
+        this.raw.transaction(() => {
           if (cancelled) throw PARK
           entered = true
           record = discardRecord(++this.seq, this.currentStep, action, reason)
@@ -598,7 +635,7 @@ class Engine {
    * then the proposal takes its turn (`submit`). No lock covers the gate or the function (S4, S5b).
    */
   private call(name: string, decl: ActionDecl<any, string, string>, args: unknown[]): Promise<void> {
-    const activity = this.container.activity
+    const activity = this.raw.activity
     // S1.1, judged up front: the function of a computed is running, whatever else is (nothing is recorded, nothing is queued)
     if (activity === 'computed') {
       throw ravioliError(RavioliCode.transactionInComputed, 'an action is not called from the function of a computed value')
@@ -948,7 +985,7 @@ class Engine {
       run.held = undefined
       run.spent = undefined
       run.args = Object.freeze({
-        data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: Object.freeze([]), outcome: undefined, actions: this.actions,
+        data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: Object.freeze([]), outcome: undefined, actions: this.actions,
         representation: this.representation,
       })
       this.afterInitial(this.runPass(), true)
@@ -974,13 +1011,13 @@ class Engine {
 
   /** RS3, after the computed check: a transaction that Ravioli did not open is open, or observers of the container wake. */
   private foreign(): boolean {
-    const activity = this.container.activity
+    const activity = this.raw.activity
     return activity === 'transaction' || activity === 'waking'
   }
 
   /** S5c, AC1: the function of a computed is running: judged first, before the arguments and before the busy and foreign checks. */
   private jumpInComputed(): void {
-    if (this.container.activity === 'computed') {
+    if (this.raw.activity === 'computed') {
       throw ravioliError(RavioliCode.transactionInComputed, '`restore` and `reset` are not called from the function of a computed value')
     }
   }
@@ -1025,11 +1062,11 @@ class Engine {
     this.phase = 'locked'
     this.collected = errors
     try {
-      this.container.transaction(() => {
+      this.raw.transaction(() => {
         // Crafter queued this function (it was waking observers of a write that was not a step): the jump was refused below (RS3)
         if (cancelled) throw JUMP_CANCELLED
         entered = true
-        this.container.reconcile(data as any)
+        this.raw.reconcile(data as any)
         let states = given
         if (states === undefined) {
           states = this.evaluate([], [])
@@ -1066,7 +1103,7 @@ class Engine {
     run.held = undefined
     run.spent = undefined
     run.args = Object.freeze({
-      data: this.container.root, controlStates: states, previousControlStates: previous, outcome, actions: this.actions, representation: this.representation,
+      data: this.raw.root, controlStates: states, previousControlStates: previous, outcome, actions: this.actions, representation: this.representation,
     })
     this.standing = 1 // RS11: the transformation runs when the chain of the arrival is over, whatever differs
     this.phase = 'busy'
@@ -1145,17 +1182,33 @@ class Engine {
   }
 
   private evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): ReadonlyArray<string> {
-    return Object.freeze(evaluateControlStates(this.def.controlStates, { data: this.container.root, previous, accepted }))
+    return Object.freeze(evaluateControlStates(this.def.controlStates, { data: this.raw.root, previous, accepted }))
+  }
+
+  /** A2-P6: the refusal of a mutation that is not plain data; undefined for a plain one and for an item that is not a mutation. */
+  private examineData(mutation: unknown): Verdict | undefined {
+    if (!isMutation(mutation)) return undefined
+    const bad = plainFault(mutation)
+    if (bad === undefined) return undefined
+    return {
+      kind: 'rejected',
+      reason: { code: ReasonCode.notSerialisable, message: `not plain data at ${bad.at.join('.')}: ${bad.found}`, meta: { at: bad.at, found: bad.found } },
+    }
   }
 
   /** One mutation: unknown acceptor, condition, mutator; the acceptor runs in its own nested transaction (N8, N21). */
-  private examine(mutation: unknown): Verdict {
+  private examine(mutation: unknown, checked = false): Verdict {
     if (!isMutation(mutation)) return { kind: 'rejected', reason: { code: ReasonCode.malformedItem } }
+    // A2-P6: plain data, or refused before the acceptor is looked up (the order is MALFORMED_ITEM, NOT_SERIALISABLE, UNKNOWN_ACCEPTOR)
+    if (!checked) {
+      const refused = this.examineData(mutation)
+      if (refused !== undefined) return refused
+    }
     const acceptor = this.def.acceptors.get(mutation.type)
     if (acceptor === undefined) return { kind: 'rejected', reason: { code: ReasonCode.unknownAcceptor } }
     let result: unknown
     try {
-      result = this.container.transaction(root => {
+      result = this.raw.transaction(root => {
         if (acceptor.condition !== undefined) {
           const c: unknown = acceptor.condition(root, mutation.payload)
           if (c !== true) return refuse(isRefusal(c) ? reasonOf(c.reason, ReasonCode.conditionFailed) : { code: ReasonCode.conditionFailed })
@@ -1230,9 +1283,15 @@ class Engine {
           if (members.length === 0) continue
           const verdicts: Verdict[] = []
           let cause = -1
-          const kept = this.container.transaction(() => {
+          // A2-P6: a group with a member that is not plain data is refused whole before any of it runs (one walk per member)
+          let unplain = -1
+          for (let k = 0; k < members.length; k++) {
+            const v = this.examineData(members[k])
+            if (v !== undefined) { unplain = k; verdicts[k] = v; break }
+          }
+          const kept = unplain >= 0 ? (cause = unplain, refuse(undefined)) : this.raw.transaction(() => {
             for (let k = 0; k < members.length; k++) {
-              const v = this.examine(members[k])
+              const v = this.examine(members[k], true)
               verdicts.push(v)
               if (v.kind !== 'accepted') { cause = k; return refuse(undefined) }
             }
@@ -1248,7 +1307,7 @@ class Engine {
         // control states are computed inside the step, for a net change only (rows 65, 66): what a predicate or an exclusion
         // throws here undoes the whole proposal, as a failed commit check (N21b, the test author's reading)
         // The net change is Crafter's own answer, read once after the items: what the commit will do (choice 66).
-        const net = this.container.hasNetChange()
+        const net = this.raw.hasNetChange()
         let nextStates: ReadonlyArray<string> | undefined
         if (watching && net) {
           const mutations = accepted.map(a => a.mutation)
@@ -1262,26 +1321,30 @@ class Engine {
         }
         // The last act of the root transaction: the outcome is built and the three values are written, so that no subscriber
         // and no observer woken by this commit reads a mixed pair. Given back by the catch below if the commit is refused.
+        // A2-P3: the proposal takes the next number when it is presented, as it takes its `seq`; both are given back together
         outcome = Object.freeze({
+          proposalId: Object.freeze({ origin: this.origin, n: this.proposals + 1 }),
           seq: this.seq + 1, step: net ? before + 1 : before,
           status: accepted.length === 0 ? 'rejected' : net ? 'stepped' : 'unchanged',
           accepted: freezeAll(accepted), rejected: freezeAll(rejected), failed: freezeAll(failed),
         }) as ProposalOutcome<any>
         seqBefore = this.seq
         this.seq = outcome.seq
+        this.proposals = (outcome as ExaminedOutcome<any>).proposalId.n
         // U13: a step is taken, at the moment the observers can see it (they may call a cancelable action in this very wake)
         if (outcome.status === 'stepped') { this.clock++; ticked = true }
         saved = this.state.set(outcome, outcome.step, net ? nextStates : undefined)
         this.phase = 'busy' // the commit follows, then the observers wake: what they call waits (row 46)
       }
-      if (holdable) this.container.hold(root)
-      else this.container.transaction(root)
+      if (holdable) this.raw.hold(root)
+      else this.raw.transaction(root)
     } catch (error) {
       this.collected = null
       this.phase = 'busy'
       if (saved !== undefined) { // the commit refused what the root function had written: the proposal is undone whole, no number taken
         this.state.restore(saved)
         this.seq = seqBefore
+        this.proposals--
         if (ticked) this.clock--
       }
       // thrown at the call itself: no promise is made (N20b)
@@ -1308,7 +1371,7 @@ class Engine {
     }
     // the awaited branch: kept in step with `plainPass` / `plainEnd` below (same reactions, same errors, same NAP)
     // a held step is journaled once, when it is released or undone (U5, U8): the journal is something that leaves the instance
-    const held = holdable && stepped ? this.container.held : undefined
+    const held = holdable && stepped ? this.raw.held : undefined
     if (held === undefined) this.journalPublished(published, collected)
     // the reactions run; what they call through `actions` is the NAP, composed in the next step (row 47).
     // The argument is built once, and only for a reaction that can still run (S11); `data` is the model, not a copy.
@@ -1323,7 +1386,7 @@ class Engine {
       run.initial = false
       run.spent = undefined
       run.args = Object.freeze({
-        data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
+        data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
         representation: this.representation,
       })
       return this.endPass(this.runPass())
@@ -1344,7 +1407,7 @@ class Engine {
   private plainPass(published: ProposalOutcome<any>, saved: Saved<ProposalOutcome<any>>, collected: unknown[]): StepReport {
     const nap: Entry[] = []
     const args = Object.freeze({
-      data: this.container.root, controlStates: this.state.peekStates(), previousControlStates: saved.states, outcome: published, actions: this.actions,
+      data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: saved.states, outcome: published, actions: this.actions,
       representation: this.representation,
     })
     this.nap = nap
@@ -1448,7 +1511,7 @@ class Engine {
     if (run.held !== undefined) {
       try { run.held.release() } catch (e) { errors.push(e) } // what a listener throws goes to `onError`, so to `errors`
       // a release that threw HOLD_NOT_AT_REST released nothing: the step is journaled when it leaves
-      if (this.container.held === undefined) this.journalPublished(run.published, errors)
+      if (this.raw.held === undefined) this.journalPublished(run.published, errors)
     }
     this.collected = null
     return { fatal: [], secondary: [], soft: errors, nap: run.nap }
@@ -1471,7 +1534,7 @@ class Engine {
     const statesAfter = this.state.peekStates()
     const waiting: Entry[] = run.nap.length === 0 ? this.queue.splice(0) : [...run.nap, ...this.queue.splice(0)]
     const undone = Object.freeze({
-      seq: published.seq, step: run.saved.step, status: 'undone' as const,
+      proposalId: (published as ExaminedOutcome<any>).proposalId, seq: published.seq, step: run.saved.step, status: 'undone' as const,
       accepted: published.accepted, rejected: published.rejected, failed: published.failed, error, message: messageOf(error),
     }) as ProposalOutcome<any>
     this.state.put(run.saved.step, run.saved.states, undone)
@@ -1482,7 +1545,7 @@ class Engine {
     // what is thrown comes after the state is back; but a HOLD_NOT_AT_REST left the step held, and that is an internal error.
     try { held.undo() } catch (e) { errors.push(e) }
     this.collected = null
-    if (this.container.held !== undefined) { // the undo threw before it took anything back (not at rest): the step stands (U12)
+    if (this.raw.held !== undefined) { // the undo threw before it took anything back (not at rest): the step stands (U12)
       this.state.put(stepAfter, statesAfter, published)
       this.clock--
       if (run.spent !== undefined) for (const r of run.spent) r.spent = true

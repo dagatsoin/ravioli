@@ -16,4 +16,6 @@ export const ReasonCode = Object.freeze({
   // lot R4 (U10, U12): the 1.9 codes
   precedingStepUndone: 'PRECEDING_STEP_UNDONE',
   stepNotUndone: 'STEP_NOT_UNDONE',
+  // lot 2.0.0-alpha.2 (A2-P6): a mutation that is not plain data
+  notSerialisable: 'NOT_SERIALISABLE',
 })

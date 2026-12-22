@@ -1,4 +1,4 @@
-import { Batch, Computed as ComputedImpl, Coll, Core, isModel, ModelNode } from './core'
+import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode } from './core'
 import { CrafterError, RT } from './schema'
 import { esc, isRec, leafType, RRec } from './leaf'
 import type { RCtx } from './reconcile'
@@ -23,7 +23,8 @@ export type { Refusal } from './refusal'
 export type { Batch, Patch } from './core'
 export type { HeldStep } from './hold'
 
-export interface Hydration { batch: number; state: any }
+/** `epoch` is left out in epoch 0 (choice 73, A2-B5); absent is read as 0. */
+export interface Hydration { batch: number; epoch?: number; state: any }
 
 export interface ContainerOptions<M extends AnyType> {
   input?: InputOf<M>
@@ -43,6 +44,8 @@ export type TransactionOptions = { key?: string | number }
 export interface Container<M extends AnyType> {
   readonly root: Instance<M>
   readonly batchId: number
+  /** The epoch of the container, beside `batchId` the pair (epoch, step); a plain read (choice 73, A2-B1). */
+  readonly epoch: number
   /** Last batch this container built (`undefined` before the first, and always without `alwaysEmit`). */
   readonly lastBatch: Batch | undefined
   /** The atomic unit: a root transaction, or a nested one (a savepoint) when called inside another. Returns what `fn` returns. */
@@ -105,6 +108,7 @@ class ContainerImpl {
     const t = schema
     seal(t) // SCHEMA_ERROR for anything that is not a shape (null, undefined, a lazy type, a field...)
     if (options.hydration) {
+      core.epoch = epochOf(options.hydration.epoch, 'a hydration')
       core.root = core.fromWire(t, options.hydration.state)
       core.resolveRefs(false)
       core.batchId = options.hydration.batch
@@ -114,6 +118,7 @@ class ContainerImpl {
   }
   get root(): any { return this.core.root }
   get batchId(): number { return this.core.batchId }
+  get epoch(): number { return this.core.epoch }
   get lastBatch(): Batch | undefined { return this.core.lastBatch }
   transaction(fn: (root: any) => any, options?: TransactionOptions): any { return this.core.transaction(fn, options) }
   create(type: RT, input: any): any {
@@ -133,7 +138,7 @@ class ContainerImpl {
   getSnapshot(): any { return this.core.snapshot(this.core.root) }
   getHydration(): Hydration {
     if (this.hs !== null && this.hs.held !== undefined) throw new CrafterError('STEP_HELD', 'a step is held: a hydration would carry a step that may be undone')
-    return { batch: this.core.batchId, state: this.core.wireOf(this.core.root) }
+    return hydrationOf(this.core, this.core.root)
   }
   subscribe(listener: (b: Batch) => void): () => void {
     const hs = this.hs
@@ -242,6 +247,7 @@ export interface FreeOwner<T> {
 export interface FreeContainer<T> {
   readonly root: Free<T>
   readonly batchId: number
+  readonly epoch: number
   readonly lastBatch: Batch | undefined
   getSnapshot(): unknown
   getHydration(): Hydration
@@ -274,6 +280,7 @@ class FreeContainerImpl {
   }
   get root(): any { return freeCores.get(this)!.root }
   get batchId(): number { return freeCores.get(this)!.batchId }
+  get epoch(): number { return freeCores.get(this)!.epoch }
   get lastBatch(): Batch | undefined { return freeCores.get(this)!.lastBatch }
   getSnapshot(): any {
     const core = freeCores.get(this)!
@@ -281,7 +288,7 @@ class FreeContainerImpl {
   }
   getHydration(): Hydration {
     const core = freeCores.get(this)!
-    return { batch: core.batchId, state: core.wireOf(core.root) }
+    return hydrationOf(core, core.root)
   }
   subscribe(listener: (b: Batch) => void): () => void {
     const subscribers = freeCores.get(this)!.subscribers
@@ -331,6 +338,7 @@ export function createFreeContainer(options: any = {}): any {
   if (h !== undefined) {
     if (h === null || typeof h !== 'object') throw new CrafterError('BAD_PATCH', 'a hydration is { batch, state }')
     if (typeof h.batch !== 'number' || !Number.isFinite(h.batch)) throw new CrafterError('BAD_PATCH', 'the batch of a hydration is a number')
+    core.epoch = epochOf(h.epoch, 'a hydration')
     core.root = core.fromWire(FREE_T, h.state)
     core.batchId = h.batch
   } else {

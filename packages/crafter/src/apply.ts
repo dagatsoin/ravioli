@@ -6,6 +6,7 @@ import { Cell, Coll, isPrimRT, MapNode, ModelNode, Node, sigOfNode } from './nod
 import { canonNum, CRec, freezeScanned, jsonScan, jsonText, leafType, primVal, refNullable, RRec, sameLeaf } from './leaf'
 import { dateFromForm } from './date'
 import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire, Waiting } from './infer'
+import { epochOf } from './core'
 import type { Batch, Core, Patch } from './core'
 
 /**
@@ -39,8 +40,9 @@ export const ApplyOps = {
     if (!batch || typeof batch.id !== 'number' || !Array.isArray(batch.patches)) {
       throw new CrafterError('BAD_PATCH', 'a batch is { id, origin, patches }')
     }
-    if (batch.id !== this.batchId + 1) {
-      throw new CrafterError('BATCH_GAP', `expected batch ${this.batchId + 1}, received ${batch.id}`)
+    const epoch = batch.epoch === undefined ? 0 : epochOf(batch.epoch, 'a batch')
+    if (batch.id !== this.batchId + 1 || epoch !== this.epoch) {
+      throw new CrafterError('BATCH_GAP', `the container is at (epoch ${this.epoch}, step ${this.batchId}), the batch is (epoch ${epoch}, step ${batch.id}): expected (epoch ${this.epoch}, step ${this.batchId + 1})`)
     }
     const expected = this.batchId
     try {
