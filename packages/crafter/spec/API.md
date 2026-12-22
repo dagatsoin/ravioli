@@ -312,6 +312,11 @@ key has no default (primitive, nested model, plain reference, custom, date).
 `Batch` is `{ id: number; origin: string; patches: Patch[]; inverse?: Patch[] }`; `origin` is the producing
 container's origin.
 
+**The epoch (choice 73, lot 2.0.0-alpha.2: a contract, not coded).** A container is at a pair (epoch, step):
+`container.epoch` beside `batchId`. A batch and a hydration carry `epoch` when it is not 0, and an absent `epoch` is
+read as 0, so those of 2.0.0-alpha.1 are read as they are; `applyBatch` judges the pair (`BATCH_GAP`). Nothing of
+that lot changes the epoch of a container. Until it is coded, this section describes today's core.
+
 `subscribe`: the listener is called once per sealed batch, after the commit, before observers wake. A refused
 step calls nobody. Patches may be computed lazily only when a subscriber exists, but **the number advances for
 every non-empty net change even with no subscriber**. While a step is held ("A held step", below; choice 67) no
@@ -8235,3 +8240,176 @@ this file; they are Daniel's and are not a numbered choice.
     - `test/types/activity.ts`: the member is the union of the four literals and is read-only (an assignment
       does not compile).
       That is 10 tests: 9 named, 1 of types.
+
+### Added with the lot 2.0.0-alpha.2, 2026-12-22: the step and its epoch in batches and in the hydration (a contract, no code yet; tests to write: `test/named/epoch-format.test.ts`, `test/types/epoch-format.ts`, `test/replay/epoch-format-replay.test.ts`)
+
+73. **Contract by the design arbiter (Fable), 2026-12-22, for the lot 2.0.0-alpha.2 (`ROADMAP.md`, "2.0.0-alpha.2";
+    Ravioli's side: `RAVIOLI-NEXT.md`, "2.0.0-alpha.2").** **Status: a contract, no code yet**; the tests come first,
+    by a distinct author. No question is put to Daniel (his standing rule): every point is closed here, with its
+    reason in one line. The numbers 71 and 72 are taken by the contracts of the branch `feature/crafter-epoques`
+    (`635f4e9`: the fork, the fork batch, `opener`, `applyPatches`), a separate track that is not in this lot. This
+    choice takes from choice 71 only the format: EP1 (the read), EP12 and EP17 (absent is 0), EP13 without the fork
+    rows. **No fork, no `forkFrom`, no `base`, no `opener`, no `applyPatches`, no key that carries the epoch.**
+
+    **Words.** The **step** of a container is its step number, which `batchId` and `batch.id` already name. Its
+    **epoch** is a non-negative integer that says which branch of the steps it is on. The **pair** is (epoch, step);
+    pairs compare by epoch, then by step. The public numbering is this one pair and nothing else: no "version"
+    counter is added (`ROADMAP.md`, "2.0.0-alpha.2").
+
+    **Signatures.**
+
+    ```ts
+    interface Container<M> { readonly epoch: number }   // beside `batchId`; also ObservableContainer, FreeContainer
+    type Batch = { id: number; epoch?: number; origin: string; patches: Patch[]; inverse?: Patch[] }
+    type Hydration = { batch: number; epoch?: number; state: Wire }
+    ```
+
+    - **A2-B1. A container is at a pair.** `container.epoch` is a non-negative safe integer; with `batchId` it is the
+      pair. A container created from an `input` or from the defaults is at (0, 0). Both are plain reads: not
+      tracked, without effect, never throwing (inside a transaction, while a step is held, in a computed). *Why:
+      a pair that a hydration carries and that its container cannot say would be half a read.*
+    - **A2-B2. Nothing of this lot changes the epoch of a container.** It is the epoch the container was born with:
+      0, or the one of its hydration (A2-B5). A step moves (e, s) to (e, s + 1); a batch applied moves it to the pair
+      of that batch, which is (e, s + 1) (A2-B6); the undo of a held step gives the number back, (e, s) to (e, s - 1)
+      (HS13 e). No member sets the epoch and no batch changes it. *Why: what opens an epoch is a fork, and the fork
+      is the other track; Crafter stays atomic and only carries the number.*
+    - **A2-B3. A batch carries its pair: `id` is the step, `epoch` its epoch, and `epoch` is left out when it is 0.**
+      A batch built in epoch 0 has exactly the keys of the alpha 2.0 (`id`, `origin`, `patches`, and `inverse` with
+      the option): **to the character, a container in epoch 0 builds the batches of 2.0.0-alpha.1.** In an epoch
+      above 0 every batch built carries `epoch`, a number. The same holds for `lastBatch`. *Why: a reader must
+      read "absent" as 0 anyway (the stored batches of the alpha), so writing `0` buys nothing and would change
+      every batch, every test and every byte on the wire of whoever never leaves epoch 0. (Choice 71, decision 3,
+      wrote `epoch: 0` in every batch: with A2-B4 both writings are read alike, so that track can keep either.)*
+    - **A2-B4. Reading: absent is 0.** In a batch and in a hydration, `epoch` absent (or `undefined`) and `epoch: 0`
+      are the same value. Present, it must be a non-negative safe integer: anything else (`-1`, `1.5`, `'1'`, `null`,
+      `NaN`, 2^53) is `BAD_PATCH`, judged before the sequence (a batch malformed and out of sequence is `BAD_PATCH`);
+      nothing changes, and no container is made from such a hydration. **So a batch and a snapshot of
+      2.0.0-alpha.1 are read as they are: they are of epoch 0.**
+    - **A2-B5. The hydration.** `getHydration()` is `{ batch, state }` in epoch 0 (the alpha's, to the character)
+      and `{ batch, epoch, state }` above. **A hydration of an epoch above 0 is accepted**: the container starts at
+      (`hydration.epoch`, `hydration.batch`), mints nothing, and every batch it builds carries that epoch (A2-B3).
+      It throws `STEP_HELD` while a step is held, as today (HS6). *Why accepted, although nothing of this lot
+      produces one: a node of this lot can then start again from the hydration of a node that forked (the other
+      track), which is the only thing such a node can do after a `BATCH_GAP`; refusing it would make the field a
+      fiction and leave A2-B6 without a case to test.*
+    - **A2-B6. `applyBatch` judges the pair.** After the form (A2-B4), a replica at (e, s) applies the batch whose
+      epoch (absent is 0) is e and whose `id` is s + 1, and is then at (e, s + 1). Every other pair is `BATCH_GAP`,
+      and nothing changes (state, pair, snapshot, listeners; the undo of a held step stays open: HS8):
+
+      | the batch | the replica at (e, s) |
+      |---|---|
+      | epoch e, `id` s + 1 | applies it: (e, s + 1) |
+      | epoch e, `id` above s + 1 | `BATCH_GAP`: a batch is missing |
+      | epoch e, `id` s or below | `BATCH_GAP`: it holds that batch already |
+      | another epoch, above or below, whatever its `id` | `BATCH_GAP`: a batch of another branch |
+
+      One code for every row; the message gives the pair the replica is at and the pair of the batch. An alpha
+      batch (no `epoch`) is of epoch 0: applied by a replica in epoch 0 as today, `BATCH_GAP` on a replica in an
+      epoch above. What to do on a gap (ask again, start from a hydration) is not Crafter's. *Why one code: the
+      receiver does the same thing in every row, and reads the two pairs if it wants to know more.*
+    - **A2-B7. A received batch is given as it is.** The listeners of the replica receive the very object
+      (section 3): a batch received without `epoch` is given without it. A field this lot does not name
+      (`forkFrom`, `base`, `hash` of the other track) is neither read nor judged, and travels with the batch. A
+      fork batch of that track always has an epoch above the one of the replica it is meant for, so here it is
+      always `BATCH_GAP`: **a node of this lot cannot follow a fork; it starts again from a hydration.**
+    - **A2-B8. Every container.** The container of `createContainer`, an `ObservableContainer` and a free container
+      (owner and container) follow A2-B1 to A2-B7: one kernel, one rule. *Why: the check is one function of the
+      kernel; an exception would be a second one.*
+    - **A2-B9. Ids are untouched.** The default key of a root transaction is `batchId + 1` in every epoch, and an id
+      is `<origin>:<key>:<rank>` (section 6). **Stated limit:** a container that goes on, as a writer, from a
+      hydration of an epoch above 0 may mint a default id that a node of the state already has (a node minted
+      under the same origin and the same number in an earlier epoch): the step is refused with `DUPLICATE_ID`,
+      nothing written. Its remedies are today's: another origin, or a key given by the caller. A replica that only
+      applies batches mints nothing and does not meet it. The key that carries the epoch is with the fork (choice
+      71, EP19), which is what makes a step number come twice. *Why not now: ids are not one of the four points
+      of the lot, and the form of that key is not accepted yet.*
+    - **A2-B10. A held step is as it is.** `held.id` is the step number; `undo()` gives it back in the same epoch
+      (A2-B2); `getHydration()` and the listeners behave as choice 67 says.
+
+    **Compatibility.**
+
+    | | built by this lot | an alpha.1's, read by this lot | this lot's, read by an alpha.1 |
+    |---|---|---|---|
+    | batch, epoch 0 | the alpha's keys, no `epoch` | epoch 0 (A2-B4) | the same batch: applied as today |
+    | batch, epoch above 0 | `epoch` added | an alpha builds none | `epoch` is not read: judged by `id` alone |
+    | hydration | no `epoch` in epoch 0; `epoch` above | epoch 0 (A2-B4) | `batch` and `state` read, the rest not |
+    | ids | unchanged | kept | kept (never parsed) |
+
+    **Errors.** No new code. `BATCH_GAP`: the rule widened to the pair (A2-B6). `BAD_PATCH`: an `epoch` that is
+    present and malformed, in a batch or in a hydration (A2-B4). The table of section 7 is amended with the code.
+
+    **Cost guard (what must not regress).**
+    - **A2-G1. The same code where it is hot.** One field on the kernel, per container: none on a node, a cell, a
+      collection, a channel or an observer. No line is added to a write, to `begin`, `prepare`, `wake`, `nested`,
+      `track` nor `record`. Where a batch is built (`core.ts`, beside the test of `inverse`) one test of the field;
+      in `applyBatch` (`apply.ts`) the form and one comparison more, before the root transaction; the rest is in
+      `index.ts`, `observable.ts` and the free container (the read, the hydration written and read). Checked by
+      the reviewer on the diff. A line needed elsewhere comes back to the arbiter before the code.
+    - **A2-G2. No regression against 2.0.0-alpha.1.** The judge of the split, parent `b7332de` against the lot
+      (`bench/README.md`: `ssh glados 'bash -s -- --before b7332de --after <lot> --passes <N> --name alpha2 --detach'
+      < bench/judge/judge.sh`, then `judge/judge-agg.js`), every set, at 2 000 and 50 000 nodes: **no `LOSS`**
+      (a median ratio above 1.05 with ranges that do not overlap; a `LOSS` is run again alone before it counts).
+      The witnesses where a fixed cost per root transaction or per batch weighs most: `root field`, `step without
+      change`, `applyBatch` (all), the `crafterSub` and `crafterInv` sets. Bytes: a step in epoch 0 allocates no
+      byte more, with or without a batch.
+    - **A2-G3. Against MobX.** The record of `FINAL-CHECK.md` run again on the lot (`~/dev/_perf-ravioli/final/
+      mobx-record.sh`: `bench.js --variants mobx,crafter --readers 0,1000 --warm 20000 --windows 5 --steps 1000
+      --rotate --no-stop`, 5 passes, 2 000 and 50 000 nodes): every row at or under 2× MobX stays there, and the
+      two rows known above it (set member, rotating: 2.10× and 2.51×, on the list "After the alpha") are not worse
+      beyond the spread of the passes.
+    - G1 is a condition of the lot. G2 and G3 are read once, by a background agent, and reported with the lot; a
+      `LOSS` blocks the lot until the arbiter has seen it (Daniel, for this lot: no regression against the alpha).
+
+    **Tests to write** (a test author who is not the core author; before the code, committed alone; red where the
+    member or the rule is missing). Rig: the `Board` of the transaction tests; "at (e, s)" is a container made from
+    `{ batch: s, epoch: e, state }`, the state copied from a twin that took s steps. Each case that reads a batch:
+    with one listener, with `alwaysEmit` and no listener, and with `inverse: true`.
+    - `test/named/epoch-format.test.ts`:
+      1. "a new container is at epoch 0; its batches have exactly the keys of the alpha and its hydration is
+         { batch, state }: no epoch key anywhere" (A2-B1, A2-B3, A2-B5).
+      2. "created from { batch: 7, epoch: 3, state }: epoch 3, batchId 7; the next step builds { id: 8, epoch: 3 };
+         getHydration() gives { batch: 8, epoch: 3, state }" (A2-B3, A2-B5).
+      3. "a hydration without epoch and one with epoch 0 give epoch 0, and no epoch key in what is built after"
+         (A2-B4).
+      4. "a hydration whose epoch is -1, 1.5, '1', null, NaN or 2^53 is BAD_PATCH: no container" (A2-B4).
+      5. "a replica at (0, s) applies a batch without epoch and a batch with epoch 0, id s + 1; its listener
+         receives the received object as it is" (A2-B4, A2-B6, A2-B7).
+      6. "a replica at (3, 7): { id: 8, epoch: 3 } is applied, (3, 8); from (3, 7) again, { id: 8 }, { id: 8, epoch:
+         2 }, { id: 8, epoch: 4 }, { id: 9, epoch: 3 } and { id: 7, epoch: 3 } are BATCH_GAP: state, pair,
+         snapshot and listeners unchanged" (A2-B6).
+      7. "a replica at (0, s) refuses { id: s + 1, epoch: 1 } with BATCH_GAP" (A2-B6).
+      8. "a batch whose epoch is malformed is BAD_PATCH, also when its id is out of sequence; nothing changes"
+         (A2-B4).
+      9. "a source and a replica both made at (3, 7): ten steps of the source applied in order, equal hydrations,
+         epoch 3 on both" (A2-B2, A2-B6).
+      10. "the epoch never moves: after steps, a refused transaction, a transaction without net change, a held
+          step released, a held step undone (batchId back by one, epoch the same) and a BATCH_GAP" (A2-B2, A2-B10).
+      11. "epoch is a plain read: an autorun that reads it never runs again; read inside a transaction, in a
+          computed and while a step is held, it answers and adds no source" (A2-B1).
+      12. "a batch of the expected pair that carries forkFrom, base and hash is applied and given as it is; the
+          same fields on a batch of another epoch change nothing to BATCH_GAP" (A2-B7).
+      13. "an observable container: creation from a hydration with an epoch, the batches built, applyBatch on the
+          pair, the read" (A2-B8).
+      14. "a free container: the same, through its owner and its container" (A2-B8).
+      15. "ids: at (3, 7) a node created by the next step has the key 8, as in epoch 0" (A2-B9).
+      16. "the stated limit: from { batch: 0, epoch: 1 } whose state holds the node o:1:0, a step that creates a
+          node is refused DUPLICATE_ID and writes nothing; the same step with a key given passes" (A2-B9).
+      17. "alwaysEmit in epoch 3: lastBatch carries epoch 3 and is the object the listener receives" (A2-B3).
+    - `test/types/epoch-format.ts`: `epoch` is a read-only `number` on the three containers (an assignment does not
+      compile); `Batch['epoch']` and `Hydration['epoch']` are `number | undefined`; a batch literal without
+      `epoch` is a `Batch`.
+    - `test/replay/epoch-format-replay.test.ts`: "the generated scenarios run on a source made at epoch 5 and on
+      its replica: the states of the same scenarios in epoch 0, and every batch carries epoch 5".
+      That is 19 tests: 17 named, 1 of types, 1 of replay. **No existing test of Crafter changes**: in epoch 0
+      nothing a test can read differs (A2-B3, A2-B5), and the whole suite, the replay included, must pass as it is.
+
+    **Choices made, open to challenge.**
+    1. **`epoch` left out at 0** (A2-B3), against "always written" of choice 71. The reason is in the rule; the
+       other writing costs 10 characters a batch and a change in every stored comparison.
+    2. **A hydration of an epoch above 0 is accepted** (A2-B5), against "refused until the fork exists".
+    3. **Ids keep their key** (A2-B9), with a refusal that is loud (`DUPLICATE_ID`) where the limit is met.
+    4. **The read `epoch` on the three containers** (A2-B1, A2-B8), against "on the declared container only".
+
+    **Not in this lot** (the track of `feature/crafter-epoques` and of the link package): a fork and its batch,
+    `forkFrom`, `base`, the key and the ids that carry the epoch, `opener`, `applyPatches`, the order of batches
+    between nodes, their buffer and their resending, a sequence number of transport, a hash.
