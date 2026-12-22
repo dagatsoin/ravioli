@@ -1795,9 +1795,11 @@ interface UndoneOutcome<M>   { proposalId: ProposalId; seq: number; step: number
   enumerable string keys hold such values. A member whose value is `undefined` is read as absent (a mutation
   without payload). The same object met twice is two copies. Refused: `undefined` in an array, a hole, a
   function, a symbol, a `bigint`, `NaN` and the infinities, a `Date`, a `Map`, a `Set`, an instance of a class,
-  a node of the model, a cycle. Symbol keys are not looked at. This completes N2 ("plain data, read by its
-  shape"). *Why JSON and not the structured clone: the journal and a wire carry JSON, and a `Date` or a `Map`
-  that a clone keeps would be lost there.*
+  a node of the model, a cycle. **Not looked at, as JSON does not write them**: symbol keys, own keys that are
+  not enumerable, and the own keys of an array besides its indices (the `index` and `input` of a
+  `String.prototype.match` result; A2-P8). An acceptor reads none of them: normative for application code and
+  not checked, as A2-D4. This completes N2 ("plain data, read by its shape"). *Why JSON and not the structured
+  clone: the journal and a wire carry JSON, and a `Date` or a `Map` that a clone keeps would be lost there.*
 - **A2-P6. Enforced when the mutation is examined: refused with `NOT_SERIALISABLE`.** A mutation that A2-P5
   refuses is rejected with the reason `{ code: 'NOT_SERIALISABLE', message, meta: { at, found } }`: `at` is the
   list of keys from the mutation to the value (`['payload', 'when']`), `found` says what it is (`'Date'`,
@@ -1806,17 +1808,39 @@ interface UndoneOutcome<M>   { proposalId: ProposalId; seq: number; step: number
   (N25): a group is refused before any member runs, and the first member that is not plain data is the cause,
   even when an earlier member would have failed otherwise (review of 2026-12-22). The mutation itself must be a
   plain object (its prototype `Object.prototype` or `null`): a class instance is refused with `at: []` and
-  `found` its class name; an array must be a plain `Array` with no own key besides its indices. The order for
-  one item: `MALFORMED_ITEM`, then `NOT_SERIALISABLE`, then `UNKNOWN_ACCEPTOR`. What is
+  `found` its class name; an array must be a plain `Array` (its prototype `Array.prototype`: an instance of a
+  subclass is refused, `found` its class name) and is walked by its indices, 0 to `length - 1`; its other own
+  keys are not looked at (A2-P5; the rule "no own key besides its indices", added by the review, is withdrawn
+  by A2-P8). The order for one item: `MALFORMED_ITEM`, then `NOT_SERIALISABLE`, then `UNKNOWN_ACCEPTOR`. What is
   neither a mutation nor a group stays `MALFORMED_ITEM` and is not walked. The check writes and freezes nothing:
   the mutations of the record are those given (N23). *Why a refusal and not a throw: it is how Ravioli tells
   every fault of a proposal (N5, `UNKNOWN_ACCEPTOR`), with the partial acceptance of D3. Why always on: a
-  payload that cannot be written is found at its first proposal, not on the day a journal is stored.*
+  payload that cannot be written is found at its first proposal, not on the day a journal is stored (A2-P8).*
 - **A2-P7. What "serialisable" promises.** The proposal part of a record (`proposalId`, and each `mutation` of
   `accepted`, `rejected` under any code but `MALFORMED_ITEM` and `NOT_SERIALISABLE`, and `failed`) equals itself
-  after `JSON.parse(JSON.stringify(...))`. The proposal can be built again from its record: the path `[i]` is
-  the item i of the list, `[i, j]` the mutation j of the group at i (N4). A record as a whole is not promised
-  to be JSON: it may carry an error (`failed`, `undone`) or the `meta` an acceptor gave.
+  after `JSON.parse(JSON.stringify(...))`, read as JSON reads it: what A2-P5 does not look at (a symbol key, a
+  key that is not enumerable, a named key of an array) is not written, and is not in the promise. The proposal
+  can be built again from its record: the path `[i]` is the item i of the list, `[i, j]` the mutation j of the
+  group at i (N4). A record as a whole is not promised to be JSON: it may carry an error (`failed`, `undone`)
+  or the `meta` an acceptor gave.
+- **A2-P8. One check, always on, the same in every build; its cost is one pass over what the mutation holds
+  (arbitration of 2026-12-22, on the measures of A2-G6).** The walk of A2-P6 runs at every examined mutation,
+  with no option and no build mode. It visits each value once and does a bounded work per value. **It never
+  lists the keys of an array** (no `Object.getOwnPropertyNames`, no `Object.keys`, no `for...in` on one): an
+  array costs one read of its prototype, then one read per index. That is why the named keys of an array left
+  the rule (A2-P5): the arbiter knows no test of them that is cheaper than listing every index as a string (not
+  measured: reasoned on the engine), and that list was 111 µs of the 205 of the second case of A2-G6. The cost
+  is bounded by A2-G6: checking a mutation costs no more than writing it once with `JSON.stringify`.
+  *Why not "in development builds only" (the fallback A2-G6 named): Ravioli has no build mode, and knowing one
+  takes an environment variable or the flag of a bundler, which the package reads nowhere; and the verdict of a
+  proposal would then depend on the build, where A2-D1 makes it a function of the state and the proposal (a
+  mutation accepted in production and refused on the developer's machine). Why no option of `create` that
+  switches it off (`checkProposals: false`): it is the same second verdict, chosen by hand, and A2-P7 would
+  hold on some instances only. Adding the option later breaks nothing, and withdrawing it would: it is the door
+  kept if A2-G6 cannot be held or if an application shows the need, and it is not opened now. Why this is
+  "near-zero cost of what is not used": a mutation without payload, or with a primitive, costs one test
+  (measured: no `LOSS`); beyond that the cost follows the data the application chose to put in the proposal,
+  and stays under the cost of writing that data once.*
 
 ### Deterministic acceptors, effects in reactions (A2-D; normative for application code)
 
@@ -1871,8 +1895,8 @@ interface UndoneOutcome<M>   { proposalId: ProposalId; seq: number; step: number
 
 - **A2-G4. The step path.** On the diff, the step of an instance differs from its parent's by: one counter, the
   member `proposalId` in the outcome that is frozen, and the walk of A2-P6 on each mutation (a payload that is
-  absent or a primitive costs one test). Ravioli's own calls go to the container it kept: no call of a step
-  goes through the facade. The facade is one object made in `create`.
+  absent or a primitive costs one test; no list of the keys of an array, A2-P8). Ravioli's own calls go to the
+  container it kept: no call of a step goes through the facade. The facade is one object made in `create`.
 - **A2-G5. No regression against 2.0.0-alpha.1.** The gate of lot R4 (`packages/ravioli-next/bench/gate.js`,
   aggregated by `bench/gate-agg.js`; protocol of "Gate 5": 10 passes, versions rotating, one process per version
   and per pass, under the machine's lock), the lot against its parent `b7332de`: cases A (steps without a
@@ -1880,14 +1904,49 @@ interface UndoneOutcome<M>   { proposalId: ProposalId; seq: number; step: number
   1.05 with ranges that do not overlap; run again alone over 14 passes before it counts). Bytes per step: the
   parent's plus one object of two fields per examined proposal (the id), stated here before any measure; bytes
   per instance: the parent's plus the facade.
-- **A2-G6. A payload that is large.** One more case, written before it is measured: a step whose one mutation
-  carries an array of 1 000 small objects, against the parent. No threshold has a measure behind it: the figure
-  comes back with the lot. If it or A2-G5 shows a `LOSS` that the walk explains, the walk comes back to the
-  arbiter before anything ships (the fallback studied first: the walk in development builds only).
-- **A2-G7. Against MobX**: Crafter's guard, `API.md` A2-G3 (every row at or under 2× stays there). Ravioli adds
-  no criterion against MobX.
+- **A2-G6. A payload that is large: the walk against `JSON.stringify` (arbitration of 2026-12-22; the threshold
+  is written before the next measure).** What came back with the lot (`d0e05ea` against `b7332de`, the Mac under
+  load, 10 passes, µs per proposal): a number as payload 3.8 → 4.1 (1.08×, ranges that overlap: no `LOSS`);
+  1 000 flat objects 3.2 → 94 (29.7×); 1 000 objects with a one-element array each 1.3 → 205 (162×). The walk
+  alone is 89.7 and 204.6, so 95 to 100 % of the difference; in the second case `Object.getOwnPropertyNames` on
+  the arrays is 111 of them (32 for the outer array, 78 for the 1 000 inner ones). **For a large payload the
+  ratio against the parent is reported and is not the criterion**: the parent does not look at the payload, so
+  that ratio measures the size of the payload and not the walk. The criterion, in four cases:
+  1. a mutation whose payload is 1 000 objects `{ id, name, x }`;
+  2. a mutation whose payload is 1 000 objects `{ id, name, tags: ['a'] }`;
+  3. a mutation whose payload is an array of 10 000 numbers (where a list of keys per index costs the most);
+  4. a step whose payload is a number.
+
+  For 1 to 3: the time of the walk of the mutation (`plainFault`) over the time of `JSON.stringify` of the same
+  mutation, both in one process, in windows that alternate; 10 passes, one process per pass, protocol of "Gate
+  5". **The median of the 10 ratios is at or under 1.00, in each of the three cases.** For 4: no `LOSS` against
+  the parent (the rule of A2-G5). The reference is the `JSON.stringify` of the Node that runs the gate (22.21
+  on 2026-12-22); another Node is another reference, and is said with the figures. Expected, and not measured:
+  without the lists of keys the walk is near 58 and 94 µs (by subtraction), and `JSON.stringify` of the two
+  mutations is thought to be near 100 and 130 µs on that machine: ratios of 0.6 to 0.7. A ratio above 1.00, or
+  a `LOSS` on case 4 or on A2-G5 that the walk explains, blocks the lot and comes back to the arbiter with the
+  figures; the door studied first is then the option of A2-P8.
+- **A2-G7. Against MobX**: Crafter's guard, `API.md` A2-G3 (every row at or under 2× stays there; measured with
+  the lot: 1.61× at worst). Ravioli adds no criterion against MobX.
+- **A2-G8. The bench files are part of the guard and live in the package (arbitration of 2026-12-22).**
+  (a) `bench/gate.js` gave a function as the payload of its action `live`. Since A2-P6 that proposal is refused:
+  the gate of A2-G5 no longer measures a step on this lot (its figures came from a copy,
+  `_perf-ravioli/alpha2-bench/gate-p.js`). It is changed as that copy is, in the adapter of 2.0 only: the
+  adventure is kept in a variable of the rig, which `run` sets before the call; the action proposes `{ type:
+  'live', payload: 0 }`; the acceptor calls the adventure that is kept. It is one step and one acceptor per
+  call, as before, and the same file runs on the parent: both sides of A2-G5 are measured with it. Its acceptor
+  reads a variable outside it, against A2-D1, on purpose: the bench measures a step, it is not an application.
+  Each case also reads, once after its warm-up and outside the timed loop, that the last proposal was not
+  rejected, and fails with the name of the case when it was: a gate that measures refusals says so. The adapter
+  of 1.8.0 is unchanged.
+  (b) `bench/payload.js` is new, from `_perf-ravioli/alpha2-bench/g6.js`: the four cases of A2-G6, the time of
+  `JSON.stringify` beside the time of the walk, their ratio per case, and the step of each case for the report
+  against the parent (on a build without the walk it gives the steps only). It reads `plainFault` in the build
+  folder: the one place of the benches that knows an internal file; no export is added for it.
+  Both are test-side changes: by a test author who is not the author of the code, in one commit that holds
+  nothing else, before the code of the walk.
 - A2-G4 is a condition of the lot, checked on the diff. A2-G5 and A2-G6 are run by a background agent and
-  reported with the lot; a `LOSS` blocks the lot until the arbiter has seen it.
+  reported with the lot; a `LOSS`, or a ratio of A2-G6 above 1.00, blocks the lot until the arbiter has seen it.
 
 ### Tests (a test author who is not the author of the code; before the code, committed alone)
 
@@ -1953,13 +2012,32 @@ that knows a private name of the engine; no member is added to the code for it.
   27. "the order for one item: a non-plain payload under an unknown type is NOT_SERIALISABLE; an item that is
       not a mutation stays MALFORMED_ITEM".
   28. "the mutations of the record are the objects given, and nothing of a payload is frozen or changed".
+- `test/proposal-data.test.ts`, after the arbitration of 2026-12-22 (A2-P8); a test author who is not the author
+  of the walk, in one commit, before the code:
+  - changed: the test the review added under the number 25, "an array subclass instance in the payload is
+    refused NOT_SERIALISABLE, found = the class name; so is an array with an extra own non-index key", loses its
+    second half, in its title and in its body. The subclass stays refused.
+  30. "what JSON does not write is not looked at: accepted, and the mutator is given the very object: an array
+      with a named own key, an array with a named key that holds a function, the result of
+      String.prototype.match, an object with a symbol key that holds a function, an object with a
+      non-enumerable key that holds a Date" (A2-P5).
+  31. "an array is walked by its indices: a function, an undefined and a hole at the last index of an array of
+      10 000 are refused with that index in meta.at; an array of length 1e9 that holds two elements is refused
+      'hole' at its first hole" (A2-P6).
+  32. "the walk lists the keys of no array: Object.getOwnPropertyNames, Object.keys, Object.values,
+      Object.entries and Reflect.ownKeys, spied, are never given an array of the payload while a proposal with
+      nested arrays is examined, accepted or refused; JSON.stringify is never given the mutation nor a part of
+      it" (A2-P8).
+
+  Red before the code: 30 (its three arrays) and 32. 31 is green on `d0e05ea`: it guards the rewrite.
 - `test/reason-codes.test.ts`, extended: 29. "ReasonCode.notSerialisable is 'NOT_SERIALISABLE' and
   RavioliCode.containerReadOnly is 'CONTAINER_READ_ONLY'".
 - `test/types/proposal.ts`, extended: `proposalId` is `{ readonly origin: string; readonly n: number }` on an
   examined and on an undone outcome, and is not a member of a discarded one (read after narrowing by `status`).
 
-That is 31 tests: 29 run, 2 of types. A2-D has no test: it is checked by the reviewer, on the doc comments and on
-the release notes (A2-D5).
+That is 34 tests: 32 run, 2 of types (and the two that the review of 2026-12-22 added under the number 25, one
+of which changes above). The two bench files of A2-G8 come with them, in a commit of their own. A2-D has no
+test: it is checked by the reviewer, on the doc comments and on the release notes (A2-D5).
 
 **Existing tests that change, and how.** They write through `instance.container`, or read `held` on it: 35 lines
 in 5 files. **Each line is rewritten mechanically, `f.container.x` becoming `rawContainer(f).x`; no assertion
@@ -2003,8 +2081,14 @@ their payloads now carry `{ refuse: true, reason? }` and `{ id: idOf(node) }`, n
 9. **One option `origin`, default `'o'`**, against a second option for the proposals: uniqueness between
    instances is the caller's.
 10. **Plain data is checked at every proposal and a fault is a refusal, `NOT_SERIALISABLE`**, against a throw at
-    the call, and against a rule that is only written. A2-G6 is its guard.
+    the call, and against a rule that is only written. A2-G6 is its guard. **Always on, in every build, with no
+    option** (A2-P8), against a check in development builds only and against an option of `create`.
 11. **No stamp in the state and no key `<origin>.<n>` on the root transaction** (A2-P4): history.
+12. **The named keys of an array are not looked at** (A2-P5, A2-P8), against the review's "no own key besides
+    its indices": finding one costs a list of every index, more than the rest of the walk.
+13. **The cost of the check is judged against `JSON.stringify` of the same mutation, at or under 1.00**
+    (A2-G6), against a ratio to the parent, which does not look at the payload, and against a bound in
+    microseconds, which is one machine's.
 
 ## Set aside
 
