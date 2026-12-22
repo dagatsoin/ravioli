@@ -92,9 +92,13 @@ function adapterNext() {
       const input = plainModel(nodes);
       let hero;
       const spy = { fired: 0 };
+      // A2-G8 (a): the adventure (a function) can not travel in a payload (NOT_SERIALISABLE, A2-P6). It is kept aside here,
+      // `run` sets it before the call, and the action proposes the payload 0. One step and one acceptor per call, as before.
+      // The acceptor reads a variable outside it, against A2-D1, on purpose: the bench measures a step, it is not an application.
+      let cur = () => {};
       let f = R.createContainer(Root)
-        .addAcceptor("live", { mutator: (data, adventure) => { adventure(data); } })
-        .addActions({ live: (adventure) => [{ type: "live", payload: adventure }] })
+        .addAcceptor("live", { mutator: (data) => { cur(data); } })
+        .addActions({ live: () => [{ type: "live", payload: 0 }] })
         .addStepReaction({ do: () => {} });
       if (extra === "queue") {
         f = f.addAcceptor("set", { mutator: (data, n) => { data.counter = n; } })
@@ -116,7 +120,7 @@ function adapterNext() {
       hero = f.create(input);
       return {
         mk: (x) => hero.container.create(Item, x),
-        run: (adventure) => hero.actions.live(adventure),
+        run: (adventure) => { cur = adventure; return hero.actions.live(); },
         call: (name, n) => hero.actions[name](n),
         spy,
         hero,
@@ -131,9 +135,22 @@ async function each(what, rig, adventure, steps = STEPS) {
   if (ONLY && !ONLY.includes(what)) return;
   const play = (step) => rig.run((data) => adventure(data, step, rig.mk));
   for (let step = 0; step < WARM; step++) await play(step);
+  refused(what, rig);
   const start = now();
   for (let step = WARM; step < steps + WARM; step++) await play(step);
   say(what, (now() - start) / steps);
+}
+
+// A2-G8 (a): a gate that measures refusals says so. Read once after the warm-up, outside the timed loop; 2.0 only (the 1.8.0
+// adapter has no `hero`).
+function refused(what, rig) {
+  const last = rig.hero && rig.hero.lastProposal;
+  if (last && last.status === "rejected") {
+    const reason = last.rejected && last.rejected[0] && last.rejected[0].reason;
+    const err = new Error(`case "${what}": the last proposal was rejected${reason ? ` (${reason.code})` : ""}: the gate measures refusals, not steps`);
+    err.gate = true;
+    throw err;
+  }
 }
 
 (async () => {
@@ -197,10 +214,11 @@ async function each(what, rig, adventure, steps = STEPS) {
       if (ONLY && !ONLY.includes(what)) return;
       try {
         for (let step = 0; step < WARM; step++) await rig.call(name, step);
+        refused(what, rig);
         const start = now();
         for (let step = WARM; step < steps + WARM; step++) await rig.call(name, step);
         say(what, (now() - start) / steps);
-      } catch (e) { console.log(`  ${what}: FAILED ${e && e.message}`); }
+      } catch (e) { if (e && e.gate) throw e; console.log(`  ${what}: FAILED ${e && e.message}`); }
     };
     for (const nodes of [22, 2000]) {
       const q = lib.make(nodes, false, false, "queue");

@@ -176,7 +176,7 @@ describe('[A2-P5][A2-P6] a proposal is plain data', () => {
     expect(probe.mutator).toBe(0)
   })
 
-  it('25. an array subclass instance in the payload is refused NOT_SERIALISABLE, found = the class name; so is an array with an extra own non-index key', () => {
+  it('25. an array subclass instance in the payload is refused NOT_SERIALISABLE, found = the class name', () => {
     class Bunch extends Array<number> {}
     const { f, probe } = sink()
     const bunch = Bunch.from([1, 2])
@@ -184,11 +184,6 @@ describe('[A2-P5][A2-P6] a proposal is plain data', () => {
     expect(f.lastProposal.status).toBe('rejected')
     expect(f.lastProposal.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
     expect(f.lastProposal.rejected[0].reason.meta).toEqual({ at: ['payload'], found: 'Bunch' })
-    const tagged: any = [1, 2]
-    tagged.extra = 'x'
-    f.actions.raw({ type: 'sink', payload: { list: tagged } })
-    expect(f.lastProposal.status).toBe('rejected')
-    expect(f.lastProposal.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
     expect(probe.mutator).toBe(0)
   })
 
@@ -260,5 +255,135 @@ describe('[A2-P5][A2-P6] a proposal is plain data', () => {
     expect(Object.isFrozen(bad)).toBe(false)
     expect(Object.isFrozen(bad.payload)).toBe(false)
     expect(Object.isFrozen(bad.payload.list)).toBe(false)
+  })
+
+  // 30 (A2-P5, amended by A2-P8)
+  it('30. what JSON does not write is not looked at: accepted, and the mutator is given the very object: an array with a named own key, an array with a named key that holds a function, the result of String.prototype.match, an object with a symbol key that holds a function, an object with a non-enumerable key that holds a Date', () => {
+    const named: any = [1, 2]
+    named.extra = 'x'
+    const namedFn: any = [1, 2]
+    namedFn.callback = () => 1
+    const matched = 'abc'.match(/b/) as unknown // an array with `index`, `input` and `groups` as own keys
+    expect(Array.isArray(matched)).toBe(true)
+    const symbolKey: any = { a: 1 }
+    symbolKey[Symbol('s')] = () => 1
+    const hidden: any = { a: 1 }
+    Object.defineProperty(hidden, 'when', { value: new Date(0), enumerable: false })
+    const cases: Array<[string, unknown]> = [
+      ['an array with a named own key', named],
+      ['an array with a named key that holds a function', namedFn],
+      ['the result of String.prototype.match', matched],
+      ['an object with a symbol key that holds a function', symbolKey],
+      ['an object with a non-enumerable key that holds a Date', hidden],
+    ]
+    const { f, probe } = sink()
+    for (const [label, payload] of cases) {
+      for (const wrapped of [false, true]) { // at the top of the payload, and inside a list inside an object
+        const before = probe.mutator
+        f.actions.raw({ type: 'sink', payload: wrapped ? { deep: [payload] } : payload })
+        const o = f.lastProposal
+        expect([label, wrapped, o.status, o.rejected.length]).toEqual([label, wrapped, 'stepped', 0])
+        expect([label, wrapped, probe.mutator]).toEqual([label, wrapped, before + 1])
+        const seen = probe.seen[probe.seen.length - 1]
+        expect(wrapped ? seen.deep[0] === payload : seen === payload).toBe(true) // the very object, not a copy
+      }
+    }
+  })
+
+  // 31
+  it('31. an array is walked by its indices: a function, an undefined and a hole at the last index of an array of 10 000 are refused with that index in meta.at; an array of length 1e9 that holds two elements is refused "hole" at its first hole', () => {
+    const LAST = 9999
+    const filled = (): any[] => Array.from({ length: LAST + 1 }, (_, i) => i)
+    const withFunction = filled()
+    withFunction[LAST] = () => 1
+    const withUndefined = filled()
+    withUndefined[LAST] = undefined
+    const withHole: any[] = new Array(LAST + 1) // eslint-disable-line no-array-constructor
+    for (let i = 0; i < LAST; i++) withHole[i] = i
+    const lastIndex: Array<[string, any[], string]> = [
+      ['a function', withFunction, 'function'],
+      ['an undefined', withUndefined, 'undefined'],
+      ['a hole', withHole, 'hole'],
+    ]
+    const { f, probe } = sink()
+    for (const [label, list, found] of lastIndex) {
+      f.actions.raw({ type: 'sink', payload: { list } })
+      const o = f.lastProposal
+      expect([label, o.status, o.rejected[0].reason.code]).toEqual([label, 'rejected', 'NOT_SERIALISABLE'])
+      expect([label, o.rejected[0].reason.meta]).toEqual([label, { at: ['payload', 'list', LAST], found }])
+    }
+    f.actions.raw({ type: 'sink', payload: { list: filled() } }) // the same array with no fault is fine
+    expect(f.lastProposal.status).toBe('stepped')
+    // a sparse array of length 1e9 that holds two elements: refused at its first hole, and fast (no walk of 1e9 indices)
+    const sparse: any[] = new Array(1e9) // eslint-disable-line no-array-constructor
+    sparse[0] = 1
+    sparse[1] = 2
+    const start = performance.now()
+    f.actions.raw({ type: 'sink', payload: sparse })
+    const elapsed = performance.now() - start
+    const o = f.lastProposal
+    expect(o.status).toBe('rejected')
+    expect(o.rejected[0].reason.code).toBe('NOT_SERIALISABLE')
+    expect(o.rejected[0].reason.meta).toEqual({ at: ['payload', 2], found: 'hole' })
+    expect(elapsed).toBeLessThan(1000)
+    expect(probe.mutator).toBe(1) // only the one that was fine
+  })
+
+  // 32 (A2-P8)
+  it('32. the walk lists the keys of no array: Object.getOwnPropertyNames, Object.keys, Object.values, Object.entries and Reflect.ownKeys, spied, are never given an array of the payload while a proposal with nested arrays is examined, accepted or refused; JSON.stringify is never given the mutation nor a part of it', () => {
+    const inner = ['a', 'b']
+    const rows = [{ id: 1, tags: ['x'] }, { id: 2, tags: inner }]
+    const numbers = [1, 2, 3]
+    const okPayload = { rows, numbers, deep: [[1, [2, [3]]]], inner }
+    const okMutation = { type: 'sink', payload: okPayload, more: { list: [{ k: ['v'] }] } }
+    const badRows = [{ id: 1, tags: ['y'] }, { id: 2, tags: ['z', () => 1] }]
+    const badPayload = { head: [1, 2], rows: badRows }
+    const badMutation = { type: 'sink', payload: badPayload }
+    const holeList = [[1, 2], , [3]] as unknown[] // eslint-disable-line no-sparse-arrays
+    const holeMutation = { type: 'sink', payload: { list: holeList } }
+
+    const arrays = new Set<unknown>()
+    const parts = new Set<unknown>()
+    const collect = (v: unknown): void => {
+      if (typeof v !== 'object' || v === null || parts.has(v)) return
+      parts.add(v)
+      if (Array.isArray(v)) arrays.add(v)
+      for (const k of Object.keys(v)) collect((v as any)[k])
+    }
+    for (const m of [okMutation, badMutation, holeMutation]) collect(m)
+    expect(arrays.size).toBeGreaterThan(8)
+
+    const given: Array<[string, unknown]> = []
+    const watch = (owner: any, name: string, label: string): void => {
+      const real = owner[name]
+      jest.spyOn(owner, name).mockImplementation(function (this: unknown, ...args: any[]) {
+        given.push([label, args[0]])
+        return real.apply(this, args)
+      })
+    }
+    const { f, probe } = sink()
+    watch(Object, 'getOwnPropertyNames', 'Object.getOwnPropertyNames')
+    watch(Object, 'keys', 'Object.keys')
+    watch(Object, 'values', 'Object.values')
+    watch(Object, 'entries', 'Object.entries')
+    watch(Reflect, 'ownKeys', 'Reflect.ownKeys')
+    watch(JSON, 'stringify', 'JSON.stringify')
+    f.actions.raw(okMutation)
+    const accepted = f.lastProposal.status
+    f.actions.raw(badMutation)
+    const refusedBad = f.lastProposal.rejected.map((x: any) => x.reason.code)
+    f.actions.raw(holeMutation)
+    const refusedHole = f.lastProposal.rejected.map((x: any) => x.reason.code)
+    f.actions.raw(okMutation, badMutation, holeMutation) // a plain list of the three
+    jest.restoreAllMocks()
+
+    expect(accepted).toBe('stepped')
+    expect(refusedBad).toEqual(['NOT_SERIALISABLE'])
+    expect(refusedHole).toEqual(['NOT_SERIALISABLE'])
+    expect(probe.mutator).toBe(2) // the accepted one, twice
+    const onArrays = given.filter(([label, arg]) => label !== 'JSON.stringify' && arrays.has(arg)).map(([label]) => label)
+    expect(onArrays).toEqual([])
+    const stringified = given.filter(([label, arg]) => label === 'JSON.stringify' && parts.has(arg)).map(([label]) => label)
+    expect(stringified).toEqual([])
   })
 })
