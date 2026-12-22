@@ -8402,6 +8402,8 @@ this file; they are Daniel's and are not a numbered choice.
       its replica: the states of the same scenarios in epoch 0, and every batch carries epoch 5".
       That is 19 tests: 17 named, 1 of types, 1 of replay. **No existing test of Crafter changes**: in epoch 0
       nothing a test can read differs (A2-B3, A2-B5), and the whole suite, the replay included, must pass as it is.
+      (Correction after the review of 2026-12-22: true of the runtime tests only; the exact-key type test
+      `test/types/free-container.ts` gains `'epoch'` in `ContainerKeys`, as A2-B8 requires.)
 
     **Choices made, open to challenge.**
     1. **`epoch` left out at 0** (A2-B3), against "always written" of choice 71. The reason is in the rule; the

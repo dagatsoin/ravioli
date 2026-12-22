@@ -1740,6 +1740,7 @@ package has no example and no README to change.
 | `root`, `batchId`, `lastBatch`, `activity`, `getSnapshot`, `getHydration`, `subscribe`, `autorun`, `computed`, `untracked`, `tracker`, `hasNetChange`, `createAtom` | unchanged; `epoch` is new (A2-B) |
 | the type `Container<M>` for `instance.container` and `instance.representationContainer` | `ReadContainer<M>`, exported by Ravioli; a function that only reads takes it (a Crafter `Container<M>` is one too) |
 | a payload that is not plain data (a `Date`, a `Map`, a class instance, a node of the model, a function) | plain data: a number for a date, `idOf(node)` or `getSnapshot(node)` for a node (A2-P5) |
+| a `refuse(...)` value in a payload | pass the reason as data; the acceptor calls `refuse(reason)` itself (A2-P5) |
 
 ### The format: the step and its epoch (A2-B, Ravioli's side)
 
@@ -1802,7 +1803,11 @@ interface UndoneOutcome<M>   { proposalId: ProposalId; seq: number; step: number
   list of keys from the mutation to the value (`['payload', 'when']`), `found` says what it is (`'Date'`,
   `'function'`, `'undefined'`, `'hole'`, `'cycle'`, the name of the class...). Its acceptor is not called. As for
   `MALFORMED_ITEM` (N5): alone in a plain list, the other items go on; in a group, the group is refused whole
-  (N25). The order for one item: `MALFORMED_ITEM`, then `NOT_SERIALISABLE`, then `UNKNOWN_ACCEPTOR`. What is
+  (N25): a group is refused before any member runs, and the first member that is not plain data is the cause,
+  even when an earlier member would have failed otherwise (review of 2026-12-22). The mutation itself must be a
+  plain object (its prototype `Object.prototype` or `null`): a class instance is refused with `at: []` and
+  `found` its class name; an array must be a plain `Array` with no own key besides its indices. The order for
+  one item: `MALFORMED_ITEM`, then `NOT_SERIALISABLE`, then `UNKNOWN_ACCEPTOR`. What is
   neither a mutation nor a group stays `MALFORMED_ITEM` and is not walked. The check writes and freezes nothing:
   the mutations of the record are those given (N23). *Why a refusal and not a throw: it is how Ravioli tells
   every fault of a proposal (N5, `UNKNOWN_ACCEPTOR`), with the partial acceptance of D3. Why always on: a
@@ -1976,7 +1981,9 @@ Unchanged: `container.create` in a mutator (`test/rig.ts` 153, `test/step-outcom
 every read and observer. `test/types/representation.ts` 47 is re-read on the type `ReadContainer`. A test that
 compares a whole examined record with a literal gains `proposalId` (none was found by reading; the author runs
 the suite on the new types to be sure), and a test whose payload is not plain data comes back to the arbiter
-with its line (none was found by reading).
+with its line. (Correction after the review of 2026-12-22: reading had missed four — `acceptance.test.ts` tests
+10 and 15 and `reason-codes.test.ts` row 44 carried a `refuse(...)` value, `step-outcome.test.ts` row 26 a node;
+their payloads now carry `{ refuse: true, reason? }` and `{ id: idOf(node) }`, no assertion changed.)
 
 ### Choices made, open to challenge
 
