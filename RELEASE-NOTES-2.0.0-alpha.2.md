@@ -27,15 +27,21 @@ link package are a separate track (branch `feature/crafter-epoques`, see `ROADMA
   (default `'o'`), `n` counts the proposals the instance examined, 1, 2, 3, with no clock and no randomness. A
   discarded call has none. `seq`, `step` and `meta` are unchanged. Nothing is added to the model, the state or the
   batches.
-- **Proposals are plain data.** Every mutation, `type`, `payload` and any other member, must go through JSON
+- **Proposals are plain data.** A mutation is its `type` and its `payload`, and the payload must go through JSON
   unchanged: `null`, booleans, finite numbers, strings, plain arrays without holes, plain objects. Otherwise the
-  mutation is rejected with `NOT_SERIALISABLE`, `meta: { at, found }` (the path to the value and what it is), and its
-  acceptor is not called; in a group, the group is refused before any member runs, and the first member that is
-  not plain data is the cause. The check is **always on, the same in every build** (no development-only mode, no
-  option): it looks at what JSON writes and nothing else — a symbol key, a key that is not enumerable and a named
-  key of an array are not looked at and not kept by JSON either; `-0` comes back as `0`. Its cost is one pass over
-  the payload, measured at 0.35 to 0.53 of a `JSON.stringify` of the same mutation on large payloads (1 000
-  objects, 10 000 numbers); a payload that is a number costs nothing measurable.
+  mutation is rejected with `NOT_SERIALISABLE`, `meta: { at, found }` (the path to the value, starting with
+  `'payload'`, and what it is), and its acceptor is not called; in a group, the group is refused before any member
+  runs, and the first member that is not plain data is the cause. The check is **always on, the same in every
+  build** (no development-only mode, no option). An absent, `null`, boolean, string or finite-number payload costs
+  one inline type test; an object payload costs one pass, measured at 0.35 to 0.61 of a `JSON.stringify` of the
+  same mutation on large payloads (1 000 objects, 10 000 numbers).
+
+  **What is not checked, so not guaranteed:** the object that carries `type` and `payload` is not examined — its
+  other members are ignored (neither checked nor refused) and may hold anything, and a class instance may carry
+  the mutation; JSON keeps only what it writes, so a record's mutation is promised to come back equal through JSON
+  for `type` and `payload` only. Inside the payload, a symbol key, a key that is not enumerable and a named key of
+  an array are not looked at (JSON does not write them either), and `-0` comes back as `0`. Write mutations as
+  `{ type, payload }` and nothing is lost.
 
 ## Migration
 
