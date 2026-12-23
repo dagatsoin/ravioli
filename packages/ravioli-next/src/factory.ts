@@ -55,6 +55,13 @@ export interface CreateOptions {
   /** receives every outcome, in order (provisional name, N27) */
   journal?: (outcome: ProposalOutcome<any>) => void
   origin?: string
+  /**
+   * Whether Ravioli checks that a proposal is plain data (A2-P5, A2-P6, A2-P8), `false` by default; read once at `create`.
+   * The rule stays written: "a mutation is plain data that goes through JSON unchanged" (A2-D) whatever the setting; this only
+   * decides whether Ravioli checks it. Off, a payload that is not plain data is examined as any other, and `NOT_SERIALISABLE`
+   * is never given. A later layer (history, link) may require `true` (see `instance.checksProposals`).
+   */
+  checkProposals?: boolean
   inverse?: boolean
   alwaysEmit?: boolean
   onError?: (e: unknown) => void
@@ -102,6 +109,8 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
   readonly representation: RepOf<M, Rep>
   readonly representationContainer: RepContainerOf<M, Rep>
   readonly actions: BoundActions<Act, Acc>
+  /** The `checkProposals` option given at `create` (CP1, CP5): whether Ravioli checks that a proposal is plain data. */
+  readonly checksProposals: boolean
   /** The step number (1.9 name kept); an observable read. */
   readonly stepId: number
   readonly lastProposal: ProposalOutcome<MutationsOf<Acc>> | undefined
@@ -397,6 +406,8 @@ class Engine {
   /** A2-P3: the number of the proposals this instance examined; `restore` and `reset` leave it (as `seq`). */
   private proposals = 0
   private readonly origin: string
+  /** CP1: the option `checkProposals`, read once at creation; the step path reads this field only. */
+  private readonly check: boolean
   /** The errors of the observers woken by the proposal in progress (R2 arbitration, section 5, point 4); null outside one. */
   private collected: unknown[] | null = null
   private readonly state: RunState<ProposalOutcome<any>>
@@ -444,7 +455,11 @@ class Engine {
       else if (this.collected !== null) this.collected.push(e)
       else this.report(e)
     }
-    const { journal, onError: _own, ...crafter } = options
+    const { journal, onError: _own, checkProposals, ...crafter } = options
+    if (checkProposals !== undefined && checkProposals !== true && checkProposals !== false) {
+      throw ravioliError(RavioliCode.invalidValue, '`checkProposals` is a boolean')
+    }
+    this.check = checkProposals === true
     this.origin = options.origin ?? 'o'
     this.raw = (crafterContainer as any)(def.schema, { input, ...crafter, onError })
     this.container = readFacade(this.raw)
@@ -528,6 +543,7 @@ class Engine {
     try { owner.reconcile(this.transform()) } catch (e) { errors.push(e) } finally { this.repErrors = null }
     return errors.length === 0 ? soft : cat(soft, errors)
   }
+  get checksProposals(): boolean { return this.check }
   get stepId(): number { return this.state.step }
   get lastProposal(): ProposalOutcome<any> | undefined { return this.state.lastProposal }
   get controlStates(): string[] { return this.state.controlStates }
@@ -1202,7 +1218,8 @@ class Engine {
     // NOT_SERIALISABLE, UNKNOWN_ACCEPTOR). A2-P9, A2-G4: the payload is read once; an absent, null or primitive one costs one `typeof`
     // and comparisons (no call, no loop, no try); the walk is called for an object, a number that is not finite, a function, a symbol
     // or a bigint.
-    if (!checked) {
+    // CP2: off, neither the test nor the walk runs.
+    if (this.check && !checked) {
       const p = mutation.payload
       const t = typeof p
       if (t !== 'string' && t !== 'undefined' && t !== 'boolean' && (t === 'number' ? (p as number) - (p as number) !== 0 : p !== null)) {
@@ -1291,7 +1308,7 @@ class Engine {
           let cause = -1
           // A2-P6: a group with a member that is not plain data is refused whole before any of it runs (one walk per member)
           let unplain = -1
-          for (let k = 0; k < members.length; k++) {
+          for (let k = 0; this.check && k < members.length; k++) {
             const member = members[k]
             if (!isMutation(member)) continue // MALFORMED_ITEM, told when it runs
             const p = member.payload // the same inline test as in `examine`
