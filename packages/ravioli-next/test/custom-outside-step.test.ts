@@ -783,4 +783,35 @@ describe('a custom object modified outside any action', () => {
     expect(r.stepped().length).toBeGreaterThan(0)
     expect(r.f.stepId).toBe(r.stepped().length)
   })
+
+  // 21
+  it('21. a signal that gives back the known state is nothing: after one action, gauge.set(1) (the known state { n: 1 }) never throws and gauge.set(k) with another value always throws WRITE_OUTSIDE_STEP, in a repeated sequence of both; stepId, batchId, the journal, the batches received, the snapshot never move and gauge.n is 1 after each call (CO2; OW5)', async () => {
+    const r = start()
+    await r.f.actions.hit()
+    const before = probe(r)
+    const values = [0, 1, 2, 1, 7, 1, 1, 42, 1, 3, 1, 9999, 1, 1, 5]
+    let notRefused = 0
+    let refused = 0
+    for (let round = 0; round < 20; round++) {
+      for (const v of values) {
+        const error = thrownBy(() => r.gauge.set(v))
+        if (v === 1) {
+          expect(error).toBeUndefined()
+          notRefused++
+        } else {
+          expectRefusal(error)
+          refused++
+        }
+        expect(r.gauge.n).toBe(1)
+        expect(r.f.stepId).toBe(before.stepId)
+        expect(r.f.container.batchId).toBe(before.batchId)
+        expect(r.journal.length).toBe(before.journalLines)
+        expect(r.batches.length).toBe(before.batches)
+      }
+    }
+    expect(notRefused).toBe(20 * values.filter(v => v === 1).length)
+    expect(refused).toBe(20 * values.filter(v => v !== 1).length)
+    expectUnchanged(before, probe(r))
+    expectNoSilentChange(before, probe(r))
+  })
 })

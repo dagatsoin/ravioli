@@ -620,4 +620,36 @@ describe('an owned container: a signal while no transaction is open', () => {
     expect(seen).toEqual(['waking'])
     expect(r.errors).toHaveLength(1)
   })
+
+  // 20
+  it('20. the bench sequence (i from 0 to 19999 once, then 0 to 9999 ten times; gauge.set(i), known state { n: 1, tag: \'x\' }): every call with i !== 1 throws WRITE_OUTSIDE_STEP, every call with i === 1 (11 of them) is the known state and is nothing; for all calls batchId, lastBatch, the batches received and the snapshot never move and gauge.n is 1 after the call (OW5)', () => {
+    const r = rig()
+    const seq: number[] = []
+    for (let i = 0; i < 20000; i++) seq.push(i)
+    for (let k = 0; k < 10; k++) for (let i = 0; i < 10000; i++) seq.push(i)
+    expect(seq).toHaveLength(120000)
+    const snap0 = JSON.stringify(r.c.getSnapshot())
+    const batchId0 = r.c.batchId
+    const last0 = r.c.lastBatch
+    const received0 = r.batches.length
+    const records: Array<{ sent: number; known: any; threw: string | undefined; moved: boolean }> = []
+    for (const i of seq) {
+      const known = (r.c.getSnapshot() as any).gauge.state
+      const e = thrownBy(() => r.gauge.set(i))
+      const moved = r.c.batchId !== batchId0 || r.c.lastBatch !== last0 || r.batches.length !== received0
+        || JSON.stringify(r.c.getSnapshot()) !== snap0 || r.gauge.n !== 1
+      records.push({ sent: i, known: { n: known.n, tag: known.tag }, threw: e === undefined ? undefined : e.code, moved })
+    }
+    const notRefused = records.filter((x) => x.threw === undefined)
+    // the 11 calls that were not refused: the value is 1 and the known state is { n: 1, tag: 'x' }
+    expect(notRefused.map((x) => [x.sent, x.known])).toEqual(Array.from({ length: 11 }, () => [1, KNOWN]))
+    expect(notRefused).toHaveLength(seq.filter((v) => v === 1).length)
+    expect(records.filter((x) => x.sent !== 1).every((x) => x.threw === 'WRITE_OUTSIDE_STEP')).toBe(true)
+    expect(records.filter((x) => x.sent === 1).every((x) => x.threw === undefined)).toBe(true)
+    expect(records.filter((x) => x.moved)).toEqual([])
+    expect(records.every((x) => x.known.n === 1 && x.known.tag === 'x')).toBe(true)
+    expect(records.length - notRefused.length).toBe(119989)
+    expect(r.c.batchId).toBe(batchId0)
+    expect(r.batches).toHaveLength(received0)
+  })
 })
