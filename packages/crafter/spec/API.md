@@ -254,7 +254,7 @@ interface ContainerOptions<M> {
                                  // observers rethrown to the caller of the step (section 5, "Autorun errors")
   owned?: boolean               // when true, the container opens no root transaction by itself: the signal of a
                                  // `custom` object outside a transaction is refused (choice 74, OW1 to OW13;
-                                 // a contract, not coded yet); default false: the container of today
+                                 // coded in 86de1d1); default false: the container of today
 }
 
 interface Container<M> {
@@ -1265,8 +1265,8 @@ number of replacements the replaced objects have no listener of Crafter left.
 The object calls its listener with the whole state after an internal change. That is a write of the current step;
 **outside a step it opens an implicit root step** holding that one write. At commit, if the state differs (equality of
 the JSON texts, choice 53) from the last known state: `replace <path> {"$custom": name, "state": state}` (inverse: the previous state).
-**On a container created with `owned: true` no implicit root step is opened** (choice 74; a contract, not coded
-yet): outside a transaction a signal of another state than the known one is refused with `WRITE_OUTSIDE_STEP`,
+**On a container created with `owned: true` no implicit root step is opened** (choice 74; coded in
+86de1d1): outside a transaction a signal of another state than the known one is refused with `WRITE_OUTSIDE_STEP`,
 nothing of the container changes and the object is given its known state back by `hydrate` (OW3, OW4); a change
 that an object makes by itself reaches the container through its owner (OW12). Without the option, the rule above.
 `hydrate` calls made by Crafter (reception, rollback) never cause a signal back: a listener call made while Crafter is
@@ -2908,7 +2908,7 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
   `observable()` container or a container with a schema, and the reverse; references between free objects;
   `frozen`, `opaque` and `custom` values. **A container with a schema whose transactions are opened by its owner
   only** (the other half of the request K3) is not in this choice: it keeps a choice of its own (choice 68, "K3").
-  That choice is choice 74 (the option `owned`; a contract, not coded yet).
+  That choice is choice 74 (the option `owned`; coded in 86de1d1).
 
 ## 6. Wire form, patches, batches
 
@@ -3309,7 +3309,7 @@ woken by the `reorder`.
 
 | code | raised when |
 |---|---|
-| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66); `container.reconcile(entry)` outside a transaction; any write to an object of a free container made otherwise than by its owner (RC2, RC12; choice 68); on a container created with `owned: true`, the signal of a `custom` object, of another state than the known one, outside a transaction (choice 74, OW4; not coded yet) |
+| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66); `container.reconcile(entry)` outside a transaction; any write to an object of a free container made otherwise than by its owner (RC2, RC12; choice 68); on a container created with `owned: true`, the signal of a `custom` object, of another state than the known one, outside a transaction (choice 74, OW4) |
 | `DEAD_INSTANCE` | any access to a dead instance. When a replacement killed it, the message names the field (or field and position or key) whose occupant was replaced, the old and the new instance (type and `$id`, the new one when known) and advises passing the id and using `getById` (H12b; Daniel, 2026-12-20) |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
 | `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
@@ -8425,7 +8425,7 @@ this file; they are Daniel's and are not a numbered choice.
     `forkFrom`, `base`, the key and the ids that carry the epoch, `opener`, `applyPatches`, the order of batches
     between nodes, their buffer and their resending, a sequence number of transport, a hash.
 
-### Added with the order of Daniel of 2026-12-23: every write goes through the owner of the container (a contract, no code yet; tests to write: `test/named/owned-signal.test.ts`, `test/types/owned.ts`, `test/replay/owned-replay.test.ts`)
+### Added with the order of Daniel of 2026-12-23: every write goes through the owner of the container (coded in 86de1d1; tests: `test/named/owned-signal.test.ts`, `test/types/owned.ts`, `test/replay/owned-replay.test.ts`)
 
 74. **Contract by the design arbiter (Fable), 2026-12-23, on the order of Daniel: "every write goes through
     Ravioli; a `custom` object changed outside an action must no longer change the state of an instance without
