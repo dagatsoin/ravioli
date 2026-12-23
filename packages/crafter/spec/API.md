@@ -252,6 +252,9 @@ interface ContainerOptions<M> {
                                  // (readable through `lastBatch`); default false
   onError?: (e: unknown) => void // errors of queued steps and of observers; default: queued steps console.error,
                                  // observers rethrown to the caller of the step (section 5, "Autorun errors")
+  owned?: boolean               // when true, the container opens no root transaction by itself: the signal of a
+                                 // `custom` object outside a transaction is refused (choice 74, OW1 to OW13;
+                                 // a contract, not coded yet); default false: the container of today
 }
 
 interface Container<M> {
@@ -1262,6 +1265,10 @@ number of replacements the replaced objects have no listener of Crafter left.
 The object calls its listener with the whole state after an internal change. That is a write of the current step;
 **outside a step it opens an implicit root step** holding that one write. At commit, if the state differs (equality of
 the JSON texts, choice 53) from the last known state: `replace <path> {"$custom": name, "state": state}` (inverse: the previous state).
+**On a container created with `owned: true` no implicit root step is opened** (choice 74; a contract, not coded
+yet): outside a transaction a signal of another state than the known one is refused with `WRITE_OUTSIDE_STEP`,
+nothing of the container changes and the object is given its known state back by `hydrate` (OW3, OW4); a change
+that an object makes by itself reaches the container through its owner (OW12). Without the option, the rule above.
 `hydrate` calls made by Crafter (reception, rollback) never cause a signal back: a listener call made while Crafter is
 inside its own `hydrate` is ignored. Assigning a **new object** to the field is tracked like any replacement; the known
 state becomes the state that object signals (the new object must signal its state in the same step; until then the
@@ -1333,7 +1340,8 @@ error, no change). Reason: an ambiguous signal path. A third-party class that ca
   the same step or later) is ignored: no write, no implicit step, no batch.
 - **A signal emitted while observers are waking** (an autorun that calls `obj.set(...)`) opens an implicit root step
   that is queued like any step called at wake time (section 4): it runs after the current wake phase and has its
-  own batch. Its failure goes to `onError`.
+  own batch. Its failure goes to `onError`. (On an owned container it is refused at once and nothing is queued:
+  choice 74, OW11.)
 
 **Date** (`date`; decision of Daniel, 2026-12-19, D8; choice 56): the first `custom` type built into Crafter. A date
 is an **immutable** object: it is replaced, never modified; two dates are the same value when their times are equal;
@@ -2900,6 +2908,7 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
   `observable()` container or a container with a schema, and the reverse; references between free objects;
   `frozen`, `opaque` and `custom` values. **A container with a schema whose transactions are opened by its owner
   only** (the other half of the request K3) is not in this choice: it keeps a choice of its own (choice 68, "K3").
+  That choice is choice 74 (the option `owned`; a contract, not coded yet).
 
 ## 6. Wire form, patches, batches
 
@@ -3300,7 +3309,7 @@ woken by the `reorder`.
 
 | code | raised when |
 |---|---|
-| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66); `container.reconcile(entry)` outside a transaction; any write to an object of a free container made otherwise than by its owner (RC2, RC12; choice 68) |
+| `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66); `container.reconcile(entry)` outside a transaction; any write to an object of a free container made otherwise than by its owner (RC2, RC12; choice 68); on a container created with `owned: true`, the signal of a `custom` object, of another state than the known one, outside a transaction (choice 74, OW4; not coded yet) |
 | `DEAD_INSTANCE` | any access to a dead instance. When a replacement killed it, the message names the field (or field and position or key) whose occupant was replaced, the old and the new instance (type and `$id`, the new one when known) and advises passing the id and using `getById` (H12b; Daniel, 2026-12-20) |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
 | `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
@@ -8415,3 +8424,250 @@ this file; they are Daniel's and are not a numbered choice.
     **Not in this lot** (the track of `feature/crafter-epoques` and of the link package): a fork and its batch,
     `forkFrom`, `base`, the key and the ids that carry the epoch, `opener`, `applyPatches`, the order of batches
     between nodes, their buffer and their resending, a sequence number of transport, a hash.
+
+### Added with the order of Daniel of 2026-12-23: every write goes through the owner of the container (a contract, no code yet; tests to write: `test/named/owned-signal.test.ts`, `test/types/owned.ts`, `test/replay/owned-replay.test.ts`)
+
+74. **Contract by the design arbiter (Fable), 2026-12-23, on the order of Daniel: "every write goes through
+    Ravioli; a `custom` object changed outside an action must no longer change the state of an instance without
+    the step moving and without a line in the journal".** The defect is reproduced by execution on 2.0.0-alpha.2
+    (`packages/ravioli-next/test/custom-outside-step.test.ts`, `dd046d9`, red). Ravioli's side is
+    `RAVIOLI-NEXT.md`, "The owner of the model" (rules CO1 to CO9). **Status: a contract, no code yet**; the
+    tests come first, by a distinct author. No question is put to Daniel (his standing rule): every point is
+    closed here, with its reason. This is the choice that choice 68 left to write ("K3", for a container with a
+    schema; it was promised there under the number 69, which another contract took since) and the door (b) that
+    A2-F6 of Ravioli left open. Nothing is taken from the branch `feature/crafter-epoques` (no `opener`).
+
+    **What the code does today** (read at `53ba18a`).
+    - `signal` (`src/slots.ts`): inside a transaction the signal of a `custom` object is a write of it; outside,
+      the listener call opens a root transaction by itself (`rootStep`), queued while observers wake. **It is the
+      one place where a container writes with no call of whoever holds it**: a batch leaves and the number
+      moves, and the layer that holds the container (Ravioli) is told nothing.
+    - The object has changed before it signals. Its own state is not in the tree: what Crafter owns is the text
+      of the known state (choice 53), and only a write changes it.
+    - Giving an object its state back exists already: `hydrate(a copy of the known state)`, called by the
+      rollback of a root transaction and by the abandon of a nested one for each `custom` field they wrote (T21;
+      `core.ts`, `rollback`), the signals emitted meanwhile ignored, a `hydrate` that throws given to `onError`.
+    - Crafter has no read of the state of an object (the protocol is `hydrate` and `subscribe`): it cannot check
+      that `hydrate` did what it is for.
+    - On an instance of Ravioli, since the read facade (A2-F), `transaction`, `hold`, `applyBatch` and
+      `reconcile` are called by Ravioli alone: there, "a transaction is open" and "a transaction of the owner is
+      open" are one fact.
+
+    **Words.** The **owner** of a container is whoever created it and keeps it: the `Container` object is the
+    handle that writes, as the `FreeOwner` of RC12 is. Crafter keeps no name and no token of the owner and
+    compares nothing: the owner is known by the form, and what it does inside its transactions (an action, an
+    acceptor) is not Crafter's to know. An **owned** container is one created with `owned: true`.
+
+    **Signature.**
+
+    ```ts
+    interface ContainerOptions<M> { owned?: boolean }   // `createContainer` only; default false
+    ```
+
+    - **OW1. An owned container opens no root transaction by itself.** Each of its root transactions is a call
+      of its owner: `transaction`, `hold`, `applyBatch`, and those of them that a wake phase queued (T26). The
+      option is read as `alwaysEmit` is (`true`, and nothing else is); it belongs to the container, not to its
+      state: a hydration and a batch do not carry it, and no member reads it. It exists on `createContainer`
+      only: an `observable()` container holds no `custom` object but dates, which never signal, and a free
+      container holds none and is written by its owner already (RC12, RC30).
+    - **OW2. Without the option nothing changes.** A container created without `owned` is the container of
+      today, to the line: outside a transaction a signal opens an implicit root transaction, queued in a wake
+      phase (section 5, "Custom"). Every existing test of Crafter passes as it is.
+    - **OW3. On an owned container, a signal that comes while no transaction is open is judged in this order.**
+      1. During a `hydrate` that Crafter calls, and during `subscribe` at an attachment: as today (ignored; the
+         known state of the new record).
+      2. The object is not the one its field holds any more (replaced, the field set to `null`, its node dead):
+         ignored, as today ("Only the object attached to the field signals"). No `hydrate`, no error: that
+         object is not the container's any more.
+      3. The text of the signalled state is the known text: nothing (OW5).
+      4. Otherwise it is **a write outside a step, and it is refused** (OW4).
+    - **OW4. A refused signal changes nothing, gives the object its state back, and throws.** In this order:
+      - nothing of the container moves: the known state, the snapshot, the hydration, `batchId`, `lastBatch`,
+        `held` and its `undoable`. No transaction is opened and none is queued, no batch is built, no observer
+        wakes, nothing is doomed;
+      - Crafter calls `hydrate` on the object, once, with a copy of the known state: the act of T21, what the
+        rollback of a transaction that had received that signal does (a copy parsed from the text for that
+        call; the signals emitted meanwhile ignored);
+      - the listener call throws a `CrafterError` of code `WRITE_OUTSIDE_STEP`, whose message names the field.
+        It is thrown to whoever called the listener: the method of the object, so the code that called that
+        method (application code, an observer, a timer of the object).
+
+      *Why it throws: as every write outside a step, the writer learns it at its line and nothing is left for
+      later. Why `hydrate` comes first: a caller that catches the error, or an object that swallows what its
+      listeners throw, still leaves the object on the known state. Why `hydrate` at all: the object changed
+      before it signalled, and the read of a `custom` field gives the object itself; a refusal that left it as
+      it is would show a state that the container does not have.*
+    - **OW5. A signal of the known state is nothing, wherever it comes.** Outside a transaction as inside one
+      (where it already writes nothing): no error, no `hydrate`, no change. So an object that is put back on the
+      known state and says so is never refused, and the `hydrate` of OW4 cannot start a loop.
+    - **OW6. A state with no JSON text, signalled outside a transaction, is refused as OW4 says**, with
+      `WRITE_OUTSIDE_STEP` and not `INVALID_VALUE`: outside a step a write is refused whatever is given (section
+      5, "Assigning an entry", "Errors").
+    - **OW7. A `hydrate` that throws in OW4 goes to `onError`**, as in a rollback; `WRITE_OUTSIDE_STEP` is thrown
+      all the same, and the container is untouched. What the object holds then is not known to Crafter (OW9).
+    - **OW8. An object that changes by itself (a timer, a socket, an editor) and signals each time.** Each
+      signal is judged alone: refused, one `hydrate`, one throw into the code of the object that called the
+      listener. Crafter does not try again, schedules nothing and keeps nothing between two refusals: there is
+      no loop and no memory, and the rhythm is the object's. The state of the container never moves; the object
+      is put back at each refusal, so what it shows does not advance, and each refusal is an error in the host
+      (the uncaught exception of a timer, unless the object catches it). Such a class is used against its
+      contract: its path is OW12.
+    - **OW9. What is guaranteed, and what is not.** Guaranteed, without condition: what Crafter owns (the known
+      texts, so the snapshot, the hydration, the batches, the numbers and the wake-ups) moves inside a
+      transaction of the owner and nowhere else. Not guaranteed: that an object obeys `hydrate`. An object whose
+      `hydrate` throws, does nothing, or cannot undo what happened to it (bytes that were read, a caret that
+      moved) stays ahead of the known state, as it does today after a refused transaction: the read of the field
+      gives that object, and the snapshot gives the known state. Crafter cannot see it and marks nothing. It is
+      not silent for all that: every later signal of a state other than the known one is refused and thrown, and
+      inside a transaction of the owner a signal is compared with the known text as always, so the next write of
+      the owner puts both in agreement.
+    - **OW10. Inside a transaction nothing changes.** While a transaction of the container is open (root or
+      nested, the function of `hold` included), whoever calls the method of the object, a signal is a write of
+      that transaction, kept or undone with it (T21). The judgement of OW3 is not on that path.
+    - **OW11. Every other moment is outside.**
+
+      | where the object signals, on an owned container | what happens |
+      |---|---|
+      | inside a transaction: root, nested, the function of `hold` | a write of it, as today (OW10) |
+      | during a `hydrate` that Crafter calls: a reception, a reconciliation, a rollback, an abandon, an undo, OW4 | ignored, as today |
+      | during `subscribe`, at an attachment | the known state of the new record, as today |
+      | at rest: application code, a timer or a socket of the object | refused (OW4) |
+      | at rest while a step is held | refused; no root transaction ran, so the held step stays `undoable` (HS8, HS12) and the batches that wait are its own |
+      | in a wake phase: a batch listener (those of a `release()` too), an autorun, its first run, the `onInvalidate` of a tracker | refused at once and never queued; the error is the observer's (section 5, "Autorun errors") |
+      | from the function of a computed read outside a transaction | refused; the error is the computed's (choice 34) |
+      | the object replaced, its field set to `null`, its node dead | ignored, as today; no `hydrate` |
+      | between the return of the root function and the wake phase (the commit), and during a rollback | not specified, as today (AC5); this choice changes nothing there |
+    - **OW12. The path of a change that an object makes by itself.** The object tells its owner by a channel of
+      its own (a callback, an event), and does not call the listener of `subscribe` for it. The owner opens a
+      transaction and writes the state there: it calls a method of the object that sets the state and signals (a
+      write of the transaction), or it gives the node an entry whose key carries `{ $custom, state }` (the
+      object held receives `hydrate`: section 5, "Assigning an entry"). Two things follow for the class: the
+      listener of `subscribe` is called from the methods that are called inside a transaction, and from them
+      only; and `hydrate`, given the state the object is at, leaves it as it is. Until the owner has written,
+      the object is ahead of the known state: a proposal on its way, as the text typed in a field that is not
+      sent yet. An owner that does not write it gives the object its state back (`hydrate` with a copy of the
+      published state; a signal the object may then emit is the known state: OW5).
+    - **OW13. Nothing else changes.** Attachment and release, `CUSTOM_ALREADY_ATTACHED`, dates, the texts and
+      their equality (choice 53), T21, HS13 d, the batches, `applyBatch` on a replica (a call of its owner; its
+      `hydrate` calls are silent as today). `activity` read inside the `hydrate` of OW4 is what it was at the
+      signal (`'rest'`, `'waking'` or `'computed'`): no transaction is open.
+
+    **Errors.** No new code. `WRITE_OUTSIDE_STEP` gains the case of OW4 (the table of section 7): it keeps its
+    one meaning, a write while no transaction is open.
+
+    **Cost guard (what must not regress).**
+    - **OW-G1. Nothing on the path of a step.** One boolean on the kernel, per container: no field on a node, on
+      the record of a `custom` field, on a channel or on an observer. One test of that boolean is added to
+      `signal` (`src/slots.ts`), in the branch taken when no transaction is open, before the test of the wake
+      phase; the refusal is a function of its own, called from there only. No line is added to `signalWrite`,
+      `putSlot`, `begin`, `rootStep`, `prepare`, `seal`, `wake`, `transaction`, `nested`, `hold`, `applyBatch`
+      nor to any read. Besides `slots.ts`: the field and the reading of the option (`core.ts`, the constructor),
+      the option and its type (`index.ts`). Checked by the reviewer on the diff; a line needed elsewhere comes
+      back to the arbiter before the code.
+    - **OW-G2. What a signal costs.** Inside a transaction: what it costs today, to the instruction (the new
+      test is not on that branch). Outside, without the option: today's path and one read of a boolean, before a
+      root transaction is opened. Refused: the `JSON.stringify` that every signal pays already, one comparison
+      of two strings, one `JSON.parse` of the known text, one call of `hydrate`, one error object; no closure,
+      no root transaction, no batch, no wake phase, and nothing kept afterwards. A signal of the known state
+      outside a transaction (OW5): the `stringify` and the comparison.
+    - **OW-G3. No regression against 2.0.0-alpha.2.** The judge of the split, parent `53ba18a` against the lot
+      (`bench/README.md`, as A2-G2), every set, at 2 000 and 50 000 nodes: **no `LOSS`**. The witnesses: `custom
+      signal`, `custom replace object`, `custom read (100)`, `root field`, `step without change`. Read once, by
+      a background agent, and reported with the lot; a `LOSS` blocks the lot until the arbiter has seen it.
+
+    **Tests to write** (a test author who is not the core author; before the code, committed alone; red where
+    the option is missing). Rig: a `Gauge` class as in the reproduction (`n`, `set(n)` that sets and signals,
+    `hydrate` that records its calls and their arguments); a model `Panel` with `title`, `hits`, a `gauge`
+    field, a nullable `spare` field of the same class and a child node that holds a third one. Containers are
+    created with `owned: true` unless the title says otherwise, with one batch listener and `inverse: true`.
+    "Unchanged" reads the snapshot, the hydration, `batchId`, `lastBatch` (with `alwaysEmit`), the batches
+    received and the run counts of an autorun and of a computed that read the field.
+    - `test/named/owned-signal.test.ts`:
+      1. "without the option: a signal outside a transaction opens a root transaction, one batch, batchId + 1; in
+         an autorun it is queued and has its own batch" (OW2; green today, it guards the default).
+      2. "owned, at rest: gauge.set(42) throws WRITE_OUTSIDE_STEP and the message names the field; everything
+         is unchanged; hydrate was called once on that object with the known state, gauge.n is back, and the
+         objects of the two other fields received nothing" (OW3, OW4).
+      3. "the state given to hydrate at a refusal is a copy: not the signalled object, not the frozen published
+         state, not frozen; writing in it reaches nothing" (OW4).
+      4. "a signal of the known state outside a transaction: nothing is thrown, hydrate is not called,
+         everything is unchanged; the same members in another key order are another state: refused" (OW5).
+      5. "a state with no JSON text (undefined, a function, a cycle, a BigInt) signalled outside a transaction:
+         WRITE_OUTSIDE_STEP, one hydrate, unchanged" (OW6).
+      6. "inside a transaction, in a nested one and in the function of hold, gauge.set is a write of it: one
+         replace in its batch; a transaction refused afterwards gives the state back; batches and hydrate calls
+         are those of a twin created without the option" (OW10).
+      7. "in a wake phase (an autorun woken by a step, the first run of an autorun, a batch listener, the
+         onInvalidate of a tracker): the call throws inside the observer; onError receives WRITE_OUTSIDE_STEP
+         once, and without onError the caller of the transaction does; nothing is queued: batchId is that of
+         the step, and no batch comes after the wake" (OW11).
+      8. "from the function of a computed read at rest: get() throws WRITE_OUTSIDE_STEP, unchanged" (OW11).
+      9. "while a step is held, at rest: refused; held.undoable stays true; undo() returns true and the state
+         is that of before the held step; in a second run, release() gives the batch of the held step and no
+         other" (OW11; HS8, HS12).
+      10. "the hydrate calls of Crafter stay silent: an object that signals from inside hydrate, during a
+          rollback, an abandon, a batch received, a reconcile, an undo and the hydrate of a refusal: nothing is
+          thrown, nothing is written; a state signalled during subscribe is the known state of the record"
+          (OW3).
+      11. "an object that left its field (replaced by another, the nullable field set to null, its node
+          removed) and signals outside a transaction: nothing is thrown, hydrate is not called, unchanged"
+          (OW3).
+      12. "hydrate throws at the refusal: onError receives what it threw, once; WRITE_OUTSIDE_STEP is thrown
+          all the same; unchanged; the next transaction commits" (OW7).
+      13. "an object that changes by itself: 100 signals of 100 states, each caught: 100 refusals, 100 hydrate
+          calls, batchId as before; a transaction called next runs at once and its batch is batchId + 1 with
+          its own patch only" (OW8).
+      14. "an object whose hydrate does nothing stays ahead: the read of the field gives the object with its
+          own value, the snapshot gives the known state; the same state signalled again outside is refused
+          again; signalled inside a transaction it is a write, one replace" (OW9).
+      15. "the path of OW12: the object changes by itself and calls its own callback, not the listener:
+          nothing is thrown and the container is unchanged; a transaction that calls gauge.set(state) with
+          that state: one replace, hydrate not called; the same value set again outside a transaction is
+          nothing" (OW5, OW12).
+      16. "a replica: an owned container made from a hydration applies the batches of its source (hydrate, no
+          signal back, nothing thrown); a signal of its object outside a transaction is refused, and the next
+          batch of the source is applied with no BATCH_GAP" (OW1, OW13).
+      17. "the option is true or nothing: owned given as false, undefined, 1 and 'yes' (through any) is the
+          container of test 1" (OW1).
+      18. "the doors of the owner are untouched: a scripted run of transaction, hold with release and with undo,
+          applyBatch, reconcile, create and a transaction queued in a wake gives, on an owned container and on
+          its twin, the same batches, ids, snapshots and run counts" (OW1, OW13).
+      19. "activity read inside the hydrate of a refusal: 'rest' at rest, 'waking' in an autorun" (OW13).
+    - `test/types/owned.ts`: `owned` is an optional `boolean` of the options of `createContainer`; it is not an
+      option of `createFreeContainer` nor of `createObservableContainer` (does not compile); `Container` has no
+      member `owned`.
+    - `test/replay/owned-replay.test.ts`: "the generated scenarios run on a container created with `owned:
+      true`: the states and the batches of the same scenarios without the option". (The generator signals inside
+      steps; a scenario that signals outside one comes back to the arbiter with its seed, and is not repaired in
+      passing.)
+      That is 21 tests: 19 named, 1 of types, 1 of replay. **No existing test of Crafter changes** (OW2).
+
+    **Choices made, open to challenge.**
+    1. **An option at creation, and no token.** The brief proposed a mark of the owner (a token given at
+       creation and at each root transaction, or the `opener` of choice 71). A token is a test at the entry of
+       every root transaction (the lines that G1 of choices 66 and 67 keep identical) and a secret to keep;
+       choice 68 said it already: "the owner is a handle, not a flag, a key or an option" of each call. Here the
+       handle is the container itself, and the option only takes away the one transaction that nobody called.
+       Whoever hands an owned container out hands the handle out: Ravioli hands out a facade (A2-F).
+    2. **It throws at the listener call**, against a report to `onError` alone (the writer would not learn it at
+       its line, and a field assigned at the same place throws) and against a signal dropped without a word.
+    3. **The object is given its state back**, against leaving it as it is (the read of the field would show a
+       state that the container does not have, with nothing said afterwards).
+    4. **Refused at once in a wake phase**, against the queue of today (a queued write is a root transaction
+       that nobody called: the very defect).
+    5. **No mark "diverged"** on the field or on the container, **and the read of the field stays the object**,
+       against a read that would give the last known state: Crafter cannot tell when an object obeyed `hydrate`
+       (no read of its state), so the mark would be set and cleared on a guess; what Crafter owns never
+       diverges, and OW9 says what stays the object's.
+    6. **A signal is not kept for the next transaction of the owner**: the write would land in a step whose
+       author did not ask for it.
+    7. **`WRITE_OUTSIDE_STEP`, no new code**: it is that fault. **The name `owned`**: the word of RC12 and of K3.
+    8. **A state with no JSON text is `WRITE_OUTSIDE_STEP` outside a transaction** (OW6), against `INVALID_VALUE`
+       first: the place is judged before the value, as for every write.
+
+    **Not in this lot.** A mark of who opened a root transaction (`ROADMAP.md`, the link layer; choice 71). A
+    read facade built by Crafter for an owned container (Ravioli's is A2-F). The marker `{ $custom, state }`
+    assigned straight to a `custom` field (today it is read as a key of the entry of the node, and through
+    `reconcile`). A read of the state of an object, by which a `hydrate` could be checked. A signal that
+    another object emits during a `hydrate` (ignored, as in every `hydrate` Crafter calls). The commit and the
+    rollback (AC5).

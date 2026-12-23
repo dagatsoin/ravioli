@@ -742,7 +742,9 @@ step number, the control states and `lastProposal`.
     (a method of the object, called by the reaction: outside a transaction Crafter opens a root transaction for it).
     Both write the model outside a step: they are the writes "made outside a step" that this lot does not rule (head
     of this section; D2: Ravioli is the only writer). Refusing them needs a member of Crafter (a container whose
-    root transactions are opened by its owner only), asked of the Crafter lane with R5;
+    root transactions are opened by its owner only), asked of the Crafter lane with R5.
+    **Both are closed** (the contracts; the second is not coded yet): the transaction by the read facade (A2-F4),
+    the signal by "The owner of the model" (CO2): it is refused with `WRITE_OUTSIDE_STEP`, as a direct write;
   - what lies inside an `opaque` value: Crafter does not follow it.
 - **S13. Cascade limit.** After the step of a call, the reactions may propose 50 steps in a row. The 51st is not
   presented: each call it was made of is discarded with `REACTIONS_DID_NOT_SETTLE`, and the chain has an error of the
@@ -936,7 +938,10 @@ steps only (U5): the journal is something that leaves the instance, and nothing 
   the value the awaited reaction failed with, and the chain goes on as after a reaction that threw (S15): the
   next reactions run, the step is released and journaled `stepped` (U5), what waited has its turn. (D2: Ravioli
   is the only writer; such a write is the "write made outside a step" that lot R3 left unruled, and it is not
-  ruled here beyond this.)
+  ruled here beyond this.) **Since "The owner of the model" (CO1, CO7; a contract, not coded yet) none of the
+  three reaches the container of an instance**: the first two since the facade (A2-F4), the signal because it is
+  refused before it writes. Nothing a developer does on the documented surface closes the undo of a held step
+  any more; this rule stays as the defence of Ravioli's code.
 - **U13. Stale after an undo** (S2, parity row 35). An `isCancelable` action is discarded `STALE_PROPOSAL` when a
   step was taken since its call, undone or not: the instance counts the steps taken and the undos in a counter of
   its own that never goes back, and that counter is what is compared. `meta.proposalStepId` stays the step number
@@ -1705,6 +1710,9 @@ interface RavioliInstance<M, ...> { readonly container: ReadContainer<M> }
   write made outside a step" (S5c, S8, S12b, U12, RS3) stay as written, read on (b): they are now the defence
   of Ravioli's code, not a use a developer has. The last paragraph of S8 and question 11 of lot R3 (an instance
   fed by the batches of another) leave with `applyBatch`: an instance does not follow another (A2-F7).
+  **(b) is closed by "The owner of the model"** (CO1, CO2; `API.md`, choice 74; a contract, not coded yet):
+  the container of an instance opens no root transaction by itself, and the signal is refused with
+  `WRITE_OUTSIDE_STEP`, the object given its state back. No write is left that Ravioli did not make.
 - **A2-F7. A mirror is a Crafter container, never an instance.** Whoever wants a copy that follows an instance
   creates a Crafter container from the schema he gave to Ravioli and from the hydration of the instance, and
   feeds it the batches the facade gives:
@@ -2254,6 +2262,266 @@ their payloads now carry `{ refuse: true, reason? }` and `{ id: idOf(node) }`, n
     adds beside them.
 16. **The threshold of A2-G5 and the steps of the benches are left as they are** (A2-G9), against timing the
     gate warm only: the design changed, not the measure.
+
+## The owner of the model: a `custom` object changed outside an action
+
+Status: **a contract, no code yet**, by the design arbiter (Fable), 2026-12-23, on the order of Daniel: **every
+write goes through Ravioli; a `custom` object changed outside an action must no longer change the state of an
+instance without the step moving and without a line in the journal.** The defect is reproduced by execution on
+2.0.0-alpha.2 (`test/custom-outside-step.test.ts`, `dd046d9`, red: from application code, from a step reaction
+and from an autorun the snapshot changes, `stepId` stays, the journal receives nothing, and the container gives
+a batch that belongs to no step). The tests come first, by a distinct author; then the code, with its blocking
+review. No question is put to Daniel (his standing rule): each point is closed here with its reason. Crafter's
+side is `API.md`, choice 74 (rules OW1 to OW13, guards OW-G1 to OW-G3). The lot is the branch
+`feature/custom-owner` (from `dev` at `53ba18a`, 2.0.0-alpha.2); its version number is the session's.
+
+**Scope: the door (b) of A2-F6, and nothing else.** Not in this lot: an action that Ravioli would call by itself
+when an object signals, a `destroy` of an instance, the removal of the branches of S5c, S8, U12 and RS3 that no
+documented call reaches any more, and anything of the track `feature/crafter-epoques`.
+
+### The rule
+
+- **CO1. Ravioli owns the container of the model.** It creates it with `owned: true` (`API.md`, OW1), for every
+  instance: `owned` is not a member of `CreateOptions`, and one given through `any` is not passed on. With the
+  facade (A2-F1) Ravioli alone holds that container, so every transaction of it is Ravioli's (the step of a
+  proposal, the landing of a jump, the creation), and from this lot on the container opens none by itself.
+  **D2, "Ravioli is the only writer", is now what the container does, and not only what the surface says.** The
+  container of a representation is a free container: it holds no `custom` object and had its owner already (V5).
+- **CO2. A `custom` object changed outside an acceptor changes nothing.** When a method of the object signals
+  while no step is being built, Crafter refuses the signal (OW3, OW4): the call throws Crafter's
+  `WRITE_OUTSIDE_STEP`. The model, its snapshot and its hydration, `stepId`, `batchId`, the control states,
+  `lastProposal`, `seq`, the journal and the representation are as they were; no batch leaves, no observer
+  wakes, nothing is queued; and the object has been given the state of the model back (`hydrate`, with a copy).
+  A method that leaves the object on the state the model has is nothing: no error (OW5). Ravioli adds no check
+  and no code of its own: it is S12b ("a direct write throws"), now true of an object as of a field. *Why
+  refused and not turned into a step: a step is the answer to a proposal, examined by acceptors; a write that no
+  acceptor examined has no line to give the journal.*
+- **CO3. Where the error goes: where it goes for a field assigned at the same place.**
+
+  | who calls the method of the object | what happens |
+  |---|---|
+  | a condition or a mutator | a write of the step, as today: in its batch, undone with a proposal that is undone (CO4) |
+  | a control state predicate | it runs inside the step: a write of the step, as today. Against A2-D1; not checked (A2-D4) |
+  | application code, when nothing runs | thrown to the caller |
+  | an action function, `isAllowed` | thrown by the call (S1.4; an `isAsync` action: its promise rejects); no record, nothing queued |
+  | a step reaction, `when` or `do` | an error of the reaction (S15; S16 at creation); the step stands |
+  | the `do` of an awaited reaction, while its step is held | a `do` that throws: the step is undone (U6), whole (U7), and the error told is that `WRITE_OUTSIDE_STEP` |
+  | application code, while a step is held | thrown to the caller; the undo of the held step stays open (CO7) |
+  | an observer of `instance.container`: a batch listener, an autorun, a tracker | an error of that observer, told as today (of the chain when a step woke it: S15); nothing is queued behind the wake |
+  | the function of a computed | `get()` throws |
+  | a transformation of the representation; a reader of the representation | a failure of the transformation (V21); an error of the reader (V23) |
+  | the `journal` sink, `onError` | an error thrown there, as today (S15, S9) |
+  | the object itself: a timer, a socket, what a user types | thrown inside that callback: an uncaught error of the host. Its path is CO5 |
+- **CO4. In an acceptor nothing changes.** A mutator that calls a method of the object writes the model: the
+  signal is a write of the step, in its batch and under its journal line; when the proposal is refused or undone
+  the object is given its state back (N21; `API.md` T21). A proposal that leaves the object on the state it had
+  is `unchanged`, as for any field.
+
+### The normal path of an object that changes by itself
+
+- **CO5. The object tells the application, the application calls an action, the acceptor writes.** An object
+  that changes on its own (an editor in which the user types, a socket that receives, a timer) has two channels,
+  and never mixes them:
+  1. **its own channel towards the application** (a callback given at its creation or set afterwards, an
+     event): "I changed, here is my state". It does not call the listener of `subscribe` for such a change;
+  2. **the listener of `subscribe`**, which is the model's: called only from the methods that acceptors call.
+
+  The application answers the first by an action that carries the state as its payload (plain data: A2-P5); the
+  acceptor gives that state to the object by a method that sets it and signals; the signal is the write of the
+  step.
+
+  ```ts
+  class Editor {                                              // a `custom` class
+    doc = ''
+    onInput: ((state: { doc: string }) => void) | undefined   // towards the application
+    private listeners = new Set<(state: { doc: string }) => void>()
+    hydrate(state: { doc: string }): void {                   // the model's: no signal; the same state, nothing
+      if (state.doc !== this.doc) { this.doc = state.doc; this.render() }
+    }
+    subscribe(listener: (state: { doc: string }) => void): () => void {
+      this.listeners.add(listener)
+      return () => { this.listeners.delete(listener) }
+    }
+    write(state: { doc: string }): void {                     // for acceptors: sets the state, then signals
+      this.hydrate(state)
+      for (const l of [...this.listeners]) l({ doc: this.doc })
+    }
+    private typed(doc: string): void {                        // the user typed: the object is ahead of the model
+      this.doc = doc
+      this.onInput?.({ doc })                                 // never the listeners of `subscribe`
+    }
+  }
+
+  const page = createContainer(Page)
+    .addAcceptor('edit', { mutator: (m, state: { doc: string }) => { m.editor.write(state) } })
+    .addActions({ edit: (state: { doc: string }) => [{ type: 'edit', payload: state }] })
+    .create(input)
+  page.model.editor.onInput = state => { void page.actions.edit(state) }
+  ```
+
+  - **Between its own change and the step, the object is ahead of the model**: a proposal on its way, as the
+    text typed in a field that is not sent yet. Nothing of the instance has moved. When nothing runs the action
+    is presented at once (S6) and the gap closes inside the call; otherwise it waits its turn (S7).
+  - **When the proposal is not accepted** (its record says so: `rejected`, or the call discarded), the
+    application puts the object back: `editor.hydrate(structuredClone(page.container.getSnapshot().editor.state))`.
+    A signal the object may emit then is the state of the model: nothing (OW5).
+  - **The state travels in the payload** (A2-D2), and the mutator gives the object that payload and nothing
+    else. A method that would signal "what I hold now" makes the step depend on the object and not on the
+    proposal, against A2-D1: the journal read again would give another state.
+  - **`hydrate` given the state the object is at leaves it as it is**: the object receives it after an
+    acceptor's write that is undone and after CO2, and must not lose a caret or redraw for it.
+  - **A clock does not tick inside the object.** The tick is an event of the application
+    (`setInterval(() => page.actions.tick(Date.now()))`): the time travels in the payload (A2-D2).
+- **CO6. An object that signals its own changes all the same** (a class written for Crafter alone, where the
+  signal opened a step). Each signal is refused as CO2 says (`API.md`, OW8): the instance never moves, the
+  object is put back at each refusal, and each refusal is an error thrown in the object's own callback. No loop
+  and nothing queued: the rhythm is the object's. **What is guaranteed is the state of the instance** (snapshot,
+  hydration, batches, `stepId`, journal). **What is not is that an object obeys `hydrate`** (OW9): one whose
+  `hydrate` throws (the error goes to `onError`, else to `console.error`; inside a chain it is an error of the
+  chain, S15), does nothing, or cannot give back what happened to it, stays ahead of the model: reading
+  `instance.model.field` gives that object, the snapshot gives the state of the model, and every later signal of
+  another state is refused and thrown again. The next write of an acceptor puts both in agreement.
+- **CO7. A held step keeps its undo.** A refused signal opens no transaction (OW4), so it does not close the undo
+  of a held step: an awaited reaction that fails afterwards undoes the step whole (U7), and `STEP_NOT_UNDONE`
+  (U12) is not reached by it.
+- **CO8. An object that leaves the model.** An instance has no `destroy` in 2.0: an object stays attached as long
+  as its field holds it, and an instance that the application drops keeps refusing the signals of its objects.
+  To let an object live by itself, an acceptor takes it out of the model (a nullable field set to `null`, its
+  node removed): from that commit on its signals are ignored, with no error and no `hydrate` (OW3).
+
+### What changes in the rules above
+
+- **A2-F6**: door (b) is closed. Both remaining writes are refused with `WRITE_OUTSIDE_STEP` before anything is
+  written. Its normative sentence ("an object of a `custom` field of the model is changed inside acceptors
+  only") stands, and is now enforced; so is the last sentence of A2-D3.
+- **S12b**: the second "not covered" case is closed (the transaction by A2-F4, the signal by CO2). The third
+  (what lies inside an `opaque` value) stays.
+- **U12**: read with CO7.
+- **S5c, S8, RS3**: on the documented surface there is no "transaction that Ravioli did not open" and no wake
+  phase started by a write that was not a step; of S8 there remains the first run of an autorun. The branches
+  stay, and their tests, which reach them through `rawContainer` (the rig of the alpha.2). Removing them is a
+  lot of its own.
+- **"Errors and codes" of the alpha.2**: the row of `WRITE_OUTSIDE_STEP` reads "a write on a node, `create`, or
+  the signal of a `custom` object, outside a step". No new code.
+
+### Breaking change and migration
+
+- **CO9. It breaks a use that the alpha.2 already forbade in words.** A2-F6 and the release notes of the alpha.2
+  say "changed inside acceptors only", and the code let it pass: the state moved with no step. From this lot on
+  the same call throws and the object is put back. No type changes. Two kinds of code are concerned; Jared is on
+  Ravioli 1.x and is not. A user of Crafter alone sees nothing: the option is off by default (OW2).
+
+  | 2.0.0-alpha.2 | this lot |
+  |---|---|
+  | `instance.model.gauge.set(x)` from application code, a reaction, an observer, a transformation | declare an acceptor whose mutator calls `m.gauge.set(payload)`, and an action: `await instance.actions.setGauge(x)`; from a reaction, `actions.setGauge(x)` is the next step (S10) |
+  | a `custom` class that calls the listener of `subscribe` when it changes by itself | two channels (CO5): its own callback towards the application, which calls an action; the listener only from the methods that acceptors call |
+  | a `hydrate` that redraws or resets whatever it is given | `hydrate` given the state the object is at does nothing (CO5) |
+  | a test that puts the object in a state by calling its method | an action, `factory.create(input)` with that state, or `instance.restore({ data, controlStates })` |
+  | a method of the object called in a mutator | unchanged |
+  | a Crafter container used without Ravioli | unchanged (without `owned`) |
+
+### Cost guard (what must not regress)
+
+- **CO-G1. Nothing on the path of a step.** The diff of Ravioli is one member, `owned: true`, in the options
+  object given to Crafter at `create` (built once per instance), placed after the options of the caller. No line
+  changes in `call`, `step`, `examine`, `present`, the landing or the reactions. Crafter's part is OW-G1: one
+  boolean per container, and one test of it where a signal comes with no transaction open. Checked by the
+  reviewer on the diff.
+- **CO-G2. No regression against 2.0.0-alpha.2.** The gate of A2-G5 (`bench/gate.js`, `bench/gate-agg.js`, the
+  protocol of "Gate 5"), the lot against its parent `53ba18a`: cases A, B and C, at 2 000 and 50 000 items: **no
+  `LOSS`**. Bytes per step and per instance: the parent's. Read once, by a background agent, with OW-G3 of
+  Crafter; a `LOSS` blocks the lot until the arbiter has seen it.
+- **What a refused call costs** (off every step): Crafter's OW-G2, one `hydrate` and one error; Ravioli runs no
+  line for it.
+
+### Tests (a test author who is not the author of the code; before the code, committed alone)
+
+`test/custom-outside-step.test.ts` is rewritten: the three cases of the reproduction keep their place (1 to 3)
+with the expectations of this contract, and its helper `expectNoSilentChange` is asserted at the end of every
+test of the file. Rig: `createContainer` of `test/queue-rig.ts`, the `Panel` and the `Gauge` of the reproduction
+(`set(n)` sets and signals; `hydrate` records its calls), a journal sink and a batch listener.
+
+1. "application code calls gauge.set(42) when nothing runs: the call throws WRITE_OUTSIDE_STEP; the snapshot,
+   stepId, batchId, lastProposal, the journal and the batches received are those of before; gauge.n is 1 again"
+   (CO2; reproduction, case 1).
+2. "from the do of a step reaction: the step of the call stands (hits + 1, stepId + 1, one more journal line,
+   one more batch); the gauge is unchanged in the snapshot and on the object; the error is the reaction's:
+   with onError it receives WRITE_OUTSIDE_STEP once and the promise resolves, without it the promise of the
+   call rejects with it" (CO3; reproduction, case 2).
+3. "from an autorun of instance.container woken by a step: stepId + 1, one more journal line, one more batch;
+   the error told once, as in 2; no batch arrives later" (CO3; reproduction, case 3).
+4. "in a mutator gauge.set(7) is a write of the step: its batch carries the replace of the gauge, stepId + 1,
+   one journal line; in a group whose second member is refused the gauge is given its state back and no step
+   is taken" (CO4).
+5. "from an action function and from isAllowed: the call throws WRITE_OUTSIDE_STEP (an isAsync action: its
+   promise rejects); no record, no journal line, nothing queued" (CO3).
+6. "from the when of a reaction, and from a runOnInit reaction at creation: an error of the reaction; create
+   returns the instance, stepId is 0, no batch" (CO3; S16).
+7. "from the do of an awaited reaction while its step is held: the step is undone whole: the record is
+   'undone', the model and stepId are those of before the call, and the error told is the WRITE_OUTSIDE_STEP,
+   never STEP_NOT_UNDONE" (CO3; U6, U7).
+8. "application code calls gauge.set while a step is held (the thenable of its awaited reaction pending): the
+   call throws; in one run the thenable is then rejected and the step is undone whole, with no STEP_NOT_UNDONE;
+   in another it is fulfilled and the step is journaled stepped, with one batch" (CO7).
+9. "from a batch listener and from a tracker of instance.container, and from a computed read when nothing runs
+   (get() throws): the state is as the step left it" (CO3).
+10. "from a transformation of the representation: it fails with WRITE_OUTSIDE_STEP, the step stands and the
+    representation is as it was (V21); from a reader of the representation: an error of the reader (V23)"
+    (CO3).
+11. "from the journal sink and from onError: told as an error thrown there; the queue does not stall: the next
+    action steps" (CO3; S9).
+12. "an object that ticks (fake timers; 50 ticks, each a new state signalled, the object catching what its
+    listener throws): 50 refusals; the snapshot, stepId, batchId and the journal never move and gauge.n is the
+    model's after each tick; an action called afterwards steps, and its batch carries its own patch only"
+    (CO6).
+13. "the normal path: the object changes by itself and calls onInput; the application calls an action with
+    that state; the mutator calls write: nothing is thrown, one step, one journal line whose proposal carries
+    the state, one batch with one replace; a mirror (A2-F7) fed by subscribe has the same snapshot" (CO5).
+14. "the normal path, not accepted: the condition of the acceptor says no: the record is rejected and
+    journaled, the model is unchanged; the application calls hydrate with a copy of the state of the snapshot:
+    the object is back, nothing is thrown, no batch" (CO5).
+15. "the journal read again: the proposals of a session that used the normal path, built again from their
+    records (A2-P7) and presented to a second instance, give the same snapshot, the gauge included" (CO5).
+16. "restore and reset: the object receives hydrate with the state of the landing, nothing is thrown and no
+    step is taken for it; after the jump a call outside an acceptor is refused as before it" (CO2).
+17. "an object taken out of the model by an acceptor (a nullable field set to null; its node removed): its
+    later signals throw nothing, call no hydrate and change nothing" (CO8).
+18. "hydrate throws at the refusal: the user's onError receives what it threw, once; the call still throws
+    WRITE_OUTSIDE_STEP; the model is unchanged and the next action steps" (CO6).
+19. "create(input, { owned: false }) given through any: the container is owned all the same (the assertions of
+    test 1)" (CO1).
+20. "no batch without a step: over a scripted run of 200 calls drawn with a fixed seed (actions that step, that
+    are refused, that change nothing; gauge.set from application code, from a reaction, from an autorun and
+    from a timer), after each call either stepId rose by one with one more 'stepped' line and one more batch,
+    or the snapshot, stepId, batchId and the batches are all unchanged; at the end the number of batches is the
+    number of 'stepped' lines" (CO2: the order of Daniel, as an invariant).
+- `test/container-facade.test.ts`, test 11, changed: "what remains: a field assigned outside a step throws
+  WRITE_OUTSIDE_STEP, and so does the signal of a custom object outside an acceptor (A2-F6, CO2)"; its second
+  half asserts the throw, no batch, `batchId` and `stepId` unchanged, and `dial.n` back to 1.
+- `test/types/container-facade.ts`, extended: `create(input, { owned: false })` does not compile.
+
+That is 22 tests: 20 that run in the file, one changed, one of types. Red before the code: 1 to 3, 5 to 12, 16
+(its second half), 18 to 20, and the changed test 11; green already, and guards of the lot: 4, 13 to 15, 17
+(the test author confirms each by running the file, and reports a green one that this list calls red). No
+other existing test of Ravioli changes: none signals outside an acceptor (read: `step-errors.test.ts` replaces
+its gadget inside a mutator).
+
+### Choices made, open to challenge
+
+1. **Refused, and not turned into a step by Ravioli** (an action that Ravioli would call for each signal, or a
+   step with a proposal made up by Ravioli): a step answers a proposal that acceptors examined; a write with no
+   acceptor has no outcome to journal. The application calls the action (CO5).
+2. **The error is Crafter's `WRITE_OUTSIDE_STEP`**, against a code of Ravioli: Ravioli runs no line there, and
+   it is the fault S12b already names for a field.
+3. **Always on, with no option of `create`**, against `owned` passed through: an instance whose model can be
+   written beside its steps is what the order forbids.
+4. **The object is put back** (Crafter's OW4), against an instance marked "diverged" and against a read of the
+   field that would give the last known state: the state of the instance never diverges, the read of a `custom`
+   field is the object (a contract of Crafter), and Crafter cannot tell whether an object obeyed (OW9).
+5. **Thrown into the object's own callback for a change it made by itself** (CO6), against a report to `onError`
+   alone: one rule for every caller, and the class that needs another path has one (CO5).
+6. **The branches of S5c, S8, U12 and RS3 stay** in this lot, against removing them with the door that fed
+   them: they are Ravioli's defence, their tests pass through the rig, and taking them out is judged alone.
 
 ## Set aside
 
