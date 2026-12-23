@@ -340,7 +340,7 @@ describe('the read facade (A2-F)', () => {
   })
 
   // 11
-  it('11. what remains: a field assigned outside a step throws WRITE_OUTSIDE_STEP; the signal of a custom object outside an acceptor writes one batch and leaves stepId as it was (A2-F6)', async () => {
+  it('11. what remains: a field assigned outside a step throws WRITE_OUTSIDE_STEP, and so does the signal of a custom object outside an acceptor (A2-F6, CO2)', async () => {
     class Dial {
       n = 0
       listeners = new Set<(s: { n: number }) => void>()
@@ -366,11 +366,13 @@ describe('the read facade (A2-F)', () => {
     expect(batches).toHaveLength(0)
     const step = f.stepId
     const batchId = f.container.batchId
-    f.model.dial.set(5)
-    expect(batches).toHaveLength(1)
-    expect(f.container.batchId).toBe(batchId + 1)
+    const signal = caught(() => f.model.dial.set(5))
+    expect(signal).toBeInstanceOf(CrafterError)
+    expect(signal.code).toBe('WRITE_OUTSIDE_STEP')
+    expect(batches).toHaveLength(0)
+    expect(f.container.batchId).toBe(batchId)
     expect(f.stepId).toBe(step)
-    expect(f.model.dial.n).toBe(5)
+    expect(f.model.dial.n).toBe(1)
   })
 
   // 12
