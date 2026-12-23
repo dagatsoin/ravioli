@@ -230,6 +230,7 @@ export const SlotOps = {
     const js = jsonText(state)
     // inside a step (the usual case) no closure is allocated
     if (this.depth > 0) this.signalWrite(n, prop, obj, js)
+    else if (this.owned) this.refuseSignal(n, prop, obj, js)
     else if (this.waking) {
       if (js === null) {
         const cur = n.$v[prop]
@@ -238,6 +239,23 @@ export const SlotOps = {
       }
       this.queue.push(() => this.rootStep(() => this.signalWrite(n, prop, obj, js)))
     } else this.rootStep(() => this.signalWrite(n, prop, obj, js))
+  },
+
+  /**
+   * Owned container, no open transaction (choice 74): nothing moves. A state equal to the known one is nothing; any other is
+   * refused, the object is given the known state back by `hydrate` (its error goes to `onError`) and the caller gets
+   * `WRITE_OUTSIDE_STEP`. An object that left its field is ignored.
+   */
+  refuseSignal(this: Core, n: ModelNode, prop: string, obj: any, js: string | null): void {
+    const cur = n.$v[prop]
+    if (!n.$live || !(cur instanceof CRec) || cur.obj !== obj) return
+    if (js !== null && cur.js === js) return
+    try {
+      this.hydrate(obj, cur.copy())
+    } catch (e) {
+      this.onError(e)
+    }
+    throw new CrafterError('WRITE_OUTSIDE_STEP', `"${prop}": a custom object signalled a change outside any transaction; the owner of the model must write inside a transaction`)
   },
 
   /** The write of a signal, inside a step: the text (one stringify) is the known state, the equality is that of the texts. */

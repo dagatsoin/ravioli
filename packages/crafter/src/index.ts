@@ -33,6 +33,8 @@ export interface ContainerOptions<M extends AnyType> {
   inverse?: boolean
   /** Build the batch of every step that changes something even with no subscriber; read it with `lastBatch`. */
   alwaysEmit?: boolean
+  /** A custom signal while no transaction is open is refused with `WRITE_OUTSIDE_STEP` (choice 74); `true` or nothing. */
+  owned?: boolean
   onError?: (e: unknown) => void
 }
 

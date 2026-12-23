@@ -446,7 +446,7 @@ class Engine {
     }
     const { journal, onError: _own, ...crafter } = options
     this.origin = options.origin ?? 'o'
-    this.raw = (crafterContainer as any)(def.schema, { input, ...crafter, onError })
+    this.raw = (crafterContainer as any)(def.schema, { input, ...crafter, onError, owned: true })
     this.container = readFacade(this.raw)
     this.state = new RunState<ProposalOutcome<any>>(this.raw)
     const initial = this.evaluate([], [])

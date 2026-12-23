@@ -154,6 +154,8 @@ export interface CoreOptions {
   inverse?: boolean
   onError?: (e: unknown) => void
   alwaysEmit?: boolean
+  /** Choice 74: a custom signal with no open transaction is refused (`WRITE_OUTSIDE_STEP`), never a root step. */
+  owned?: boolean
 }
 
 /**
@@ -220,6 +222,8 @@ export class Core {
   inverse: boolean
   /** Option `alwaysEmit`: the batch is built even with no subscriber (read once per commit). */
   alwaysEmit: boolean
+  /** Option `owned` (choice 74): read only when a custom signal arrives with no open transaction. */
+  readonly owned: boolean
   /** Last batch built by this container (never one received by `applyBatch`); only kept with `alwaysEmit`. */
   lastBatch: Batch | undefined = undefined
   onError: (e: unknown) => void
@@ -337,6 +341,7 @@ export class Core {
     this.origin = options.origin ?? 'o'
     this.inverse = options.inverse ?? false
     this.alwaysEmit = options.alwaysEmit === true
+    this.owned = options.owned === true
     this.hasOnError = options.onError !== undefined
     this.onError = options.onError ?? ((e: unknown) => (globalThis as any).console.error(e))
     this.afterView = AFTER_VIEW
