@@ -8533,7 +8533,8 @@ this file; they are Daniel's and are not a numbered choice.
       | during `subscribe`, at an attachment | the known state of the new record, as today |
       | at rest: application code, a timer or a socket of the object | refused (OW4) |
       | at rest while a step is held | refused; no root transaction ran, so the held step stays `undoable` (HS8, HS12) and the batches that wait are its own |
-      | in a wake phase: a batch listener (those of a `release()` too), an autorun, its first run, the `onInvalidate` of a tracker | refused at once and never queued; the error is the observer's (section 5, "Autorun errors") |
+      | in a wake phase: a batch listener (those of a `release()` too), an autorun woken by a step, the `onInvalidate` of a tracker | refused at once and never queued; the error is the observer's (section 5, "Autorun errors") |
+      | in the first run of an autorun created outside a transaction | refused at once and never queued; thrown to the caller of `autorun()`, with `onError` as without, and `onError` receives nothing: where every error of a first run goes today, and where a field assigned at the same place goes (arbitration of 2026-12-23, below) |
       | from the function of a computed read outside a transaction | refused; the error is the computed's (choice 34) |
       | the object replaced, its field set to `null`, its node dead | ignored, as today; no `hydrate` |
       | between the return of the root function and the wake phase (the commit), and during a rollback | not specified, as today (AC5); this choice changes nothing there |
@@ -8597,10 +8598,12 @@ this file; they are Daniel's and are not a numbered choice.
       6. "inside a transaction, in a nested one and in the function of hold, gauge.set is a write of it: one
          replace in its batch; a transaction refused afterwards gives the state back; batches and hydrate calls
          are those of a twin created without the option" (OW10).
-      7. "in a wake phase (an autorun woken by a step, the first run of an autorun, a batch listener, the
-         onInvalidate of a tracker): the call throws inside the observer; onError receives WRITE_OUTSIDE_STEP
-         once, and without onError the caller of the transaction does; nothing is queued: batchId is that of
-         the step, and no batch comes after the wake" (OW11).
+      7. "in a wake phase (an autorun woken by a step, a batch listener, the onInvalidate of a tracker): the
+         call throws inside the observer; onError receives WRITE_OUTSIDE_STEP once, and without onError the
+         caller of the transaction does; in the first run of an autorun, autorun() throws it to its caller,
+         with onError as without, and onError receives nothing; nothing is queued: batchId is that of the
+         step, and no batch comes after the wake" (OW11; corrected by the arbitration of 2026-12-23: the first
+         run was asked to go to `onError`).
       8. "from the function of a computed read at rest: get() throws WRITE_OUTSIDE_STEP, unchanged" (OW11).
       9. "while a step is held, at rest: refused; held.undoable stays true; undo() returns true and the state
          is that of before the held step; in a second run, release() gives the batch of the held step and no
@@ -8664,6 +8667,32 @@ this file; they are Daniel's and are not a numbered choice.
     7. **`WRITE_OUTSIDE_STEP`, no new code**: it is that fault. **The name `owned`**: the word of RC12 and of K3.
     8. **A state with no JSON text is `WRITE_OUTSIDE_STEP` outside a transaction** (OW6), against `INVALID_VALUE`
        first: the place is judged before the value, as for every write.
+    9. **A signal refused in the first run of an autorun is thrown to the caller of `autorun()`, as every error
+       of a first run** (arbitration of 2026-12-23, after the Opus review of the uncommitted code; it corrects
+       the row of OW11 and test 7, which sent it to `onError`). *Why: a refused signal is a write outside a
+       step and goes where a field assigned at the same place goes (choice 2 above; `root.hits = 1` in a first
+       run throws `WRITE_OUTSIDE_STEP` to the caller of `autorun()`, with `onError` or not); one rule for the
+       first run and no error that is told apart from the others; nothing is silent, the writer learns it at
+       its line.* Two other ways were refused. **An exception for the refusal alone** (the code reviewed: a
+       `catch` in `autorun()` and a module-level `WeakSet` of the errors made by the refusal): a line outside
+       the places of OW-G1, a state shared by every container (a container without the option that has an
+       `onError` would take the refusal thrown by another one), and two destinations for one fault. **One rule
+       for every error of a first run, sent to `onError`**: it changes a container created without the option
+       (against OW2), and `test/named/autorun-first-run-throws.test.ts` (44, 45, 48, 49) pins the throw to the
+       caller of `autorun()` on a container that has an `onError`. So this choice adds nothing to choice 41:
+       the rule of a first run stays what the code does, and the day it is written for every error the
+       refusal follows it with nothing to undo. The first run of an autorun created inside a transaction
+       happens in the wake phase of that transaction: an error of that wake, as today.
+       - **Code.** `autorun()` (`src/core.ts`) is as at `53ba18a`: no `catch`, no import of `ownedRefusals`.
+         `src/slots.ts`: no `ownedRefusals`; `refuseSignal` throws the `CrafterError` it makes, and keeps
+         nothing. OW-G1 stands as written: `slots.ts`, the constructor of `Core`, `index.ts`.
+       - **Test** (a test author who is not the core author; committed alone, before the code).
+         `test/named/owned-signal.test.ts`, test 7 only: the title is the sentence above; for the kind "the
+         first run of an autorun", with `onError` as without, the call of `autorun()` throws the
+         `WRITE_OUTSIDE_STEP` (`refusal(error)`) and `r.errors` is empty. Its other assertions stay: `batchId`
+         and the batches received are those of before (no step), the snapshot holds the known state, one
+         `hydrate`, `gauge.n` is back. The three other kinds are unchanged. Still 21 tests; no other test
+         changes, in Crafter or in Ravioli (no test of Ravioli signals from a first run).
 
     **Not in this lot.** A mark of who opened a root transaction (`ROADMAP.md`, the link layer; choice 71). A
     read facade built by Crafter for an owned container (Ravioli's is A2-F). The marker `{ $custom, state }`

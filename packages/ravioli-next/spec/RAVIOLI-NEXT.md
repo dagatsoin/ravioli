@@ -2308,6 +2308,7 @@ documented call reaches any more, and anything of the track `feature/crafter-epo
   | the `do` of an awaited reaction, while its step is held | a `do` that throws: the step is undone (U6), whole (U7), and the error told is that `WRITE_OUTSIDE_STEP` |
   | application code, while a step is held | thrown to the caller; the undo of the held step stays open (CO7) |
   | an observer of `instance.container`: a batch listener, an autorun, a tracker | an error of that observer, told as today (of the chain when a step woke it: S15); nothing is queued behind the wake |
+  | the first run of an autorun of `instance.container` (the function given to `autorun`, run at once) | thrown to the caller of `autorun`, as a field assigned there is; `onError` receives nothing (`API.md`, OW11 and choice 9 of choice 74) |
   | the function of a computed | `get()` throws |
   | a transformation of the representation; a reader of the representation | a failure of the transformation (V21); an error of the reader (V23) |
   | the `journal` sink, `onError` | an error thrown there, as today (S15, S9) |
