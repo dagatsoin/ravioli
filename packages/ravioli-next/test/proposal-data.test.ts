@@ -30,6 +30,7 @@ function sink(): { f: any; probe: Probe } {
       })
       .addActions({ raw: (...items: any[]) => items }),
     { gold: 0, capacity: 1, inventory: [] },
+    { checkProposals: true },
   )
   return { f: run.f, probe }
 }
@@ -45,6 +46,7 @@ function sinkOnBag(): { f: any; probe: Probe } {
       })
       .addActions({ raw: (...items: any[]) => items }),
     { gold: 0, items: [{ label: 'x' }] },
+    { checkProposals: true },
   )
   return { f: run.f, probe }
 }
