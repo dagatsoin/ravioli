@@ -2218,6 +2218,45 @@ with its line. (Correction after the review of 2026-12-22: reading had missed fo
 10 and 15 and `reason-codes.test.ts` row 44 carried a `refuse(...)` value, `step-outcome.test.ts` row 26 a node;
 their payloads now carry `{ refuse: true, reason? }` and `{ id: idOf(node) }`, no assertion changed.)
 
+### Trial: the check of plain data as an option (`checkProposals`; branch `feature/check-proposals`, Daniel 2026-12-23)
+
+Daniel's request: the check of A2-P5 / A2-P6 can be turned on when needed instead of being permanent. This
+section amends A2-P6, A2-P8 and A2-G4 on the trial branch only; nothing here is merged until Daniel decides.
+
+- **CP1. `create(input, { checkProposals })`, a boolean, `false` by default.** Read once, at `create`, and kept
+  for the life of the instance (a `restore` or `reset` does not change it). Any value other than `true`, `false`
+  or absent throws `INVALID_VALUE` at `create`. *Why a boolean of the instance: the rule is the application's,
+  the check is a tool to find who breaks it; one name, one place, as `origin`.*
+- **CP2. Off (the default): no check, no cost.** The step path of an instance created without it has no test of
+  the payload and no call to the walk: what the alpha.1 did, plus the proposal id (A2-P1). A mutation that is not
+  plain data is examined as any other: its acceptor runs, and A2-P7's JSON promise no longer holds for it (the
+  journal and a record may carry what JSON drops). `NOT_SERIALISABLE` is never given. The setting is read once
+  per examined proposal at most, as a field of the engine, never through the options object.
+- **CP3. On: A2-P5, A2-P6, A2-P8, A2-P9 and A2-G4 exactly as written above** (inline test for an absent, `null`,
+  boolean, string or finite-number payload; the walk for an object payload; `NOT_SERIALISABLE` with `meta.at`,
+  `meta.found`; a group refused before it runs).
+- **CP4. The rule stays written.** A2-D1 to A2-D5 and A2-P5 stay normative for application code: a proposal is
+  plain data whatever the setting; the setting only decides whether Ravioli checks it.
+- **CP5. Later layers may require it (not coded).** The history and the link package, when they come, may refuse
+  an instance whose `checkProposals` is not `true` (a proposal they keep or send must be JSON);
+  `instance.checksProposals` (read-only) is exposed now so that they can read it. Nothing else reads it here.
+- **CP6. What stays.** `proposalId: { origin, n }` (A2-P1 to A2-P4) on both settings.
+- **CP7. Tests** (a test author who is not the author of the code, before the code): the existing tests of
+  `test/proposal-data.test.ts` run with `checkProposals: true` (their rig passes it); new tests in
+  `test/check-proposals.test.ts`: 1. default is off: a `Date`, a function, a class instance and a cycle in the
+  payload are accepted and their acceptor runs, `instance.checksProposals === false`; 2. `true`: the same four
+  are refused `NOT_SERIALISABLE` with their `meta`; 3. `false` explicit = default; 4. a bad value (`'yes'`, `1`)
+  throws `INVALID_VALUE` at `create`; 5. the setting survives `restore` and `reset`; 6. off: the walk is never
+  called (spy on the module's export) and no `typeof` test of the payload adds a call; 7. the proposal id is the
+  same on both settings for the same sequence of proposals; 8. in a group, off: a non-plain member does not
+  refuse the group; on: it does; 9. types: `checkProposals?: boolean` in the options, `checksProposals: boolean`
+  read-only on the instance.
+- **CP8. Measure** (a background agent, same machine, alternating series with ranges, ≥ 10 passes): alpha.1
+  (`b7332de`), alpha.2 (`53ba18a`), trial off, trial on; cases: a small action with a number payload, with a small
+  object payload (3 keys), a proposal of 1 000 objects, and Ravioli's gate (`bench/gate.js` case A at 2 000 and
+  50 000). If the trial off is still slower than the alpha.1 under A2-G5, attribute the rest by variants (the
+  proposal id not allocated, not frozen; the facade bypassed; the epoch format), one measure per variant.
+
 ### Choices made, open to challenge
 
 1. **A new code, `CONTAINER_READ_ONLY`**, against Crafter's `WRITE_OUTSIDE_STEP` raised by Ravioli (the draft of
