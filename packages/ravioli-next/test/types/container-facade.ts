@@ -10,7 +10,7 @@
 import type { Container } from '@warfog/crafter'
 import { Equal, Expect } from './helpers'
 import { createContainer, Player } from '../rig'
-import type { ReadContainer } from '../../src' // type-only: the name the package index exports (A2-F)
+import type { CreateOptions, ReadContainer } from '../../src' // type-only: the names the package index exports (A2-F)
 
 const shop = createContainer(Player).addActions({ raw: (...items: any[]) => items })
 declare const instance: ReturnType<typeof shop.create>
@@ -61,3 +61,9 @@ export type RepresentationContainerIsAReadContainer = Expect<Equal<typeof instan
 export const sizeOf = (c: ReadContainer<typeof Player>): number => c.getSnapshot().inventory.length
 export const fromInstance = sizeOf(instance.container)
 export const fromCrafter = sizeOf(crafter)
+
+// `owned` is not a member of `CreateOptions` (CO1): Ravioli always creates its container owned
+export const withOptions = shop.create({ gold: 0, capacity: 1, inventory: [] }, { origin: 'a', onError: () => undefined })
+// @ts-expect-error `owned` is not an option of `create`: the container of an instance is always owned
+export const notOwnedOption = shop.create({ gold: 0, capacity: 1, inventory: [] }, { owned: false })
+export type NoOwnedInCreateOptions = Expect<Equal<'owned' extends keyof CreateOptions ? true : false, false>>
