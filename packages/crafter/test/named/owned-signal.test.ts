@@ -266,7 +266,7 @@ describe('an owned container: a signal while no transaction is open', () => {
   })
 
   // 7
-  it('7. in a wake phase (an autorun woken by a step, the first run of an autorun, a batch listener, the onInvalidate of a tracker): the call throws inside the observer; onError receives WRITE_OUTSIDE_STEP once, and without onError the caller of the transaction does; nothing is queued: batchId is that of the step, and no batch comes after the wake (OW11)', () => {
+  it('7. in a wake phase (an autorun woken by a step, a batch listener, the onInvalidate of a tracker): the call throws inside the observer; onError receives WRITE_OUTSIDE_STEP once, and without onError the caller of the transaction does; in the first run of an autorun, autorun() throws it to its caller, with onError as without, and onError receives nothing; nothing is queued: batchId is that of the step, and no batch comes after the wake (OW11)', () => {
     const kinds = ['an autorun woken by a step', 'the first run of an autorun', 'a batch listener', 'the onInvalidate of a tracker']
     kinds.forEach((kind, which) => {
       for (const withOnError of [true, false]) {
@@ -293,7 +293,7 @@ describe('an owned container: a signal while no transaction is open', () => {
           }
         }
         const error = thrownBy(call)
-        if (withOnError) {
+        if (withOnError && which !== 1) {
           expect([label, error]).toEqual([label, undefined])
           expect([label, r.errors.length]).toEqual([label, 1])
           expect([label, (r.errors[0] as any).code]).toEqual([label, 'WRITE_OUTSIDE_STEP'])
