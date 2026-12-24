@@ -747,8 +747,15 @@ step number, the control states and `lastProposal`.
     the signal by "The owner of the model" (CO2): it is refused with `WRITE_OUTSIDE_STEP`, as a direct write;
   - what lies inside an `opaque` value: Crafter does not follow it.
 - **S13. Cascade limit.** After the step of a call, the reactions may propose 50 steps in a row. The 51st is not
-  presented: each call it was made of is discarded with `REACTIONS_DID_NOT_SETTLE`, and the chain has an error of the
-  same code (S15). The steps taken stand. The proposals that wait in the queue are not counted.
+  presented: each allowed call it was made of is discarded with `REACTIONS_DID_NOT_SETTLE` (a call refused at the call
+  keeps its own `UNAUTHORIZED` record, see below), and the chain has an error of the same code, told once (S15). The steps taken stand. The proposals that wait in the queue are not counted.
+  **A call refused at the call is no step** (S2: a proposal refused is no step): a batch at the cut made only of such
+  calls is not cut, it is discarded as at any step, each call with its own record (`UNAUTHORIZED`), and the chain
+  settles. A stale proposal is likewise no step; it cannot reach a reaction batch, since it is always a waited entry.
+  A batch at the cut that holds at least one allowed call is cut: the allowed calls are discarded with
+  `REACTIONS_DID_NOT_SETTLE`, a refused call keeps its own `UNAUTHORIZED` record, and the chain error is told once.
+  **An allowed call at the cut that would change
+  nothing is still cut**, as in 1.x, which counts every buffered proposal.
 
 ### The errors of a chain
 
