@@ -8,6 +8,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
+    "build": "yarn --cwd ../crafter build && tsc -p tsconfig.build.json",
+    "build:declarations": "yarn build",
     "test": "jest && tsc --noEmit -p test/types",
     "test:types": "tsc --noEmit -p test/types"
   },

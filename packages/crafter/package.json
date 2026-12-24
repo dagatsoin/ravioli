@@ -8,6 +8,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "build:declarations": "tsc -p tsconfig.build.json",
     "test": "jest && tsc --noEmit -p test/types",
     "test:tools": "jest test/replay/tools",
     "test:types": "tsc --noEmit -p test/types"
