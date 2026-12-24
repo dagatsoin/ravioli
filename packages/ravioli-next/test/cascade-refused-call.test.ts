@@ -130,6 +130,42 @@ describe.each(variants)('[S1.3][S13] a refused call is no step for the cascade l
 })
 
 /**
+ * S13 mixed batch at the cut (step 51): `rot` is called only from n = 50 (`atEnd`), so the only UNAUTHORIZED record of the run is the
+ * one made in the cut batch; `inc` (allowed, would change state) shares that batch and is discarded with REACTIONS_DID_NOT_SETTLE.
+ * The refused call keeps its own record (`entry.discard ?? ...`), the chain error is told once.
+ */
+describe.each(variants)('[S13] mixed batch at the cut keeps the refused call its own record, $name', v => {
+  describe.each(starts)('chain started by %s', start => {
+    it('rot keeps one UNAUTHORIZED record, inc one REACTIONS_DID_NOT_SETTLE record, the error is told once, in call order', async () => {
+      const errors: any[] = []
+      const journal: any[] = []
+      const options = { onError: (e: any) => { errors.push(e) }, journal: (o: any) => { journal.push(o) } }
+      const f = build(v, start !== 'call', Infinity, 'atEnd').create({ n: 0, on: start === 'creation' }, options)
+      if (start === 'call') drop(f.actions.start())
+      else if (start === 'reset') f.reset({ n: 0, on: true })
+      else if (start === 'restore') f.restore({ data: { n: 0, on: true }, controlStates: [] })
+      await settle()
+      await settle()
+
+      const discarded = journal.filter(o => o.status === 'discarded')
+      const rot = discarded.filter(o => o.action === 'rot')
+      const inc = discarded.filter(o => o.action === 'inc')
+      expect(f.model.n).toBe(50)
+      expect(rot).toHaveLength(1)
+      expect(rot[0].reason.code).toBe(ReasonCode.unauthorized)
+      expect(inc).toHaveLength(1)
+      expect(inc[0].reason.code).toBe(ReasonCode.reactionsDidNotSettle)
+      expect(discarded.filter(o => o.reason?.code === ReasonCode.unauthorized)).toHaveLength(1)
+      expect(discarded.filter(o => o.reason?.code === ReasonCode.reactionsDidNotSettle)).toHaveLength(1)
+      expect(errors.map(e => e?.code)).toEqual([ReasonCode.reactionsDidNotSettle])
+      // order of the records: the order of the calls in the batch (the `inc` reaction is declared before the `rot` one)
+      expect(discarded.map(o => o.action)).toEqual(['inc', 'rot'])
+      expect(inc[0].seq).toBeLessThan(rot[0].seq)
+    })
+  })
+})
+
+/**
  * OPEN QUESTION (not tested, the spec does not settle it): a 51st batch whose allowed calls change nothing (`unchanged`), beside a
  * refused call. S13 says "the reactions may propose 50 steps in a row. The 51st is not presented", and S2 says a proposal "without
  * net change is no step", but whether the cut counts a proposal that is only known to be without net change once it is presented
