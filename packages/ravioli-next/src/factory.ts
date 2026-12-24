@@ -384,6 +384,7 @@ class ChainState {
   secondary: unknown[] = NONE
   soft: unknown[] = NONE
   napSteps = 0
+  limit = CASCADE_LIMIT
 }
 
 /** The drain in progress (`drain`): what the loop takes next. */
@@ -392,6 +393,7 @@ class DrainState {
   these: Entry[] = []
   soft: unknown[] = NONE
   first = true
+  limit = CASCADE_LIMIT
 }
 
 class Engine {
@@ -740,7 +742,7 @@ class Engine {
    * (S10). Whatever leaves a chain settles its owner and the loop goes on (S9); the error of a step that can not be taken because the
    * call comes from the function of a computed is thrown by the call (N20b).
    */
-  private drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = NONE): void {
+  private drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = NONE, limit: number = CASCADE_LIMIT): void {
     this.phase = 'busy'
     if (this.hasAwaited) { // the loop that can wait for an awaited reaction (its state lives on the instance)
       const d = this.ds
@@ -748,6 +750,7 @@ class Engine {
       d.these = batch
       d.soft = preset
       d.first = true
+      d.limit = limit
       this.loop(undefined)
       return
     }
@@ -759,10 +762,11 @@ class Engine {
       let these = batch
       let soft = preset
       let first = true
+      let cut = limit
       for (;;) {
         if (this.parked) break
         try {
-          if (this.chainPlain(at, these, soft)) break
+          if (this.chainPlain(at, these, soft, cut)) break
         } catch (error) {
           this.standing = 0
           if (first && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') { thrown = { error }; break }
@@ -770,6 +774,7 @@ class Engine {
           else this.report(error)
         }
         first = false
+        cut = CASCADE_LIMIT
         soft = NONE
         const waiting = this.queue.shift()
         if (waiting === undefined) break
@@ -796,7 +801,7 @@ class Engine {
       for (;;) {
         if (resume === undefined && this.parked) break
         try {
-          const done = resume !== undefined ? resume() : this.chain(d.at, d.these, d.soft)
+          const done = resume !== undefined ? resume() : this.chain(d.at, d.these, d.soft, d.limit)
           resume = undefined
           if (done === true) break
           if (done !== false) { waiting = true; d.first = false; this.hook(done, failure => this.loop(() => done.next(failure))); break }
@@ -808,6 +813,7 @@ class Engine {
           else this.report(error)
         }
         d.first = false
+        d.limit = CASCADE_LIMIT
         d.soft = NONE
         const next = this.queue.shift()
         if (next === undefined) break
@@ -833,7 +839,7 @@ class Engine {
   }
 
   /** `chain` of an instance with no awaited reaction: the same steps and accounting as `chainFrom` and `account`, in locals (U16). */
-  private chainPlain(owner: Entry | undefined, first: Entry[], preset: unknown[]): boolean {
+  private chainPlain(owner: Entry | undefined, first: Entry[], preset: unknown[], limit: number): boolean {
     let fatal: unknown[] = NONE
     let secondary: unknown[] = NONE
     let soft: unknown[] = preset
@@ -854,7 +860,7 @@ class Engine {
       soft = cat(soft, report.soft)
       for (const entry of batch) if (entry !== owner) entry.settle?.resolve() // a reaction's call is answered; its errors are the owner's
       if (report.nap.length === 0) break
-      if (napSteps >= CASCADE_LIMIT) {
+      if (napSteps >= limit) {
         for (const entry of report.nap) {
           const made = this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` })
           if (made === PARKED) throw new Error('[RAVIOLI] internal error: a discard at the cascade cut was parked, nobody wakes there')
@@ -877,7 +883,7 @@ class Engine {
    * proposed by reactions that fails is an error of the chain, not of the owner's proposal: the owner's step stands (S15).
    * Answers true when the first step was parked: the chain is not done, its entries wait at the head of the queue.
    */
-  private chain(owner: Entry | undefined, first: Entry[], preset: unknown[]): boolean | Wait<boolean> {
+  private chain(owner: Entry | undefined, first: Entry[], preset: unknown[], limit: number): boolean | Wait<boolean> {
     // the three lists start as the shared empty one and are only ever concatenated (`cat`), never pushed to
     const c = this.cs
     c.owner = owner
@@ -886,6 +892,7 @@ class Engine {
     c.secondary = NONE
     c.soft = preset
     c.napSteps = 0
+    c.limit = limit
     return this.chainFrom(c)
   }
 
@@ -933,7 +940,7 @@ class Engine {
     c.soft = cat(c.soft, report.soft)
     for (const entry of batch) if (entry !== owner) entry.settle?.resolve() // a reaction's call is answered; its errors are the owner's
     if (report.nap.length === 0) return false
-    if (c.napSteps >= CASCADE_LIMIT) {
+    if (c.napSteps >= c.limit) {
       for (const entry of report.nap) {
         const made = this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` })
         if (made === PARKED) throw new Error('[RAVIOLI] internal error: a discard at the cascade cut was parked, nobody wakes there')
@@ -1017,9 +1024,10 @@ class Engine {
     const run = this.run
     run.initial = false
     const { nap, errors } = run
-    if (sync) this.drain(undefined, nap, errors)
+    // the first batch is already the first step of the reactions: the chain has one step fewer to give (S13, RS10)
+    if (sync) this.drain(undefined, nap, errors, CASCADE_LIMIT - 1)
     else {
-      try { this.drain(undefined, nap, errors) } catch (e) { this.report(e) }
+      try { this.drain(undefined, nap, errors, CASCADE_LIMIT - 1) } catch (e) { this.report(e) }
     }
   }
 
