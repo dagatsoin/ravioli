@@ -349,6 +349,8 @@ const PARK: object = Object.freeze({ parked: true })
 const JUMP_CANCELLED: object = Object.freeze({ jumpCancelled: true })
 /** What `discardCall` answers when its record was queued by Crafter: the entry waits like a proposal (S8). */
 const PARKED: unique symbol = Symbol('parked')
+/** `resume` restarts a chain at step 0 with the full limit (S13): a landing's first batch, or a batch after the first step, parked would run past it (and skip `finish`). */
+const PARKED_PAST_LIMIT = '[RAVIOLI] internal error: a landing\'s first batch, or a batch after the first step, was parked and would run past the cascade limit'
 
 /** What the pass of reactions answers when it is over: `undefined`, or the error of an awaited reaction that undoes the held step (U6). */
 type PassEnd = { error: unknown } | undefined
@@ -848,6 +850,7 @@ class Engine {
     while (batch.length > 0) {
       const report = this.stepOnce(batch) as StepReport
       if (report.parked !== undefined) {
+        if (!(owner !== undefined && napSteps === 0)) throw new Error(PARKED_PAST_LIMIT) // only the first batch of an owned chain may park
         for (const e of report.soft) this.report(e)
         for (const entry of batch) if (!report.parked.includes(entry) && entry !== owner) entry.settle?.resolve()
         for (const entry of report.parked) entry.waited = true
@@ -928,6 +931,7 @@ class Engine {
     const batch = c.batch
     const owner = c.owner
     if (report.parked !== undefined) {
+      if (!(owner !== undefined && c.napSteps === 0)) throw new Error(PARKED_PAST_LIMIT) // only the first batch of an owned chain may park
       for (const e of report.soft) this.report(e)
       for (const entry of batch) if (!report.parked.includes(entry) && entry !== owner) entry.settle?.resolve()
       for (const entry of report.parked) entry.waited = true
