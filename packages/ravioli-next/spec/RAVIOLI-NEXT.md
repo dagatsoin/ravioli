@@ -258,7 +258,9 @@ interface ProposalOutcome<M> {
 - **N21b. A commit check that fails at the end of the root transaction** (`REQUIRED_SLOT_VACATED`,
   `DANGLING_REFERENCE`) has no sub-transaction to stop at: it undoes the **whole** proposal, the items already accepted
   included: the model is as before the proposal, the step number does not move, no observer wakes, and the promise
-  returned by the bound action rejects with the error (N20b). **(arbiter's choice)**
+  returned by the bound action rejects with the error (N20b). The proposal has no line in the journal and takes no
+  `seq` (S19): `lastProposal` stays the record before it, and the next call takes the number. No commit of an
+  awaited reaction is asked for it. **(arbiter's choice)**
 - **N22. A mutator turns a refused write into a refusal itself**: it catches the error and returns `refuse(reason)`;
   the mutation is then rejected as by N17 (`API.md` T14, third case).
 - What the journal keeps of a fault, and where the error goes when the proposal waited in the queue (D2), belong to
@@ -800,6 +802,9 @@ step number, the control states and `lastProposal`.
   call: what they throw is told by S15 (S16 at creation), the same in every phase; it is never sent elsewhere
   because the call was made in a wake. A call that makes no record takes no number: one made from the function of
   a computed (S1.1), and a record whose publication is undone.
+  **The journal line comes before the promise settles**: when the promise of a call resolves or rejects, the line of
+  that call is already in the journal, whatever the record is (a step that stands, an undone step, resolved with
+  `onError` and rejected without it, a discarded call).
 
 ### Questions for Daniel (lot R3)
 
@@ -894,7 +899,8 @@ steps only (U5): the journal is something that leaves the instance, and nothing 
 - **U5. Released.** When every reaction of the step has run and no awaited one failed, the step is released
   (`held.release()`, HS9): its batch leaves, then its record is handed to the journal, once, as it was published.
   Then the step the reactions proposed is presented, held on its own if an awaited reaction can run for it. So
-  batches leave in the order of the steps, each after its own awaited reactions. No record is numbered between the
+  batches leave in the order of the steps, each after its own awaited reactions. **The journal line of the call
+  that started the chain is there before its promise settles** (S19). No record is numbered between the
   commit of a held step and its journal line: a call made meanwhile waits (S7), and takes its number at its turn
   (S19). The records made under the lock of that step (S19) are journaled at its commit, before it, as today.
   **(arbiter's choice:** released when the pass is over rather than when the last awaited reaction ended: one place,
@@ -911,7 +917,9 @@ steps only (U5): the journal is something that leaves the instance, and nothing 
   - the model is as before the step: the same instances with the same ids (HS13, HS14);
   - the step number is the one of before, and it is **given back**: the next accepted step takes the number the
     undone step had, and so does its batch (HS13 e, HS16);
-  - the control states are those of before the step, as they were, not computed again from the model;
+  - the control states are those of before the step, as they were, not computed again from the model; so the
+    `previousControlStates` that the next step's reactions and control states see are those same states of before
+    (the past a control state depends on is kept), not ones computed again from the model;
   - a `once` reaction that was spent in the reactions of this step is not spent any more: it runs, once, at a later
     step; the reactions keep the order of their declaration;
   - `lastProposal` is the record of U8;
@@ -931,7 +939,8 @@ steps only (U5): the journal is something that leaves the instance, and nothing 
   reactions made through `actions` (S10), then the calls that waited in the queue at the moment of the undo, in the
   order of the calls. Each has a `discarded` record (S17) made at once after the record of U8, numbered, published
   and journaled as S19 says, with `reason: { code: 'PRECEDING_STEP_UNDONE', message, meta: { stepId } }`, `stepId`
-  being the number the undone step had taken. Their promises resolve, as for every discarded call. **A call that
+  being the number the undone step had taken. The record of a call made by a reaction through `actions` carries the
+  name of that action in `action`, as the record of a call that waited does. Their promises resolve, as for every discarded call. **A call that
   arrives once the model is back is an ordinary call**: one made by an observer that the undo wakes is presented
   after these records, against the state it saw (S8); so is the continuation of an `isAsync` action whose promise
   resolves later (S2, U13).
