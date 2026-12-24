@@ -685,6 +685,28 @@ describe('M4: what Jared asks Ravioli to confirm', () => {
     expect(w.f.container.batchId).toBe(1)
   })
 
+  it('[M4c] container.batchId while an awaited reaction holds a step (U4): read during the hold, after a success, after an undo', async () => {
+    const w = world()
+    await commit(w, set(w, 1))
+    expect(w.f.container.batchId).toBe(1)
+    const received = w.batches.length
+    const held = await started(w, set(w, 2))
+    // OBSERVED: during the hold batchId is already the NEW number (2), though the commit is not done and no batch was sent.
+    expect(w.f.container.batchId).toBe(2)
+    expect(w.batches).toHaveLength(received) // no subscriber received a batch during the hold
+    held.write.done()
+    await held.promise
+    expect(w.f.container.batchId).toBe(2) // after a success: still 2, and the batch 2 was sent
+    expect(w.ids()).toEqual([1, 2])
+    const lost = await started(w, set(w, 3))
+    expect(w.f.container.batchId).toBe(3) // during the second hold: the new number again
+    expect(w.batches).toHaveLength(2)
+    lost.write.fail(down)
+    await lost.promise
+    expect(w.f.container.batchId).toBe(2) // after the undo: given back
+    expect(w.batches).toHaveLength(2)
+  })
+
   it('[M4c] a replica that applies every batch it receives is the model after an undo and after the step that takes the number back', async () => {
     const w = world()
     const replica = crafterContainer(Board, { hydration: w.f.container.getHydration() })
