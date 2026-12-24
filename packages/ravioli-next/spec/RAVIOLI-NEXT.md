@@ -895,7 +895,9 @@ steps only (U5): the journal is something that leaves the instance, and nothing 
   control states and `lastProposal` (its record, `status: 'stepped'`) show it from its commit, in one wake phase
   (the observers of the model and of the step state run once), and the reactions receive that record as `outcome`
   (S11). **Nothing leaves**: no subscriber of `instance.container` receives its batch, the journal has no line for
-  it, and `instance.container.getHydration()` throws `STEP_HELD` (HS6).
+  it, and `instance.container.getHydration()` throws `STEP_HELD` (HS6). `instance.container.batchId` already
+  counts the held batch from its commit: it keeps that number if the step stands, and goes back to the one before
+  if the step is undone (U7).
 - **U5. Released.** When every reaction of the step has run and no awaited one failed, the step is released
   (`held.release()`, HS9): its batch leaves, then its record is handed to the journal, once, as it was published.
   Then the step the reactions proposed is presented, held on its own if an awaited reaction can run for it. So
