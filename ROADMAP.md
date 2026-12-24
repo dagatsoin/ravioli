@@ -336,6 +336,12 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
 
 ## After 2.0 (a later release, not 2.0)
 
+- **A running model gains a field** (Daniel, 2026-12-24, "maybe for alpha.5"; a note, not a lot yet). Today
+  writing a field the model does not declare raises nothing and the field survives an undo (Wizar's remarks 1–2 on
+  alpha.3). Daniel's decision: no error and no separate freeze of objects (`preventExtensions`) for now; the hole
+  is closed with this change instead. What it needs: an explicit step that declares the new field on the running
+  model; the live objects migrated to the new shape in that step; an undo that takes the declaration back with
+  everything else; and, decided with it, what a write to an undeclared field does once a field can be declared.
 - **Benchmark the promise of a bound action.** In 2.0 a bound action (`shop.actions.buy()`)
   returns a `Promise<void>` that resolves once its proposal is processed, without the outcome
   (Daniel, 2026-12-20; `packages/crafter/spec/RAVIOLI-NEXT.md`, N20). One promise is made per call,
