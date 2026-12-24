@@ -863,7 +863,7 @@ class Engine {
       soft = cat(soft, report.soft)
       for (const entry of batch) if (entry !== owner) entry.settle?.resolve() // a reaction's call is answered; its errors are the owner's
       if (report.nap.length === 0) break
-      if (napSteps >= limit) {
+      if (napSteps >= limit && !this.onlyRefused(report.nap)) {
         for (const entry of report.nap) {
           const made = this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` })
           if (made === PARKED) throw new Error('[RAVIOLI] internal error: a discard at the cascade cut was parked, nobody wakes there')
@@ -944,7 +944,7 @@ class Engine {
     c.soft = cat(c.soft, report.soft)
     for (const entry of batch) if (entry !== owner) entry.settle?.resolve() // a reaction's call is answered; its errors are the owner's
     if (report.nap.length === 0) return false
-    if (c.napSteps >= c.limit) {
+    if (c.napSteps >= c.limit && !this.onlyRefused(report.nap)) {
       for (const entry of report.nap) {
         const made = this.discardCall(entry.name, entry.discard ?? { code: ReasonCode.reactionsDidNotSettle, message: `the reactions did not settle after ${CASCADE_LIMIT} steps` })
         if (made === PARKED) throw new Error('[RAVIOLI] internal error: a discard at the cascade cut was parked, nobody wakes there')
@@ -1150,6 +1150,15 @@ class Engine {
       return { code: ReasonCode.staleProposal, message: 'a step was taken since the call', meta: { proposalStepId: entry.stamp } }
     }
     return undefined
+  }
+
+  /**
+   * S13: a call refused at the call is discarded at its turn and is no step, so a batch made only of such calls is not cut. The NAP
+   * buffer holds no waited entry (those go to the queue); if one ever reached it, it would simply be cut, as in 1.x.
+   */
+  private onlyRefused(nap: Entry[]): boolean {
+    for (const entry of nap) if (entry.discard === undefined) return false
+    return true
   }
 
   /** Gives each entry of `batch` its turn: the records of the discarded ones, in the order of the calls, then one step for the rest. */
