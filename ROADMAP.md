@@ -565,6 +565,16 @@ which says `settled`. Nothing refuses it, the README only warns. Guarantee 3 abo
 
 ## Smaller items found on the way
 
+- **A public view of the step in progress, for "no change by content".** Jared's adapter (spec-validate
+  `src/engine2.mjs`, `stepNotebook` and `settle`) makes 2.0 take no step when a step's writes leave every
+  place equal by content to what it held, as 1.10 does; Crafter decides by identity. It reads Crafter's
+  internal notebook of the step (`$touched`, `modelsTouched`, `collsTouched`, `beforeView`, `pub`), held by
+  a test that breaks if they change. The public JSON patches cannot serve: they are built at commit, after
+  `hasNetChange()` has decided, and carry values, not the objects to give back. To add: either
+  `container.stepChanges()`, valid inside a transaction (slots `{ node, key, before }`, lists
+  `{ list, linesBefore }`), or `container.settle(same)`, a content equality applied before `hasNetChange()`.
+  Found 2026-12-24; not blocking, the adapter's access is isolated in one function. A value written then put
+  back (`b1a9f734`) used `$vstep`, `$touched`, `$c.stepNo` the same way.
 - **Bench: warm up after the forced garbage collection.** The main bench calls `gc()` before each window of
   1 000 steps; right after a full collection steps cost about double for some 500 (2 000 nodes) to 900 (50 000)
   steps, so a window measures the collector's aftermath as much as the step. A warm-up after `gc()` (or
