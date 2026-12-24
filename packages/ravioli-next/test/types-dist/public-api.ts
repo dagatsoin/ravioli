@@ -20,7 +20,7 @@ const Player = model('Player', { gold: num, inventory: list(str) })
 
 const factory = createContainer(Player)
   .addAcceptor('payTax', {
-    condition: ({ data }, { rate }: { rate: number }) => data.gold >= rate || refuse('too poor'),
+    condition: (m, { rate }: { rate: number }) => m.gold >= rate || refuse('too poor'),
     mutator: (m, { rate }: { rate: number }) => { m.gold -= rate },
   })
   .addControlState('BROKE', ({ data }) => data.gold <= 0)
@@ -33,9 +33,9 @@ export type InstanceIsRavioliInstance = Expect<Equal<typeof instance extends Rav
 export type FactoryType = Factory<any, any, any, any, any>
 
 // getSnapshot on the instance and on the model node
-export const snapshot = instance.getSnapshot()
+export const snapshot = instance.container.getSnapshot()
 export const goldIsNumber: number = snapshot.gold
-export const nodeSnapshot = getSnapshot(instance.data)
+export const nodeSnapshot = getSnapshot(instance.model)
 
 // the journal record types are named and usable
 export const outcome: ProposalOutcome<unknown> | undefined = instance.lastProposal
@@ -48,8 +48,8 @@ export const refused: Refusal = refuse('no')
 export const isIt: boolean = isRefusal(refused)
 
 // the codes are enums of the package
-export const code: ReasonCode = ReasonCode.stepLocked
-export const ravioliCode: RavioliCode = RavioliCode.reactionsDidNotSettle
+export const code: string = ReasonCode.stepLocked
+export const ravioliCode: string = RavioliCode.reactionsDidNotSettle
 
 // the read container is exported
 export type Read = ReadContainer<typeof Player>
