@@ -89,12 +89,23 @@ A reading is a snapshot: the adapter reads again after its lists pass.
 - J5. **E6**, `server/core/src/si/engine2-load.test.ts`: `deno` with `processArgs`' flags, a probe importing `src/engine2.mjs` takes one step: exit 0. Control: a `createRequire` probe fails `NotCapable`.
 - J6. `test/engine2-callers.test.mjs`: the default engine is 2.
 
-## 4. What is user-visible
+## 4. What is user-visible: provisional, shown to Daniel before any merge into `dev`
 
-For Daniel:
-- **Names**: `transactionId`, `isNode`, `./standalone` (`stepChanges` is the plan's).
-- **Behaviours**: `keys()` answers for a declared model instance, where it threw; S7.
-- **Version**: 2.0.0-alpha.5 and release notes.
+Decided by the session for now (relay, 2026-12-25: Daniel left technical choices to the session). Each point below is
+provisional and reversible while nothing is published. This is the single list to show Daniel before the branch is merged
+into `dev`:
+
+1. **Names**: `transactionId`, `isNode`, `./standalone` (`stepChanges` is the plan's).
+2. **`keys()`** answers for a declared model instance, where it threw.
+3. **S7 is a limit to lift, not a contract.** A step that wrote a reference, custom or date field, or touched a map or a
+   set, gets `INVALID_VALUE`: a clear refusal rather than a wrong reading. It is to be lifted once `before` has a defined
+   form for those kinds. Jared does not meet it today: the spec-validate adapter declares only `frozen` leaves, lists and
+   models (`src/engine2.mjs:203-227`), and no reference, custom, date, map or set type is declared in `conception/src`,
+   `server/core/si-process` or `server/spike` (checked 2026-12-25, at Jared `feature/ravioli2-r6` 5269fee3). To check again
+   when conception moves to 2.0 (R10).
+
+**No version change.** The branch stays at 2.0.0-alpha.4: no alpha.5, no tag, no release notes, no merge into `dev`
+without Daniel's accord (relay, 2026-12-25).
 
 Internal: S3's filter, `owner` and `key` on a list entry, the recipe.
 
