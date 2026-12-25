@@ -336,6 +336,24 @@ describe('guards contract: a malformed declaration', () => {
       expect(inFunction?.code).toBe('INVALID_DECLARATION')
     }
   })
+
+  it('[G1] a declaration of the wrong kind, an action that is no function or a mutation that is no string, makes addActions throw INVALID_DECLARATION at the builder call (L11)', async () => {
+    const declarations: any[] = [
+      { action: 42 },
+      { isAllowed: notWhenOpen, action: 42 },
+      { mutation: 5 },
+      { isAllowed: notWhenOpen, mutation: 5 },
+    ]
+    const thrown: unknown[] = []
+    const expected: unknown[] = []
+    for (const [index, bad] of declarations.entries()) {
+      const inRecord = await failure(() => acceptors().addActions({ bad }))
+      const inFunction = await failure(() => door().addActions(() => ({ bad })))
+      thrown.push([index, inRecord?.code, inFunction?.code])
+      expected.push([index, 'INVALID_DECLARATION', 'INVALID_DECLARATION'])
+    }
+    expect(thrown).toEqual(expected)
+  })
 })
 
 describe('guards contract: the tag', () => {
