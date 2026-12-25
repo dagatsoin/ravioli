@@ -233,6 +233,16 @@ changes no clause. The reasons are choice 54 of section 20; the tests of Z1 are 
 | Z1 | **a patch counts a key by its name.** A group that leaves and a group that arrives in one flush under one name, `1` and `'1'`, are one member that stays for everything the terminal hands out: no `remove` and no `add`, one `replace` if the rows differ, its place taken as a staying member's; one delta of `group` at most. On the delta path and in a fold alike, and in a swap | `OUT3` (1), `OP-G4`, `OP-G1`, `RM6`, part "Output" |
 | M3 | **measure 1 is closed, and its run on `de5b4c0` fires nothing.** The side `copy` never flushes, so on a code that records dirty slots its dirty set holds the whole source: the excess it shows (0.125 ms at k = 100 against 0.088 before) is that table, which no flushed engine pays. The copy with its dirty set is read on F1 (TS against PS), early, on the commit of L2b3; part B of lot L2a2 is decided on that reading, by a rule written beforehand | `ME5`; `PROJ-M1-ARBITRATION.md`, section 8 |
 
+**Rulings on the tests of L2b4 (2026-12-25)** (design arbiter; on the tests of `d3b8578` and the adapter of
+`c3f1d03`, read; three points their author left, the first of which holds the code). None changes the design nor
+anything a developer sees. The reasons are choice 55 of section 20; what the tests owe is in section 19.
+
+| # | what | clauses |
+|---|---|---|
+| J1 | **the adapter's number moves when the engine took the batch, and a refused batch is remembered.** A `feed` refused as `reentrant` moves nothing and is thrown to its caller. Then: the same batch given again is fed as the successor it still is; another batch is no successor and resets; **a flush that comes first starts again from the container as it stands: `reset()`, the container's number taken, and that flush loads and builds.** The adapter's own `reset()` is that act. A batch the owner never gave, with none after, the adapter cannot see: the owner's part, and `reset()` its remedy | `AD2`, `AD3`, `FL6`, `IE4` |
+| J2 | a listener subscribed while a step is held: whether the release gives it that batch is Crafter's (it does when another listener was there at the hold, not otherwise). The adapter is right both ways: the first flush after the release builds, once | `AD3` |
+| J3 | the moves of two groups that change kind and places on the delta path are not pinned beyond `OUT3`, 4: only `move`, one per group at most, and the resulting order | `OP-G4`, `OUT3` (4) |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -488,7 +498,7 @@ interface ContainerFeed {
   readonly fullThreshold: number
   define(collection: object, chain: Chain, sink: Sink, context?: unknown, name?: string): Projection   // AD1, RP4
   feed(batch: Batch): void                   // AD2
-  reset(): void                              // AD3
+  reset(): void                              // AD3; the engine's reset(), and the container's number is taken (AD2, ruling J1)
   flush(date?: unknown): FlushReport         // AD3, AD4
   recompute(projection: Projection, chain?: Chain): Content
   verify(projection: Projection, chain?: Chain): Divergence | null
@@ -872,7 +882,9 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   - **no `remove` and no `add`** for that name; one `replace` when there is a delta (`OUT3`, 1 and 2);
   - **its place is a staying member's**: numbers and strings do not sort alike (`OP-L3`), so the order may change
     with the kind; on the delta path a re-placed member is moved (`OUT3`, 4), after a fold it counts among the
-    staying members whose relative order decides the `reorder` (`OUT3`, 5);
+    staying members whose relative order decides the `reorder` (`OUT3`, 5). **Which members are moved, and after
+    which, is not fixed beyond `OUT3`, 4** (ruling J3): no `reorder`, one `move` per member at most, and the order
+    that results; two groups that change places may take one `move` or two;
   - **its sort key is made for the key that arrives**: with a `sortKey`, the function is called once for it, with
     the new key and its row, whether a row is emitted or not (the group key is one of its arguments; it is the one
     case where `OP-G6` calls it for a group that emits nothing).
@@ -1521,6 +1533,30 @@ it has one, is `OPEN(Q23)`.
   `wireAt(container.getHydration().state, path)` when the container is at the batch being fed
   (`container.batchId === batch.id`), and `undefined` otherwise (the source then waits for the snapshot of `AD3`):
   it is so for every batch of a release but the last (HS9 d, `API.md:609-612`).
+  **The number moves when the engine took the batch, and a batch that was refused is remembered** (ruling J1).
+  - *When it moves.* The adapter's number becomes `batch.id` once `engine.feed(batch)` has returned, or has thrown
+    with the copies dropped (a resolver's error, `FD0`: every source is `unloaded`, and the snapshot of `AD3`
+    heals them at that number). **A call that the engine refuses as `reentrant` (`FL6`: a `feed`, or the `reset()`
+    of a batch that is not the successor, made while a flush runs) changes nothing in the engine and does not
+    move the number**; the error goes to the caller of `feed`, as any misuse (`IE4`).
+  - *What is remembered.* The adapter then knows what no reading of the container would tell it: one batch of the
+    container is not in the copy. It keeps that fact until the first of these:
+    1. **that batch is given again**: its number is still the successor (or still not), and it is taken as any
+       batch: fed, on the delta path, or reset by the rule above;
+    2. **another batch is given**: it is not the successor, and the rule above resets;
+    3. **a flush comes first: the adapter starts again from the container as it stands**, before the snapshots of
+       `AD3`: the engine's `reset()`, and the container's number is taken. That same flush then loads and builds
+       when the container holds no step (`AD3`): one `assign` per projection, the line `build`, no fault. A
+       flush that is itself refused as `reentrant` does nothing of this, and the fact is kept.
+  - **`reset()` of the adapter is that same act**, called by the owner: the engine's `reset()`, and the adapter
+    takes the container's number. After it the copy holds nothing of any batch, so the place where the feed stood
+    means nothing; the next flush loads from the container as it stands. It is the owner's remedy for what the
+    adapter cannot see, below.
+  - **A batch the owner never gave, with none after it, is not seen.** The container then stands ahead of the
+    feed with no step held, which is also what a release in progress looks like (`AD3`), and a snapshot taken
+    there is what `AD3` forbids. Until the next batch, which is then no successor and resets, the projections
+    hold the document as of the last batch fed, and the flush says `idle`. This is the owner's half of the first
+    sentence of this clause, every batch and in order; an owner that knows it lost one calls `reset()`.
 - **AD3. Snapshots: only where the feed stands.** Right before each flush the adapter loads every source that is
   `unloaded`, from `wireAt(container.getHydration().state, path)` (what is neither the wire of a list nor of a map
   is given as `null`: the path holds no collection now, `FD5`), **on one condition: the container stands where
@@ -1540,7 +1576,15 @@ it has one, is `OPEN(Q23)`.
     step was held, and the step was then undone: the undo gives the number back, `hold.ts:323`, and no listener
     ever receives its batch, `hold.ts:193-197`) makes the adapter call the engine's `reset()` and take the
     container's number; the same flush then loads and builds. A number above the adapter's ends with the batches
-    still to come, or with the reset of a batch that is not the successor (`AD2`).
+    still to come, or with the reset of a batch that is not the successor (`AD2`), or, when the adapter knows that
+    a batch was refused, with the flush itself (`AD2`, ruling J1);
+  - **a listener that subscribes while a step is held** (ruling J2): whether the release gives it the batch of
+    that step is Crafter's, and the adapter is right both ways. Attached during the hold, it stands at the
+    container's number, which is that step's. If the batch comes (it was queued: another listener was there when
+    the step was taken; HS7, `packages/crafter/src/hold.ts:147-150`, `:367-368`, `:436-444`), it bears the
+    adapter's own number, is no successor, and resets sources that held nothing yet. If it does not come (no
+    listener was there, so no batch was built), nothing is fed. Either way the first flush after the release
+    finds the container where the feed stands, loads and builds, once.
 
   So a new path, an internal error and a hole are healed inside the first flush that finds the container where the
   feed stands, and `reset()` (the engine's, called by the owner or by the adapter itself, `AD2`) is followed by a
@@ -1957,6 +2001,28 @@ read in their new kind:
 - One case is already there and stays: only some of the keys change kind, and the flush faults with
   `bad-group-key` (`OP-G1`).
 - For L2c, in `rechain.test.ts`: the same through a swap of the terminal whose `by` gives the text (`RM6`).
+
+**What the rulings on the tests of L2b4 ask of them** (rulings J1 to J3, 2026-12-25; the tests being `d3b8578`).
+No test goes. Added in a test commit before the code of L2b4, each red on the adapter of `c3f1d03` unless said:
+
+- J1, `adapter.test.ts`, with the two cases of "a feed refused as reentrant", which stand as they are:
+  - *the refused batch and nothing after*: the next flush has the line `build`, one `assign`, no fault, nothing
+    in `stale`, and the sink holds what the container holds; the flush after it is `idle`. **This is the case
+    that holds the code**: today the copy stays a batch behind and that flush says `idle`;
+  - *the refusal is thrown to the caller of `feed`*, and the flush in which it happened ends as it would have
+    (its report, its sink calls): already read by the helper `refused()`, kept;
+  - *`reset()` of the adapter takes the container's number*: a world fed by hand, one batch of the container not
+    given, `reset()`, then a flush: the line `build` and the content of the container, with no batch given; and
+    the next batch of the container is then fed as the successor (the delta path);
+  - *a batch never given and none after it is not seen* (expected green on today's code, and listed as such):
+    one batch not given, a flush: the line `idle`, the content of before. It pins what `AD2` says the adapter
+    does not do, so that nobody takes a snapshot there.
+- J2, `adapter.test.ts`, one case (expected green once `AD2` is whole): a container with a listener of its own, a
+  step held, the adapter attached and subscribed during the hold, the release: the adapter received the batch,
+  and the next flush has the line `build`, one `assign`, the content of the container. The four cases of
+  "attached while a step is held", where no listener was there at the hold, stand.
+- J3, `group.test.ts`, "the order changes with the kind (9 and 10)": beside what it asserts, every patch handed
+  is a `move`, there are one or two, and no path twice. The exact moves are not asserted.
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -2597,6 +2663,34 @@ Choice 54 comes from the second review of the code of L2b3 and from the third ru
     (the heap, and a cost per patch that does not move with k). What the run does not say is what the dirty set
     costs when it is emptied at every flush: that is F1, and it is asked on the commit of L2b3 with a profile of
     TS, before anything is built on a figure I would have to deduce (the estimate of ruling M2 was a fifth off).
+
+Choice 55 comes from the rulings on the tests of L2b4 (2026-12-25, on `d3b8578`; the adapter read at `c3f1d03`).
+
+55. *The adapter mends what it knows, and does not guess what it cannot know* (rulings J1 to J3). **The number and
+    the refusal.** The adapter wrote its number before it called the engine (`adapters/container.ts:76-77`), so a
+    `feed` refused as `reentrant` left the number at a batch the copy does not hold: the container and the feed
+    then agree, `AD3` loads nothing since the sources are `present`, and every flush says `idle` on a copy that
+    is a batch behind, until another write. Leaving the number where it was is right and is not enough: the
+    container is then ahead of the feed with no step held, which `AD3` reads as "batches still to come", and none
+    comes. What tells this case from a release in progress is not in the container; it is in the adapter, which
+    saw the refusal. So it keeps it, and the three ends are those the tests already hold or lacked: the batch
+    given again (an owner that queues what was refused and feeds it after the flush: the delta path, the cheapest),
+    another batch (the reset of a batch that is not the successor, unchanged), or a flush with nothing given,
+    where the adapter does once what the exit of the wait does. It cannot reset at the refusal itself: `reset()`
+    is refused inside a flush too. A line `wait` or `lost` was not taken: the first waits for a batch that does
+    not come, the second says that the document holds no collection there, which is false. **`reset()` takes the
+    container's number** because the engine's `reset()` alone, with the container ahead, leaves every source
+    `unloaded` and the adapter waiting for a batch: an owner who resets says "from the container as it is", and
+    after a reset the copy holds nothing that a later batch could contradict. **A batch never given, with none
+    after, is left unseen, and said so.** The one sign the adapter would have, the container ahead with no step
+    held, is the sign of a release in progress; a snapshot on that sign rebuilds every projection at every flush
+    made inside a release, and each batch of the release then resets again. Waiting two flushes to tell them
+    apart leaves the first flush wrong all the same. The owner feeds every batch (`AD2`, first sentence); the
+    case is pinned as it is, so that nobody mends it by a snapshot. **The listener of a held step**: read in
+    Crafter and not run (`hold.ts`: the batch of a held step is built only if a listener was there when it was
+    taken, and a release gives it to every listener there at the release); the adapter needs neither answer.
+    **The moves**: `OUT3`, 4 bounds them and names none; a test that pinned which of two groups moves would pin
+    the order in which the terminal happens to place them.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
