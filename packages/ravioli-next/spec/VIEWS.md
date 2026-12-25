@@ -197,6 +197,20 @@ by the rule written with ruling M1 the code of L2b1 started and the excess is ca
 | W3 | the calls of `FL6`, and `verify`, are `reentrant` while a flush runs whoever calls, and while a `feed` runs too (from the resolver); the reads (`sourceState`, `sourceWire`, `recompute`) are not refused | `FL6`, `FD0` |
 | W4 | `stale` lists each `unloaded` source once, in the order of `FL2` | `FL3` |
 
+**Rulings on the tests of L2b3 (2026-12-25)** (design arbiter; on the tests of `d695fd9`, read; six points their
+author left). The first decides between two rulings that disagreed, W3 and H; the others are sentences where the
+contract was silent. None changes the design nor anything a developer sees, and none takes a test away. The reasons
+are choice 52 of section 20; what the tests may add is in section 19.
+
+| # | what | clauses |
+|---|---|---|
+| X1 | **W3 holds: the refusal is the flush's and the feed's, not the call's.** L2b3 owes `reentrant` for the nine calls, `rechain` and `verify` included; outside a flush and a feed those two stay inert until L2c. `reentrant` is judged before any other misuse. The table `misuses` of `flush.test.ts` keeps its nine rows | `FL6`, `IE4`, section 19 (ruling H) |
+| X2 | a `define` that throws is not counted in the rank of a derived name; the count is the path's, for the life of the engine: it outlives a source that was dropped, and `reset()` | `RP4`, `LC2`, `LC7` |
+| X3 | a source that becomes `unloaded`, by whatever way, makes its `live` **and its `lost`** projections `invalid` at once, as `reset()` does. A `live` projection whose source became `absent` reads `live`, with the rows of the last flush, until the flush gives `lost` | `LC1`, `LC6`, `IE3`, `FL3` |
+| X4 | a line `fault` carries `reranked: false`, as it carries `patches: 0`; `derived` counts there as on any line | `FL3`, `FB2`, `AT3` |
+| X5 | the `error` of an internal fault: where the engine itself found the patch wrong, a `ProjectionInternalError` whose `kind` is the fault's; where something else was raised while the patch was applied, that very error, and the kind is `route`. One error object for all the projections of the source | `IE1` to `IE3` |
+| X6 | `faults` is in the order `onFault` received them: the order of `FL2`, and for one projection the fault of an internal error before the fault of its turn. A path dropped and defined again is a new source, last in the order of `FL2` and so in `stale` | `FL2`, `FL3`, `LC7` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -1025,7 +1039,8 @@ patch is applied to a source is that source's internal error (`IE2`).
   "When" of `RAVIOLI-NEXT.md`); the engine never flushes by itself, and nothing is computed before. `flush()` is
   synchronous and returns the report. On a client the owner flushes when it has applied what it received.
 - **FL2. Order.** Sources in the order they were first read; within a source, projections in the order they were
-  defined.
+  defined. **A path that was dropped and is defined again is a new source** (ruling X6; `LC7`): it is read for the
+  first time then, and comes last. The lines of the report, the faults and `stale` follow this one order.
 - **FL3. What a projection does**, first case that applies:
 
 | the projection is | it does | `path` |
@@ -1042,6 +1057,13 @@ patch is applied to a source is that source's internal error (`IE2`).
 
   A projection that faults reports `fault` (section 12). **`stale`** (ruling W4) holds the path of each source
   that is `unloaded` when the flush ends, once, in the order of `FL2`.
+  **The line `fault`** (ruling X4) carries `patches: 0` and `reranked: false`, on whatever path the fault came, a
+  re-rank included: nothing the flush did for that projection stands, its order made again no more than its
+  patches (`AT3`). `derived` counts there as on any line: the items on which the head started before the fault.
+  **The order of `faults`** (ruling X6) is the order in which `onFault` received them, and `onFault` is called when
+  the fault is made, inside the flush: projection after projection in the order of `FL2`, and for one projection
+  the fault of an internal error (`IE3`), made when its turn comes, before the fault of what its turn does (a
+  build that faults after the feeder loaded the source again).
 - **FL4. The dirty set is the source's, not a projection's.** Each projection of a source derives the dirty keys for
   itself, from the copy and its own held rows. When every projection of the source has run, faulted or not, the
   dirty set and the flag reordered are emptied.
@@ -1057,6 +1079,15 @@ patch is applied to a source is that source's internal error (`IE2`).
   refused**: `sourceState`, `sourceWire` and `recompute` (`RC4`) answer from the copy as it is then, which inside
   a `feed` is the copy as the patches before left it, frozen (`SR4`). What `content`, `state` and `held` answer
   when they are read inside a flush is not specified, and no test reads them there.
+  **The refusal is the flush's and the feed's, not the call's** (ruling X1). It is one test, made first in each of
+  the nine calls: is a flush or a feed running. So it is owed with the flush (L2b3) for all nine, and it does not
+  wait for what `rechain` and `verify` do when they are admitted, which is L2c's: until then, called outside a
+  flush and a feed, those two change nothing, throw nothing and answer nothing (`verify` answers `null`), as
+  ruling H says. **`reentrant` is judged before any other misuse**: a call refused for the moment it comes at is
+  not looked at further, so `verify` from a stage of a build throws `reentrant` and not `lifecycle`, `define` with
+  a bad path throws `reentrant` and not `bad-source`, and `dispose` on a disposed projection, which does nothing
+  elsewhere, throws there too. `setCheck` and `setProbe` are not of this list: what they do inside a flush is
+  L2c's (`RC8`), and no test of L2b reads it.
 
 ## 11. The fallbacks (E7)
 
@@ -1097,7 +1128,7 @@ patch is applied to a source is that source's internal error (`IE2`).
 | `unbuilt` | defined, never computed | a flush with its source present: `live`, or `invalid` on a fault; with its source absent: `lost`; with its source unloaded it stays |
 | `live` | its state and what the sink holds agree with the copy of its source as of the last flush | a fault, `reset()`, a load of its source, an internal error, a hole nobody resolved: `invalid`; a source that becomes absent: `lost`; `dispose()` |
 | `invalid` | its state is not to be trusted; the sink holds what it held | a flush with its source present builds it: `live`, or `invalid` again on a fault; absent: `lost`; unloaded: it stays |
-| `lost` | the document holds no collection at its path now; the sink holds what it held | a flush that finds its source present builds it; `reset()`: `invalid`; `dispose()` |
+| `lost` | the document holds no collection at its path now; the sink holds what it held | a flush that finds its source present builds it; `reset()`, an internal error, a hole nobody resolved: `invalid` (ruling X3); `dispose()` |
 | `disposed` | final | |
 
   **Every installation of a copy is a load, and acts at once** (ruling V2). The copy of a source is installed by
@@ -1111,6 +1142,17 @@ patch is applied to a source is that source's internal error (`IE2`).
   row): `invalid` at once. A source that becomes `absent` is the one case left to the flush, which gives `lost`.
   **An ancestor that leaves and lands where it left in one batch installs nothing** (`FD5`): the projection stays
   `live`, with its rows. No flush ever throws because a projection held the rows of a copy that was replaced.
+  **Two states between a call and the flush** (ruling X3). *A source that becomes `unloaded`*, by `reset()`, an
+  internal error (`IE3`; a `reorder` at the path of an absent source is one), a hole nobody resolved or a resolver
+  that threw (`FD0`), makes its `live` and its `lost` projections `invalid` when the call returns; an `unbuilt` one
+  stays `unbuilt`. It is `LC6` said for every way: `lost` says that the document holds no collection there, and
+  once the copy is dropped the engine does not know that any more. The flush then gives such a projection the
+  line `wait`, and `build` or `lost` once the feeder loaded the source. *A source that becomes `absent`* changes
+  no state before the flush: a `live` projection reads `live`, and `held` and `content()` answer the rows of the
+  last flush, which are what the sink holds; `recompute` throws `lifecycle` (`RC4`: its source is not present).
+  The flush makes it `lost`, with its line; were it `lost` before, the flush would take it for one whose source
+  "is still `absent`" (`FL3`, third row) and the line would never be written. If a collection lands at the path
+  again before that flush, it is an installation: `invalid` at once, then the build.
   `lost` is not final any more: a path may hold a collection again (a parent removed then added, a nullable object
   that comes back), and the projection is then built again, by `assign`. **There is no "checking" state**: a
   projection that was just built is `live` and on probation (`RC10`), an attribute beside the state, so that no
@@ -1257,6 +1299,15 @@ it has one, is `OPEN(Q23)`.
   projection in that flush is what it does there by `FL3`** (`wait` while the source is `unloaded`, `build` when
   the feeder loaded it since, `lost` when it loaded `null`), never `fault`: that line is for a fault of section
   12.
+  **Its `error`** (ruling X5). For `unknown-key` nobody but the engine raises anything: the engine finds that the
+  copy does not hold what the patch names (every case of `IE1`), and `error` is the `ProjectionInternalError` it
+  makes there, whose `kind` is `unknown-key`; its message is for a reader and is not specified. For `route` it is
+  the same where the engine itself refused the patch (a slot already held, a `reorder` that is not the slots, a
+  `replace` at `P`, a map element with no `$id` or with one taken): a `ProjectionInternalError` of kind `route`.
+  Where something else was raised while the patch was applied (the last sentence of `IE2`; a patch that is not of
+  the type may end either way), `error` is that very value, not wrapped, and the kind of the fault is `route`:
+  **the kind is `unknown-key` when the error is the engine's own of that kind, and `route` for anything else.**
+  The source keeps the one error, the first (ruling W1), and every `Fault` made of it carries that same object.
 - **IE4. Misuse**, thrown at once to the caller: `reentrant` (`FL6`), `lifecycle` (`LC7`, `SR3`), `bad-source`
   (`LC2`, `SR3`, `SR8`, `AD1`) and `bad-chain` (`LC2`).
 
@@ -1601,7 +1652,9 @@ tests, red, in a commit of their own, run on the code of the sub-lot before; its
 the blocking review of the uncommitted diff (`dev-reviewer`, on Opus, ending with `escalate`); the commit. The
 order is the order of what each needs of the one before. **A sub-lot turns whole test files green and turns none
 red.** What a sub-lot leaves inert is not done yet: nothing throws for it, and no test of that sub-lot reads it;
-`rechain`, `verify`, `setCheck` and `setProbe` stay inert through the four (L2c). Each test author
+`rechain`, `verify`, `setCheck` and `setProbe` stay inert through the four (L2c), **but for the refusal of `FL6`,
+which is the flush's and is owed by L2b3 for `rechain` and `verify` as for the seven others** (ruling X1: inside a
+flush or a feed they throw `reentrant`; outside they stay inert). Each test author
 ends his report with his questions on the contract, ruled before the code of that sub-lot. The sizes are a
 judgement, in lines of `src`: the code of L2a came out at about 750 lines beside the surface of section 3, for 400
 to 600 foreseen, and the same ratio is applied to the 1 100 to 1 400 foreseen for L2b.
@@ -1732,6 +1785,28 @@ first two groups are the two defects that the review of L2b1 found and left to t
   `sourceWire` from a resolver and receives the copy.
 - W4, `lifecycle.test.ts`: two unloaded sources are in `stale` in the order they were first defined, each once,
   whatever the number of their projections.
+
+**What the rulings on the tests of L2b3 ask of them** (rulings X1 to X6, 2026-12-25; the tests being `d695fd9`).
+No test goes and none is changed; the code of L2b3 is written on the seven files as they are. Each line below is an
+assertion or a case that the rulings make sure of, added in a test commit before the code or with its review, as
+the reviewer rules.
+
+- X1, `flush.test.ts`: the table `misuses` keeps its nine rows, `rechain` and `verify` among them, in the five
+  places it is used (a stage, a sink, `trace`, `onFault`, a resolver). The case from a stage already pins the
+  order of the judgements: the projection is `unbuilt` there, and `verify` answers `reentrant`, not `lifecycle`.
+- X2, `lifecycle.test.ts`, one case: a `define` on `/units`, a `define` on `/units` refused with `bad-chain`, a
+  third: its name is `/units#1`.
+- X3, `internal-errors.test.ts`: "a lost projection receives one too" reads `state` `invalid` after the `feed`.
+  `lifecycle.test.ts`, one case: a `live` projection after `remove` at `P` and before the flush reads `live`,
+  `held` 3 and its three rows by `content()`, and `recompute` throws `lifecycle`; the flush gives the line `lost`.
+- X4, `atomicity.test.ts`: the two cases of a fault in a re-rank read `reranked: false` on the line `fault`.
+- X5, `internal-errors.test.ts`: for the five rows of kind `unknown-key`, `error` is a `ProjectionInternalError`
+  of kind `unknown-key`; for the rows of kind `route` the class of `error` is not asserted (`toBeInstanceOf(Error)`
+  stands). Where one error gives two faults, both carry the same `error`.
+- X6, `internal-errors.test.ts`, one case: two projections of one source, an internal error, the source loaded
+  again, the build of the first faulting: `faults` is the internal fault of the first, its `threw`, then the
+  internal fault of the second, and `onFault` received the same three in that order. `lifecycle.test.ts`, one
+  case: `/a` then `/b` defined, the projection of `/a` disposed, `/a` defined again: `stale` is `['/b', '/a']`.
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -2286,6 +2361,33 @@ Choice 51 comes from the rulings after the reviews of L2b1 and L2b2 (2026-12-25;
     `feed`, and a flush of a copy half fed must not be possible. Not ruled, because it is L2c's: which `cause` a
     probe reads when a build has two reasons (a fault, then a load).
 
+Choice 52 comes from the rulings on the tests of L2b3 (2026-12-25, on `d695fd9`).
+
+52. *Where two rulings disagreed, the one that names the clause holds; the rest is said the way the code falls*
+    (rulings X1 to X6). **`reentrant` for `rechain` and `verify`**: ruling H said that the four calls of L2c
+    throw nothing through L2b, ruling W3 that two of them throw `reentrant` in a flush, and the author followed
+    the later. W3 holds. `FL6` names `rechain` among its eight, and the row of L2b3 owes `FL6` whole; what H
+    protects is that a test is never red on "not implemented", and a refusal that is the final behaviour is not
+    that. The guard is one test at the head of nine calls: leaving two out would make L2c open the flush again
+    for two lines, and would leave, on the engine of L2b, two calls that pass in silence where seven are refused.
+    The ten cases of the two rows are not empty on an inert call either: they are red on the code of before, and
+    when L2c fills the two calls they hold the guard in front of what was added. `reentrant` first, because a
+    guard that looked at the projection or the path before it refused would have to be right about a state the
+    flush is changing. **The rank** (`RP4`): "the `define` calls the engine took" already meant those that
+    registered, and `lifecycle.test.ts` already pins a count that outlives a dropped source; it is only said.
+    **`lost`, then `unloaded`**: `LC6` said it for `reset()`, and an internal error leaves the engine in the same
+    ignorance; one rule for every way a copy is dropped is one line of code and one sentence. **`live`, then
+    `absent`**: the line `lost` is the flush's, and the third row of `FL3` would swallow it if the state changed
+    before. **`reranked` on a fault**: the code makes one line for a fault, with nothing in it but what was
+    derived; a flag that said "the order was made again" of an order that was thrown away would be read as work
+    that stands. **The `error`**: the kind of an internal fault has to come from somewhere, and it comes from the
+    engine's own error when there is one; nothing is wrapped, as for a sink (ruling T3). **The two orders**:
+    faults in the order they were made is what one loop over the projections gives, and two runs of the same
+    steps then give the same report; a dropped path that comes back last is what a table of
+    sources kept in order of insertion gives, where keeping its old place would need the dead entry kept. **Left
+    unspecified, on purpose**: whether a projection defined after an internal error struck its source, and
+    before the flush, receives the fault (no test reads it; the feeder of the adapter reloads at once, `AD3`).
+
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
 provisional (D1, `NM1`). Question 20, the check (D9, `RC7` to `RC11`; what is published when it finds a difference
@@ -2686,7 +2788,11 @@ interface Report {
   source>#<rank among the projections of that path>` (the rank is the number of `define` calls the engine took for
   that path before this one, from 0, a disposed projection counted: two projections never share a derived name;
   the container adapter passes the `name` it is given, `AD1`; `lifecycle.test.ts` pins both forms); for an
-  operator, `<its public word>[<its index>]`, as `where[1]`. Nobody is forced to name anything to get a usable
+  operator, `<its public word>[<its index>]`, as `where[1]`. **What the rank counts** (ruling X2): the projections
+  the engine registered at that path before this one, named or not, disposed or not. A `define` that throws
+  registered nothing (`LC2`) and is not counted. The count is the path's and lasts as long as the engine: it goes
+  on when the source was dropped with its last projection and the path is defined again (`LC7`), and `reset()`
+  does not touch it; without that, two projections would share `<path>#0`. Nobody is forced to name anything to get a usable
   report; a name is needed only to change an operator of a running chain (`OPEN(N7)`). Whether names become
   compulsory is `OPEN(N11)`.
 - **RP5. Bounded values.** `expected` and `obtained` are plain JSON copies, cut so that a report stays small: a text
