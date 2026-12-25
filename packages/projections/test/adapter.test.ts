@@ -464,8 +464,11 @@ describe('AD3: attached while a step is held, and the exit of the wait', () => {
 })
 
 describe('AD2 FL6: a feed refused as reentrant does not move the position of the feed', () => {
-  /** A projection whose sink writes into the container at its first call, inside the flush: that batch is refused. */
-  function refused() {
+  /**
+   * A projection whose sink writes into the container at its first call, inside the flush: each of the `writes` batches
+   * is refused.
+   */
+  function refused(writes = 1) {
     const w = world({ units: 4, autoFeed: false })
     const errors: unknown[] = []
     w.c.subscribe(b => { try { w.engine.feed(b) } catch (e) { errors.push(e) } })
@@ -474,14 +477,16 @@ describe('AD2 FL6: a feed refused as reentrant does not move the position of the
     const sink: Sink = {
       assign: (s, date) => {
         inner.assign(s, date)
-        if (armed) { armed = false; setScore(w.c, 'units', 0, 111) }
+        if (armed) {
+          armed = false
+          for (let i = 0; i < writes; i++) setScore(w.c, 'units', i, 111 * (i + 1))
+        }
       },
       patch: (p, date) => inner.patch(p, date),
     }
     const view = w.engine.define(w.root.units, chain([shape(rowOf)], listOf()), sink)
     w.flush()
-    expect(errors).toHaveLength(1)
-    expect(kindOf(() => { throw errors[0] })).toBe('reentrant')
+    expect(errors.map(e => kindOf(() => { throw e }))).toEqual(Array(writes).fill('reentrant'))
     errors.length = 0
     return { w, view, inner, errors }
   }
@@ -510,6 +515,20 @@ describe('AD2 FL6: a feed refused as reentrant does not move the position of the
     w.engine.feed(w.batches[w.batches.length - 1])
     expect(errors).toEqual([])
     expect(reportOf(w.flush(), view).path).toBe('delta')
+    expectCaughtUp(w, view, inner)
+  })
+
+  // J1, review L1 (two refused batches): neither can be taken alone, the copy would then miss the other
+  it('AD2 J1 two refused batches, the first given again: not the delta path, the next flush builds', () => {
+    const { w, view, inner, errors } = refused(2)
+    inner.calls.length = 0
+    w.engine.feed(w.batches[w.batches.length - 2])
+    expect(errors).toEqual([])
+    expect(w.engine.engine.sourceState('/units')).toBe('unloaded')
+    const rep = w.flush()
+    expect(rep.faults).toEqual([])
+    expect(reportOf(rep, view).path).toBe('build')
+    expect(inner.calls.map(c => c.kind)).toEqual(['assign'])
     expectCaughtUp(w, view, inner)
   })
 
