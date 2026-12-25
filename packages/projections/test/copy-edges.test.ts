@@ -330,6 +330,62 @@ describe('a node the engine holds lands at or above a source', () => {
   })
 })
 
+describe('the order of the cases of FD5', () => {
+  it('FD5 an ancestor back before the node it was set aside with, with an outer source that holds them: P keeps its own item wires, resolve not asked', () => {
+    const Q = '/groups'
+    const P = '/groups/g1/area/units'
+    const groups = (): any => listWire({ $id: 'g1', area: { $id: 'area', units: abc() } })
+    const asked: string[] = []
+    const e = sources(
+      { [Q]: groups(), [P]: groups().$list[0].value.area.units },
+      { resolve: p => { asked.push(p); throw new Error(`resolve ${p}`) } },
+    )
+    const before = ['a', 'b', 'c'].map(id => item(e, id, P))
+    feed(
+      e,
+      move('/groups/g1/area', '/$limbo/area'), move('/groups/g1', '/$limbo/g1'),
+      move('/$limbo/g1', '/groups/g1', null), move('/$limbo/area', '/groups/g1/area'),
+    )
+    expect([...states(e, Q, P), asked]).toEqual(['present', 'present', []])
+    expect(ids(e, P)).toEqual(['a', 'b', 'c'])
+    ;['a', 'b', 'c'].forEach((id, i) => expect(item(e, id, P)).toBe(before[i]))
+    expect(copy(e, Q)).toEqual(groups())
+  })
+
+  it('FD5 SR7 while the source is set aside, another node the engine holds lands at P: loaded from it, set aside no more, present', () => {
+    const P = '/board/units'
+    const asked: string[] = []
+    const e = sources(
+      { [P]: abc(), '/groups': listWire({ $id: 'g1', units: listWire(unit('x'), unit('y')) }) },
+      { resolve: p => { asked.push(p); throw new Error(`resolve ${p}`) } },
+    )
+    const held = item(e, 'g1', '/groups').units.$list.map((c: any) => c.value)
+    feed(
+      e,
+      move(P, '/$limbo/u'),
+      move('/groups/g1/units', '/$limbo/v'), move('/$limbo/v', P),
+      // a patch under P is taken: the source is not set aside any more
+      replace(`${P}/x/score`, 7),
+    )
+    expect([e.sourceState(P), asked]).toEqual(['present', []])
+    expect(ids(e, P)).toEqual(['x', 'y'])
+    expect(item(e, 'x', P).score).toBe(7)
+    expect(item(e, 'y', P)).toBe(held[1])
+  })
+})
+
+describe('a batch that is none', () => {
+  it.each([['a string', 'patches'], ['an object', { length: 0 }]])(
+    'FD0 patches that are %s: feed throws a TypeError and every source is unloaded',
+    (_name, patches) => {
+      const e = sources({ '/units': abc(), '/others': listWire(unit('o')), '/gone': null })
+      const err = thrown(() => e.feed({ patches: patches as any }))
+      expect(err === undefined ? 'no error' : err.constructor.name).toBe('TypeError')
+      expect(states(e, '/units', '/others', '/gone')).toEqual(['unloaded', 'unloaded', 'unloaded'])
+    },
+  )
+})
+
 describe('a wire that is wrong costs one source', () => {
   const cyclic = (): any => {
     const value: any = unit('d')
