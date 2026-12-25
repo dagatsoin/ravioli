@@ -22,13 +22,18 @@ type Mark = { table: Table; name: string; isAllowed: Guard };
 const marks = new WeakMap<object, Mark[]>();
 
 /**
- * What an action proposed, copied and marked. What it was given is not.
+ * What an action proposed, copied and marked. What it was given is not. A
+ * promise is handed back as it is: it is no mutation.
  */
 function mark(proposed: any, by: Mark): any {
   if (Array.isArray(proposed)) {
     return proposed.map((part) => mark(part, by));
   }
-  if (proposed === null || typeof proposed !== "object") {
+  if (
+    proposed === null ||
+    typeof proposed !== "object" ||
+    typeof proposed.then === "function"
+  ) {
     return proposed;
   }
   const copy = Object.assign(Object.create(Object.getPrototypeOf(proposed)), proposed);

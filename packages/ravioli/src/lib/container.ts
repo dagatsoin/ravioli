@@ -98,7 +98,7 @@ export class Factory<
   public wrapedActions: Record<keyof ActionDeclarations<CONTROL_STATES, MUTATIONS>, (instance: Loop, origin?: Origin) => (...args: any) => unknown> = {};
   public originalActions: ActionDeclarations<CONTROL_STATES, MUTATIONS> = {};
   /**
-   * The guards of the synchronous guarded actions, for a composed proposal.
+   * The guards of the guarded actions, for a composed proposal.
    */
   private actionGuards: Record<string, Guard> = {};
 
@@ -163,11 +163,7 @@ export class Factory<
     this.actionGuards = {};
     Object.keys(this.packagedActions).map((k) => {
       const actionPackage = this.packagedActions[k];
-      if (
-        isConfigurableAction(actionPackage) &&
-        !actionPackage.isAsync &&
-        actionPackage.isAllowed
-      ) {
+      if (isConfigurableAction(actionPackage) && actionPackage.isAllowed) {
         this.actionGuards[k] = actionPackage.isAllowed as any;
       }
 
