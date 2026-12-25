@@ -93,6 +93,18 @@ none changes the design. Each row names the clauses it touched.
 | 17 | the `epoch` of a date is Ravioli's, not Crafter's | `DS3`, part "API" |
 | 18 | three unverified points closed, and the two readings made before this delta | section 20 |
 
+**Rulings on the first tests of L2a** (design arbiter, 2026-12-25; after the test commit `718b328`, before any line
+of the engine). The test author asked three readings; two more points came from reading his files against this
+contract. None changes the design; each is a sentence where the contract was silent. The reasons are choices 30 to
+33 of section 20; the assertions they ask of the tests are in section 19.
+
+| # | what | clauses |
+|---|---|---|
+| R1 | `sourceWire` hands the engine's own item wires, not copies; `null` for an absent source, `undefined` where there is no copy | section 3 |
+| R2 | a load: a wire that is no collection is `bad-source`, a path no projection reads is `lifecycle` and is judged first; a load that throws changes nothing | `SR3` |
+| R3 | what `resolve` may answer: at the path of an item a node or `undefined`; at the path of a source a list, a map, `null`, `undefined`, anything else read as `null` | `SR7` |
+| R4 | a seed of the differential counts only if it compares a collection; the test of the copy is a feeder and behaves as one | section 19 |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -312,7 +324,7 @@ interface Engine {
   recompute(projection: Projection, chain?: Chain): Content                       // section 14
   verify(projection: Projection, chain?: Chain): Divergence | null                // RC7: the development check
   sourceState(path: string): 'unloaded' | 'present' | 'absent' | undefined        // undefined: no projection reads it
-  sourceWire(path: string): unknown          // the copy, as a wire form; for the tests (O(N))
+  sourceWire(path: string): unknown          // the copy read back, for the tests (O(N)): the engine's own item wires (below)
 }
 interface Divergence { readonly expected: Content; readonly obtained: Content }   // RC7
 interface Projection {
@@ -359,6 +371,18 @@ function attachContainer(container: ContainerSurface, options?: EngineOptions): 
 `trace` is for the tests of the invariants: it is called once per projection, per flush and per point (`cut`: the
 deltas that leave the cut; `group`: those that leave the `group` operator), only when the array is not empty, before
 the sink is called.
+
+`sourceWire` and `sourceState` are for the tests, which read the copy through them alone while the flush is the
+stub's (`copy.test.ts`, section 19). `sourceWire(path)` answers by the state of the source and never throws:
+
+- `present`: the collection in the wire form that `load` takes (`SR3`): `{ $list: [{ $id, value }, ...] }`, or
+  `{ $map: [{ $key, value }, ...] }` with its `$keys` when it has one, the slots in the order of the copy (`SR6`).
+  **Each `value` is the item wire the engine holds, the very object, never a copy of it**: `SR4` is read through it
+  (the value that was given is the value held; an untouched part of a touched item is the same object; an item that
+  no patch touched is the same object from one call to the next). The envelope (the outer object, its array, its
+  entries) may be made anew at each call, which is the O(N); no identity is read on it, and nobody writes into it.
+- `absent`: `null`, the value `load` takes for it.
+- `unloaded`, and a path that no projection reads: `undefined`. There is no copy to hand.
 
 ## 4. The delta, and the four invariants
 
@@ -408,8 +432,11 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   instead of reads of the nodes.*
 - **SR3. The snapshot.** `load(path, wire)` gives a source its content: `wire` is the wire form of the collection,
   `{ $list: [{ $id, value }, ...] }` or `{ $map: [{ $key, value }, ...] }` (with `$keys` when it has one): the
-  source is `present`; or `null`: it is `absent`. Anything else, and a path that no projection reads, throws a
-  `ProjectionInternalError` (`bad-source`, `lifecycle`). A load replaces the whole copy, drops the dirty entries of
+  source is `present`; or `null`: it is `absent`. Anything else throws a `ProjectionInternalError` of kind
+  `bad-source`; a path that no projection reads, one of kind `lifecycle`, whatever the wire given there (the path
+  is judged first: there is no source to judge a wire for). **A load that throws changes nothing**: the source
+  keeps its state and its copy (`IE4`: a misuse is thrown at once; whether a part of the value given was frozen
+  before the throw is not specified). A load replaces the whole copy, drops the dirty entries of
   the source, and makes its `live` projections `invalid`: the next flush builds them (`FB3`). A source is `unloaded`
   from its creation until its first load, after `reset()` (`LC6`), after an internal error (`IE3`) and after a hole
   that nobody resolved (`SR7`); while it is, **the patches at or under its path are ignored**, and its path is
@@ -439,9 +466,16 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   wire becomes that answer, and **the other patches of the same batch under that item are not applied** (the answer
   is final for the batch). The same holds one level up when a node from elsewhere lands at the path of a source or
   above it: `resolve(P)` answers the wire of the collection (a load), or `null` (absent). With no resolver, or the
-  answer `undefined`, the source becomes `unloaded` and waits for a snapshot. A node that left a source in the same
-  batch is held by the engine while it waits in the limbo, and is placed with its wire wherever it lands: a move
-  between two sources, or inside one, needs no resolver.
+  answer `undefined`, the source becomes `unloaded` and waits for a snapshot. **What an answer may be depends on
+  the path asked.** At `P + '/' + slot` it is the wire of a node, or `undefined`: an item that arrives by a `move`
+  is a node, so `null`, and any answer that is not an object, is read there as `undefined`. A feeder whose document
+  holds nothing at that path once the batch is applied (the node came in and left again inside the batch) answers
+  `undefined`, as the container adapter does (`AD2`), and loads the source again (`SR3`). At `P`, `null` is absent,
+  and an answer that is neither `undefined` nor the wire of a list or of a map is read as `null`, as `FD5` reads a
+  value that arrives there (the container adapter answers `wireAt` of the hydration as it is, `AD2`, and a key of a
+  free container may hold a leaf). A node that left a source in the same batch is held by the engine while it waits
+  in the limbo, and is placed with its wire wherever it lands: a move between two sources, or inside one, needs no
+  resolver.
 - **SR8. Map sources (`OPEN(Q19)`).** The slot is the map key, as the path writes it (the text of the number in a
   number-key map); the key of the row stays the `$id` of the item wire that the slot holds (`KY1`). A dirty slot
   gives up to two keys, the one its wire had at the last flush (recorded with the dirty entry) and the one it has
@@ -1315,10 +1349,27 @@ Old clause names: `EN1` is `SR2` and `FN2`; `EN2` is `SR2`; `EN3` is `SR6`; `EN4
   `order` (`SR6`); a hole with a resolver, without one, and under an item (`SR7`); a move between two sources needs
   no resolver; a Map source (`SR8`); `wireAt` (`SR9`); patches at an unloaded source are ignored; each case of
   `IE1` and of `IE2` leaves its source `unloaded` and the others as they were; a late hydration (`HY2`): a copy
-  loaded at batch b then fed the batches after b equals a copy fed from the start.
+  loaded at batch b then fed the batches after b equals a copy fed from the start. **Identity is read on the item
+  wires that `sourceWire` hands** (section 3). Added by the rulings of 2026-12-25, in a test commit before the code
+  of L2a: `sourceWire` is `null` for an absent source and `undefined` for an unloaded one and for a path nobody
+  reads; after a load that throws the source has the state and the copy of before, on a present source and on an
+  unloaded one, and a bad wire at a path nobody reads is `lifecycle` (`SR3`); a resolver that answers `null` for
+  an item leaves the source `unloaded`, one that answers a leaf at the path of the source makes it `absent`
+  (`SR7`); an `add` at the path loads a map as it loads a list (`FD5`).
 - `copy-differential.test.ts` (L2a) — `RC6` on the seeds of the differential rig (57 today), with their options: a
   bare core fed by `subscribe`; after each batch the copy of each source equals `wireAt` of the document kept by
-  Crafter's reference applier.
+  Crafter's reference applier. **A seed counts only if it compares a collection**: each seed asserts that its
+  generated model holds a list of models at the start (the differential tests of L2b define their projections on
+  those, and a seed with none checks nothing there either) and that one of its paths at least holds a collection;
+  a seed that does not is replaced in the list of the rig, not kept with a path that is always absent. (The first
+  tests asserted `views.length > 0` for each seed and never ran. Of the 31 seeds read on the stub for the rulings,
+  1 to 12 and 30 to 48, seven hold no collection at all: 9, 11, 12, 35, 37, 39 and 46; the 26 others were not
+  read, and how many hold a collection but no list of models was not counted.) **The test is a feeder and behaves
+  as one** (`SR7`, `SR3`): its resolver answers from the document as the batch leaves it, and `undefined` for an
+  item that the document does not hold; a source left `unloaded` is loaded again from the document when the
+  resolver answered `undefined` at or under its path in that batch, and is a failure otherwise. What this file
+  cannot show, that a node moved between two sources is carried by the engine and not asked for, is shown by
+  `copy.test.ts` (`SR7`: the resolver is counted).
 - `copy-free.test.ts` (L2a) — `AR2`, `FN2`, `SR9` **on a real free container**, written by sequences of
   `owner.reconcile(entry)`: a key that appears, disappears, changes kind (`remove` then `add`); the items of a list
   named by `$id`, added, removed, moved; an object under an item that gains and loses keys. A bare core is loaded
@@ -1536,6 +1587,30 @@ Choices 24 to 29 come from the delta of 2026-12-25.
     cheap sign of a test that asserts nothing is lost.
 29. *The cause of a build and the result of a check enter the probe's entry in L2* (`RC11`): both are facts only
     the engine knows, and adding them later would change a shape the tests pin. The per-stage detail waits for L5.
+
+Choices 30 to 33 come from the rulings on the first tests of L2a (2026-12-25, after `718b328`).
+
+30. *`sourceWire` hands the engine's own item wires* (section 3). Section 19 asks that `SR4` be read "by
+    `sourceWire` and `sourceState` alone": a function that copied would hide the three things the tests must see
+    (the value given is the value held, the untouched parts are shared, the wire of before is not rewritten). Only
+    the envelope is free, which is where the O(N) is. Its two empty answers are those of `load` and of `resolve`:
+    `null` for absent, `undefined` for "nothing to say".
+31. *In `SR3`, "(`bad-source`, `lifecycle`)" read in order, the path judged first, and a refused load changes
+    nothing.* `IE4` cites `SR3` under both kinds, and `SR8` already gives `bad-source` to a bad wire; `lifecycle` is
+    the kind of a call made at the wrong moment (`LC7`). A map whose third element has no `$id` must not leave two
+    slots loaded: `IE4` says a misuse is thrown at once.
+32. *What `resolve` may answer is said per path* (`SR7`). An item that arrives by a `move` is a node, so `null`
+    there is no wire: read as `undefined`, it leaves the source `unloaded`, which is right when the node came in
+    and left again inside one batch (the engine holds no wire of that node, so it could not carry it to the source
+    where it lands next), and is what the container adapter's resolver gives (`AD2`). At the path of a source the
+    adapter may answer a leaf (a key of a free container that changed kind): read as `null`, as choice 27 reads it
+    everywhere else, instead of a `bad-source` thrown from inside `feed`.
+33. *A seed that compares no collection is replaced, not padded* (section 19). The guard of the first tests
+    (`views.length > 0` for each seed) never ran, and a path that is always absent makes "something was compared"
+    true for every seed: seven of the 31 seeds read checked one absent path and nothing of the copy.
+    The test of the copy answers its resolver and reloads as a feeder owes, so that it asserts nothing the contract
+    leaves to the engine; a reload it cannot justify by an unanswered hole stays a failure, or an engine that
+    unloads at every difficulty would pass.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
