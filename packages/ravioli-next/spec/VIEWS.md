@@ -87,7 +87,7 @@ none changes the design. Each row names the clauses it touched.
 | 11 | the entry a probe receives gains `cause` and `check`; `stages` is reserved | section 3 (`ProbeEntry`), `RC11` |
 | 12 | `ContainerFeed.define` takes a `name`, as `Engine.define` does | section 3, `AD1` |
 | 13 | **`sum` takes finite numbers, decimals included: the exact sum, rounded once** (D12) | section 0, section 3 (`Fault.kind`), `OP-S1`, `OP-S2`, `OP-S3`, `OP-G3`, `OP-G5`, `AT2`, `RC3`, `RC5`, sections 19 and 20, `RP3` |
-| 14 | the whole-row `replace` of a projection's output is provisional until the first read of L3 rules | `OUT2`, part "Output", section 20 |
+| 14 | the whole-row `replace` of a projection's output is provisional until the first read of L3 rules (**ruled since: it stands**, ruling G below) | `OUT2`, part "Output", section 20 |
 | 15 | the tests: an inert stub, the files of L2a, the oracle of the sums, two cases moved or added, twelve mutants | section 19, section 3 (`Projection.name`), `RP4` |
 | 16 | what the bench owes, said before it is written | `ME1`, `ME5` |
 | 17 | the `epoch` of a date is Ravioli's, not Crafter's | `DS3`, part "API" |
@@ -132,6 +132,16 @@ section 19 (`copy-edges.test.ts`).
 | D | the engine validates no wire: any error other than the resolver's, raised while a patch is applied to one source, is an internal error `route` of that source alone | `IE2`, `IE3`, `FD0` |
 | E | a `reorder` at the path of a source that is absent or set aside is `unknown-key`, as a patch under that path is | `IE1` |
 | F | an ancestor that leaves after the source was set aside, and lands back where it left, changes nothing for the source: two ancestors that both come back are "nothing happened", and the copy is kept | `FD5` |
+
+**Rulings before the tests of L2b (2026-12-25)** (design arbiter; after the code of L2a, before the first test file
+of L2b is written). Two points: the one that the delta of 2026-12-25 left provisional (its point 14), and the order
+in which L2b is built. Neither changes the design, a clause of the engine, or anything a developer sees. The reasons
+are choices 46 and 47 of section 20.
+
+| # | what | clauses |
+|---|---|---|
+| G | **the whole-row `replace` of a row stands, and is final.** The economy of the engine stops at the row; below the row it is the sink's, which writes a replaced row into the node in place; the engine spells no change inside a row | `OUT2`, `OUT3`, part "Output" |
+| H | L2b is built in four sub-lots, L2b1 to L2b4, each with its tests before its code and a review of its own; each turns whole test files green; what each keeps open for L2c is said clause by clause | section 19 |
 
 # Part "Engine" (lot L2)
 
@@ -740,13 +750,37 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
     change. (A Crafter container writes a `replace` on an element only for a primitive cell, since its other
     elements are nodes; the rows of a projection are values. A sink that writes into a container assigns the row
     to the node in place, part "Output".)
-    **PROVISIONAL (delta of 2026-12-25, point 14): this whole-row form stands until the first read of L3 rules, and
-    that ruling is due before the first tests that spell a `replace` are committed** (the operator tests of L2b).
-    Reason: the representation's container is a free container (`AR2`), and a free container refuses a node wire
-    in a `replace` (RC25, `API.md:2877-2879`: `BAD_PATCH`), so the sink of L3 may need the change of a row key by
-    key. The engine holds both rows at the cut (`IN2`), so the other form would ask no new state: it would change
-    what is emitted here, the mirror of the rig, and the tests that spell a `replace` of a row literally. The author
-    of each such test file gives their number in his report. The copy tests of L2a do not touch this form.
+    **Ruled (ruling G, 2026-12-25; it closes point 14 of the delta, which held this form as provisional): the
+    whole-row form stands, and is final.** No patch of a projection names a path under `/<seg>`: the engine never
+    spells a change inside a row. The question was whether the sink of L3 needs the change of a row key by key,
+    since the representation's container is a free container (`AR2`) and a free container refuses a node wire in a
+    `replace` (RC25, `API.md:2877-2879`: `BAD_PATCH`). It does need it, and it is the sink that makes it, not the
+    engine (section 20, choice 46):
+    - **a change spelt key by key by the engine would not be one a free container takes either.** A row is a plain
+      value, not a wire. At the first key that holds an object or an array the engine could only write a `replace`
+      of that key with that value, which is refused the same way (a key that holds an object takes no `replace` at
+      all: `API.md:7832-7834`, test 58b), and an array inside a row has no ids to name its items by. What a free
+      container takes is the table of RC24 (`remove` then `add` for a key that changes kind, wires that carry
+      their ids, the items of a list by id): that is Crafter's reconciliation of a node with an entry. It reads
+      the node in place, and the core holds no node and knows no container (`AR1`);
+    - **a sink that keeps the content has the row of before** (`content()` is "what the sink holds"), so the new
+      row is all it needs. The sink of L3 writes the row into the node in place, key by key: only the keys that
+      differ are written and only their readers wake (the rule of RC22; part "Output"). A sink that keeps plain
+      values swaps one reference, and finds the untouched parts of the row by identity when they come from the
+      item value (`SR5`);
+    - **the output stays a legal input** (`OUT5`): the `replace` of an element is a row of `FD3`. A patch under a
+      row would be applied to the row as to an item wire (`SR4`), which reads a plain object as the members of a
+      model (`core/wire.ts:110-161`): a leaf key that leaves a row would be an internal error there (`route`), and
+      a key that arrives would come back as an entry of `$added`;
+    - **the rows stay the engine's own objects** (`IN3`): the mirror of the rig, and the last sentence of this
+      clause, read them by identity; a row made again key by key by a sink would only be equal.
+
+    Cost: the engine pays nothing for a replaced row beyond the comparison of the cut (`EQ1`); a sink that goes
+    below the row pays one walk of that row, for the replaced rows only. The count of the tests that spell a
+    `replace`, which the delta asked of each test author, is no longer owed. **What stays open, and moves no
+    patch**: a sink that holds no content (a connection that would send less than a row, L6) may one day need the
+    row of before; the engine has it at the cut (`IN2`), and would hand it **beside** the patches, as one more
+    argument of `sink.patch`, never inside a patch. It is not built in L2, and no test of L2 would change.
   - `move { from: '/<seg>', path: '/<seg>', after }`, **the same path twice, no limbo**: the key is there; its entry
     is taken out and put back at the head (`null`) or right after `after`, which is there and is not the key.
   - `reorder { path: '', order }`: `order` holds exactly the keys that are there at that point, each once; the
@@ -756,7 +790,9 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   Applied in order on the content before the flush, the patches give exactly the content after it
   (`Projection.content()`), rows by identity.
 - **OUT3. Economy** (a reader of the order must not wake for a change of rows; a reader of one row must not wake
-  for another):
+  for another). **The grain of the engine is the row** (ruling G): a reader of one field of a row is spared too, but
+  by the sink, which writes a replaced row into the node in place (`OUT2`, part "Output"); the engine emits one
+  `replace` for the whole row and nothing finer.
   1. per key and per flush: one `add`, or one `remove`, or (for a member that stays) at most one `move` and at most
      one `replace`. A key that leaves and comes back within one flush is a member that stays;
   2. a `replace` leaves only when the row `v` differs by content (`EQ1`);
@@ -1365,8 +1401,9 @@ of its type**: `undefined` where its type allows it, else `null`, `0`, `false`, 
 with no entry, a report with nothing in it; `define` answers a projection that stays `unbuilt` with no member;
 `flush` calls no sink. So a test fails on the assertion it makes, or on the read of an answer that the stub left
 empty, never on "not implemented": a stub that throws makes every test red for one reason and shows nothing. **Each
-test commit is run on the code of its parent, one file at a time** (the stub for the tests of L2a and of L2b; the
-engine of L2b, on which `rechain`, `verify`, `setCheck` and `setProbe` are still inert, for those of L2c), and the
+test commit is run on the code of its parent, one file at a time** (the stub for the tests of L2a and of L2b1; the
+engine of the sub-lot before for those of L2b2, L2b3 and L2b4, ruling H below; the engine of L2b, on which
+`rechain`, `verify`, `setCheck` and `setProbe` are still inert, for those of L2c), and the
 count of red and green per file is in the commit message. **Every test that is green there is listed in its
 author's report, with the assertion of it that a wrong engine would break**; the reviewer rules on each: kept, or
 strengthened in a test commit. (The first revision said "red on an assertion, the module read as a namespace", and
@@ -1379,11 +1416,93 @@ contract names: `core/index.ts`, `core/same.ts`, `adapters/container.ts`):
 |---|---|---|
 | the skeleton | the package, the inert stub of section 3, the boundary (`AR1`, `AR5`, `AR6`) | `boundary.test.ts` |
 | **L2a**, the copy | the equality (`EQ1`); a source named by its path, its copy kept from patches, the snapshot, the frozen shared parts, the order, the hole, a Map source, `wireAt` (`SR1` to `SR4`, `SR6` to `SR9`); `define` as far as it registers a source and answers an `unbuilt` projection (`LC2`); `load`, `feed`, `reset`, `sourceState`, `sourceWire`; the route and the tables of the feed as far as they change the copy (`FD0`, `FD2`, `FD3`, `FD5`); the internal errors as far as they leave a source `unloaded` (`IE1`, `IE2`, the first half of `IE3`). The flush stays the stub's | `same`, `copy`, `copy-edges`, `copy-differential`, `copy-free`; and `exact-sum`, which tests the oracle and is green from its own commit |
-| **L2b**, the operators | the item value and its identity (`FN1` to `FN4`, `SR5`), the key, the equality at the cut (`EQ2`, `EQ3`); the dirty set (`FD1`, `FD4`); the head and the cut; the terminals; the output (`OUT1` to `OUT5`); the flush (`FL1` to `FL6`, without the `swap` row), `flush(date)` (`DS3`); the fallbacks; lifecycle, hydration, atomicity; the faults of the internal errors (`IE3`, `IE4`); the recomputation (`RC1` to `RC6`); the container adapter (`AD1` to `AD4`); the names in the facts (`RP4`) | `delta-invariants`, `head`, `list-order`, `aggregates`, `group`, `corrections`, `recompute`, `feed`, `flush`, `fallbacks`, `atomicity`, `lifecycle`, `map-source`, `differential`, `differential-replica`, `internal-errors`, `source`, `adapter`, `closure`, `free-feed` |
+| **L2b**, the operators, in four sub-lots (below) | the item value and its identity (`FN1` to `FN4`, `SR5`), the key, the equality at the cut (`EQ2`, `EQ3`); the dirty set (`FD1`, `FD4`); the head and the cut; the terminals; the output (`OUT1` to `OUT5`); the flush (`FL1` to `FL6`, without the `swap` row), `flush(date)` (`DS3`); the fallbacks; lifecycle, hydration, atomicity; the faults of the internal errors (`IE3`, `IE4`); the recomputation (`RC1` to `RC6`); the container adapter (`AD1` to `AD4`); the names in the facts (`RP4`) | `delta-invariants`, `head`, `list-order`, `aggregates`, `group`, `corrections`, `recompute`, `feed`, `flush`, `fallbacks`, `atomicity`, `lifecycle`, `map-source`, `differential`, `differential-replica`, `internal-errors`, `source`, `adapter`, `closure`, `free-feed` |
 | **L2c**, the swap and the check | `rechain` (section 21, the `swap` row of `FL3`); `verify`, `setCheck`, the probation, `setProbe` (`RC7` to `RC11`); the two stages by hand (`DS8`) | `rechain`, `check`, `two-stages`, and the `rechain` draw of the differential rig |
 
 L2c adds to L2b and rewrites none of it; so the code of L2b is built for six clauses of L2c, and its review answers
 them one by one: `RM3`, `RM5`, `RM6`, `RM7`, `RC9`, `RC10`.
+
+**L2b is built in four sub-lots** (ruling H, 2026-12-25; section 20, choice 47). Each goes the way of a lot: its
+tests, red, in a commit of their own, run on the code of the sub-lot before; its code, by a coder who edits no test;
+the blocking review of the uncommitted diff (`dev-reviewer`, on Opus, ending with `escalate`); the commit. The
+order is the order of what each needs of the one before. **A sub-lot turns whole test files green and turns none
+red.** What a sub-lot leaves inert is not done yet: nothing throws for it, and no test of that sub-lot reads it;
+`rechain`, `verify`, `setCheck` and `setProbe` stay inert through the four (L2c). Each test author
+ends his report with his questions on the contract, ruled before the code of that sub-lot. The sizes are a
+judgement, in lines of `src`: the code of L2a came out at about 750 lines beside the surface of section 3, for 400
+to 600 foreseen, and the same ratio is applied to the 1 100 to 1 400 foreseen for L2b.
+
+| sub-lot | what it owes | test files, green when it lands | what it may leave inert | size |
+|---|---|---|---|---|
+| **L2b1**, one `list` projection, built and kept by deltas | the item value and its identity (`FN1` to `FN4`, `SR5`); the dirty set of a list source (`FD1`, `FD4`); the key (`KY1`, `KY3`); the head and the cut (`OP-H1` to `OP-H7`, `EQ2`, `EQ3`); the delta and its invariants (`DL1` to `DL3`, `IN1` to `IN4`), with `trace` at the cut; `list` at the build and on the delta path (`OP-L1` to `OP-L5`; `OP-L6` for the build); what a list hands out (`OUT1` to `OUT3`, `OUT5` and `stateOf` for a list; `content`, `held`); the flush as far as the build, the delta path and the idle row, with their report (`FL1`, those rows of `FL3`, `FL4`, `FL5`; `FB3`, `FB4`); `define` whole (`LC2`: `bad-chain` for every terminal, the context given, copied and frozen; `LC3`, `LC4`); a fault of a function, of a guard or of the sink, in a build or on the delta path, and the build that follows it (`AT1` to `AT3`, `AT5`; the kinds `threw`, `bad-row`, `bad-sort-key`, `sink`); a late hydration on a bare core (`HY2`, `HY3`: a load, then batches); `recompute` for a `list` (`RC1` to `RC5`); the adapter on its plain course (`AD1`: `define` by `pathOf`, `bad-source`; `AD2`: the successor fed, `resolve` at the batch being fed; `AD3`: the snapshot before a flush when the container stands where the feed stands and holds no step; `AD4`) | `delta-invariants`, `head`, `list-order`, `source` | `setContext` (the context of `define` stays); a `count`, `sum` or `group` projection (it stays `unbuilt`); a Map source on the delta path; the re-rank (a source that was reordered takes the row `delta` and its flag is emptied, `FL4`; the order of a `list` is not made again); what a `load` and `reset()` do to a `live` projection; `lost`, `wait`, `stale`; `dispose`; `reentrant`; the faults of the internal errors; the names; in the adapter, a batch that is not the successor and a held step | 500 to 650; 4 files, about 1 000 lines of tests |
+| **L2b2**, the scalars and the groups | `count` (`OP-C1`); `sum` and its exact total (`OP-S1` to `OP-S3`; the kind `not-finite`, on a contribution and on a total); `group` (`OP-G1` to `OP-G6`, `KY2`; the kind `bad-group-key` and the one-kind rule; `trace` at `group`); the functions of the three terminals run in the head (`OP-H4`); the number handed out (`OUT4`; `replace` at `''`; the `State` and `stateOf` of a number); a Map source on the delta path (`SR8`: the two keys of a dirty slot, `FD4`); `recompute` for the three, the sums by a fresh exact pass in code of its own (`RC3`, `RC5`) | `aggregates`, `group`, `map-source` | what L2b1 leaves, less the three terminals and the Map source | 350 to 450; 3 files, about 750 lines of tests |
+| **L2b3**, the context, the fallbacks, and the life of a projection | the context and its flag (`LC5`); the fold (`FB1`); the re-rank, and the order made again with what it emits (`FB2`, `OP-L6`, `OUT3`, 5); the flush whole but for the `swap` row (`FL2`, `FL3`, `FL6`: `wait`, `lost`, `stale`, `reentrant`), `flush(date)` (`DS3`); the states and their transitions (`LC1`, `LC6` to `LC8`): a `load` and `reset()` on a `live` projection, `lost` and back, `dispose`; hydration where it meets a `live` projection (`HY1`, `HY4`); atomicity on every path, in a fold and a re-rank too, the other projections untouched (`AT1` to `AT5`); the faults of the internal errors and the misuses (`IE3`, `IE4`); the names (`RP4`) | `fallbacks`, `atomicity`, `recompute`, `flush`, `lifecycle`, `internal-errors`, `corrections` | in the adapter: a batch that is not the successor, a held step, the middle of a release, the exit of the wait | 450 to 600; 7 files, about 1 600 lines of tests |
+| **L2b4**, the adapter where the feed stands, and the closing | the position of the feed (`AD2`: the number kept, a batch that is not the successor; `AD3`: no snapshot while a step is held nor in the middle of a release, the exit of the wait); the surface (`AD1`: a `FreeContainer`, an object of four members). Nothing else is new: what the closing files find is mended, each as a test commit then a fix commit | `adapter`, `feed`, `free-feed`, `closure`, `differential`, `differential-replica` | nothing of L2b | 100 to 200, and the fixes; 6 files, about 1 000 lines of tests |
+
+**Why this cut.** L2b1 is the spine every other file stands on: the rig defines through the adapter and compares
+with `recompute` (`expectCoherent`), so both are owed, on their plain course, from the first sub-lot. `aggregates`
+holds `count` and `sum` in one file and `group` shares the accumulator of `sum`: the three scalars and groups come
+together, second. `fallbacks` folds a `count`, a `sum` and a `group`, and `atomicity` poisons a sum on every path:
+they come after every terminal. `feed`, the two differentials and `closure` ask everything at once, and
+`adapter` asks the states of L2b3 (`lost`, `wait`, a build after a `reset()`): last. **L2b3 is the largest review.**
+If its reviewer asks, it is cut at one seam and nowhere else: first the context, the fold, the re-rank and atomicity
+(`fallbacks`, `atomicity`, `recompute`), then the states, `load` and `reset()`, `lost`, `dispose`, the reentrancy and
+the internal errors (`flush`, `lifecycle`, `internal-errors`, `corrections`); the test author moves the cases that
+the seam crosses, by the rule below.
+
+**A case that needs a later sub-lot is written in a file of that sub-lot.** The moves known today, read on the
+files of the first contract (`projections-wip/`); a test author who finds another moves it the same way and names it
+in his report:
+
+- `head.test.ts`: the fold of the `KY1` case is left to `corrections.test.ts` (2); "a context change folds the
+  terminal functions" (`OP-H4`) goes to `fallbacks.test.ts`; the cases on `of` and on `by` (`OP-H4`), and the `sum`
+  and `group` halves of the `OP-H7` case, go to `aggregates.test.ts` and `group.test.ts`; a case that used a `count`
+  only to count the members reads `held` on a `list` with no `shape`;
+- `delta-invariants.test.ts`: the `count` and `sum` cases of `IN4` go to `aggregates.test.ts`;
+- `list-order.test.ts`: the three cases of `OP-L6` on a `reverse` of the source go to `fallbacks.test.ts` (`FB2`);
+- `source.test.ts`: the identity of an untouched item (`SR5`) is read on a second projection defined later on the
+  same source, which is built from the copy (`LC3`); the same at a fold goes to `fallbacks.test.ts`; "the path of
+  an unloaded source is in `stale`" goes to `lifecycle.test.ts`;
+- `aggregates.test.ts`: the fold half of "a count is the same after a source reverse and after a fold" goes to
+  `fallbacks.test.ts`; the reverse half stays, and so does case 3 of "The sum" (a scalar ignores a reorder, with or
+  without the re-rank). On the engine of L2b1 a `count` projection stays `unbuilt`, so the `count` cases of this
+  file are red there like the others.
+
+**The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
+the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
+follows L2b4.
+
+**What each sub-lot keeps open for L2c.** The review of a sub-lot answers, one by one, the clauses below that name
+it; a "yes, later" is not an answer.
+
+- **`RM3`, two cut points and no more.** L2b1: the head keeps nothing between its stages; the cut holds `x` for
+  every member, and beside it what the terminal derived from `x`. L2b2: a `count` holds `x` too (one reference per
+  member), a `sum` and a `group` hold `x` and not the contribution alone (`OP-H4`).
+- **`RM5`, a terminal built from the held `x` alone.** L2b1: the functions of a terminal are run by a step of their
+  own that takes `x`; the head calls it after its last stage, and it can be called without the head. The build is
+  written in two steps: the head over the copy fills the cut, then the state of the terminal is made from the
+  members of the cut taken in source order. L2b2: the same for the three; an accumulator can be made from the
+  members, not only moved by deltas.
+- **`RM6`, two states of a terminal compared by key.** L2b1: the state of a terminal reads as a content (the keys
+  in order with their rows; a number). L2b3: what a fold and a re-rank emit is **one function from two such states
+  to the patches of `OUT3`, 5** (a `remove`, an `add` with `after`, a `replace` where the row differs by `EQ1`, one
+  `reorder` at most), which reads nothing of how the second state was obtained: it is the function a swap will
+  call. L2b2: the list of the groups goes through it as a list of items does.
+- **`RM7`, the state of a projection is one value, built aside and put in place whole.** L2b1: the held rows, the
+  order and the accumulators hang from one object that the projection points to. The build is a function of the
+  copy, a chain and a context that answers such an object or throws its fault, and touches nothing of the
+  projection until the object is put in place. **The chain and the context are arguments all the way down** (the
+  head, the guards, the position that a fault names), never read from the projection inside a pass: `RC2` asks the
+  same of `recompute`. A fault names a position in the chain that ran; `swap` is `false` in L2b. L2b2: no
+  accumulator lives outside that object. L2b3: a fold may write into the state in place (a fault drops it, `AT3`),
+  but its pass takes its chain, its context and the state it writes as arguments, so that L2c can run that very
+  pass with another chain into a state built aside (`RM4`), while the state in place still serves (`RM9`).
+- **`RC9`, one place after the sink call.** L2b1, L2b3: a projection that a flush changed (the delta path, the fold)
+  leaves its turn by one place, after its sink was called and came back, where the engine knows that it changed;
+  no path returns before it. L2c puts its one test of a number there.
+- **`RC10`, one place in the build for a second computation.** L2b1: one build function for every cause, with one
+  place between "the state is made" and `sink.assign`. L2b3: a projection becomes `invalid` or `lost` through one
+  function, which is where L2c records the cause of the next build (`RC11`).
 
 **The package and its boundary, first, in a commit of its own** (`AR6`): the skeleton of `packages/projections` as
 P0 made the one of `packages/ravioli-next`, and `test/boundary.test.ts` with its three rules: (1) **`AR1`: every
@@ -1632,9 +1751,9 @@ stand from the first version; 17 to 20 come from D6 and D7.
    choice 65 froze; a shared third module, a package for one function. The test closes the only risk of a copy.
 7. *The output is in the same format, with a whole-row `replace` and a one-patch `move`* (`OUT2`, `OUT5`): one
    applier serves a source, a client's perception and a later chain of projections. A projection on a projection
-   stays out of 2.0: the format is free, the scheduling and the fault rule are not. **The whole-row `replace` is
-   provisional since the delta of 2026-12-25** (`OUT2`): the first read of L3 rules on it, since a free container
-   refuses a node wire in a `replace`.
+   stays out of 2.0: the format is free, the scheduling and the fault rule are not. **The whole-row `replace` was
+   held as provisional by the delta of 2026-12-25**, since a free container refuses a node wire in a `replace`;
+   **ruling G of the same day keeps it, for good** (`OUT2`; choice 46).
 8. *Inside the package (D8), the core is a directory behind an import boundary, and the adapters another* (`AR6`):
    one package to publish, and a client that imports the core pulls nothing of Crafter.
 9. *The terminal's functions run in the head, and no developer function runs on an old row* (`IN4`, `OP-H4`).
@@ -1781,6 +1900,37 @@ Choices 40 to 45 come from the rulings on L2a (2026-12-25, on its uncommitted co
     shallowest). Read to the letter, `FD5` made of it a hole: `unloaded` with no resolver, a load and a build with
     one, for a batch that changed nothing at `P`. Only the nodes that left where they land back are recognised;
     any other landing at `P` or above it ends the setting aside, held node or hole.
+
+Choices 46 and 47 come from the rulings before the tests of L2b (2026-12-25, after the code of L2a).
+
+46. *A replaced row leaves whole, and the change below the row is made by the sink that needs it* (`OUT2`, `OUT3`;
+    ruling G). Three forms were weighed. **Key by key, by the engine.** It asks no new state (`IN2`), and that is
+    all it has for it. It is not the form a free container takes: a `replace` stops at the first key that holds an
+    object, and an array of a plain row has no ids, so the sink of L3 would translate it all the same. It breaks
+    `OUT5`, unless a row becomes a wire with its ids, which would put the wire of one kind of container into the
+    core (`AR1`) and end the rows read by identity (`IN3`). And every sink would pay a walk of every replaced row,
+    the mirror of the rig and a client's plain store included, which want the row. **The whole table of RC24, by
+    the engine.** That is Crafter's reconciliation written a second time, without the node it reads. **Whole, and
+    the sink goes below.** It is the form the rig already applies (`test/rig.ts`, `applyMirror`), a row of `FD3`,
+    and for L3 the act Crafter has: a node that takes an entry. The economy that `OUT3` asks is kept in two grains,
+    the row by the engine and the field by the sink; a reader of one field of a row is spared in L3 as it is
+    today. **It is internal**: what a developer sees of it is the readers that wake in the representation, which is
+    the same under either form and is owed by the sink (part "Output"). Read, not run: RC22, RC24 and RC25 in
+    `API.md`; `packages/crafter/src/apply.ts:300-400` (a `replace` applies to a leaf, never to a node:
+    `:329`, `:395`); `core/wire.ts:110-161` of this package (how a patch under an item reads a plain object). Not
+    established: the route by which the sink of L3 reaches the node in place (part "Output").
+47. *L2b is cut in four by what each piece needs of the one before, and each piece turns whole files green*
+    (section 19; ruling H). The code of L2a is about 750 lines beside the surface, where 400 to 600 were foreseen:
+    at that ratio L2b is 1 500 to 2 000 lines, which is the "weak review" the plan cut L2 in three to avoid. A cut
+    by clause families alone does not hold: the files of the first contract cross them (the operator files fold,
+    re-rank and fault; every file of the rig defines through the adapter and compares with `recompute`). So the cut
+    follows the files, a few cases move to the file of the sub-lot that can run them, and the first sub-lot owes
+    the plain course of the adapter and `recompute` for a `list`. `count` goes with `sum` and `group`, not with
+    `list`: their test file is one, and the cases of the head that used a `count` to count members read `held`.
+    The mutants stay where they were, after the whole of L2b: three of the seven (4, 5 and 9) name files of two
+    sub-lots. The
+    estimates of the sub-lots are a judgement; the moves were read on the titles of the files of the first
+    contract, not on every assertion, which is why the test author may add to the list.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
@@ -2081,11 +2231,33 @@ result of the transformation once per chain (`packages/ravioli-next/src/factory.
 transaction per projection, no write of one key by the owner (RC30, `API.md:2906-2907`), and `applyBatch` refuses a
 node wire in a `replace` (RC25, `API.md:2877-2879`). So how a projection's patches reach that container is to
 design: `owner.applyBatch` is the route to read first, since it costs with the patches and not with the
-representation; whether it asks one public addition of Crafter is not established. **The first ruling of that
-design is the form of a row's `replace`**, which `OUT2` holds as provisional until then. Nothing of this touches
+representation; whether it asks one public addition of Crafter is not established. Nothing of this touches
 L2: the engine hands its patches to a sink, whatever the sink is. The sentences of the part "Engine" that speak of
 the sink of L3 (its nested transaction in `AT3` and in section 16, E6; an `assign` reconciled by `$id` in `FB3` and
 `RC7`) describe the former sink and are to be read with this paragraph.
+
+**The first ruling of that design is made (ruling G, 2026-12-25; `OUT2`; section 20, choice 46): the engine hands a
+replaced row whole, and the sink goes below the row.** What it fixes for L3, which its end-to-end test must show:
+
+- **A replaced row is written into the node in place, key by key.** The node keeps its id, its identity and its
+  readers; only the keys that differ are written, as Crafter writes a node that takes an entry (RC17, RC19 to
+  RC22). So **a reader of one field of a row is not woken by a change of another field of that row**, nor a reader
+  of a row by a change of another row (`OUT3`). Never a `remove` then an `add` of the row: one batch cannot remove
+  an id and add it again (`API.md:352-354`), and the readers of the row would be lost with it.
+- **The sink translates in any case**, whatever the route. The paths of `OUT2` are relative to the projection; its
+  `move` names one path where a batch of Crafter goes through the limbo; a row is a plain value where `applyBatch`
+  takes a wire with its ids. So the profile of `OUT2` was never to be handed to the container as it is, and no
+  form the engine could emit would be.
+- **The cost below the row is the sink's, and is bounded by the change**: one walk of each replaced row, of the
+  order of what the cut paid to compare it (`EQ1`); nothing for a row that did not change.
+- **Open, for the design of L3: the route to the node in place.** Through `owner.applyBatch` the sink builds the
+  patches of RC24 itself, so it reads the node in place (its keys and their kinds, the ids of the items of a list
+  inside a row). A reconciliation of one node by the owner would spare that, and is a public addition to ask of
+  Crafter (RC30 lists "a write of one key by the owner" as not built). Neither was run.
+- **Open with it: the id of a row in the representation.** The ids of a free container are one space (RC18), and
+  the same `$id` twice in one entry is refused (RC19: `INVALID_VALUE`), so two projections that hold the same item
+  cannot both name their row by the key alone. What id a row takes, and whether a developer reads it, is
+  `OPEN(Q17)` with `OPEN(N4)`; it is the one point here that a developer may see, and it is not ruled.
 
 # Part "API" (lot L4)
 
