@@ -211,6 +211,28 @@ describe('AD2: a batch that is not the successor', () => {
     expect(contentDiff(b.view.content(), oracle(itemsOf(w.c, w.root.others), plainList()))).toBeNull()
   }
 
+  it('AD2 J1 reset() takes the container\'s number: a batch not given, the flush builds, the next is the successor', () => {
+    const { w, a, b } = handFed()
+    w.step(r => { r.units.at(0).score = 111 })
+    w.engine.reset()
+    expectRebuilt(w, w.flush(), a, b)
+    a.sink.calls.length = 0
+    w.step(r => { r.units.at(1).score = 222 })
+    w.engine.feed(w.batches[w.batches.length - 1])
+    expect(reportOf(w.flush(), a.view).path).toBe('delta')
+    expect(calls(a)).toEqual(['patch'])
+    expectCoherent(w, a)
+  })
+
+  it('AD2 J1 a batch never given and none after it is not seen: idle, the content of before', () => {
+    const { w, a } = handFed()
+    w.step(r => { r.units.at(0).score = 111 })
+    const rep = w.flush()
+    expect(reportOf(rep, a.view).path).toBe('idle')
+    expect(a.sink.calls).toEqual([])
+    expect((a.view.content() as any).entries[0].row.score).toBe(10)
+  })
+
   it('AD2 a number skipped: not applied, reset at once, every projection built again by assign', () => {
     const { w, a, b } = handFed()
     w.step(r => { r.units.at(0).score = 111 })
@@ -389,6 +411,22 @@ describe('AD3: attached while a step is held, and the exit of the wait', () => {
     expectAt(c, ad, d)
   })
 
+  it('AD3 J2 attached during the hold with a listener already there: the batch is received, the next flush builds once', () => {
+    const c = containerOf()
+    c.subscribe(() => undefined)
+    c.hold((r: any) => { r.units.at(0).score = 111 })
+    const received: Batch[] = []
+    const { ad, define } = attach(c, (_a, b) => { received.push(b) })
+    const d = define()
+    c.held.release()
+    expect(received).toHaveLength(1)
+    const rep = ad.flush()
+    expect(reportOf(rep, d.view).path).toBe('build')
+    expect(rep.faults).toEqual([])
+    expect(calls(d)).toEqual(['assign'])
+    expectAt(c, ad, d)
+  })
+
   it('AD3 a container whose number is below the adapter\'s: reset, its number is taken, the same flush builds', () => {
     const c = containerOf()
     let back = 0
@@ -454,6 +492,18 @@ describe('AD2 FL6: a feed refused as reentrant does not move the position of the
     expect(contentDiff(view.content(), want)).toBeNull()
     expect(contentDiff(inner.content(), want)).toBeNull()
   }
+
+  it('AD2 J1 the refused batch and nothing after: the next flush builds from the container, then idle', () => {
+    const { w, view, inner } = refused()
+    inner.calls.length = 0
+    const rep = w.flush()
+    expect(reportOf(rep, view).path).toBe('build')
+    expect(rep.faults).toEqual([])
+    expect(rep.stale).toEqual([])
+    expect(inner.calls.map(c => c.kind)).toEqual(['assign'])
+    expectCaughtUp(w, view, inner)
+    expect(reportOf(w.flush(), view).path).toBe('idle')
+  })
 
   it('AD2 the refused batch given again is the successor still: the delta path', () => {
     const { w, view, inner, errors } = refused()

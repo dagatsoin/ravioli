@@ -612,6 +612,12 @@ describe('one name, one member: a key that changes kind (ruling Z1, OUT3 1, OP-G
     expect(handed(t)).not.toContain('remove')
     expect(handed(t)).not.toContain('add')
     expect(handed(t)).not.toContain('replace')
+    // ruling J3: only moves, one or two, no path twice; which one moves is not fixed
+    const patches: any[] = t.sink.calls.flatMap((c: any) => c.patches)
+    expect(patches.map(x => x.op).filter(op => op !== 'move')).toEqual([])
+    expect(patches.length).toBeGreaterThanOrEqual(1)
+    expect(patches.length).toBeLessThanOrEqual(2)
+    expect(new Set(patches.map(x => x.path)).size).toBe(patches.length)
     expect(t.sink.keys()).toEqual(['10', '9'])
     expect(keysList(t.p.content())).toEqual(['10', '9'])
     expect(rowsOf(t.p.content())[0]).toBe(t.held[1])
