@@ -488,6 +488,14 @@ when nothing of the kind was touched. `Map` and `Set` are the types the typed co
   `observable()` containers, not on free containers.
 - **S2. When.** Inside a root transaction, at any depth, `hold` included: the reading of the whole root transaction so
   far. With none open, also after a refusal or a throw: `undefined`.
+- **S2b. While a root transaction is taken back** (refused, thrown, a commit that fails, or held then undone). From the
+  user code Crafter calls then (the `hydrate` of a custom object, its `subscribe`, its unsubscribe function, `onError`
+  for what they throw), `stepChanges()` answers the reading of that root transaction; inside `held.undo()`, of the held
+  one. It lists what that transaction wrote, by S3 and S4, and at an undo what its commit wrote too: the `null` of a
+  `nullify` reference is a slot of kind `'reference'` whose `before` is the target. In `hydrate` the tree is entirely
+  back: `node[key]` is `before` for every slot, each list, map and set holds what it held, and all stays listed.
+  Elsewhere it is `undefined`: while the step is held and at rest, after the undo, in the observers the undo wakes, in
+  the listeners of a `release()`.
 - **S3. What.** Every kind of field and every collection, on the nodes that were in the model when the root
   transaction began only: a node born in it is named neither as `node` nor as `list`, `map` or `set`, and its maps and
   sets have no entry. `slots`: one entry per field written; `before` is the very value `node[key]` read then (a leaf's
@@ -549,6 +557,9 @@ when nothing of the kind was touched. `Map` and `Set` are the types the typed co
   - **T3.** It is a frozen object with no key: it carries nothing and has no order. It is compared with `===` and used
     as the key of a `WeakMap`. It is not a handle: nothing is called on it.
   - **T4.** S6 holds: no tracked read; a reading that is kept keeps its object, which no later transaction gives.
+  - **T5.** An undo is not a root transaction (HS12): inside `held.undo()`, `transaction` is the object of the held
+    transaction, the one read inside its `hold`; when none was read there, a new one, the same at each call inside the
+    undo. No other root transaction gives it.
 
   It is not the step number, the tick of the logical clock, which the reading does not give: that is read where it
   already is, `container.batchId` in Crafter, `instance.stepId` in Ravioli.
@@ -757,6 +768,7 @@ observers is waking and no function of one of its computed values is running.
     and the observers still wake (f); then the error is rethrown to the caller of `undo` (several errors: an
     `AggregateError`). **(session's ruling after the C67b review, 2026-12-21:** the same rule as a release, so a
     throwing `onError` can never leave the container half undone or inside an open transaction.**)**
+    `stepChanges()` called from these calls reads the held transaction (S2b, "The public reading of a step").
   - **(e) the number.** `batchId` is `id - 1` and `lastBatch` is what it was before the held step. The batch of the
     held step is dropped: no listener ever receives it. The next step takes the number `id` and, by default, the
     step key `id`.
