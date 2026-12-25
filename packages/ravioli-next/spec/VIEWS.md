@@ -118,6 +118,21 @@ what section 18 left open. The reasons are choices 34 to 39 of section 20.
 | B5 | memory: every module is loaded before the first reading, on every side; the prototype's table from Crafter ids to its keys counts in its figure, its size reported beside | `ME3` |
 | B6 | once the engine flushes, the copy is read under the cheapest chain; the sides `copy` and `source` are the first measure's; arrivals and leavers run a `list` in source order; nested items have no prototype reference | `ME5` |
 
+**Rulings on L2a (2026-12-25)** (design arbiter; on the uncommitted code of L2a, after its review by `dev-reviewer`,
+which passed it and left five points to the arbiter, A to E, and after the edge tests of `b73b804`, which raised
+F). A and B keep the code and say what the contract left unsaid; C, D, E and F change it, a few lines each. None
+changes the design. The reasons are choices 40 to 45 of section 20; the assertions they ask of the tests are in
+section 19 (`copy-edges.test.ts`).
+
+| # | what | clauses |
+|---|---|---|
+| A | a resolver that throws ends the feed of that batch: every source is `unloaded`, as after `reset()`, and `feed` throws that very error; no `Fault` is made | `FD0`, `SR7` |
+| B | an `unloaded` source ignores every patch that concerns it, above its path as at and under it; only a `load` takes it out | `SR3` |
+| C | a node the engine holds that lands at the path of a source, or above it, loads the source from its wire: it is no hole, and no resolver is asked | `SR7`, `FD5` |
+| D | the engine validates no wire: any error other than the resolver's, raised while a patch is applied to one source, is an internal error `route` of that source alone | `IE2`, `IE3`, `FD0` |
+| E | a `reorder` at the path of a source that is absent or set aside is `unknown-key`, as a patch under that path is | `IE1` |
+| F | an ancestor that leaves after the source was set aside, and lands back where it left, changes nothing for the source: two ancestors that both come back are "nothing happened", and the copy is kept | `FD5` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -452,8 +467,9 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   before the throw is not specified). A load replaces the whole copy, drops the dirty entries of
   the source, and makes its `live` projections `invalid`: the next flush builds them (`FB3`). A source is `unloaded`
   from its creation until its first load, after `reset()` (`LC6`), after an internal error (`IE3`) and after a hole
-  that nobody resolved (`SR7`); while it is, **the patches at or under its path are ignored**, and its path is
-  listed in `FlushReport.stale`.
+  that nobody resolved (`SR7`); while it is, **every patch that concerns it is ignored (`FD2`: at its path, under
+  it, and above it; the two ends of a `move` too), and no resolver is asked for it: only a `load` takes a source out
+  of `unloaded`**, and its path is listed in `FlushReport.stale`.
 - **SR4. Given values become the engine's, frozen, never copied and never rewritten.** A snapshot and the `value` of
   a patch belong to the engine once given: the feeder does not modify them afterwards (a feeder that must, gives a
   copy). The engine deep-freezes them in place and keeps them as they are. A patch under an item makes **a new item
@@ -488,7 +504,10 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   value that arrives there (the container adapter answers `wireAt` of the hydration as it is, `AD2`, and a key of a
   free container may hold a leaf). A node that left a source in the same batch is held by the engine while it waits
   in the limbo, and is placed with its wire wherever it lands: a move between two sources, or inside one, needs no
-  resolver.
+  resolver. **That holds at the path of a source and above it too**: a held node that lands at `P`, or at a strict
+  prefix of `P`, is a value that arrives there (`FD5`): the source is loaded from `wireAt(that wire, the rest of P)`,
+  or is `absent` when that is neither a list nor a map, and no resolver is asked. A hole is only ever a node the
+  engine does not hold. A resolver that throws is `FD0`.
 - **SR8. Map sources (`OPEN(Q19)`).** The slot is the map key, as the path writes it (the text of the number in a
   number-key map); the key of the row stays the `$id` of the item wire that the slot holds (`KY1`). A dirty slot
   gives up to two keys, the one its wire had at the last flush (recorded with the dirty entry) and the one it has
@@ -773,7 +792,12 @@ model's container, so they reach the feeder as an ordinary batch (`FD6`). The co
 received by a replica is fed as it is. A refused step and an abandoned nested transaction produce no batch: nothing
 is fed. **A held step** (`API.md`, choice 67) **gives its batch at its release, and none if it is undone**: nothing
 is fed meanwhile, and nothing is ever to undo in the engine. A feeder that gives `resolve` answers for the batch
-being fed (`SR7`).
+being fed (`SR7`). **A resolver that throws ends the feed of that batch: the engine is left as `reset()` leaves it
+(`LC6`: every source `unloaded`, the ones the batch does not concern included), and `feed` throws that very error;
+no `Fault` is made, the caller holds the error.** A batch half applied leaves no copy to trust, and a source that
+stayed `present` would be behind the feed without a sign of it. The same is done when the batch itself is no batch
+(it holds no array of patches). Besides these and a misuse (`IE4`), nothing leaves `feed`: what is raised while a
+patch is applied to a source is that source's internal error (`IE2`).
 
 - **FD1. Feeding applies and records, and computes nothing (E5).** `feed` applies the patches to the copies of the
   sources they concern, in order, and records the dirty slots. It calls no developer function and no sink, derives
@@ -816,11 +840,15 @@ being fed (`SR7`).
 | `P`, or a strict prefix | `remove` | the source is `absent`: its projections become `lost` at the flush (`LC1`) |
 | a strict prefix | `add`, `replace` (choice 62) | `wireAt(value, the rest of P)`: a list or a map loads the source; `undefined`, `null` or anything else makes it `absent` |
 | a strict prefix | `reorder` | nothing: a path does not hold a position |
-| `P`, or a strict prefix | `move`, as `from` | the source is set aside with the node that leaves, its copy kept, while that node waits in the limbo |
-| `P`, or a strict prefix | `move`, as `path` | if the node that lands is the one the source was set aside with, and it lands where it left: **nothing happened** for the source (an ancestor that only changed place in its list keeps its path: no dirty slot, no build). Otherwise a hole at `P` (`SR7`): `resolve(P)`, or `unloaded` |
+| `P`, or a strict prefix | `move`, as `from` | the source is set aside with the node that leaves, its copy kept, while that node waits in the limbo. A source already set aside stays with its first node: the collection left with that one, and a node that leaves afterwards does not hold it |
+| `P`, or a strict prefix | `move`, as `path` | the first of these that applies. **(1)** The node that lands is the one the source was set aside with, and it lands where it left: **nothing happened** for the source (an ancestor that only changed place in its list keeps its path: no dirty slot, no build). **(2)** The source is set aside, and the node that lands left `P` or a strict prefix of it after the source was set aside, and lands where it left: nothing for the source, which stays set aside (what sits at `P` can only come back with the first node). **(3)** The engine holds the node (`SR7`): the source is loaded from `wireAt(its wire, the rest of P)`, as by an `add` there, and is set aside no more. **(4)** Otherwise a hole at `P` (`SR7`): `resolve(P)`, or `unloaded` |
 | `P` | `replace` | internal error `route` (`IE2`) |
 
-  A source set aside that is not put back when the batch ends is `absent`. (The first version rebuilt a projection
+  A source set aside that is not put back when the batch ends is `absent`. **So two ancestors of `P` that leave in
+  one batch and both land where they left** (the deeper first, then the one above it; back in the reverse order:
+  each only changed place in its own list) **are nothing for the source**: its copy is kept, no resolver is asked,
+  no dirty slot, no build; and if the first lands elsewhere the source is `absent`, wherever the second lands,
+  without a resolver being asked. (The first version rebuilt a projection
   whenever an ancestor of its source moved, and followed the node to its new path. The core cannot follow a node: it
   has paths only. An ancestor that moves to another path leaves the old path empty: the projection is `lost`, and
   whoever defined it defines another at the new path; `AD1`.)
@@ -1006,13 +1034,18 @@ it has one, is `OPEN(Q23)`.
   state of a replica is for `applyBatch`; the engine has no live item to look at. For a `present` source: a patch
   at or under `P/<slot>`, other than an `add` or the arriving end of a `move`, when the copy does not hold `<slot>`;
   a path under an item that leads nowhere in its item wire; an `after` that names a slot the copy does not hold; a
-  `move` from a place under an item that holds nothing. For an `absent` source: any patch under `P/`. A chain of
+  `move` from a place under an item that holds nothing. For an `absent` source, and for one that is set aside
+  (`FD5`: nothing sits at `P` meanwhile): any patch under `P/`, **and a `reorder` at `P`** (it names a collection
+  the copy does not hold; `route` is for a `reorder` of a collection that is there). A chain of
   steps is no difficulty any more: the patches are applied in order, so a key written then removed by a later batch
   is a plain leaver, and one removed then added back is an arrival.
 - **IE2. A patch the copy cannot take** (kind `route`): an `add`, or the arriving end of a `move`, at a slot the copy
   already holds; a `reorder` whose `order` is not exactly the slots of the copy, each once; a `replace` at `P`; a map
   element without `$id`, or two slots of a map with the same `$id` (`SR8`); a patch that is not of the type of
-  section 3.
+  section 3. **And any error, other than the resolver's (`FD0`), raised while a patch is applied to that source**:
+  the engine validates no wire below what `SR3` reads, so a value or a held wire that is no wire form (a cell of a
+  collection that is no object, a value that holds itself) is found when a patch walks it, and costs that source
+  alone. The `Fault` of `IE3` then has the kind `route` and, as its `error`, the error that was raised.
 - **IE3. Effect of IE1 and IE2.** They concern one source: it becomes `unloaded` and its copy is dropped (the rest of
   the batch is ignored for it, `SR3`), every `live` projection on it becomes `invalid` without its sink being
   called, and one `Fault` with `internal: true` is reported per projection, by the next flush (to `onFault` and in
@@ -1345,7 +1378,7 @@ contract names: `core/index.ts`, `core/same.ts`, `adapters/container.ts`):
 | lot | what it owes | test files, green when it lands |
 |---|---|---|
 | the skeleton | the package, the inert stub of section 3, the boundary (`AR1`, `AR5`, `AR6`) | `boundary.test.ts` |
-| **L2a**, the copy | the equality (`EQ1`); a source named by its path, its copy kept from patches, the snapshot, the frozen shared parts, the order, the hole, a Map source, `wireAt` (`SR1` to `SR4`, `SR6` to `SR9`); `define` as far as it registers a source and answers an `unbuilt` projection (`LC2`); `load`, `feed`, `reset`, `sourceState`, `sourceWire`; the route and the tables of the feed as far as they change the copy (`FD0`, `FD2`, `FD3`, `FD5`); the internal errors as far as they leave a source `unloaded` (`IE1`, `IE2`, the first half of `IE3`). The flush stays the stub's | `same`, `copy`, `copy-differential`, `copy-free`; and `exact-sum`, which tests the oracle and is green from its own commit |
+| **L2a**, the copy | the equality (`EQ1`); a source named by its path, its copy kept from patches, the snapshot, the frozen shared parts, the order, the hole, a Map source, `wireAt` (`SR1` to `SR4`, `SR6` to `SR9`); `define` as far as it registers a source and answers an `unbuilt` projection (`LC2`); `load`, `feed`, `reset`, `sourceState`, `sourceWire`; the route and the tables of the feed as far as they change the copy (`FD0`, `FD2`, `FD3`, `FD5`); the internal errors as far as they leave a source `unloaded` (`IE1`, `IE2`, the first half of `IE3`). The flush stays the stub's | `same`, `copy`, `copy-edges`, `copy-differential`, `copy-free`; and `exact-sum`, which tests the oracle and is green from its own commit |
 | **L2b**, the operators | the item value and its identity (`FN1` to `FN4`, `SR5`), the key, the equality at the cut (`EQ2`, `EQ3`); the dirty set (`FD1`, `FD4`); the head and the cut; the terminals; the output (`OUT1` to `OUT5`); the flush (`FL1` to `FL6`, without the `swap` row), `flush(date)` (`DS3`); the fallbacks; lifecycle, hydration, atomicity; the faults of the internal errors (`IE3`, `IE4`); the recomputation (`RC1` to `RC6`); the container adapter (`AD1` to `AD4`); the names in the facts (`RP4`) | `delta-invariants`, `head`, `list-order`, `aggregates`, `group`, `corrections`, `recompute`, `feed`, `flush`, `fallbacks`, `atomicity`, `lifecycle`, `map-source`, `differential`, `differential-replica`, `internal-errors`, `source`, `adapter`, `closure`, `free-feed` |
 | **L2c**, the swap and the check | `rechain` (section 21, the `swap` row of `FL3`); `verify`, `setCheck`, the probation, `setProbe` (`RC7` to `RC11`); the two stages by hand (`DS8`) | `rechain`, `check`, `two-stages`, and the `rechain` draw of the differential rig |
 
@@ -1409,6 +1442,26 @@ Old clause names: `EN1` is `SR2` and `FN2`; `EN2` is `SR2`; `EN3` is `SR6`; `EN4
   unloaded one, and a bad wire at a path nobody reads is `lifecycle` (`SR3`); a resolver that answers `null` for
   an item leaves the source `unloaded`, one that answers a leaf at the path of the source makes it `absent`
   (`SR7`); an `add` at the path loads a map as it loads a list (`FD5`).
+- `copy-edges.test.ts` (L2a) — the edge cases that the review of the code of L2a found untested (`b73b804`), on the
+  ground of `copy.test.ts`. **What the rulings on L2a (2026-12-25) ask of it, in a test commit before the fix of the
+  code:**
+  - A, pinned as it stands: a resolver that throws, at an item, under an item and at the path of a source: `feed`
+    throws that very error, every source is `unloaded`, and a load heals;
+  - B, pinned as it stands for `add`, `replace` and `remove` above an unloaded source; added: a `move` that lands
+    at its path or above it leaves it `unloaded` and asks no resolver (counted);
+  - C: `/groups` is loaded and `/archive/g1/units` is absent; `g1` moves from `/groups/g1` to `/archive/g1` under
+    a resolver that throws: the second source is `present`, its item wires are the very objects the first held
+    under the `units` of `g1`, and the first holds `g1` no more; a held node that has nothing at the rest of `P`
+    makes the source `absent`;
+  - D: an item whose wire holds `subs: { $list: [null] }`, then a patch under that `subs`; an `add` whose `value`
+    holds itself: `feed` does not throw, that source is `unloaded`, another source keeps its item wires (the same
+    objects), and a load heals;
+  - E: a `reorder` at the path of a source set aside (its path moved to the limbo, then the `reorder`) leaves it
+    `unloaded`, not `absent`; the absent case is pinned as it stands. The kind is read where a `Fault` exists:
+    `internal-errors.test.ts` (L2b) asserts `unknown-key` for both;
+  - F: two ancestors leave and both land where they left: the resolver is never asked, and with or without one the
+    source is `present` with the very item wires of before; the second back and the first elsewhere, in either
+    order: `absent`, with or without a resolver, never asked (the two cases that expected `unloaded` change).
 - `copy-differential.test.ts` (L2a) — `RC6` on the seeds of the differential rig (57 today), with their options: a
   bare core fed by `subscribe`; after each batch the copy of each source equals `wireAt` of the document kept by
   Crafter's reference applier. **A seed counts only if it compares a collection**: each seed asserts that its
@@ -1692,6 +1745,43 @@ Choices 34 to 39 come from the rulings on the review of the bench (2026-12-25, a
 39. *The side that carries a point of `ME5` changes when the engine flushes* (`ME5`). The bench ran `copy` and
     `source` in every series; on an engine that records dirty slots, a core that is never flushed keeps them all.
 
+Choices 40 to 45 come from the rulings on L2a (2026-12-25, on its uncommitted code, after `b73b804`).
+
+40. *A resolver that throws unloads every source, and its error leaves `feed`* (`FD0`; ruling A). The batch is
+    sealed in the document whether the engine finished it or not: a source left `present` without the rest of the
+    batch would be behind the feed with no sign of it. Dropping the asking source alone and going on would need the
+    error kept aside until the batch ends, for what is a defect of the feeder's own code; reading the throw as an
+    answer `undefined` would hide that defect.
+41. *An unloaded source is deaf, above its path too* (`SR3`; ruling B). One way out of `unloaded`, the snapshot the
+    feeder owes anyway (`FD0`, `IE3`); a patch above that could load it or make it absent would be a second, and
+    "the rest of the batch is ignored for it" (`IE3`) would have exceptions. The price: a source whose parent left
+    while it waited reports `wait`, not `lost`, until the feeder loads `null`, which the container adapter does
+    before the flush (`AD3`).
+42. *A held node that lands at or above a source loads it* (`SR7`, `FD5`; ruling C). `SR7` defines a hole as a node
+    the engine does not hold, and `FD5` already loads a source from a value that arrives above it; `FD5` said "a
+    hole" without that condition, and the code followed it. Asking the feeder for what the engine carries costs a
+    client, which has no document to answer from (D2), a snapshot from its server, and costs the container adapter
+    a whole hydration (`AD3`). The wire held is current: the emission rule addresses nothing under a node that
+    waits in the limbo, the values come after the attach (`API.md`, section 6, phases 1, 2 and 4; read, not run).
+43. *The engine validates no wire, and a wire that is wrong costs one source* (`IE2`, `FD0`; ruling D). It reads
+    wires without a schema: one that is no wire form already ends as `unknown-key` or `route` in most places (an id
+    that is no string is never found). Those that meet a `null` or never end are the same breach, and must not
+    unload every source nor throw into the listener that feeds. The resolver stays apart: its error is the feeder's
+    code failing, not a disagreement with the copy. Accepted: a defect of the engine inside a step is reported as
+    `route` too; the `Fault` carries the error, and the differential test of the copy fails on any reload it
+    cannot justify (choice 33).
+44. *A `reorder` of a collection that is not there is `unknown-key`* (`IE1`; ruling E). The patch names what the
+    copy does not hold, which is `IE1`'s own title and what a patch under the same path gets; `route` is a patch
+    about something held that cannot be taken. A source set aside is judged as an absent one: nothing sits at its
+    path while its node waits.
+45. *An ancestor that left after the source was set aside does not hold it* (`FD5`; ruling F). The rule of `FD5` is
+    what sits at `P` once the patch is applied: the collection left with the first node, so the return of a later
+    one puts nothing at `P` and takes nothing from it. A step that changes the place of a group in its list and of
+    a section in the list of that group gives exactly this batch (detach from the deepest, attach from the
+    shallowest). Read to the letter, `FD5` made of it a hole: `unloaded` with no resolver, a load and a build with
+    one, for a batch that changed nothing at `P`. Only the nodes that left where they land back are recognised;
+    any other landing at `P` or above it ends the setting aside, held node or hole.
+
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
 provisional (D1, `NM1`). Question 20, the check (D9, `RC7` to `RC11`; what is published when it finds a difference
@@ -1785,7 +1875,9 @@ a context may hold (`LC5`). `OPEN(Q13)`: who reads the context (`OP-H4`). `OPEN(
   (`packages/crafter/src/apply.ts:385`, `leaf.ts:98-104`), and no write into a received patch was found by
   reading; one case of `adapter.test.ts` pins it.
 - That a batch never carries a patch under a node it removes (read in `API.md`, section 6, "Emission rule", point
-  5), and that a `move` out always comes before the `move` in of the same node; `FD3` and `FD5` lean on both.
+  5), and that a `move` out always comes before the `move` in of the same node; `FD3` and `FD5` lean on both. That
+  a batch writes nothing into a node while it waits in the limbo (same rule, phases 1, 2 and 4; read for the
+  rulings on L2a, not run): `SR7` leans on it for every held node, and `FD5` for an ancestor that comes back.
 - Reading a wire without a schema (`FN2`, `SR9`): a `frozen` value that holds a key `$list`, `$map`, `$set` or
   `$added` is read as a wrapper. Same limit as the test tool `toUserSnapshot` of Crafter.
 - Map sources: nothing was measured on a Map (plan, section 10).
