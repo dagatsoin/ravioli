@@ -277,6 +277,21 @@ and to show Daniel before any merge.** They add `SK37` to `SK40`, the lot L3d an
 | M2 | **`S8` is the working ruling**: a projection that faults keeps its content of before, the rest advances, and it is rebuilt at the next step. Settled the same way | `SK26`, `S8` |
 | M3 | **Two wakes for a reader of the projections and of the part the transformation writes is not a final state (V6): the joint write moves from L4 into L3, as the lot L3d.** It can be moved: it asks one method of Crafter's `FreeOwner`, one root transaction that applies patches and then reconciles an entry; the step of Crafter is not changed. **The named test is red from the tests of L3b until L3d lands, and no version ships while it is red** | `SK24`, `SK37` to `SK40`, `S7`, `S13`, `OPEN(N13)` |
 
+**The rulings on the tests of L3a (2026-12-26)** (design arbiter; on `out-values.test.ts` as its author left it,
+56 tests, not run by him nor here; Crafter read at `9adfb4b`). Six points, each closed in the clause named; the
+test file is edited for P1 to P6 and is otherwise as written. The module and its exports are those of the
+surface: `src/adapters/representation.ts`, `ProjectionOutputError`, `rowId`, `rowKey`, `valueWire`,
+`valuePatches`.
+
+| # | what | clauses |
+|---|---|---|
+| P1 | **the id of an item of an array is `i + '/~#' + n`, not `i + '/' + n`**: a position is never the segment of a key. With `i/k/0` for both, `{ '0': {…} }` that becomes `[{…}]` at one key removed an id and added it again in one batch, which Crafter refuses: a `BAD_PATCH`, where `SK17` promises none. The digit keys go back into the random pairs | `SK11`, `SK17` (3, 4) |
+| P2 | **an object of prototype `null` is a plain object everywhere, as an item of an array too.** Crafter's `reconcile` refuses it as the first item (`free.ts:232`): a difference that is Crafter's, asserted on the sink's side only, and told to Crafter | `SK5` |
+| P3 | **`place` and `key` of an error are the sink's to give**: `null` on what the pure functions throw (asserted in L3a), set on what a sink call throws (asserted in L3b) | `SK6`, `SK25` |
+| P4 | **`at`** is a pointer from the value written for the row; for a bad key it ends with the key (`/a/$x`); for a cycle it is where the value is met again (`/self`); one fault, the first of the walk, a key judged before its value | `SK6` |
+| P5 | **an empty array that stays empty is nothing** | `SK17` (3) |
+| P6 | **a `CrafterDate` in a row is `not-plain`** (a row is plain data; give a `Date`); **a date form whose `state` is no time** (`NaN`, an infinity, a fraction, beyond the range, a string) **is `wire`**, at the form | `SK5`, `SK6` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -2742,7 +2757,8 @@ Choice 55 comes from the rulings on the tests of L2b4 (2026-12-25, on `d3b8578`;
 
 **Choices 56 to 77 come from the contract of L3 (2026-12-26) and are written in the part "Output"** ("Arbiter's
 choices for L3"), after the twelve that a developer sees (`S1` to `S12`): the numbering goes on from here.
-(Choices 78 to 82 and `S13` come from the relay's rulings of the same day, M1 to M3, and are written there too.)
+(Choices 78 to 82 and `S13` come from the relay's rulings of the same day, M1 to M3, and choices 83 and 84 from the
+rulings P1 to P6 on the tests of L3a; they are written there too.)
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
@@ -3213,30 +3229,48 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 |---|---|---|
 | a string; a boolean; a finite number (`-0` as `0`) | that leaf | the value |
 | `null` | `null` | `null` |
-| a valid `Date`; or the date form of an item value, `{ $custom: 'Date', state: <a finite number> }` and nothing else (`FN2`) | a date | a `CrafterDate` |
-| a plain object (prototype `Object.prototype` or `null`) | a free object with its own enumerable string keys; a key that holds `undefined` is absent; its member `$id` is not written (`SK10`) | that object |
+| a valid `Date`; or the date form of an item value, `{ $custom: 'Date', state: <a time> }` and nothing else (`FN2`). **A time** (ruling P6) is a number that `new Date(state).getTime()` gives back: an integer of 8.64e15 at most in absolute value; `-0` is `0` | a date | a `CrafterDate` |
+| a plain object (prototype `Object.prototype` or `null`), **at a key and as an item of an array alike** (ruling P2) | a free object with its own enumerable string keys; a key that holds `undefined` is absent, **whatever its name**; its member `$id` is not written (`SK10`) | that object |
 | an array | a list; its items are all strings, or all finite numbers, or all booleans, or all plain objects; it may be empty | a `List` |
 
-  It is what an entry of the representation may hold (RC14), **less a `Map` and a `Set`** (a row is plain data,
-  `IN3`; the record that `FN2` makes of a `$map` is an object, and the array it makes of a `$set` a list), **plus
-  the date form**, which is what a row that spreads its item carries where the item has a date.
+  It is what an entry of the representation may hold (RC14), **less a `Map`, a `Set` and a `CrafterDate`** (a row
+  is plain data, `IN3`; the record that `FN2` makes of a `$map` is an object, and the array it makes of a `$set` a
+  list; the date of an item reaches a function in its form, and a developer who holds a `CrafterDate` gives `new
+  Date(d.getTime())`: ruling P6), **plus the date form**, which is what a row that spreads its item carries where
+  the item has a date, **plus a `$id`** (`SK10`). **And one difference that is Crafter's** (ruling P2): `reconcile`
+  refuses an object of prototype `null` as the first item of an array (`packages/crafter/src/free.ts:232`, against
+  its own RC14) where the sink takes it: the sink writes a wire, which has no prototype. The tests assert the
+  sink's side only, and it is told to Crafter.
 - **SK6. Anything else is `unwritable`**: a `ProjectionOutputError` of that kind, with the `place`, the `key` of
   the row, `at` (where in the value written for that row) and one `reason`:
 
 | `reason` | the value at `at` |
 |---|---|
-| `not-plain` | a function, a symbol, a bigint; an instance of a class: a `Map`, a `Set`, a node of a container, a `Date` that is not valid; `undefined` as an item of an array |
+| `not-plain` | a function, a symbol, a bigint; an instance of a class: a `Map`, a `Set`, a node of a container, a `CrafterDate`, a `Date` that is not valid; `undefined` as an item of an array |
 | `not-finite` | `NaN`, an infinity |
-| `item` | an item of an array that is `null`, a date or an array; items of two kinds |
-| `key` | a key that a free object cannot take: one that starts with `$` (but `$id`, `SK10`), `__proto__`, a name that `Object.prototype` defines (RC14; `packages/crafter/src/infer.ts:97`) |
-| `wire` | `{ $ref }`, `{ $opaque }`, a `$custom` that is no date: the forms an item value keeps as they are (`FN2`), for which a free container has no place (RC30) |
-| `cycle` | a value that holds itself |
+| `item` | an item of an array that is `null`, a date or an array; items of two kinds: `at` is the first item of another kind than the first item |
+| `key` | a key that a free object cannot take: one that starts with `$` (but `$id`, `SK10`), `__proto__`, a name that `Object.prototype` defines (RC14; `packages/crafter/src/infer.ts:97`). **`at` ends with that key** (`/a/$x`) |
+| `wire` | an object that has a member `$ref`, `$opaque` or `$custom` and is not the date form of `SK5`: the forms an item value keeps as they are (`FN2`), for which a free container has no place (RC30); **a date form whose `state` is no time** (a string, `NaN`, an infinity, a fraction, beyond the range) or that has another member. `at` is the object, not its member |
+| `cycle` | a value that holds itself. **`at` is where it is met again, below itself** (`/self` for `o.self = o`). An object held at two places that is not its own ancestor is two objects, and no cycle |
 | `row` | a row written as an array (a `group` with no form, `SK8`), as a date, as `null` or as `undefined` (a form that gave it); a row of another kind than the rows that stay (`SK7`) |
 
   The sink judges by its own copy of Crafter's rule (`validKey` is not public), **pinned by a differential test
   against `owner.reconcile` on a real free container** (`out-values.test.ts`), as `EQ1` pins its copy of
   `sameContent`. It must judge itself: a value that Crafter would refuse at the commit would fail the batch of
   every projection (`SK27`), where a value refused inside the flush is the fault of one (`SK25`).
+  **How the fault is named** (rulings P3 and P4, on the tests of L3a):
+  - **`at` is a JSON Pointer from the value written for the row** (`''` is that value): a key is a segment,
+    escaped; a position in an array is its number (`/l/1`). It is not an id (`SK11`).
+  - **One fault, the first in the order of the walk**: the keys of an object in their own order, the items of an
+    array by position, depth first. At one value: what no place could hold is named for that (`not-plain`,
+    `not-finite`, `wire`, `cycle`); `item` is for a value that a key could hold and an array cannot. A key is
+    judged before the value it holds; a key that holds `undefined` is not judged at all (it is absent, `SK5`), as
+    Crafter reads an entry (`free.ts:400-406`).
+  - **`place` and `key` are the sink's to give, not the pure functions'.** `valueWire` and `valuePatches` receive
+    an id and a path, and know neither: what they throw has `place: null` and `key: null`, with `kind`, `reason`
+    and `at` (`out-values` asserts the two `null`). What a sink call throws has the place of the sink and the key
+    of the row (`SK25`; `out-sink` asserts them), whether the sink completes the error or throws another with
+    the same `reason` and `at`: the coder's choice.
 - **SK7. The rows of one node are of one kind**: all objects, or all strings, or all numbers, or all booleans. A list
   of a free container holds one kind of items and keeps it once emptied (RC14; `API.md`, "Pending types"). The sink
   keeps the kind of its list, through an empty projection too; a list it found empty at an anchor (`SK31`) has no
@@ -3254,7 +3288,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   that is a leaf the id of its cell. Never the key alone: an id names one node in the whole container (RC18; V17
   of `RAVIOLI-NEXT.md` already says "what is shown at two places takes two ids"), so the item `t1` held by two
   projections is two nodes, `/open/t1` and `/all/t1`. The rule depends on nothing but the place and the key: not on
-  which projection was defined first, not on the machine. `rowKey(place, id)` gives the key back. **The ids that
+  which projection was defined first, not on the machine. `rowKey(place, id)` gives the key back, and `undefined`
+  for anything that is not `place + '/'` followed by one escaped segment: an id of another place, an id below a row
+  (`SK11`), a rest that holds `/` or a `~` not followed by `0` or `1`. **The ids that
   begin with a place followed by `/` are that sink's**: Crafter mints `<origin>:<key>:<rank>`, which begins so only
   if the owner chose such an origin, and an entry of the owner that gives one elsewhere makes a batch fail
   (`SK27`). **What a developer sees of it** (`S1`): `idOf(row)`; `list.getById(rowId(place, key))`; the paths of
@@ -3271,10 +3307,19 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 - **SK11. The wire of a value born with the id `i`** (`valueWire(value, i)`; RC23): a leaf and `null`, themselves; a
   date, `{ $custom: 'Date', state: <ms> }`; an object, `{ $id: i, $added: [{ $key, value }, ...] }`, its keys in
   their order, `$added` absent when it has none, the value of the key `k` born with `i + '/' + <k, escaped>`; an
-  array, `{ $list: [{ $id: j, value }, ...] }`, the item at position `n` born with `j = i + '/' + n`. So every id
-  below a row is the id of the row followed by the way down, keys and positions: `/open/t1/address`,
-  `/open/t1/lines/0`. Nothing is minted, and no table of ids is kept: the two values and the id of the row are
-  enough to write a difference (`SK17`).
+  array, `{ $list: [{ $id: j, value }, ...] }`, the item at position `n` born with **`j = i + '/~#' + n`** (written
+  `i#n` below). So every id below a row is the id of the row followed by the way down, keys and positions:
+  `/open/t1/address`, `/open/t1/lines/~#0`. Nothing is minted, and no table of ids is kept: the two values and the
+  id of the row are enough to write a difference (`SK17`).
+  **A position is never the segment of a key** (ruling P1, 2026-12-26; the first writing gave `i + '/' + n`). An
+  escaped key holds `~` only before `0` or `1`, so `~#` is in no key, and an id reads back as one way down and
+  only one. It must: at one key, `{ '0': {…} }` that becomes `[{…}]`, or the reverse, is a `remove` then an `add`
+  (`SK17`, 4); with `i/k/0` for both, the batch removed an id and added it again, which Crafter refuses
+  (`BAD_PATCH`; `packages/crafter/src/apply.ts:234-236`, `:247-249`), and the fault would have been that of every
+  projection of the flush (`SK27`). The records that `FN2` makes of a map keyed by numbers have such keys. With
+  it, **no batch of a sink removes an id and adds it again**: of the two sides of a `remove` then `add` (`SK17`,
+  4; `SK7`; `SK12`), either one holds no object (a leaf, `null`, a date, an empty list, a list of leaves), or one
+  is an object and the other a list, whose ways down differ at the first step.
 
 ## What each call writes
 
@@ -3339,17 +3384,20 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
      `Object.is`, `0` and `-0` the same; dates by their time); otherwise `replace p` with the leaf, the date form
      for a date. `null` and `null`: nothing;
   2. **two objects**: `remove p/<k>` for each key of `a` that `b` does not give; then for each key of `b`, in its
-     order: `a` lacks it, `add p/<k>` with `valueWire(b[k], i/<k>)`, `after`: the key before it in `b`, `null` for
+     order: `a` lacks it, `add p/<k>` with `valueWire(b[k], i/<k>)`, `after`: the key before it in `b` (a key that
+     holds `undefined` is no key, in `a` or in `b`), `null` for
      the first; both give it, this rule again at `p/<k>` with the id `i/<k>`. `$id` is no key (`SK10`);
   3. **two arrays whose items are of one same kind, `a` not empty: by position**, as Crafter follows the items that
-     carry no name (RC20). For each `n` under both lengths: this rule again on the two items, at `p/<i/n, escaped>`
-     with the id `i/n`. Then the items of `a` beyond the length of `b`, removed from the last; or the items of `b`
+     carry no name (RC20). For each `n` under both lengths: this rule again on the two items, at `p/<i#n, escaped>`
+     with the id `i#n` (`SK11`: `i + '/~#' + n`). Then the items of `a` beyond the length of `b`, removed from the last; or the items of `b`
      beyond the length of `a`, each `add` with its wire, `after`: the id of the item before it. `b` empty: every
-     item is removed and the list stays;
+     item is removed and the list stays. **Two empty arrays: nothing** (ruling P5; the list stays, and keeps the
+     kind it had, if it had one);
   4. **anything else: `remove p`, then `add p`** with `valueWire(b, i)`, its `after` that of a key that arrives
      (2). That is: two kinds that differ (RC17; `null` is a kind); two arrays whose items are not of one kind;
      and **an array that was empty and now holds items**: a list that held items keeps their kind once emptied,
-     and the value written does not say what it held.
+     and the value written does not say what it held. **The two never share an id** (`SK11`, ruling P1): an object
+     under the key `0` and the first item of a list are `i/0` and `i#0`.
 
   The top of a row is never removed by this rule: there `a` and `b` are two objects, or `SK7` applies. Nothing is
   patched at or under a node that the same batch added: an arrival is written whole (`API.md:352-354`).
@@ -3737,11 +3785,13 @@ beside L3a. The file `out-joint` is written with the tests of L3b and stays red 
     same value does; a `Date` and the date form read as one date; `-0` reads `0`; a key that holds `undefined` is
     absent;
   - *judged as Crafter judges* (the differential of `SK6`): on its table and on random plain values, `valueWire`
-    throws `unwritable` exactly where `owner.reconcile({ v: value })` throws `INVALID_VALUE`, but for the three
-    differences that `SK5` declares: a `Map` and a `Set` are refused here; the date form and a `$id` are taken
-    here;
+    throws `unwritable` exactly where `owner.reconcile({ v: value })` throws `INVALID_VALUE`, but for the
+    differences that `SK5` declares: a `Map`, a `Set` and a `CrafterDate` are refused here; the date form and a
+    `$id` are taken here; and an object of prototype `null` as an item is taken here, with no assertion on
+    Crafter's side (rulings P2, P6);
   - *each `reason` of `SK6`, with its `at`*: at the top, under a key, at a position; the first fault in the order
-    of the walk;
+    of the walk; a bad key before the bad value it holds, and not at all when it holds `undefined`; a date form
+    whose `state` is no time; `place` and `key` are `null` (rulings P3, P4, P6);
   - *a `$id` is not written*: at the top and inside; the node has the id it was given, not the `$id` of the value;
   - *the ids of `SK11`*: an object at a key, an item at a position, a key that holds `/` and `~`; `rowId` and
     `rowKey` there and back, for a key that is empty, that holds `/`, that holds `~`; `rowKey` of an id of another
@@ -3750,7 +3800,11 @@ beside L3a. The file `out-joint` is written with the tests of L3b and stays red 
     `remove` then `add`; `null` to a value and back; a date of the same time, nothing; of another, one `replace`;
     `0` for `-0`, nothing; an object inside is walked and keeps its id;
   - *arrays by position*: the same length; it grows; it shrinks; it is emptied and the list stays; it was empty
-    and fills, replaced; its items change kind, replaced; objects inside are walked;
+    and fills, replaced; empty and still empty, nothing (ruling P5); its items change kind, replaced; objects
+    inside are walked;
+  - *a position is no key* (ruling P1): at one key, an object that holds objects under `0` and `1` becomes a list
+    of objects, and the reverse: `remove` then `add`, Crafter takes the batch, and the ids are `i/k/0` on one side
+    and `i/k/~#0` on the other; the random pairs draw the keys `0` and `1`;
   - *nothing for the same value*: `valuePatches(a, a copy of a)` is empty; so is `a` against `a` with another
     `$id`;
   - *never a `BAD_PATCH`, and the content of a `reconcile`*: on random pairs `(a, b)`, a replica born with `a` and
@@ -3870,7 +3924,7 @@ beside L3a. The file `out-joint` is written with the tests of L3b and stays red 
     nothing, and the reader of the named test ran once;
   - and the type test: Crafter's `FreeOwner<any>` has `writeStep` and is assignable to `OwnerSurface`.
 
-**Seven mutants** (five, and 18 and 19 for L3d), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
+**Eight mutants** (five, 18 and 19 for L3d, and 20 for ruling P1), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
 agent that wrote neither; a mutant that turns nothing red is a finding):
 
 | # | lot | mutant | clause | expected red in |
@@ -3882,6 +3936,7 @@ agent that wrote neither; a mutant that turns nothing red is a finding):
 | 17 | L3b | an `assign` onto rows writes the whole list again (`remove L`, `add L`) | `SK13`, `SK4` | `out-identity`, `out-lifecycle` |
 | 18 | L3d | `commitWith` lands by `owner.applyBatch` then `owner.reconcile`: two transactions | `SK38`, `SK40` | `out-joint` (the named test), `out-differential` (the joint draw: two batches) |
 | 19 | L3d | inside a landing `carried()` answers as before it: `undefined` for a first build, the old number for a `count` | `SK34`, `SK38` | `out-joint` (a first build in a joint landing) |
+| 20 | L3a | the item at position `n` is born with `i + '/' + n` (ruling P1) | `SK11`, `SK17` | `out-values` (the wire of an array; a position is no key; the random pairs, by a `BAD_PATCH`) |
 
 ## Arbiter's choices for L3
 
@@ -3915,7 +3970,9 @@ the tests and the code of this branch are written on it and wait for no answer.
   *Reason*: ruling G; it is what a list followed by `$id` gives today (V15).
 - **S6.** **Inside a row an array is followed by position, and an array that was empty is a new list when it
   fills** (`SK17`). *Reason*: nothing inside a row has a name (S2); the content is right, and position needs no
-  second reconciliation.
+  second reconciliation. **The id of an item inside a row says its position, `/open/t1/lines/~#0`** (`SK11`,
+  ruling P1 of 2026-12-26; it was `/open/t1/lines/0`): a developer meets it by `idOf` of such an item and in the
+  paths of the batches, and nowhere else.
 - **S7** *(ruling M3, relay of 2026-12-26; provisional, to show Daniel before any merge)*. **Everything a chain
   changes in the representation, the rows of every projection and the part the transformation function writes,
   changes in one step: one batch, and a reader of both runs once** (`SK22`, `SK38`). *Reason*: V6 says once per
@@ -3950,7 +4007,7 @@ the tests and the code of this branch are written on it and wait for no answer.
   transformation's part stays behind (as a projection that faults stays behind alone, `S8`); it moves one rule,
   `SK39`, 4, which then lands the patches by `owner.applyBatch`.
 
-**Internal (choices 56 to 82).**
+**Internal (choices 56 to 84).**
 
 56. *The route is `owner.applyBatch`; nothing is asked of Crafter for L3* (`SK2`). A batch costs what its patches
     cost; D8 keeps the milestone off Crafter's calendar.
@@ -4008,6 +4065,13 @@ the tests and the code of this branch are written on it and wait for no answer.
     alone* (`SK39`). The first is the developer's error in the transformation, and V21 already says what is shown;
     the second is a defect of the output, which must not hold the transformation's part back. The two are told
     apart by Crafter's code, `BAD_PATCH` or not.
+83. *A position has a segment that no key can have, `~#n`* (`SK11`; ruling P1 on the tests of L3a). An id must
+    read back as one way down: one batch cannot remove an id and add it again, and a key `0` beside a position 0
+    did just that. The mark is on the position, always, and not on the keys that look like numbers: one rule
+    with no case. It amends choice 60 in nothing but the form.
+84. *A `CrafterDate` is refused in a row, and a date form is judged as Crafter judges it* (`SK5`, `SK6`; ruling
+    P6). A row is plain data and the adapter imports Crafter's types only (`AR5`); a form that Crafter would
+    refuse in an `add` must be refused inside the flush, as the fault of one projection.
 
 **Open, and whose it is.** `OPEN(N13)` (Crafter, **for L3d** since ruling M3; it was "for L4"): one method of the
 owner of a free container, patches then an entry in one root transaction (`SK24`, `SK37`); the name `writeStep` is
@@ -4035,7 +4099,14 @@ writes of `applyPatches`, alone and followed by a reconcile on the same nodes (t
 no path of `freeReconcile` raises `BAD_PATCH` (`SK39` tells a refused patch from a refused entry by that code:
 `freeReconcile` fails by `INVALID_VALUE`, `free.ts:363-380`, and `badPatch` is read in the wire functions only,
 `free.ts:662-838`, not followed to the end); that a read of `container.root` made inside an open transaction
-answers the `List` a patch of that transaction added. **Not decided here**: the name `writeStep`, and the number
+answers the `List` a patch of that transaction added. **For the rulings P1 to P6 (read, nothing run; the tests of
+`out-values` were never run)**: that Crafter refuses an id removed and added in one batch (`apply.ts:234-236`,
+`:247-249`, `:308-316`) and counts the ids of objects only (`apply.ts:58-65`); that an id is text that Crafter
+never parses, a path segment being unescaped whole (`apply.ts:81`); that `itemRT` takes `Object.prototype` only
+(`free.ts:232`) where `kcOf` and `isRec` take `null` too (`free.ts:93-94`, `leaf.ts:57-61`); that a key that holds
+`undefined` is skipped before its name is judged (`free.ts:400-406`, `:540-546`); that `dateFromForm` refuses a
+state that `new Date(state).getTime()` does not give back (`date.ts:111-115`), which makes a `BAD_PATCH` of an
+`add` (`free.ts:669-671`). **Not decided here**: the name `writeStep`, and the number
 of its rule and of its choice in `API.md`. **Not edited**: `API.md`, `RAVIOLI-NEXT.md` (V6, V21 stand as they
 are; `S13` reads V21 for the rows), the plan and its release checklist (`SK40` is the rule until it has the line).
 
