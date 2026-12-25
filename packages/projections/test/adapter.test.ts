@@ -532,6 +532,43 @@ describe('AD2 FL6: a feed refused as reentrant does not move the position of the
     expectCaughtUp(w, view, inner)
   })
 
+  // J4, review L1 of the J4 look (a refused reset counts as refused)
+  it('AD2 J4 a skipping batch whose reset is refused, then an earlier one: its number is taken, the flush builds', () => {
+    const w = world({ units: 4, autoFeed: false })
+    const errors: unknown[] = []
+    const inner = recSink()
+    let armed = true
+    const sink: Sink = {
+      assign: (s, date) => {
+        inner.assign(s, date)
+        if (!armed) return
+        armed = false
+        for (let i = 0; i < 3; i++) setScore(w.c, 'units', i, 111 * (i + 1))
+        // the third batch: it skips two, so a reset is needed
+        try { w.engine.feed(w.batches[2]) } catch (e) { errors.push(e) }
+      },
+      patch: (p, date) => inner.patch(p, date),
+    }
+    const view = w.engine.define(w.root.units, chain([shape(rowOf)], listOf()), sink)
+    w.flush()
+    expect(errors.map(e => kindOf(() => { throw e }))).toEqual(['reentrant'])
+    inner.calls.length = 0
+    // the second batch: earlier than the refused one, no successor either
+    w.engine.feed(w.batches[1])
+    expect(w.engine.engine.sourceState('/units')).toBe('unloaded')
+    const rep = w.flush()
+    expect(rep.faults).toEqual([])
+    expect(rep.stale).toEqual([])
+    expect(reportOf(rep, view).path).toBe('build')
+    expect(inner.calls.map(c => c.kind)).toEqual(['assign'])
+    expectCaughtUp(w, view, inner)
+    // the number taken is the container's: the next batch is its successor
+    setScore(w.c, 'units', 3, 444)
+    w.engine.feed(w.batches[3])
+    expect(reportOf(w.flush(), view).path).toBe('delta')
+    expectCaughtUp(w, view, inner)
+  })
+
   it('AD2 the next batch is then not a successor: the next flush catches the missed one up', () => {
     const { w, view, inner, errors } = refused()
     setScore(w.c, 'units', 1, 222)
