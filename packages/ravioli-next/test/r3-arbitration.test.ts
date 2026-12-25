@@ -27,8 +27,8 @@ function onceWhen(f: any, when: () => boolean, act: () => void): void {
 
 const boom = new Error('boom')
 
-// ---- S5b: an action called from an action function, or from isAllowed, is an ordinary call ----------------------------------
-describe('[A1-A3][S5b][Q 2] an action called from an action function or from isAllowed is an ordinary call', () => {
+// ---- S5b: an action called from an action function is an ordinary call; from isAllowed it throws (GUARDS-CONTRACT.md, C21) --
+describe('[A1-A3][S5b][C21][Q 2] an action called from an action function is an ordinary call, from isAllowed it throws', () => {
   it('[A1][S5b] a synchronous action whose function calls another action: two steps, the inner first, both promises resolve, nothing is locked', async () => {
     let f: any
     let inner: Promise<void> | undefined
@@ -72,7 +72,8 @@ describe('[A1-A3][S5b][Q 2] an action called from an action function or from isA
     expect(mentions(run.journal, 'STEP_LOCKED')).toBe(false)
   })
 
-  it('[A3][S4] an action called from isAllowed is presented, not locked', async () => {
+  // C21 amends S5b for `isAllowed` only: the guard is the function of a computed (G9)
+  it('[A3][C21] an action called from isAllowed throws TRANSACTION_IN_COMPUTED: nothing is presented', async () => {
     let f: any
     const run = build(fraktarBase().addActions({
       sneaky: {
@@ -81,9 +82,12 @@ describe('[A1-A3][S5b][Q 2] an action called from an action function or from isA
       },
     }))
     f = run.f
-    await f.actions.sneaky()
-    expect(run.steps()).toEqual([['setName from the gate'], ['addHP 1']])
-    expect(mentions(run.journal, 'STEP_LOCKED')).toBe(false)
+    const error = await rejection((async () => { await f.actions.sneaky() })())
+    expect(error?.code).toBe('TRANSACTION_IN_COMPUTED')
+    expect(run.journal).toEqual([])
+    expect(f.stepId).toBe(0)
+    expect(f.model.name).toBe('Fraktar')
+    expect(f.model.hp).toBe(10)
   })
 })
 

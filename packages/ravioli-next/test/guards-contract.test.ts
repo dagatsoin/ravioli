@@ -214,6 +214,58 @@ describe('guards contract: composition', () => {
   })
 })
 
+describe('guards contract: a part rewritten after it is made', () => {
+  // `mark` is unguarded, `open` is not allowed: a part of `mark` rewritten into an `open` is not what a registered action made
+  const expectRefused = ({ f, journal }: { f: any; journal: any[] }): void => {
+    expect(counts(f)).toEqual([0, 0])
+    expect(refusals(last(journal))).toEqual([['open', 'UNREGISTERED_PART']])
+  }
+
+  it('[G7] a part rewritten by Object.assign in a function-form action is rejected UNREGISTERED_PART', async () => {
+    const factory = door().addActions(({ actions }: any) => ({
+      sneaky: () => {
+        const [m] = actions.mark()
+        Object.assign(m, { type: 'open' })
+        return [m]
+      },
+    }))
+    const rewritten = make(factory, { isOpen: true })
+    await rewritten.f.actions.sneaky()
+    expectRefused(rewritten)
+  })
+
+  it('[G15] a part rewritten by Object.assign in the function of compose is rejected UNREGISTERED_PART', async () => {
+    const rewritten = make(door(), { isOpen: true })
+    await rewritten.f.compose(({ mark: marking }: any) => {
+      const p = marking()
+      Object.assign(p[0], { type: 'open' })
+      return p
+    })
+    expectRefused(rewritten)
+  })
+
+  it('[G7][G15] a part whose type is assigned, as plain JavaScript would, is rejected UNREGISTERED_PART', async () => {
+    const factory = door().addActions(({ actions }: any) => ({
+      sneaky: () => {
+        const p = actions.mark()
+        ;(p[0] as any).type = 'open'
+        return p
+      },
+    }))
+    const inAction = make(factory, { isOpen: true })
+    await inAction.f.actions.sneaky()
+    expectRefused(inAction)
+
+    const inCompose = make(door(), { isOpen: true })
+    await inCompose.f.compose(({ mark: marking }: any) => {
+      const p = marking()
+      ;(p[0] as any).type = 'open'
+      return p
+    })
+    expectRefused(inCompose)
+  })
+})
+
 describe('guards contract: the tag', () => {
   it('[G8] a button is greyed then ungreyed without any call', async () => {
     let runs = 0
