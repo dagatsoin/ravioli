@@ -246,3 +246,150 @@ describe('lever 1 — nothing is retained by a held step once released or undone
       expect([root.items.length, root.leaves.length]).toEqual([1, 3])
     })
 })
+
+describe('lever 1 — a store past KEEP_WORDS is replaced at the close of the step', () => {
+  /** `KEEP_WORDS` of core.ts (not exported). */
+  const KEEP = 4096
+  /** Leaves written in the big step: each is one entry of `modelsTouched`. */
+  const WIDE = KEEP + 4
+  /** Writes of `fav` in the big step: 3 words of `refLog` for the first, 6 for each of the others (4197 in all). */
+  const TOGGLES = 700
+
+  /** A shelf after one committed step that grew `modelsTouched` and `refLog` past `KEEP_WORDS`; `fav` ends on leaf 1. */
+  function widened(): { c: any; root: any; leaf: (i: number) => any } {
+    const { c, root } = shelf({
+      input: {
+        name: 's', items: [], leaves: Array.from({ length: WIDE }, (_, i) => ({ title: `l${i}` })),
+        fav: null, scores: {}, labels: [],
+      },
+    })
+    const leaf = (i: number): any => root.leaves.at(i)
+    let modelsStore: unknown
+    let refStore: unknown
+    c.transaction((rt: any) => {
+      for (let i = 0; i < WIDE; i++) leaf(i).title = `big${i}`
+      for (let i = 0; i < TOGGLES; i++) rt.fav = leaf(i % 2)
+      const k = c.root.$c
+      expect(k.modelsN).toBeGreaterThan(KEEP)
+      expect(k.refN).toBeGreaterThan(KEEP)
+      modelsStore = k.modelsTouched
+      refStore = k.refLog
+    })
+    const k = c.root.$c
+    expect([k.modelsN, k.refN]).toEqual([0, 0])
+    // the grown stores are gone, not merely cleared
+    expect(k.modelsTouched).not.toBe(modelsStore)
+    expect(k.refLog).not.toBe(refStore)
+    return { c, root, leaf }
+  }
+
+  const slots = (c: any): any[] => c.stepChanges().slots
+  const keys = (c: any): string[] => slots(c).map(s => s.key)
+
+  /** Each slot is the very node, the key and the very value of before. */
+  const expectSlots = (c: any, expected: Array<[any, string, unknown]>): void => {
+    const got = slots(c)
+    expect(got.map(s => s.key)).toEqual(expected.map(e => e[1]))
+    expected.forEach(([node, , before], i) => {
+      expect(got[i].node).toBe(node)
+      expect(got[i].before).toBe(before)
+    })
+  }
+
+  /** The inverse index says `fav` points at leaf 1 and at no other: only the removal of that leaf nullifies it. */
+  const expectFavIndexed = (c: any, root: any, leaf: (i: number) => any): void => {
+    const target = leaf(1)
+    c.transaction((rt: any) => {
+      rt.leaves.splice(2, 1)
+      rt.leaves.splice(0, 1)
+    })
+    expect(root.fav).toBe(target)
+    c.transaction((rt: any) => { rt.leaves.splice(0, 1) })
+    expect(root.fav).toBe(null)
+  }
+
+  it('lever 1 — after a step past KEEP_WORDS, both stores hold no object, the counters are 0 and the stores are short', () => {
+    const { c, root, leaf } = widened()
+    expectNoWord(c)
+    const k = c.root.$c
+    expect(k.modelsTouched.length).toBeLessThanOrEqual(KEEP)
+    expect(k.refLog.length).toBeLessThanOrEqual(KEEP)
+    expect(leaf(WIDE - 1).title).toBe(`big${WIDE - 1}`)
+    expect(root.fav).toBe(leaf(1))
+  })
+
+  it('lever 1 — after a step past KEEP_WORDS, a small step reads only its own writes', () => {
+    const { c, leaf } = widened()
+    c.transaction(() => {
+      leaf(5).title = 'small'
+      expectSlots(c, [[leaf(5), 'title', 'big5']])
+      const reading = c.stepChanges()
+      expect([reading.lists, reading.maps, reading.sets]).toEqual([[], [], []])
+    })
+    expectNoWord(c)
+    expect(leaf(5).title).toBe('small')
+  })
+
+  it('lever 1 — after a step past KEEP_WORDS, a nested abandon inside a committed step reads and keeps the outer writes only', () => {
+    const { c, root, leaf } = widened()
+    c.transaction((outer: any) => {
+      leaf(0).title = 'outer'
+      c.transaction((inner: any) => {
+        leaf(1).title = 'inner'
+        inner.fav = leaf(2)
+        leaf(0).title = 'inner'
+        expect(keys(c)).toEqual(['title', 'title', 'fav'])
+        return refuse('n')
+      })
+      expectSlots(c, [[leaf(0), 'title', 'big0']])
+      outer.name = 'kept'
+      expectSlots(c, [[leaf(0), 'title', 'big0'], [outer, 'name', 's']])
+    })
+    expectNoWord(c)
+    expect([leaf(0).title, leaf(1).title, root.name]).toEqual(['outer', 'big1', 'kept'])
+    expect(root.fav).toBe(leaf(1))
+    expectFavIndexed(c, root, leaf)
+  })
+
+  it('lever 1 — after a step past KEEP_WORDS, the undo of a held step gives back the state of before', () => {
+    const { c, root, leaf } = widened()
+    c.subscribe(() => undefined)
+    c.hold((rt: any) => {
+      leaf(0).title = 'held'
+      rt.name = 'held'
+      rt.fav = leaf(2)
+    })
+    expect([leaf(0).title, root.name]).toEqual(['held', 'held'])
+    expect(root.fav).toBe(leaf(2))
+    expect(c.held.undo()).toBe(true)
+    expectNoWord(c)
+    expect([leaf(0).title, root.name]).toEqual(['big0', 's'])
+    expect(root.fav).toBe(leaf(1))
+    expectFavIndexed(c, root, leaf)
+  })
+
+  it('lever 1 — after a step past KEEP_WORDS, an abandon two levels deep under a kept level, then the refusal of the step', () => {
+    const { c, root, leaf } = widened()
+    c.transaction((outer: any) => {
+      leaf(0).title = 'outer'
+      c.transaction((middle: any) => {
+        leaf(1).title = 'middle'
+        middle.fav = leaf(2)
+        c.transaction((inner: any) => {
+          leaf(2).title = 'inner'
+          inner.fav = leaf(0)
+          leaf(1).title = 'inner'
+          return refuse('n')
+        })
+      })
+      expectSlots(c, [[leaf(0), 'title', 'big0'], [leaf(1), 'title', 'big1'], [outer, 'fav', leaf(1)]])
+      expect([leaf(1).title, leaf(2).title]).toEqual(['middle', 'big2'])
+      expect(outer.fav).toBe(leaf(2))
+      return refuse('no')
+    })
+    expectNoWord(c)
+    expect([leaf(0).title, leaf(1).title, leaf(2).title]).toEqual(['big0', 'big1', 'big2'])
+    expect(root.fav).toBe(leaf(1))
+    expectFavIndexed(c, root, leaf)
+  })
+})
