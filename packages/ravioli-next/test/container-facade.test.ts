@@ -3,16 +3,19 @@
  * epoch A2-B12; tests 1 to 12 of its list, in its order; the type test is test/types/container-facade.ts). Written before the code:
  * red until the facade exists (today `instance.container` is the Crafter container itself).
  *
+ * R7 (docs/design/R7-STEP-CHANGES.md, section 3, test 17): `stepChanges` joins the member list (test 2), and test 13 reads it
+ * from mutators. Written before the code: red until the facade passes `stepChanges` through.
+ *
  * Reading of the contract where it is silent (reported with the tests):
  *  - "the message names the member and its replacement": the message must contain the name of the member, and one word of the
  *    replacement of the migration table (transaction: action/acceptor; hold: awaited; applyBatch: mirror/restore; reconcile:
  *    restore/reset; held: awaited/getHydration). The exact wording is the code's.
- *  - "its members are exactly the list of A2-F2 to A2-F4": the enumerable members (a `for in`, own or inherited) are the fifteen
+ *  - "its members are exactly the list of A2-F2 to A2-F4": the enumerable members (a `for in`, own or inherited) are the sixteen
  *    names of the interface `ReadContainer`; the five writers exist (`in`) as own, NON enumerable properties.
  */
 import { inspect } from 'util'
 import { CrafterError, custom } from '@warfog/crafter'
-import { build, createContainer, Fraktar, fraktarBase, fraktarInput, model, num, settle, str } from './queue-rig'
+import { build, createContainer, Fraktar, fraktarBase, fraktarInput, model, num, refuse, settle, str } from './queue-rig'
 import type { Run } from './queue-rig'
 import { crafterContainer, start } from './awaited-rig'
 import { boardBase, boardInput, getSnapshot, is, nowOf, quiet } from './r5-rig'
@@ -24,7 +27,7 @@ afterEach(() => { jest.restoreAllMocks() })
 const WRITERS = ['transaction', 'hold', 'applyBatch', 'reconcile', 'held'] as const
 const READS = [
   'activity', 'autorun', 'batchId', 'computed', 'create', 'createAtom', 'epoch', 'getHydration', 'getSnapshot', 'hasNetChange',
-  'lastBatch', 'root', 'subscribe', 'tracker', 'untracked',
+  'lastBatch', 'root', 'stepChanges', 'subscribe', 'tracker', 'untracked',
 ]
 /** One word of the replacement the message must give (migration table of the contract). */
 const REPLACEMENT: Record<string, RegExp> = {
@@ -393,5 +396,37 @@ describe('the read facade (A2-F)', () => {
     expect(f.container.epoch).toBe(0)
     expect(f.container.getHydration().epoch).toBeUndefined()
     expect(Object.keys(f.container.getHydration()).sort()).toEqual(['batch', 'state'])
+  })
+
+  // 13. R7 design §3 test 17 (S4, S5)
+  it('13. stepChanges in a mutator lists the writes of the mutations accepted before it and none of a refused one; the next proposal has a greater transactionId', async () => {
+    const box: { f?: any; seen: any[] } = { seen: [] }
+    const factory = boardBase()
+      .addAcceptor('refusedNote', { mutator: (m: any) => { m.note = 'n'; return refuse('NO') } })
+      .addAcceptor('peek', { mutator: () => { box.seen.push(box.f.container.stepChanges()) } })
+      .addActions({
+        mixed: () => [{ type: 'setTitle', payload: 'T' }, { type: 'refusedNote' }, { type: 'peek' }],
+        look: () => [{ type: 'peek' }],
+      })
+    const { f } = build(factory, boardInput())
+    box.f = f
+    expect(f.container.stepChanges()).toBeUndefined()
+
+    await f.actions.mixed()
+    expect(f.lastProposal.failed.map((x: any) => x.message)).toEqual([])
+    expect(f.lastProposal.rejected.map((x: any) => x.mutation.type)).toEqual(['refusedNote'])
+    expect(box.seen.length).toBe(1)
+    const [first] = box.seen
+    expect(first.slots.length).toBe(1)
+    is(first.slots[0].node, f.model)
+    expect([first.slots[0].key, first.slots[0].before]).toEqual(['title', 'Board'])
+    expect(first.lists).toEqual([])
+    expect(f.container.stepChanges()).toBeUndefined()
+
+    await f.actions.look()
+    expect(box.seen.length).toBe(2)
+    expect(box.seen[1].slots).toEqual([])
+    expect(box.seen[1].lists).toEqual([])
+    expect(box.seen[1].transactionId).toBeGreaterThan(first.transactionId)
   })
 })
