@@ -225,9 +225,14 @@ describe('R7 test 15: the public reading agrees with the internal one', () => {
 const T0 = 1766102400000
 
 class Dial {
+  /** Called at each `hydrate` while set (15c): the core looked at from inside Crafter. */
+  static onHydrate: (() => void) | undefined
   n = 0
   listeners = new Set<(s: { n: number }) => void>()
-  hydrate(s: { n: number }): void { this.n = s.n }
+  hydrate(s: { n: number }): void {
+    this.n = s.n
+    Dial.onHydrate?.()
+  }
   subscribe(listener: (s: { n: number }) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
@@ -418,4 +423,59 @@ describe('R7 test 15b: the agreement on the kinds the lift adds', () => {
     const c = kit(who ?? undefined)
     c.transaction(() => { scenario(c, c.root) })
   })
+})
+
+// ---- test 15c: the step numbers behind 8c, 8d and 8e of step-changes.test.ts ----------------------------------------
+
+describe('R7 test 15c: what transaction stands on, between two cores and inside an undo', () => {
+  afterEach(() => { Dial.onHydrate = undefined })
+
+  it('15c. two cores at the same step number, then at different ones (8c), each with its own transaction', () => {
+    const a = make()
+    const b = make()
+    const turns = (sameNo: boolean): void => {
+      a.c.transaction(() => {
+        b.c.transaction(() => {
+          expect(a.root.$c.stepNo === b.root.$c.stepNo).toBe(sameNo)
+          agree(a.c)
+          agree(b.c)
+          agree(a.c)
+          agree(b.c)
+          expect(a.c.stepChanges().transaction).not.toBe(b.c.stepChanges().transaction)
+        })
+      })
+    }
+    turns(true)
+    a.c.transaction(() => undefined)
+    turns(false)
+  })
+
+  // 8d reads inside the hold, 8e does not
+  it.each([['read inside the hold (8d)', true], ['never read inside the hold (8e)', false]] as const)(
+    '15c. in the hydrate of the undo of a step %s, stepNo is the hold\'s and depth is 1', (_what, reads) => {
+      const c = kit(1)
+      const k = c.root.$c
+      let holdNo: number | undefined
+      let heldTransaction: object | undefined
+      c.hold(() => {
+        c.root.dial.set(2)
+        c.root.due = new Date(T0 + 1)
+        c.root.todos.pop()
+        holdNo = k.stepNo
+        if (reads) heldTransaction = c.stepChanges().transaction
+      })
+      const seen: Array<{ no: number; depth: number; transaction: object }> = []
+      const errors: unknown[] = []
+      Dial.onHydrate = () => {
+        try {
+          seen.push({ no: k.stepNo, depth: k.depth, transaction: c.stepChanges().transaction })
+        } catch (e) {
+          errors.push(e)
+        }
+      }
+      expect(c.held.undo()).toBe(true)
+      expect(errors).toEqual([])
+      expect(seen.map(s => [s.no, s.depth])).toEqual([[holdNo, 1]])
+      if (reads) expect(seen[0].transaction).toBe(heldTransaction)
+    })
 })

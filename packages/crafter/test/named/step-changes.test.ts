@@ -314,6 +314,27 @@ describe('container.stepChanges()', () => {
     expect(new Set(seen).size).toBe(6)
   })
 
+  // R7 design §8.3 test 8c (M2): one cache per core, not one for the module
+  it('8c. two containers read in turn, one transaction inside the other, keep each its own transaction', () => {
+    const a = make()
+    const b = make()
+    /** `b`'s root transaction opened inside `a`'s: read a, b, a, b. */
+    const turns = (): void => {
+      a.c.transaction(() => {
+        b.c.transaction(() => {
+          const reads = [named(a.c), named(b.c), named(a.c), named(b.c)]
+          expect(reads[2]).toBe(reads[0])
+          expect(reads[3]).toBe(reads[1])
+          expect(reads[0]).not.toBe(reads[1])
+        })
+      })
+    }
+    turns()
+    // `a` goes one root transaction further than `b`
+    a.c.transaction(() => undefined)
+    turns()
+  })
+
   // R7 design §3 test 9 (N10)
   it('9a. a nested transaction that is refused leaves nothing in the reading', () => {
     const { c, root } = make()
@@ -898,6 +919,130 @@ describe('container.stepChanges()', () => {
     })
   })
 
+  /** The writes of tests 8d to 8g: a custom signal, a date, and the target of `who` (`kit({ who: 1 })`) taken out. */
+  function writeToTakeBack(root: any): void {
+    root.dial.set(2)
+    root.due = new Date(T0 + 1)
+    root.todos.pop()
+  }
+
+  /** Runs `ask` from each `hydrate` of `act`; what it throws there goes to `onError`, so it is kept and looked at. */
+  function fromHydrate(ask: () => unknown, act: () => unknown): any[] {
+    const seen: any[] = []
+    const errors: unknown[] = []
+    Dial.onHydrate = () => {
+      try { seen.push(ask()) } catch (e) { errors.push(e) }
+    }
+    act()
+    Dial.onHydrate = undefined
+    expect(errors).toEqual([])
+    expect(seen.length).toBe(1)
+    return seen
+  }
+
+  /** The reading asked from a `hydrate`, and what its places hold at that very moment. */
+  const lookBack = (c: any): any => {
+    const reading = read(c)
+    return {
+      reading,
+      again: read(c),
+      held: reading?.slots.map((s: any) => s.node[s.key]),
+      lines: reading?.lists.map((l: any) => l.owner[l.key].toArray()),
+    }
+  }
+
+  // R7 design §8.3 test 8d (§8.2, S2b)
+  it('8d. read from the hydrate of held.undo(): the reading of the held transaction, its object, all given back', () => {
+    const c = kit({ who: 1 })
+    const { root } = c
+    const dial = root.dial
+    const old = root.due
+    const target = root.who
+    const lines = root.todos.toArray()
+    let r0: any
+    c.hold(() => {
+      writeToTakeBack(root)
+      r0 = read(c)
+    })
+    expect(r0.slots.map((s: any) => s.key)).toEqual(['dial', 'due'])
+
+    let undone: boolean | undefined
+    const [{ reading, again, held, lines: now }] = fromHydrate(() => lookBack(c), () => { undone = c.held.undo() })
+    expect(undone).toBe(true)
+    expect(reading).not.toBeUndefined()
+    expect(reading.transaction).toBe(r0.transaction)
+    expect(again.transaction).toBe(r0.transaction)
+    expectSlots(reading.slots, [[root, 'dial', dial], [root, 'due', old], [root, 'who', target]])
+    expect(reading.slots.map((s: any) => s.kind)).toEqual(['custom', 'date', 'reference'])
+    expect(reading.slots[0].stateBefore).toEqual({ n: 1 })
+    expectSame(held, reading.slots.map((s: any) => s.before))
+    expect(reading.lists.map((l: any) => l.key)).toEqual(['todos'])
+    expectSame(reading.lists[0].linesBefore, lines)
+    expectSame(now[0], lines)
+
+    expect(read(c)).toBeUndefined()
+    c.transaction(() => { expect(named(c)).not.toBe(r0.transaction) })
+  })
+
+  // R7 design §8.3 test 8e (§8.2, T5)
+  it('8e. held.undo() of a step never read: a new frozen object with no key, the same at each call inside the undo', () => {
+    const c = kit({ who: 1 })
+    const given: object[] = []
+    c.transaction(() => { given.push(named(c)) })
+    c.transaction(() => { c.root.due = new Date(T0 + 5); given.push(named(c)) })
+    c.hold(() => { writeToTakeBack(c.root) })
+
+    const [[first, second]] = fromHydrate(() => [named(c), named(c)], () => { c.held.undo() })
+    expect(Object.isFrozen(first)).toBe(true)
+    expect(Reflect.ownKeys(first)).toEqual([])
+    expect(given).not.toContain(first)
+    expect(second).toBe(first)
+
+    c.transaction(() => { expect(named(c)).not.toBe(first) })
+  })
+
+  // R7 design §8.3 test 8f (the twin, at once)
+  it('8f. read from the hydrate of a refused root transaction: its reading, its object, no slot of a commit', () => {
+    const c = kit({ who: 1 })
+    const { root } = c
+    const dial = root.dial
+    const old = root.due
+    let r0: any
+    const [{ reading, held }] = fromHydrate(() => lookBack(c), () => {
+      c.transaction(() => {
+        writeToTakeBack(root)
+        r0 = read(c)
+        return refuse({ code: 'NO' })
+      })
+    })
+    expect(reading.transaction).toBe(r0.transaction)
+    expectSlots(reading.slots, [[root, 'dial', dial], [root, 'due', old]])
+    expectSame(held, [dial, old])
+    expect(read(c)).toBeUndefined()
+  })
+
+  // R7 design §8.3 test 8g (§8.2: elsewhere `undefined`)
+  it('8g. undefined while the step is held, in an autorun the undo wakes and in a listener of release()', () => {
+    const c = kit()
+    const { root } = c
+    const inAutorun: unknown[] = []
+    const inListener: unknown[] = []
+    c.autorun(() => { void root.due; inAutorun.push(read(c)) })
+    c.subscribe(() => { inListener.push(read(c)) })
+
+    c.hold(() => { root.due = new Date(T0 + 1) })
+    expect(read(c)).toBeUndefined()
+    inAutorun.length = 0
+    expect(c.held.undo()).toBe(true)
+    expect(inAutorun).toEqual([undefined])
+
+    c.hold(() => { root.due = new Date(T0 + 2) })
+    expect(read(c)).toBeUndefined()
+    expect(inListener).toEqual([])
+    c.held.release()
+    expect(inListener).toEqual([undefined])
+  })
+
   // R7 design §6.4 test 12j (S3, per kind)
   it('12j. a node born in the transaction is named nowhere, nor its maps and sets, before and after it is attached', () => {
     const Part = model('Part', { ...kitFields, lead: reference(Todo) })
@@ -1166,6 +1311,25 @@ describe('container.stepChanges()', () => {
       const { slots } = read(c)
       expectSlots(slots, [[root, 'tags', before]])
       expect(slots[0].kind).toBe('list')
+    })
+  })
+
+  // R7 design §8.3 test 12q (L1: the words 'map' and 'set')
+  it('12q. a nullable map and a nullable set given null are slots: before is the collection, kind is its word', () => {
+    const Marked = model('Marked', { byName: nullable(map(num)), marks: nullable(set(str)) })
+    const c: any = createContainer(Marked, { input: { byName: { a: 1 }, marks: ['x'] } as any })
+    c.transaction(() => {
+      const { root } = c
+      const { byName, marks } = root
+      expect(Array.from(byName.entries())).toEqual([['a', 1]])
+      expect(Array.from(marks)).toEqual(['x'])
+      root.byName = null
+      root.marks = null
+      expect(root.byName).toBeNull()
+      expect(root.marks).toBeNull()
+      const { slots } = read(c)
+      expectSlots(slots, [[root, 'byName', byName], [root, 'marks', marks]])
+      expect(slots.map((s: any) => s.kind)).toEqual(['map', 'set'])
     })
   })
 })
