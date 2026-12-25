@@ -189,6 +189,19 @@ describe('LC1: the states and the transitions', () => {
     expect(d.view.state).toBe('lost')
   })
 
+  it('LC1 Y3 an installation then absent in one call: invalid and held 0 after the feed, then the line lost', () => {
+    const { e, d, faults } = live()
+    feed(e, add('/units', next()), remove('/units'))
+    expect(d.view.state).toBe('invalid')
+    expect(d.view.held).toBe(0)
+    const rep = e.flush()
+    expect(reportOf(rep, d.view).path).toBe('lost')
+    expect(d.view.state).toBe('lost')
+    expect(d.sink.calls).toEqual([])
+    expect(rep.faults).toEqual([])
+    expect(faults).toEqual([])
+  })
+
   it('LC6 reset(): the next flush builds again, by assign, never patches; a dirty set of before is emptied', () => {
     const { e, d } = live()
     feed(e, replace('/units/a/score', 1))

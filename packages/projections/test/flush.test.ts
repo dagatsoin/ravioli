@@ -2,9 +2,9 @@
  * FL1 to FL6 (spec/VIEWS.md section 10), the date of a flush (DS3), no reentrancy (ruling W3).
  */
 import {
-  chain, countOf, expectCoherent, listOf, names, plainList, recSink, rowOf, shape, thrown, Unit, unitInput, world,
+  chain, countAgg, countOf, expectCoherent, groupOf, listOf, names, plainList, recSink, rowOf, shape, thrown, Unit, unitInput, world,
 } from './rig'
-import type { Chain, Projection } from './rig'
+import type { Chain, Projection, Trace } from './rig'
 import { ProjectionInternalError } from '../src/core'
 import type { Engine, Sink } from '../src/core'
 import { abc, add, bare, expectBare, feed, listWire, move, on, remove, reorder, replace, reportOf, unit } from './bare'
@@ -409,6 +409,198 @@ describe('FL6 W3: no reentrancy', () => {
     expect(seen.wire).toEqual(abc())
     expect(seen.content.entries).toHaveLength(3)
     expect(names(d.view.content())).toEqual(['n-a', 'n-b', 'n-c'])
+  })
+})
+
+/** An observer that throws `value` at its next call that `when` accepts, once. */
+function oneShot<A>(when: (a: A) => boolean = () => true): { arm(value: unknown): void; observer(a: A): void } {
+  let armed: { value: unknown } | undefined
+  return {
+    arm: value => { armed = { value } },
+    observer: a => {
+      if (armed === undefined || !when(a)) return
+      const { value } = armed
+      armed = undefined
+      throw value
+    },
+  }
+}
+
+const ctxList = (): Chain => chain([shape((u: any, c: any) => ({ n: u.score + c.k }))], listOf())
+const faultsAt99 = (): Chain => chain([shape((u: any) => { if (u.score === 99) throw new Error('99'); return rowOf(u) })], listOf())
+
+/** `/units` loaded with a, b, c, the projections of `define` built, their sinks cleared. */
+function built<T extends Record<string, BareDefined>>(e: Engine, define: () => T): T {
+  const ds = define()
+  e.load('/units', abc())
+  if (e.sourceState('/others') !== undefined) e.load('/others', abc())
+  e.flush()
+  for (const d of Object.values(ds)) d.sink.calls.length = 0
+  return ds
+}
+
+/** The flush that follows returns, with the line idle for each and no fault. */
+function expectIdle(e: Engine, ...ds: BareDefined[]): void {
+  const next = e.flush()
+  expect(next.faults).toEqual([])
+  for (const d of ds) expect(reportOf(next, d.view).path).toBe('idle')
+}
+
+describe('FL7 Y1: an observer cannot break a flush', () => {
+  const boom = new Error('boom')
+
+  it('FL7 a trace that throws on the delta path: flush throws it, the sink got the replace, live, then idle', () => {
+    const t = oneShot<unknown>()
+    const { e } = bare({ trace: t.observer })
+    const { d } = built(e, () => ({ d: on(e, '/units', plainList()) }))
+    t.arm(boom)
+    feed(e, replace('/units/a/score', 11))
+    expect(thrown(() => e.flush())).toBe(boom)
+    expect(d.sink.calls.map(c => c.kind)).toEqual(['patch'])
+    expect(d.sink.lastPatches().map(p => p.op)).toEqual(['replace'])
+    expectBare(e, d)
+    expectIdle(e, d)
+  })
+
+  it.each([
+    ['in a fold', (_e: Engine, d: BareDefined) => d.view.setContext({ k: 1 })],
+    ['in a re-rank', (e: Engine) => feed(e, reorder('/units', ['c', 'b', 'a']), replace('/units/a/score', 11))],
+  ])('FL7 a trace that throws %s: flush throws it, the sink was served, live, then idle', (_n, change) => {
+    const t = oneShot<unknown>()
+    const { e } = bare({ trace: t.observer })
+    const { d } = built(e, () => ({ d: on(e, '/units', ctxList(), { k: 0 }) }))
+    t.arm(boom)
+    change(e, d)
+    expect(thrown(() => e.flush())).toBe(boom)
+    expect(d.sink.calls.map(c => c.kind)).toEqual(['patch'])
+    expectBare(e, d)
+    expectIdle(e, d)
+  })
+
+  it('FL7 a trace that throws at cut on a group: the group trace and the sink are still called', () => {
+    const points: string[] = []
+    const t = oneShot<Trace>(x => x.at === 'cut')
+    const { e } = bare({ trace: x => { points.push(x.at); t.observer(x) } })
+    const { d } = built(e, () => ({ d: on(e, '/units', chain([], groupOf((u: any) => u.group, [countAgg]))) }))
+    t.arm(boom)
+    feed(e, replace('/units/a/group', 'y'))
+    expect(thrown(() => e.flush())).toBe(boom)
+    expect(points).toEqual(['cut', 'group'])
+    expect(d.sink.calls.map(c => c.kind)).toEqual(['patch'])
+    expectBare(e, d)
+    expectIdle(e, d)
+  })
+
+  it('FL7 a trace that throws for one projection: the others, of its source and of a later one, are served in that call', () => {
+    let target: Projection | undefined
+    const t = oneShot<Trace>(x => x.projection === target)
+    const { e } = bare({ trace: t.observer })
+    const ds = built(e, () => ({
+      first: on(e, '/units', plainList()), second: on(e, '/units', plainList()), other: on(e, '/others', plainList()),
+    }))
+    target = ds.first.view
+    t.arm(boom)
+    feed(e, replace('/units/a/score', 11), replace('/others/a/score', 12))
+    expect(thrown(() => e.flush())).toBe(boom)
+    for (const d of [ds.second, ds.other]) {
+      expect(d.sink.calls.map(c => c.kind)).toEqual(['patch'])
+      expectBare(e, d)
+    }
+    expectIdle(e, ds.first, ds.second, ds.other)
+  })
+
+  it('FL7 IE3 an onFault that throws on an internal fault: told once per projection, the later source flushed, no fault twice', () => {
+    const f = oneShot<unknown>()
+    const { e, faults } = bare({ onFault: f.observer })
+    const ds = built(e, () => ({
+      first: on(e, '/units', plainList()), second: on(e, '/units', plainList()), other: on(e, '/others', plainList()),
+    }))
+    f.arm(boom)
+    feed(e, replace('/units/ghost/score', 1), replace('/others/a/score', 12))
+    expect(thrown(() => e.flush())).toBe(boom)
+    expect(faults.map(x => x.projection === ds.first.view ? 'first' : x.projection === ds.second.view ? 'second' : 'other'))
+      .toEqual(['first', 'second'])
+    for (const x of faults) expect(x).toMatchObject({ internal: true, kind: 'unknown-key' })
+    expect(ds.other.sink.calls.map(c => c.kind)).toEqual(['patch'])
+    expectBare(e, ds.other)
+    e.load('/units', abc())
+    const next = e.flush()
+    expect(next.faults).toEqual([])
+    expect(faults).toHaveLength(2)
+    for (const d of [ds.first, ds.second]) {
+      expect(reportOf(next, d.view).path).toBe('build')
+      expectBare(e, d)
+    }
+  })
+
+  it('FL7 AT3 an onFault that throws on a function fault: invalid, a later projection gets its patches, then a build', () => {
+    const f = oneShot<unknown>()
+    const { e, faults } = bare({ onFault: f.observer })
+    const { bad, later } = built(e, () => ({ bad: on(e, '/units', faultsAt99()), later: on(e, '/units', plainList()) }))
+    f.arm(boom)
+    feed(e, replace('/units/a/score', 99))
+    expect(thrown(() => e.flush())).toBe(boom)
+    expect(faults).toHaveLength(1)
+    expect(bad.view.state).toBe('invalid')
+    expect(bad.sink.calls).toEqual([])
+    expect(later.sink.calls.map(c => c.kind)).toEqual(['patch'])
+    expectBare(e, later)
+    feed(e, replace('/units/a/score', 5))
+    const next = e.flush()
+    expect(next.faults).toEqual([])
+    expect(reportOf(next, bad.view).path).toBe('build')
+    expectBare(e, bad)
+  })
+
+  it('FL7 two throws, the first wins: onFault is still called, flush throws what trace threw', () => {
+    const t = oneShot<unknown>()
+    const f = oneShot<unknown>()
+    const { e, faults } = bare({ trace: t.observer, onFault: f.observer })
+    const { first, bad } = built(e, () => ({ first: on(e, '/units', plainList()), bad: on(e, '/units', faultsAt99()) }))
+    const a = new Error('A')
+    t.arm(a)
+    f.arm(new Error('B'))
+    feed(e, replace('/units/a/score', 99))
+    expect(thrown(() => e.flush())).toBe(a)
+    expect(faults).toHaveLength(1)
+    expect(faults[0].projection).toBe(bad.view)
+    expectBare(e, first)
+  })
+
+  it('FL7 FL6 a reentrant error that trace lets out: flush throws it at the end, the sink served', () => {
+    let e: Engine
+    let armed = false
+    let inner: unknown
+    const b = bare({
+      trace: () => {
+        if (!armed) return
+        armed = false
+        try { e.flush() } catch (x) { inner = x; throw x }
+      },
+    })
+    e = b.e
+    const { d } = built(e, () => ({ d: on(e, '/units', plainList()) }))
+    armed = true
+    feed(e, replace('/units/a/score', 11))
+    const caught = thrown(() => e.flush())
+    expectReentrant(caught)
+    expect(caught).toBe(inner)
+    expect(d.sink.calls.map(c => c.kind)).toEqual(['patch'])
+    expectBare(e, d)
+    expectIdle(e, d)
+  })
+
+  it('FL7 the engine is free afterwards: define, load, feed and flush are not refused', () => {
+    const t = oneShot<unknown>()
+    const { e } = bare({ trace: t.observer })
+    built(e, () => ({ d: on(e, '/units', plainList()) }))
+    t.arm(boom)
+    feed(e, replace('/units/a/score', 11))
+    expect(thrown(() => e.flush())).toBe(boom)
+    expect(thrown(() => e.define('/nobody', plainList(), recSink()))).toBeUndefined()
+    expect(thrown(() => e.load('/units', abc()))).toBeUndefined()
+    expect(thrown(() => feed(e, replace('/units/a/score', 12)))).toBeUndefined()
+    expect(thrown(() => e.flush())).toBeUndefined()
   })
 })
 
