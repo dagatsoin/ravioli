@@ -211,6 +211,18 @@ are choice 52 of section 20; what the tests may add is in section 19.
 | X5 | the `error` of an internal fault: where the engine itself found the patch wrong, a `ProjectionInternalError` whose `kind` is the fault's; where something else was raised while the patch was applied, that very error, and the kind is `route`. One error object for all the projections of the source | `IE1` to `IE3` |
 | X6 | `faults` is in the order `onFault` received them: the order of `FL2`, and for one projection the fault of an internal error before the fault of its turn. A path dropped and defined again is a new source, last in the order of `FL2` and so in `stale` | `FL2`, `FL3`, `LC7` |
 
+**Rulings after the review of the code of L2b3 (2026-12-25)** (design arbiter; on the uncommitted code over
+`32fce1d`, read; its review failed on two findings that the contract did not rule, H1 and M1, and asked a reading
+of `FB1`, L1, and of two rulings that meet, L3). Y1 adds a clause, `FL7`; Y2 says a clause in sizes; Y3 is a
+sentence. None changes the design nor anything a developer sees. The reasons are choice 53 of section 20; the tests
+that come first are in section 19.
+
+| # | what | clauses |
+|---|---|---|
+| Y1 | **an observer cannot break a flush.** What `trace` or `onFault` throws is caught where it was called and the flush goes on as if it had returned: the projection that was running keeps its state and its sink is called, the others run, every internal fault is told, the dirty sets are emptied. When the flush is over, `flush` throws the first value an observer threw, as it was thrown | `FL7` (new), `AT3`, `IE3`, `FL4` |
+| Y2 | **`FB1` holds as written, and is said in sizes**: per fold and per re-rank, one array of references of the size of the projection at most; no object per member, no Map and no Set with an entry per member; in a fold no second walk of the copy. What leaves is made from the deltas and from the two orders, not from two copies of the content. The code of L2b3 is brought to it before its commit | `FB1`, `OP-L6`, `RM6` |
+| Y3 | an installation followed by an `absent` in one call: the `live` projection is `invalid` when the call returns, and the flush gives `lost`. It is V2 then X3, in the order of the events | `LC1` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -483,7 +495,8 @@ held: for a `list`, and for the rows of the groups, the very object that the `as
 **The trace of `cut` is called before the trace of `group`, and both when the result of the flush for that
 projection is whole** (ruling U4; `AT1`), before its sink when the sink is called: a projection that faults before
 that is not traced in that flush, at either point, and a fault of the sink comes after its traces. When the cut
-has deltas and no group emits, `cut` alone is traced.
+has deltas and no group emits, `cut` alone is traced. What `trace` or `onFault` throws does not touch the flush, and
+is thrown by `flush` when it is over (`FL7`).
 
 `sourceWire` and `sourceState` are for the tests, which read the copy through them alone while the flush is the
 stub's (`copy.test.ts`, section 19). `sourceWire(path)` answers by the state of the source and never throws:
@@ -1088,6 +1101,26 @@ patch is applied to a source is that source's internal error (`IE2`).
   a bad path throws `reentrant` and not `bad-source`, and `dispose` on a disposed projection, which does nothing
   elsewhere, throws there too. `setCheck` and `setProbe` are not of this list: what they do inside a flush is
   L2c's (`RC8`), and no test of L2b reads it.
+- **FL7. An observer cannot break a flush** (ruling Y1). `trace` and `onFault` are the owner's observers: the engine
+  hands them facts and waits for nothing from them. They are not a developer function, whose throw is a fault of
+  its projection (`AT2`), nor the sink, which is the half of the result that has to land (`AT3`). **What an
+  observer throws is caught where it was called, and the flush goes on exactly as if it had returned**:
+  - the projection that was running keeps its state and its line. After a `trace` that threw, its other trace is
+    still called (`group` after `cut`) and its sink receives its patches: it stays `live`, and what the sink holds
+    agrees with its content. After an `onFault` that threw, the fault is in the report and what the fault did
+    stands (`invalid`, for a fault of section 12); the projection is made nothing more by the throw;
+  - the projections of that source that had not run yet run, and the later sources too. Each internal fault still
+    to tell is told (`IE3`), `onFault` being called for every fault, after it threw as before. The dirty sets and
+    the flags are emptied as `FL4` says;
+  - **when the flush is over, `flush` throws the first value an observer threw, as it was thrown**, not wrapped,
+    in place of returning its report; what the others threw is dropped. The engine is then between two flushes:
+    a call is not `reentrant`, nothing is left to mend, the next flush is an ordinary one, and no patch and no
+    fault of the call that threw is given a second time.
+
+  A `reentrant` error that an observer lets out (`FL6`) is such a throw. The observers of L2c, `onDivergence` and a
+  probe (`RC8`, `RC11`), are held to this clause. The resolver is not an observer: it answers a value, and `FD0`
+  rules what it throws. An exception inside a flush that is none of these, neither a fault of `AT2` nor an
+  observer's, is a defect of the engine, and nothing is specified for it.
 
 ## 11. The fallbacks (E7)
 
@@ -1097,6 +1130,24 @@ patch is applied to a source is that source's internal error (`IE2`).
   next flush is an ordinary one. **No row is allocated for an element the head rejects, no intermediate array of
   rows is built, no map is copied into an array.** A fold with no real change emits no delta and does not call the
   sink.
+  **What a fold and a re-rank may allocate** (ruling Y2). The sentence above is a rule, and its measure is the size
+  of the projection: its members, or its groups for the order of a `group`. Per fold and per re-rank:
+  - *allowed*: **one array of references of that size**, which is the new order of a `list` (filled as the pass
+    meets the members in a fold, `OP-L6`; made by a walk of the copy or by ranks in a re-rank, where no function
+    runs) or, for a terminal that moves its order in place, the order as it was; the deltas, the patches, and sets
+    of the size of what arrived, left or changed; the `order` of a `reorder` when one leaves;
+  - *not allowed*: an object per member (a copy of the content, `{ key, row }`, before or after the pass); a Map or
+    a Set with an entry per member made for the flush (the members met, the keys of before, the keys of after); in
+    a fold, a second walk of the copy.
+
+  **What leaves is made from what the pass saw, not from two copies of the content.** The `remove`, the `replace`
+  and the `add` come from the deltas, as on the delta path (`OUT3`, 1 and 2); the `after` of an `add` is read in
+  the new order; and the one question left, whether the staying members read in the same relative order (`OUT3`,
+  5), is answered by walking the order of before and the new one side by side, the leavers and the arrivals
+  skipped. `RM6` compares two states because a swap has two (the new one is built aside, `RM7`); a fold has one,
+  changed in place, and the comparison of `RM6` itself reads two orders and copies neither. *(informative)* A
+  member that the pass did not meet is one whose key is dirty and that no slot holds now (`FD1`, `FD4`): the dirty
+  set names them, and no set of the members met is needed.
 - **FB2. The source was reordered: the re-rank.** For `list` projections only (`count`, `sum` and `group` ignore
   it). The dirty keys are derived as on the delta path, then the order of the whole projection is made again by one
   sort (sort key, then source order). **No developer function runs for a key that is not dirty.** What leaves
@@ -1153,6 +1204,11 @@ patch is applied to a source is that source's internal error (`IE2`).
   The flush makes it `lost`, with its line; were it `lost` before, the flush would take it for one whose source
   "is still `absent`" (`FL3`, third row) and the line would never be written. If a collection lands at the path
   again before that flush, it is an installation: `invalid` at once, then the build.
+  **An installation, then `absent`, in one call** (ruling Y3; an `add` at `P` and a `remove` at `P` in one batch):
+  the two rules apply in the order of the events. The installation makes the `live` projections `invalid`, and the
+  removal that follows changes no state: when the call returns the projection reads `invalid`, though no copy is
+  there, and the flush gives it `lost`. The engine does not look back, when a call ends, to see whether the copy
+  it installed is still there.
   `lost` is not final any more: a path may hold a collection again (a parent removed then added, a nullable object
   that comes back), and the projection is then built again, by `assign`. **There is no "checking" state**: a
   projection that was just built is `live` and on probation (`RC10`), an attribute beside the state, so that no
@@ -1663,7 +1719,7 @@ to 600 foreseen, and the same ratio is applied to the 1 100 to 1 400 foreseen fo
 |---|---|---|---|---|
 | **L2b1**, one `list` projection, built and kept by deltas | the item value and its identity (`FN1` to `FN4`, `SR5`); the dirty set of a list source (`FD1`, `FD4`); the key (`KY1`, `KY3`); the head and the cut (`OP-H1` to `OP-H7`, `EQ2`, `EQ3`); the delta and its invariants (`DL1` to `DL3`, `IN1` to `IN4`), with `trace` at the cut; `list` at the build and on the delta path (`OP-L1` to `OP-L5`; `OP-L6` for the build); what a list hands out (`OUT1` to `OUT3`, `OUT5` and `stateOf` for a list; `content`, `held`); the flush as far as the build, the delta path and the idle row, with their report (`FL1`, those rows of `FL3`, `FL4`, `FL5`; `FB3`, `FB4`); `define` whole (`LC2`: `bad-chain` for every terminal, the context given, copied and frozen; `LC3`, `LC4`); a fault of a function, of a guard or of the sink, in a build or on the delta path, and the build that follows it (`AT1` to `AT3`, `AT5`; the kinds `threw`, `bad-row`, `bad-sort-key`, `sink`); a late hydration on a bare core (`HY2`, `HY3`: a load, then batches); `recompute` for a `list` (`RC1` to `RC5`); the adapter on its plain course (`AD1`: `define` by `pathOf`, `bad-source`; `AD2`: the successor fed, `resolve` at the batch being fed; `AD3`: the snapshot before a flush when the container stands where the feed stands and holds no step; `AD4`) | `delta-invariants`, `head`, `list-order`, `source` | `setContext` (the context of `define` stays); a `count`, `sum` or `group` projection (it stays `unbuilt`); a Map source on the delta path; the re-rank (a source that was reordered takes the row `delta` and its flag is emptied, `FL4`; the order of a `list` is not made again); what a `load` and `reset()` do to a `live` projection; `lost`, `wait`, `stale`; `dispose`; `reentrant`; the faults of the internal errors; the names; in the adapter, a batch that is not the successor and a held step | 500 to 650; 4 files, about 1 000 lines of tests |
 | **L2b2**, the scalars and the groups | `count` (`OP-C1`); `sum` and its exact total (`OP-S1` to `OP-S3`; the kind `not-finite`, on a contribution and on a total); `group` (`OP-G1` to `OP-G6`, `KY2`; the kind `bad-group-key` and the one-kind rule; `trace` at `group`); the functions of the three terminals run in the head (`OP-H4`); the number handed out (`OUT4`; `replace` at `''`; the `State` and `stateOf` of a number); a Map source on the delta path (`SR8`: the two keys of a dirty slot, `FD4`); `recompute` for the three, the sums by a fresh exact pass in code of its own (`RC3`, `RC5`) | `aggregates`, `group`, `map-source` | what L2b1 leaves, less the three terminals and the Map source | 350 to 450; 3 files, about 750 lines of tests |
-| **L2b3**, the context, the fallbacks, and the life of a projection | the context and its flag (`LC5`); the fold (`FB1`); the re-rank, and the order made again with what it emits (`FB2`, `OP-L6`, `OUT3`, 5); the flush whole but for the `swap` row (`FL2`, `FL3`, `FL6`: `wait`, `lost`, `stale`, `reentrant`), `flush(date)` (`DS3`); the states and their transitions (`LC1`, `LC6` to `LC8`): a `load` and `reset()` on a `live` projection, `lost` and back, `dispose`; hydration where it meets a `live` projection (`HY1`, `HY4`); atomicity on every path, in a fold and a re-rank too, the other projections untouched (`AT1` to `AT5`); the faults of the internal errors and the misuses (`IE3`, `IE4`); the names (`RP4`) | `fallbacks`, `atomicity`, `recompute`, `flush`, `lifecycle`, `internal-errors`, `corrections` | in the adapter: a batch that is not the successor, a held step, the middle of a release, the exit of the wait | 450 to 600; 7 files, about 1 600 lines of tests |
+| **L2b3**, the context, the fallbacks, and the life of a projection | the context and its flag (`LC5`); the fold (`FB1`); the re-rank, and the order made again with what it emits (`FB2`, `OP-L6`, `OUT3`, 5); the flush whole but for the `swap` row (`FL2`, `FL3`, `FL6`: `wait`, `lost`, `stale`, `reentrant`; `FL7`: what an observer throws), `flush(date)` (`DS3`); the states and their transitions (`LC1`, `LC6` to `LC8`): a `load` and `reset()` on a `live` projection, `lost` and back, `dispose`; hydration where it meets a `live` projection (`HY1`, `HY4`); atomicity on every path, in a fold and a re-rank too, the other projections untouched (`AT1` to `AT5`); the faults of the internal errors and the misuses (`IE3`, `IE4`); the names (`RP4`) | `fallbacks`, `atomicity`, `recompute`, `flush`, `lifecycle`, `internal-errors`, `corrections` | in the adapter: a batch that is not the successor, a held step, the middle of a release, the exit of the wait | 450 to 600; 7 files, about 1 600 lines of tests |
 | **L2b4**, the adapter where the feed stands, and the closing | the position of the feed (`AD2`: the number kept, a batch that is not the successor; `AD3`: no snapshot while a step is held nor in the middle of a release, the exit of the wait); the surface (`AD1`: a `FreeContainer`, an object of four members). Nothing else is new: what the closing files find is mended, each as a test commit then a fix commit | `adapter`, `feed`, `free-feed`, `closure`, `differential`, `differential-replica` | nothing of L2b | 100 to 200, and the fixes; 6 files, about 1 000 lines of tests |
 
 **Why this cut.** L2b1 is the spine every other file stands on: the rig defines through the adapter and compares
@@ -1807,6 +1863,41 @@ the reviewer rules.
   again, the build of the first faulting: `faults` is the internal fault of the first, its `threw`, then the
   internal fault of the second, and `onFault` received the same three in that order. `lifecycle.test.ts`, one
   case: `/a` then `/b` defined, the projection of `/a` disposed, `/a` defined again: `stale` is `['/b', '/a']`.
+
+**What the rulings after the review of the code of L2b3 ask of the tests** (rulings Y1 to Y3, 2026-12-25). Y1 is
+behaviour nothing pinned: its cases come first, in a test commit before the fix, in `flush.test.ts`, each titled
+`FL7`, and they are red on the code as reviewed, but for the last, which is expected green there and is listed as
+such. Each reads the error with the `thrown` of the helpers and asserts that it is the very value the observer
+threw.
+
+- *a `trace` that throws on the delta path* (finding H1): a `live` list, one write, `trace` throws once. `flush`
+  throws that value; the sink received the one `replace` and holds what `recompute` gives; the projection is
+  `live`; the next flush returns, with the line `idle` and no fault.
+- *the same in a fold and in a re-rank*: after `setContext`, and after a `reorder` of the source.
+- *a `trace` that throws at `cut` on a `group`*: the trace of `group` is still called, and the sink too.
+- *the others are not touched*: two projections of one source and one of a second source, each with something
+  dirty; `trace` throws for the first. The two others received their patches in that same call; the next flush is
+  `idle` for the three.
+- *an `onFault` that throws on an internal fault* (finding M1): two projections of one source and a `live` one on
+  a second source with a dirty key; an internal error on the first source; `onFault` throws at its first call.
+  `flush` throws that value; `onFault` was called twice, once per projection, each with its `Fault`; the
+  projection of the second source received its patch. After a `load` the next flush builds the two, and its
+  `faults` is empty: no fault is told a second time.
+- *an `onFault` that throws on a fault of a function*: the projection is `invalid` as by `AT3`, a projection of
+  the source defined after it received its patches, `flush` throws the value; the next flush builds.
+- *two throws, the first wins*: `trace` throws `A` for one projection and `onFault` throws `B` for another, later
+  in the order of `FL2`: `onFault` was called, and `flush` throws `A`.
+- *a `reentrant` that an observer lets out*: `trace` calls `flush` and does not catch; `flush` throws that
+  `reentrant` error when it is over, the sink having received its patches.
+- *the engine is free afterwards*: right after a flush that threw so, `define`, `load`, `feed` and `flush` are
+  not refused.
+
+Y2 asks no test: what leaves is pinned by `fallbacks.test.ts` as it is, and what is allocated is read by the
+reviewer (no copy of the content in a fold nor in a re-rank; no collection with an entry per member beside the
+order). Y3 may be pinned by one case of `lifecycle.test.ts`, expected green on the code as reviewed and listed as
+such: a
+`live` projection, a batch that holds an `add` at `P` of another collection then a `remove` at `P`; right after
+the `feed`, `state` `invalid` and `held` 0; at the flush the line `lost`, no call of the sink, no fault.
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -2358,8 +2449,8 @@ Choice 51 comes from the rulings after the reviews of L2b1 and L2b2 (2026-12-25;
     sentences for L2b3**: a fault that is the copy's names no operator and no item, as a sink's does (ruling
     T3); telling every projection of the source keeps an error from being lost when none was `live`;
     `reranked` says what the engine did, not what left; a resolver is the one place where a caller is inside a
-    `feed`, and a flush of a copy half fed must not be possible. Not ruled, because it is L2c's: which `cause` a
-    probe reads when a build has two reasons (a fault, then a load).
+    `feed`, and a flush of a copy half fed must not be possible. Not ruled here, because `RC11` already says it
+    and it is L2c's: the `cause` a probe reads when a build has two reasons (a fault, then a load) is the last.
 
 Choice 52 comes from the rulings on the tests of L2b3 (2026-12-25, on `d695fd9`).
 
@@ -2387,6 +2478,39 @@ Choice 52 comes from the rulings on the tests of L2b3 (2026-12-25, on `d695fd9`)
     sources kept in order of insertion gives, where keeping its old place would need the dead entry kept. **Left
     unspecified, on purpose**: whether a projection defined after an internal error struck its source, and
     before the flush, receives the fault (no test reads it; the feeder of the adapter reloads at once, `AD3`).
+
+Choice 53 comes from the rulings after the review of the code of L2b3 (2026-12-25; the uncommitted code over
+`32fce1d`, read).
+
+53. *An observer is outside the computation; a clause that forbids an allocation means its size* (rulings Y1 to
+    Y3). **What `trace` and `onFault` throw** (`FL7`). The contract ruled every caller the engine has but these
+    two: a function (`AT2`), the sink (`AT3`), the resolver (`FD0`). The code as reviewed let their throw out at
+    once (`core/projection.ts:128`, `:141`), from a place where the state of the projection was already changed
+    and its sink not yet called, so the projection stayed `live` with a row its sink never received, and the
+    projections after it, the later sources and the internal faults still to tell were skipped. Three ways were
+    open. *Throw at once and mend*: the running projection made `invalid`, the others left dirty for the next
+    flush; but the dirty set is the source's (`FL4`), so it cannot be emptied for those that ran and kept for
+    those that did not, and a fault told to half the projections would be told twice or lost. *Make it a fault of
+    the projection*: a `trace` is not part of what a projection computes, and an `onFault` that throws while a
+    fault is told would be a fault of a fault. *Go on, and throw when the flush is over*: one catch around each
+    call of an observer and one test at the end; the engine is never left half flushed, so there is nothing to
+    mend and nothing to specify about what is left. It is taken. It is thrown and not swallowed, because `trace`
+    is "for the tests of the invariants": an assertion that fails inside it must fail its test. The price is the
+    report of that flush, which its caller does not receive; the sinks and `onFault` received everything, and an
+    owner who wants the report keeps its observers from throwing. **`FB1` in sizes.** The sentence was written
+    against three habits (a row made then thrown away, the rows gathered in an array before they are compared, a
+    map spread into an array), and the code of the fold took the second by way of `RM6`: two copies of the
+    content, `{ key, row }` per member (`core/list.ts:59`, `:63`; `core/group.ts:94`, `:96`), then a Map, a Set
+    and two arrays in the comparison (`core/diff.ts:16-23`), a Set of the members met (`core/cut.ts:205`) and a
+    second walk of the copy (`core/list.ts:62`, against `OP-L6`). On a fold of 50 000 members that is some
+    100 000 objects and several collections of 50 000, whatever the number of rows the pass changes; none of it
+    was measured. Unlike the partials of
+    `OP-S3` (ruling V4) the clause is not informative, and unlike `OP-L5` (ruling V1) it does not ask for a
+    structure that is not there: the order of before and the new one are both at hand. So it is not left to the
+    measure; it is mended while the sub-lot is open and the cases of `fallbacks.test.ts` stand guard. One
+    array is allowed because the order made again is the state itself. **An installation, then `absent`**: the
+    code keeps one flag per source, "a copy was installed or dropped in this call", and reads it when the call
+    ends; asking it to see that the copy did not survive would add a rule for a state nobody reads but a test.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
