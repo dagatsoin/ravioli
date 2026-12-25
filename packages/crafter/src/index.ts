@@ -82,8 +82,8 @@ export interface Container<M extends AnyType> {
    */
   hasNetChange(): boolean
   /**
-   * What the open root transaction wrote so far (S1 to S7): `undefined` with none open. A new plain object per call, not a
-   * tracked read, no effect on the step.
+   * What the open root transaction wrote so far, every kind of field and every list, map and set (S1 to S7; it raises
+   * nothing): `undefined` with none open. A new plain object per call, not a tracked read, no effect on the step.
    */
   stepChanges(): StepChanges | undefined
   /**
