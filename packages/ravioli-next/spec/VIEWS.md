@@ -179,6 +179,24 @@ section 20; what the tests owe is in section 19.
 | U5 | an overflow of the total itself faults in every computation and is tested; an intermediate overflow is tested neither way, and the rigs stay away from it | `OP-S2` |
 | U6 | the `sortKey` of a group runs once for each group that emits a row in the flush, with the group key and that row, and for no other group | `OP-G6`, `OP-H6` |
 
+**Rulings after the reviews of L2b1 and L2b2, before the tests of L2b3 (2026-12-25)** (design arbiter; on the code of
+`a80e7a1` and `de5b4c0`, read; four points their reviews left, V1 to V4, then four sentences the tests of L2b3 need,
+W1 to W4). None changes the design nor anything a developer sees. The reasons are choice 51 of section 20; what the
+tests of L2b3 owe first is in section 19. Measure 1 was run again on part A of L2a2 (`943b866`): the excess is 0.088
+ms at k = 100 against 0.051 allowed and 0.101 at the second bar, and 4.78 ms at k = 5 000 (P and W not cited there);
+by the rule written with ruling M1 the code of L2b1 started and the excess is carried to measure 2.
+
+| # | what | clauses |
+|---|---|---|
+| V1 | **a leaver counts**: one pass over the members at most in a flush with a leaver or a re-placed member, none in a flush of arrivals and replacements in place. The layout of the order is not changed now: it is decided on measure 2 | `OP-L5` |
+| V2 | **every installation of a copy is a load, and acts at once**: the `live` projections of the source are `invalid` when the call returns, and the next flush builds them by `assign`. No fault is made of it, and no flush throws for it | `SR3`, `LC1`, `FD5`, `SR7` |
+| V3 | a `reorder` with an arrival in one flush is the re-rank's: its red test is L2b3's, in `fallbacks.test.ts`; the `reorder` is the last patch and names the arrivals | `FB2`, `OUT3` |
+| V4 | the accumulator of partials alone stands: it gives the value of `OP-S1` by one path; the two-term form is a saving that the measure may ask for, not a rule | `OP-S3` |
+| W1 | the `Fault` of an internal error: `internal: true`, `stage: null`, `key: null`, one per projection of the source; the projection's line in the report is what it does in that flush (`wait`, `build`, `lost`), never `fault` | `IE3`, `FL3` |
+| W2 | `reranked` is true when the order of a `list` was made again for a reordered source, whether a `reorder` left or not; false for a fold, a build, and any other terminal | `FB2`, `FL3` |
+| W3 | the calls of `FL6`, and `verify`, are `reentrant` while a flush runs whoever calls, and while a `feed` runs too (from the resolver); the reads (`sourceState`, `sourceWire`, `recompute`) are not refused | `FL6`, `FD0` |
+| W4 | `stale` lists each `unloaded` source once, in the order of `FL2` | `FL3` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -708,11 +726,21 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   its place when its sort key is the same and it is not rank-dirty (`FD4`); otherwise it is **re-placed**: taken
   out and put where its sort key and its place in the source now say. A member that is rank-dirty and whose row did
   not change is re-placed too.
-- **OP-L5. Cost on the delta path.** With `a` arrivals and `r` re-placed members: O((a + r) log m) comparisons of
-  source order (`SR6`), plus the shifts in the order; no pass over the members unless `r > 0` (then one at most),
-  **and never a sort of the whole projection** (`OUT3`). *(informative)* Take the re-placed members out first; those
-  that stay are still in source order within equal sort keys, so each arrival and each re-placed member is placed
-  by a binary search that compares sort keys, then source order.
+- **OP-L5. Cost on the delta path.** With `a` arrivals, `l` leavers and `r` re-placed members: O((a + r) log m)
+  comparisons of source order (`SR6`), plus the shifts in the order; no pass over the members unless `l + r > 0`
+  (then one at most), **and never a sort of the whole projection** (`OUT3`). *(informative)* Take the leavers and
+  the re-placed members out first, in one pass; those that stay are still in source order within equal sort keys,
+  so each arrival and each re-placed member is placed by a binary search that compares sort keys, then source
+  order.
+  **A leaver counts** (ruling V1; the first text said "unless `r > 0`"). A member that leaves cannot be found by
+  the search that places an arrival: the copy answers the order of two slots it holds (`SR6`), and a leaver's slot
+  is gone, so among equal sort keys, and in a list with no sort key at all, nothing says where it was. And in an
+  order kept as an array, taking one member out moves all those after it: the shift is of the size of a pass
+  already. So a flush with a leaver may walk the members once, as a flush with a re-placed member does; a flush of
+  arrivals and of replacements in place walks none. **The layout is not changed now.** An order that takes a
+  member out without a pass (positions kept in a tree, or an index kept with the members) is the same question as
+  the order structure of the copy (`SR6`, `ME5`): it is decided on measure 2, on C2 (about one leaver per step
+  among 1 000 members) and on F4 (100 leavers per step among 50 000), not before.
 - **OP-L6. After a full pass or a re-rank** (`FB1`, `FB2`, `FB3`) the order is made by one sort of the members; in a
   full pass the source order is the order in which the pass met them, so none is asked.
 
@@ -765,6 +793,14 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   `fsum`), and it comes back to two doubles when two suffice. A delta adds `-old`, then `cur`. The worked reference
   is `projections-sum/sum-bench.js:52-119`, beside the plan. The partials alone give the same value by definition:
   the two-term path is a saving, not a second rule.
+  **The code of L2b2 keeps the partials alone, and that stands** (ruling V4; `core/sum.ts`): one array of doubles
+  that do not overlap, one path for every addition, the value rounded once when it is read. It is what the
+  sentence above allows, and it has one merit the two-term form has not: no path that only rare data wakes. Its
+  price is memory, an object and an array per accumulator where two doubles would do, which weighs only with many
+  groups, and some time per addition. Both are the measure's to judge: a `sum` above 1.25 times the `count` of
+  the same k (C7) is the finding that asks for the two-term form; no case of the bench has many groups, so the
+  memory per group is reported the day one does. Until then the 24 bytes above are the reference's, not the
+  engine's.
 
 ### `group`, with `count` and `sum`
 
@@ -1004,7 +1040,8 @@ patch is applied to a source is that source's internal error (`IE2`).
 | `live`, its source has dirty slots or is reordered | the delta path on the dirty keys; the re-rank too when the source is reordered (`FB2`) | `delta` |
 | `live`, none of the above | nothing: no function runs, the sink is not called | `idle` |
 
-  A projection that faults reports `fault` (section 12).
+  A projection that faults reports `fault` (section 12). **`stale`** (ruling W4) holds the path of each source
+  that is `unloaded` when the flush ends, once, in the order of `FL2`.
 - **FL4. The dirty set is the source's, not a projection's.** Each projection of a source derives the dirty keys for
   itself, from the copy and its own held rows. When every projection of the source has run, faulted or not, the
   dirty set and the flag reordered are emptied.
@@ -1013,6 +1050,13 @@ patch is applied to a source is that source's internal error (`IE2`).
 - **FL6. No reentrancy.** `feed`, `load`, `define`, `reset`, `flush`, `setContext`, `rechain` and `dispose` called
   while a flush runs (from a developer function or a sink) throw a `ProjectionInternalError` of kind `reentrant` to their caller,
   and change nothing.
+  **Whoever calls, and while a `feed` runs too** (ruling W3). Inside a flush the caller may be a developer
+  function, a sink, `trace`, `onFault` or a probe: the same error. `verify` is with the eight (`RC7`). While a
+  `feed` runs, the one caller there can be is the resolver (`SR7`): the eight calls and `verify` throw `reentrant`
+  to it, and if it lets the error out, `FD0` applies as to any throw of a resolver. **The reads are not
+  refused**: `sourceState`, `sourceWire` and `recompute` (`RC4`) answer from the copy as it is then, which inside
+  a `feed` is the copy as the patches before left it, frozen (`SR4`). What `content`, `state` and `held` answer
+  when they are read inside a flush is not specified, and no test reads them there.
 
 ## 11. The fallbacks (E7)
 
@@ -1026,6 +1070,14 @@ patch is applied to a source is that source's internal error (`IE2`).
   it). The dirty keys are derived as on the delta path, then the order of the whole projection is made again by one
   sort (sort key, then source order). **No developer function runs for a key that is not dirty.** What leaves
   follows `OUT3`, 5: one `reorder` if the staying members changed relative order, otherwise none.
+  **With arrivals, leavers and replacements in the same flush** (ruling V3): their `remove`, `replace` and `add`
+  leave as on the delta path, and no `move`; the `reorder`, when there is one, is the last patch and carries
+  every key of the projection as the flush leaves it, the arrivals included. When no `reorder` leaves, each `add`
+  carries as `after` the member before it in the final order; when one follows, the `after` of an `add` is a key
+  present then, or `null`, and nothing more is specified. In the report `reranked` is true (ruling W2): it says
+  that the order of a `list` was made again for a reordered source, whether a `reorder` left or not; it is false
+  on a fold and on a build, whose pass makes the order anyway (`OP-L6`), and for a `count`, a `sum` and a `group`,
+  which take the line `delta` and do nothing of the order.
 - **FB3. The build.** For a projection that is `unbuilt`, `invalid` or `lost` on a present source (after a load,
   `reset()`, a fault): one pass over the copy in source order, the head once per element, the state made anew (held
   rows, order, accumulators), then `sink.assign(state)`. Nothing is compared with a previous state. The context used
@@ -1048,6 +1100,17 @@ patch is applied to a source is that source's internal error (`IE2`).
 | `lost` | the document holds no collection at its path now; the sink holds what it held | a flush that finds its source present builds it; `reset()`: `invalid`; `dispose()` |
 | `disposed` | final | |
 
+  **Every installation of a copy is a load, and acts at once** (ruling V2). The copy of a source is installed by
+  `load` (`SR3`), and inside a `feed` by a value that arrives at `P` or above it with a collection at `P`, by a
+  held node that lands there, and by a resolver's answer at `P` (`FD5`, `SR7`). Each makes the `live` projections
+  of the source `invalid` **when the call returns** (`load`, `feed`): `state` reads `invalid`, `held` reads 0,
+  `content()` throws `lifecycle`, the sink holds what it held, and the dirty entries of the source are dropped
+  (`SR3`). The next flush builds them (`FL3`, `FB3`): one `assign`, the line `build`, no `Fault`, nothing to
+  `onFault`; a reinstallation is no error. However many times the copy was installed since the last flush, one
+  build. The same holds when the copy is lost (`reset()`, an internal error, a hole nobody resolved: `FL3`, second
+  row): `invalid` at once. A source that becomes `absent` is the one case left to the flush, which gives `lost`.
+  **An ancestor that leaves and lands where it left in one batch installs nothing** (`FD5`): the projection stays
+  `live`, with its rows. No flush ever throws because a projection held the rows of a copy that was replaced.
   `lost` is not final any more: a path may hold a collection again (a parent removed then added, a nullable object
   that comes back), and the projection is then built again, by `assign`. **There is no "checking" state**: a
   projection that was just built is `live` and on probation (`RC10`), an attribute beside the state, so that no
@@ -1186,6 +1249,14 @@ it has one, is `OPEN(Q23)`.
   the report; `feed` itself returns nothing). The source heals by a snapshot: the feeder loads it (`SR3`; the
   container adapter does at once, `AD3`), and the flush that follows builds. No delta is ever made from a patch
   the copy could not take: no `old: undefined`, no phantom row. The other sources are not concerned.
+  **The `Fault` of an internal error** (ruling W1): `internal: true`, `swap: false`, `kind` `unknown-key` or
+  `route`, `stage: null`, `key: null` (no operator and no item: it is the copy's), and as `error` the error that
+  was raised. **One per projection of the source that is not disposed, whatever its state**: an `unbuilt`
+  projection changes no state, and is told all the same, or an error that strikes before the first flush would be
+  seen by nobody. When several strike one source between two flushes, the first is reported. **The line of the
+  projection in that flush is what it does there by `FL3`** (`wait` while the source is `unloaded`, `build` when
+  the feeder loaded it since, `lost` when it loaded `null`), never `fault`: that line is for a fault of section
+  12.
 - **IE4. Misuse**, thrown at once to the caller: `reentrant` (`FL6`), `lifecycle` (`LC7`, `SR3`), `bad-source`
   (`LC2`, `SR3`, `SR8`, `AD1`) and `bad-chain` (`LC2`).
 
@@ -1627,6 +1698,40 @@ L2b2, the tests being `d1ae537`):
   with a counted `sortKey`: after the build, a flush that changes the row of one group calls it once, with that
   group; a flush whose deltas leave every row equal (a field that no aggregate reads; a write and its undo)
   calls it not at all; a group that leaves is not given to it, and a group that arrives is, once.
+
+**What the tests of L2b3 owe first** (rulings V2, V3, W1 to W4, 2026-12-25; red on the code of `de5b4c0`). The
+first two groups are the two defects that the review of L2b1 found and left to this sub-lot.
+
+- V2, `lifecycle.test.ts`, on a bare core, a `list` projection first, then one case each for a `count` and a
+  `group`. For each way a copy is installed under a `live` projection: `load` on a present source; an `add` at
+  `P` in a batch, alone and after a `remove` at `P` in the same batch; a `replace` above `P` whose value holds a
+  collection at `P`; a node the engine holds that lands above `P` from elsewhere (`FD5`, case 3); a node it does
+  not hold that lands there, answered by the resolver (case 4); `reset()` then `load`. The
+  case asserts, right after the call and before any flush, `state` `invalid`, `held` 0 and `content()` throwing
+  `lifecycle`; then, at the flush, one `assign` with the content of the new copy, the line `build`, no fault and
+  nothing to `onFault`; then a batch under the new copy and a flush that takes the delta path and does not throw
+  (this last step is what is red today: the flush throws `unknown-key`). Beside them: two installations before
+  one flush give one `assign`; an ancestor that leaves and lands where it left in one batch leaves the
+  projection `live`, with the same rows, and the flush gives no `assign`.
+- V3, `fallbacks.test.ts`, with the cases of `FB2`, no `sortKey`: a `reverse` of the source and an arrival in one
+  flush; the same with a leaver; the same with a replacement. Each asserts the premise on the batch (one
+  `reorder`, ruling T5), then: the mirror equals `recompute`; exactly one `add`, or one `remove`, or one
+  `replace` for the key concerned; no `move`; one `reorder`, the last patch, whose `order` is the keys of the
+  content; `reranked` true. One more with a reordered source whose members keep their relative order (a `sort`
+  that moves only elements the head rejects) and an arrival: no `reorder`, the `add` alone, its `after` the
+  member before it; `reranked` true (ruling W2). And with a `sortKey`: equal sort keys read in the new source
+  order after the re-rank.
+- W1, `internal-errors.test.ts`: each fault of an internal error asserts `internal: true`, `swap: false`,
+  `stage: null`, `key: null` and its kind; its projection's line is `wait` when nothing was loaded since, `build`
+  when the source was loaded before the flush; an `unbuilt` projection of the source receives one too; two
+  errors on one source before a flush give one fault per projection, the first.
+- W2: besides V3, `reranked` is false on a fold of a reordered source, on a build, and for a `count` and a
+  `group` on a reordered source (line `delta`).
+- W3, `flush.test.ts`: the reentrant cases call from a stage, from a sink, from `trace` and from `onFault`; one
+  case calls `flush` and `load` from a resolver during a `feed` and reads the `reentrant` error there; one reads
+  `sourceWire` from a resolver and receives the copy.
+- W4, `lifecycle.test.ts`: two unloaded sources are in `stale` in the order they were first defined, each once,
+  whatever the number of their projections.
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -2155,6 +2260,31 @@ Choice 50 comes from the rulings on the tests of L2b2 (2026-12-25, on `d1ae537`)
     key with the row; a group whose row is equal has the same sort key, since the function sees the key and the
     row only. Not specified, on purpose: the order in which the groups are taken, and which of two terminal
     faults is met first.
+
+Choice 51 comes from the rulings after the reviews of L2b1 and L2b2 (2026-12-25; code read at `de5b4c0`).
+
+51. *What the reviews left is ruled by what the contract already says, and nothing is built before its measure*
+    (rulings V1 to V4, W1 to W4). **A leaver counts** (`OP-L5`): the clause promised more than the layout it
+    describes can give. `core/order.ts:47-56` walks the order once when anything is taken out, a leaver as a
+    re-placed member; that is the clause as it now reads. Finding a leaver without a walk needs a position kept
+    per member, which a shift then has to mend for every member after it: a tree, or nothing. Whether a tree
+    pays is the question `ME5` already holds for the copy's own order, so it waits for the same figures. **A
+    reinstalled copy** (`LC1`): `SR3`, `FD5` and `LC1` said "loaded, and built at the flush" for each way in;
+    what was missing is that they are one event and when it acts. At once, because `FL3` already says so for a
+    copy that is lost ("was made `invalid` when the source lost its copy"), and because a projection that reads
+    `live` while it holds the rows of a copy that is gone is what made the flush throw (`core/list.ts:74`,
+    `source.rank` on a slot of the old copy). Not a fault: nothing went wrong. How the engine knows (a count of
+    installations read by the projection, or the source telling its projections) is the coder's. **The red test
+    of a reorder with an arrival** (`FB2`): L2b1 was allowed to leave the re-rank undone, and the wrong place of
+    an arrival is that same hole seen from one more side; it belongs with the lot that fills it. **The partials
+    alone** (`OP-S3`): the clause is informative and says itself that the partials give the value; the code has
+    one path where the reference has two, and the second was the one that "never ran on prices" (what is not
+    verified, below). Changing it now would trade a tested path for a saving nobody measured. **The four
+    sentences for L2b3**: a fault that is the copy's names no operator and no item, as a sink's does (ruling
+    T3); telling every projection of the source keeps an error from being lost when none was `live`;
+    `reranked` says what the engine did, not what left; a resolver is the one place where a caller is inside a
+    `feed`, and a flush of a copy half fed must not be possible. Not ruled, because it is L2c's: which `cause` a
+    probe reads when a build has two reasons (a fault, then a load).
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
