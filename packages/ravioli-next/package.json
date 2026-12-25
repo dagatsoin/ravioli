@@ -7,15 +7,35 @@
   "description": "Ravioli 2.0 (alpha): SAM on the Crafter core",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./standalone": {
+      "types": "./dist/ravioli-next.d.ts",
+      "import": "./dist/ravioli-next.mjs"
+    },
+    "./package.json": "./package.json",
+    "./dist/*": "./dist/*.js",
+    "./dist/*.js": "./dist/*.js",
+    "./dist/*.mjs": "./dist/*.mjs",
+    "./dist/*.ts": "./dist/*.ts",
+    "./dist/*.map": "./dist/*.map"
+  },
   "scripts": {
     "build": "yarn --cwd ../crafter build && tsc -p tsconfig.build.json",
     "build:declarations": "yarn build",
+    "build:esm": "yarn build && tsc -p ../crafter/tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/crafter && tsc -p tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/ravioli-next && esbuild dist/esm/ravioli-next/standalone.js --bundle --format=esm --target=es2019 --platform=neutral --alias:@warfog/crafter=./dist/esm/crafter/index.js \"--banner:js=// @ts-self-types=\\\"./ravioli-next.d.ts\\\"\" --outfile=dist/ravioli-next.mjs && rollup -c rollup.dts.config.mjs",
     "test": "jest && tsc --noEmit -p test/types",
     "test:types": "tsc --noEmit -p test/types"
   },
   "devDependencies": {
     "@types/jest": "^27.5.1",
+    "esbuild": "0.28.2",
     "jest": "^28.1.0",
+    "rollup": "3.30.0",
+    "rollup-plugin-dts": "5.3.1",
     "ts-jest": "^28.0.3",
     "typescript": "^4.7.4"
   }

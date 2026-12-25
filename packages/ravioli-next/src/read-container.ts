@@ -3,7 +3,7 @@
  * reads and the observers of the Crafter container, unchanged; the members that write (`transaction`, `hold`, `held`,
  * `applyBatch`, `reconcile`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
  */
-import type { AnyType, Atom, Batch, Computed, Container, Hydration, InputOf, Instance, SnapshotOf } from '@warfog/crafter'
+import type { AnyType, Atom, Batch, Computed, Container, Hydration, InputOf, Instance, SnapshotOf, StepChanges } from '@warfog/crafter'
 import { RavioliCode, ravioliError } from './errors'
 
 /** What `instance.container` is: the reads and the observers of a Crafter container, and no write. A Crafter `Container<M>` is one. */
@@ -22,6 +22,8 @@ export interface ReadContainer<M extends AnyType> {
   untracked<R>(fn: () => R): R
   tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void }
   hasNetChange(): boolean
+  /** What the open step wrote so far (API.md, "The public reading of a step"); `undefined` outside a step. */
+  stepChanges(): StepChanges | undefined
   createAtom(name: string): Atom
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
 }
@@ -55,6 +57,7 @@ export function readFacade<M extends AnyType>(raw: Container<M>): ReadContainer<
     untracked: (fn: () => any) => raw.untracked(fn),
     tracker: (onInvalidate: () => void) => raw.tracker(onInvalidate),
     hasNetChange: () => raw.hasNetChange(),
+    stepChanges: () => raw.stepChanges(),
     createAtom: (name: string) => raw.createAtom(name),
     create: (type: any, input: any) => raw.create(type, input),
   }
