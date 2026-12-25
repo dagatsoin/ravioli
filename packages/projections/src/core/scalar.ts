@@ -2,8 +2,8 @@
  * `count` and `sum` (spec/VIEWS.md, section 7: OP-C1, OP-S1, OP-S2): one number over the members of the cut, handed out
  * by a `replace` at `''` when a flush changes it (OUT2).
  */
-import { buildCut, cutDirty, refused } from './cut'
-import type { Count, Member } from './cut'
+import { buildCut, cutAll, cutDirty, refused } from './cut'
+import type { Count, Member, Pass } from './cut'
 import type { Chain, Content, Delta, Key, Patch } from './index'
 import type { Source } from './source'
 import type { Changes, Held } from './state'
@@ -40,10 +40,18 @@ export class ScalarState implements Held {
   }
 
   delta(source: Source, chain: Chain, context: unknown, count: Count): Changes {
+    return this.change(cutDirty, source, chain, context, count)
+  }
+
+  fold(source: Source, chain: Chain, context: unknown, count: Count): Changes {
+    return this.change(cutAll, source, chain, context, count)
+  }
+
+  private change(pass: Pass, source: Source, chain: Chain, context: unknown, count: Count): Changes {
     const cut: Delta<unknown>[] = []
     const patches: Patch[] = []
     const sum = this.sum
-    cutDirty(source, chain, context, this.members, count, cut, (held, next, changed) => {
+    pass(source, chain, context, this.members, count, cut, (held, next, changed) => {
       if (sum === null || !changed) return
       // the old side from what the cut holds: no function runs on it (IN4)
       if (held !== undefined) sum.add(-(held.k as number))

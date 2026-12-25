@@ -88,7 +88,7 @@ function ask(run: Run, path: string): unknown {
  */
 function failed(s: Source, e: unknown): void {
   if (e instanceof ResolverThrow) throw e
-  s.unload()
+  s.fail(e)
 }
 
 /** Under a path: only a present source that is not set aside takes patches there (IE1). */
@@ -276,7 +276,11 @@ function wellFormed(p: any): boolean {
 /** A patch that is not of the type: the sources it names are dropped; if it names no path, every one. */
 function refuse(sources: Iterable<Source>, p: any): void {
   const paths: string[] = [p?.path, p?.from].filter((x: unknown): x is string => typeof x === 'string')
-  for (const s of sources) if (paths.length === 0 || paths.some(path => relation(s, path) !== null)) s.unload()
+  for (const s of sources) {
+    // an unloaded source is deaf (ruling B)
+    if (s.state === 'unloaded') continue
+    if (paths.length === 0 || paths.some(path => relation(s, path) !== null)) s.fail(badRoute('a patch that is not of the type'))
+  }
 }
 
 function step(run: Run, sources: readonly Source[], p: Patch): void {

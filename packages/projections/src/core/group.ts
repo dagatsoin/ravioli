@@ -3,10 +3,12 @@
  * accumulator per `sum` aggregate, the row it last emitted and its sort key; no list of members (OP-G2). The rows of the
  * groups are handed out as those of a list, ordered by key.
  */
-import { buildCut, cutDirty, Raised, refused } from './cut'
-import type { Count, Member } from './cut'
+import { buildCut, cutAll, cutDirty, Raised, refused } from './cut'
+import type { Count, Member, Pass } from './cut'
+import { orderPatches } from './diff'
 import type { Chain, Content, Delta, GroupKey, Key, Patch, SortKey, Terminal } from './index'
 import { compareKeys, isSortKey, place, rowPath } from './order'
+import type { Moves } from './order'
 import { sameContent } from './same'
 import type { Source } from './source'
 import type { Changes, Held } from './state'
@@ -53,9 +55,15 @@ function sortKeyOf(terminal: GroupTerminal, key: GroupKey, row: readonly number[
   return k
 }
 
+/** OP-G6: by sort key and `dir`, equal ones by group key ascending; without `sortKey` the sort key is the group key. */
+function byKey(terminal: GroupTerminal): (a: Group, b: Group) => number {
+  const dir = terminal.dir === -1 ? -1 : 1
+  return (a, b) => dir * compareKeys(a.k, b.k) || compareKeys(a.key, b.key)
+}
+
 export class GroupState implements Held {
   private readonly groups = new Map<GroupKey, Group>()
-  private readonly order: Group[] = []
+  private order: Group[] = []
   /** how many of the groups have a number as their key (OP-G1) */
   private numeric = 0
 
@@ -67,7 +75,7 @@ export class GroupState implements Held {
     const terminal = chain.terminal as GroupTerminal
     const touched = new Set<Group>()
     state.members.forEach(m => state.gain(terminal, m, touched))
-    state.settle(terminal, touched, [], [])
+    place(state.order, state.settle(terminal, touched, [], []), byKey(terminal), textOf, rowOf, [])
     return state
   }
 
@@ -81,18 +89,44 @@ export class GroupState implements Held {
 
   delta(source: Source, chain: Chain, context: unknown, count: Count): Changes {
     const terminal = chain.terminal as GroupTerminal
+    const { cut, groups, patches, moves } = this.change(cutDirty, source, terminal, chain, context, count)
+    place(this.order, moves, byKey(terminal), textOf, rowOf, patches)
+    return { cut, groups, patches }
+  }
+
+  /** The same groups moved by the pass over the copy, then the order made again by one sort (OUT3, 5). */
+  fold(source: Source, chain: Chain, context: unknown, count: Count): Changes {
+    const terminal = chain.terminal as GroupTerminal
+    const { cut, groups, patches, moves: { out, into } } = this.change(cutAll, source, terminal, chain, context, count)
+    const before = this.order
+    const after = before.filter(g => g.members > 0)
+    const arrived = new Set<Group>()
+    for (const g of into) {
+      if (out.has(g)) continue
+      arrived.add(g)
+      after.push(g)
+    }
+    this.order = after.sort(byKey(terminal))
+    orderPatches(before, after, g => g.members === 0, g => arrived.has(g), textOf, rowOf, patches)
+    return { cut, groups, patches }
+  }
+
+  /** The cut and the accumulators brought up to date by `pass`; the order is left to the caller. */
+  private change(
+    pass: Pass, source: Source, terminal: GroupTerminal, chain: Chain, context: unknown, count: Count,
+  ) {
     const cut: Delta<unknown>[] = []
     const groups: Delta<unknown>[] = []
     const patches: Patch[] = []
     const touched = new Set<Group>()
-    cutDirty(source, chain, context, this.members, count, cut, (held, next, changed) => {
+    pass(source, chain, context, this.members, count, cut, (held, next, changed) => {
       if (!changed) return
       // OP-G3: the old side first, from what the cut holds
       if (held !== undefined) this.lose(held, touched)
       if (next !== null) this.gain(terminal, next, touched)
     })
-    this.settle(terminal, touched, groups, patches)
-    return { cut, groups, patches }
+    const moves = this.settle(terminal, touched, groups, patches)
+    return { cut, groups, patches, moves }
   }
 
   private gain(terminal: GroupTerminal, member: Member, touched: Set<Group>): void {
@@ -119,8 +153,11 @@ export class GroupState implements Held {
     touched.add(group)
   }
 
-  /** Once every delta of the flush is in (OP-G4): at most one delta per touched group, and the order. */
-  private settle(terminal: GroupTerminal, touched: Set<Group>, deltas: Delta<unknown>[], patches: Patch[]): void {
+  /**
+   * Once every delta of the flush is in (OP-G4): at most one delta per touched group, its `remove` or its `replace`,
+   * and what the order has to take out and put in.
+   */
+  private settle(terminal: GroupTerminal, touched: Set<Group>, deltas: Delta<unknown>[], patches: Patch[]): Moves<Group> {
     const out = new Set<Group>()
     const into: Group[] = []
     touched.forEach(group => {
@@ -153,8 +190,6 @@ export class GroupState implements Held {
       group.row = row
       group.k = k
     })
-    // OP-G6: by sort key and `dir`, equal ones by group key ascending; without `sortKey` the sort key is the group key
-    const dir = terminal.dir === -1 ? -1 : 1
-    place(this.order, { out, into }, (a, b) => dir * compareKeys(a.k, b.k) || compareKeys(a.key, b.key), textOf, rowOf, patches)
+    return { out, into }
   }
 }

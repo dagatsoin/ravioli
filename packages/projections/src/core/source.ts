@@ -2,7 +2,7 @@
  * The copy of one source (spec/VIEWS.md, SR1 to SR4, SR6, SR8): its state, its slots in order and one item wire per
  * slot, the current one. No value of before is kept.
  */
-import { badRoute, unknownKey } from './errors'
+import { badRoute, ProjectionInternalError, unknownKey } from './errors'
 import { deepFreeze, isCollectionWire, isRecord, permute } from './wire'
 
 /** A slot, in a doubly linked list: a structural patch costs no walk of the source (FD1). */
@@ -78,6 +78,10 @@ export class Source {
   readonly was = new Map<string, string | null>()
   /** FD4: a `reorder` at the path since the last flush */
   reordered = false
+  /** ruling V2: a copy was installed or lost since the `live` projections of the source were last told */
+  replaced = false
+  /** ruling W1: the first internal error since the last flush, for that flush to report */
+  failure: { readonly kind: 'unknown-key' | 'route'; readonly error: unknown } | null = null
   /** what starts every path under the source (FD2), made once */
   readonly prefix: string
 
@@ -127,8 +131,18 @@ export class Source {
   unload(): void {
     this.drop()
     this.state = 'unloaded'
+    this.replaced = true
     this.aside = null
     this.resolved = false
+  }
+
+  /** An internal error (IE3): the copy is dropped. Whatever is not an unknown key is `route` (IE2). */
+  fail(error: unknown): void {
+    if (this.failure === null) {
+      const unknown = error instanceof ProjectionInternalError && error.kind === 'unknown-key'
+      this.failure = { kind: unknown ? 'unknown-key' : 'route', error }
+    }
+    this.unload()
   }
 
   absent(): void {
@@ -142,6 +156,7 @@ export class Source {
     deepFreeze(wire)
     this.drop()
     this.state = 'present'
+    this.replaced = true
     this.aside = null
     this.kind = collection.kind
     this.numberKeys = collection.numberKeys

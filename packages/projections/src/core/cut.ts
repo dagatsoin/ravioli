@@ -99,6 +99,17 @@ function derive(chain: Chain, context: unknown, key: Key, slot: Slot): Member | 
 
 const idOf = (slot: Slot): Key => (slot.wire as { $id: string }).$id
 
+/** The members in the order of their items in the source, made by one walk of it (OP-L6). No function runs. */
+export function inSourceOrder(source: Source, members: Map<Key, Member>): Member[] {
+  const order: Member[] = []
+  const map = source.isMap
+  for (let s = source.first; s !== null; s = s.next) {
+    const m = members.get(map ? idOf(s) : s.id)
+    if (m !== undefined) order.push(m)
+  }
+  return order
+}
+
 /** The cut filled from the copy, in source order (FB3). */
 export function buildCut(source: Source, chain: Chain, context: unknown, count: Count): Map<Key, Member> {
   const members = new Map<Key, Member>()
@@ -142,37 +153,63 @@ function eachDirty(source: Source, visit: Dirty): void {
  */
 export type Visit = (held: Member | undefined, next: Member | null, changed: boolean, moved: boolean) => void
 
-/** The delta path over the dirty keys (OP-H5); `members` is written in place: a fault drops it (AT3). */
-export function cutDirty(
-  source: Source, chain: Chain, context: unknown, members: Map<Key, Member>, count: Count, deltas: Delta<unknown>[], visit: Visit,
+/** What one derived key, `next` being `null` for "no row", makes of the member held (OP-H5). */
+function settle(
+  members: Map<Key, Member>, key: Key, next: Member | null, moved: boolean, deltas: Delta<unknown>[], visit: Visit,
 ): void {
+  const held = members.get(key)
+  if (held === undefined) {
+    if (next === null) return
+    members.set(key, next)
+    deltas.push({ key, old: null, cur: next.x })
+    visit(undefined, next, true, moved)
+  } else if (next === null) {
+    members.delete(key)
+    deltas.push({ key, old: held.x, cur: null })
+    visit(held, null, true, moved)
+  } else {
+    held.slot = next.slot
+    // EQ2: an equal row leaves the held object where it is
+    const changed = !sameContent(held.x, next.x)
+    if (changed) deltas.push({ key, old: held.x, cur: next.x })
+    visit(held, next, changed, moved)
+    if (changed) {
+      held.x = next.x
+      held.k = next.k
+      held.c = next.c
+    }
+  }
+}
+
+/** A pass that brings `members` up to date in place: a fault drops them (AT3). */
+export type Pass = (
+  source: Source, chain: Chain, context: unknown, members: Map<Key, Member>, count: Count, deltas: Delta<unknown>[], visit: Visit,
+) => void
+
+/** The delta path over the dirty keys (OP-H5). */
+export const cutDirty: Pass = (source, chain, context, members, count, deltas, visit) => {
   eachDirty(source, (key, slot, moved) => {
     let next: Member | null = null
     if (slot !== undefined) {
       count.derived++
       next = derive(chain, context, key, slot)
     }
-    const held = members.get(key)
-    if (held === undefined) {
-      if (next === null) return
-      members.set(key, next)
-      deltas.push({ key, old: null, cur: next.x })
-      visit(undefined, next, true, moved)
-    } else if (next === null) {
-      members.delete(key)
-      deltas.push({ key, old: held.x, cur: null })
-      visit(held, null, true, moved)
-    } else {
-      held.slot = next.slot
-      // EQ2: an equal row leaves the held object where it is
-      const changed = !sameContent(held.x, next.x)
-      if (changed) deltas.push({ key, old: held.x, cur: next.x })
-      visit(held, next, changed, moved)
-      if (changed) {
-        held.x = next.x
-        held.k = next.k
-        held.c = next.c
-      }
-    }
+    settle(members, key, next, moved, deltas, visit)
+  })
+}
+
+/**
+ * The fold (FB1): one pass over the copy, in source order, which visits the members it keeps in that order. A member
+ * that the pass did not meet leaves: its key is dirty and no slot holds it now (FD1, FD4), so the dirty set names it.
+ */
+export const cutAll: Pass = (source, chain, context, members, count, deltas, visit) => {
+  const map = source.isMap
+  for (let s = source.first; s !== null; s = s.next) {
+    const key = map ? idOf(s) : s.id
+    count.derived++
+    settle(members, key, derive(chain, context, key, s), false, deltas, visit)
+  }
+  eachDirty(source, (key, slot) => {
+    if (slot === undefined) settle(members, key, null, false, deltas, visit)
   })
 }

@@ -1,15 +1,17 @@
 /**
  * The internal surface of the engine (spec/VIEWS.md, section 3). Nothing here imports anything outside core/ (AR1).
  *
- * Written by lot L2a: the equality, `wireAt`, and the copy of the sources. Lots L2b1 and L2b2: the projections (`list`,
- * `count`, `sum`, `group`), built and kept by deltas (`define`, `flush`, `recompute`, `stateOf`). What the later lots owe
- * is still the INERT STUB of section 19: it changes nothing, throws nothing and answers an empty value of its type.
+ * Written by lot L2a: the equality, `wireAt`, and the copy of the sources. Lots L2b1 to L2b3: the projections (`list`,
+ * `count`, `sum`, `group`), built, kept by deltas, folded and re-ranked, and their life (`define`, `flush`, `setContext`,
+ * `dispose`, `recompute`, `stateOf`). What lot L2c owes (`rechain`, `verify`, `setCheck`, `setProbe`) is still the INERT
+ * STUB of section 19: it changes nothing and answers an empty value of its type; `rechain` and `verify` only refuse to
+ * be called while a flush or a feed runs (FL6).
  */
 import { checkChain, copyContext } from './chain'
 import { ProjectionInternalError } from './errors'
 import { feedSources } from './feed'
 import { ProjectionImpl } from './projection'
-import type { Entry } from './projection'
+import type { Entry, Host } from './projection'
 import { recomputeContent } from './recompute'
 import { readCollection, Source } from './source'
 
@@ -133,11 +135,51 @@ export function createEngine(options?: EngineOptions): Engine {
   let walked: readonly Source[] = []
   /** the projections of each source, in the order they were defined */
   const readers = new Map<Source, ProjectionImpl[]>()
+  /** by path, how many projections were ever defined on it: the rank of a derived name (RP4) */
+  const ranks = new Map<string, number>()
+  /** a flush or a feed runs: a developer function, a sink or a resolver may be the caller */
+  let running = false
+  /** FL7: the first value an observer threw in the flush that runs */
+  let observed: { readonly value: unknown } | null = null
+
+  const host: Host = {
+    observe(call) {
+      try {
+        call()
+      } catch (value) {
+        if (observed === null) observed = { value }
+      }
+    },
+    idle() {
+      if (running) throw new ProjectionInternalError('reentrant', 'a call while a flush or a feed runs')
+    },
+    release(projection) {
+      const { source } = projection
+      const defined = readers.get(source)!
+      defined.splice(defined.indexOf(projection), 1)
+      if (defined.length > 0) return
+      // a source that nothing reads goes with its copy (LC7)
+      source.unload()
+      readers.delete(source)
+      sources.delete(source.path)
+      walked = Array.from(sources.values())
+    },
+  }
+
+  /** Ruling V2: what `load`, `feed` and `reset` installed or dropped is told to the projections before they return. */
+  function tellCopies(): void {
+    readers.forEach((defined, source) => {
+      if (!source.replaced) return
+      source.replaced = false
+      for (const projection of defined) projection.copyGone(source.state === 'unloaded')
+    })
+  }
 
   return {
     fullThreshold: Infinity,
 
     define(path, chain, sink, context, name) {
+      host.idle()
       // the path is judged first, then the chain; a define that throws registers nothing (LC2)
       if (typeof path !== 'string' || (path !== '' && path[0] !== '/')) {
         throw new ProjectionInternalError('bad-source', 'the path is not a JSON Pointer')
@@ -151,12 +193,15 @@ export function createEngine(options?: EngineOptions): Engine {
         walked = Array.from(sources.values())
         readers.set(source, [])
       }
-      const projection = new ProjectionImpl(name ?? '', source, chain, held, sink, options)
+      const rank = ranks.get(path) ?? 0
+      ranks.set(path, rank + 1)
+      const projection = new ProjectionImpl(name ?? `${path}#${rank}`, source, chain, held, sink, options, host)
       readers.get(source)!.push(projection)
       return projection
     },
 
     load(path, wire) {
+      host.idle()
       // the path is judged first: there is no source to judge a wire for (SR3)
       const source = sources.get(path)
       if (source === undefined) throw new ProjectionInternalError('lifecycle', `no projection reads "${path}"`)
@@ -164,35 +209,70 @@ export function createEngine(options?: EngineOptions): Engine {
       const collection = readCollection(wire)
       if (collection === undefined) throw new ProjectionInternalError('bad-source', 'the wire is no collection that can be copied')
       source.install(collection, wire)
+      tellCopies()
     },
 
-    feed: batch => feedSources(walked, batch, options?.resolve),
+    feed(batch) {
+      host.idle()
+      running = true
+      try {
+        feedSources(walked, batch, options?.resolve)
+      } finally {
+        running = false
+        tellCopies()
+      }
+    },
 
     reset() {
+      host.idle()
       for (const source of walked) source.unload()
+      tellCopies()
     },
 
     flush(date) {
+      host.idle()
       const projections: Entry[] = []
       const faults: Fault[] = []
-      // FL2: sources in the order first read, projections in the order defined
-      readers.forEach((defined, source) => {
-        for (const projection of defined) {
-          const entry = projection.turn(date, faults)
-          if (entry !== null) projections.push(entry)
-        }
-        source.clearDirty()
-      })
-      return { projections, faults, stale: [] }
+      const stale: string[] = []
+      running = true
+      observed = null
+      try {
+        // FL2: sources in the order first read, projections in the order defined
+        readers.forEach((defined, source) => {
+          const failure = source.failure
+          source.failure = null
+          for (const projection of defined) {
+            // ruling W1: told whatever its state; its line says what it does now
+            if (failure !== null) projection.report(faults, true, failure.kind, null, null, failure.error)
+            const entry = projection.turn(date, faults)
+            if (entry !== null) projections.push(entry)
+          }
+          source.clearDirty()
+          if (source.state === 'unloaded') stale.push(source.path)
+        })
+      } finally {
+        running = false
+      }
+      // FL7: thrown once the flush is over, in place of the report
+      const thrown = observed as { readonly value: unknown } | null
+      observed = null
+      if (thrown !== null) throw thrown.value
+      return { projections, faults, stale }
     },
 
     recompute(projection, chain) {
-      const { source, context, chain: own } = projection as ProjectionImpl
+      const { state, source, context, chain: own } = projection as ProjectionImpl
+      if (state === 'disposed') throw new ProjectionInternalError('lifecycle', 'recompute of a disposed projection')
       if (source.state !== 'present') throw new ProjectionInternalError('lifecycle', 'the source is not present')
       return recomputeContent(source, chain ?? own, context)
     },
 
-    verify: () => null,
+    // lot L2c: only the refusal of FL6 is in place (ruling X1)
+    verify() {
+      host.idle()
+      return null
+    },
+
     sourceState: path => sources.get(path)?.state,
     sourceWire: path => sources.get(path)?.wire(),
   }

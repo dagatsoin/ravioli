@@ -1,10 +1,11 @@
 /**
  * The `list` terminal (spec/VIEWS.md, section 7: OP-L1 to OP-L6): the members of the cut in one order, made at the
- * build (FB3) and kept on the delta path, with what a list hands out there (OUT2, OUT3). The state of a list is one
- * object (RM7).
+ * build (FB3) and kept on the delta path, with what a list hands out there (OUT2, OUT3); the fold and the re-rank make
+ * the order again (FB1, FB2). The state of a list is one object (RM7).
  */
-import { buildCut, cutDirty } from './cut'
-import type { Count, Member } from './cut'
+import { buildCut, cutAll, cutDirty, inSourceOrder } from './cut'
+import type { Count, Member, Pass } from './cut'
+import { orderPatches } from './diff'
 import type { Chain, Content, Delta, Key, Patch, Terminal } from './index'
 import { compareKeys, place, rowPath } from './order'
 import type { Source } from './source'
@@ -21,17 +22,19 @@ function byKey(terminal: ListTerminal): (a: Member, b: Member) => number {
   return (a, b) => dir * compareKeys(a.k!, b.k!)
 }
 
+/** The members, given in source order, put in the order of the list: the sort is stable, so no position is asked. */
+function sorted(terminal: ListTerminal, inSource: Member[]): Member[] {
+  if (terminal.sortKey !== undefined) inSource.sort(byKey(terminal))
+  return inSource
+}
+
 export class ListState implements Held {
-  private constructor(private readonly members: Map<Key, Member>, private readonly order: Member[]) {}
+  private constructor(private readonly members: Map<Key, Member>, private order: Member[]) {}
 
   /** The head over the slots fills the cut, then the order is made (OP-L6). */
   static build(source: Source, chain: Chain, context: unknown, count: Count): ListState {
     const members = buildCut(source, chain, context, count)
-    const order = Array.from(members.values())
-    const terminal = chain.terminal as ListTerminal
-    // the sort is stable and the members are in source order, so no position is asked
-    if (terminal.sortKey !== undefined) order.sort(byKey(terminal))
-    return new ListState(members, order)
+    return new ListState(members, sorted(chain.terminal as ListTerminal, Array.from(members.values())))
   }
 
   get size(): number {
@@ -42,7 +45,45 @@ export class ListState implements Held {
     return { kind: 'list', entries: this.order.map(m => ({ key: m.key, row: m.x })) }
   }
 
+  fold(source: Source, chain: Chain, context: unknown, count: Count): Changes {
+    // the pass meets the members in source order: the new order is filled as it goes (OP-L6)
+    const met: Member[] = []
+    return this.remake(cutAll, source, chain, context, count, met, () => met)
+  }
+
+  /**
+   * The cut brought up to date by `pass` and the whole order made again, from the members in source order that
+   * `inSource` answers once the pass is over. `met` is filled with those the pass visits.
+   */
+  private remake(
+    pass: Pass, source: Source, chain: Chain, context: unknown, count: Count, met: Member[] | null,
+    inSource: () => Member[],
+  ): Changes {
+    const cut: Delta<unknown>[] = []
+    const patches: Patch[] = []
+    const left = new Set<Member>()
+    const arrived = new Set<Member>()
+    pass(source, chain, context, this.members, count, cut, (held, next, changed) => {
+      if (next === null) {
+        left.add(held!)
+        patches.push({ op: 'remove', path: rowPath(held!.key) })
+        return
+      }
+      if (held === undefined) arrived.add(next)
+      else if (changed) patches.push({ op: 'replace', path: rowPath(held.key), value: next.x })
+      if (met !== null) met.push(held ?? next)
+    })
+    const before = this.order
+    this.order = sorted(chain.terminal as ListTerminal, inSource())
+    orderPatches(before, this.order, m => left.has(m), m => arrived.has(m), keyOf, rowOf, patches)
+    return { cut, groups: [], patches }
+  }
+
   delta(source: Source, chain: Chain, context: unknown, count: Count): Changes {
+    // the re-rank (FB2): the dirty keys as here, then the order of the whole projection
+    if (source.reordered) {
+      return this.remake(cutDirty, source, chain, context, count, null, () => inSourceOrder(source, this.members))
+    }
     const terminal = chain.terminal as ListTerminal
     const cut: Delta<unknown>[] = []
     const patches: Patch[] = []

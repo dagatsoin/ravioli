@@ -3,7 +3,7 @@ import type { Count } from './cut'
 import type { Chain, Content, Delta, Patch, State } from './index'
 import type { Source } from './source'
 
-/** What one delta path gives, whole before anything of it leaves (AT1). */
+/** What a delta path or a fold gives, whole before anything of it leaves (AT1). */
 export interface Changes {
   /** the deltas that leave the cut */
   readonly cut: ReadonlyArray<Delta<unknown>>
@@ -19,6 +19,8 @@ export interface Held {
   content(): Content
   /** the delta path over the dirty keys of `source`; written in place, dropped on a fault (AT3) */
   delta(source: Source, chain: Chain, context: unknown, count: Count): Changes
+  /** the fold, one pass over the copy (FB1); written in place too */
+  fold(source: Source, chain: Chain, context: unknown, count: Count): Changes
 }
 
 /** What `assign` receives, and what `load` accepts. */

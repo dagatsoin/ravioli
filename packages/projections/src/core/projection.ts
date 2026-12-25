@@ -1,20 +1,31 @@
 /**
- * A projection and its turn in a flush (spec/VIEWS.md, sections 8, 10 and 12), as far as lot L2b2: the build, the
- * delta path and the idle row of FL3. `wait`, `lost`, the context and the life beyond a fault are lot L2b3's, the check
- * and the chain swap L2c's.
+ * A projection, its life and its turn in a flush (spec/VIEWS.md, sections 8, 10, 11 and 12). The check and the chain
+ * swap are lot L2c's.
  */
+import { copyContext } from './chain'
 import { Raised } from './cut'
 import type { Count } from './cut'
 import { ProjectionInternalError } from './errors'
 import { GroupState } from './group'
 import type { Chain, Content, EngineOptions, Fault, FlushReport, Projection, Sink } from './index'
 import { ListState } from './list'
+import { sameContent } from './same'
 import { ScalarState } from './scalar'
 import type { Source } from './source'
 import { stateOf } from './state'
-import type { Held } from './state'
+import type { Changes, Held } from './state'
 
 export type Entry = FlushReport['projections'][number]
+
+/** What a projection asks of its engine. */
+export interface Host {
+  /** throws `reentrant` while a flush or a feed runs (ruling W3) */
+  idle(): void
+  /** the projection leaves its source (LC7) */
+  release(projection: ProjectionImpl): void
+  /** calls an observer, `trace` or `onFault`: what it throws waits for the end of the flush (FL7) */
+  observe(call: () => void): void
+}
 
 /** The state of the terminal of `chain` made anew from the copy (FB3). */
 function buildState(source: Source, chain: Chain, context: unknown, count: Count): Held {
@@ -35,15 +46,18 @@ export class ProjectionImpl implements Projection {
   state: Projection['state'] = 'unbuilt'
   /** the whole state of the terminal (RM7); `null` unless `live` */
   private kept: Held | null = null
+  /** LC5: the context changed since this projection's last fold or build that succeeded */
+  private contextChanged = false
   readonly probation = 0
 
   constructor(
     readonly name: string,
     readonly source: Source,
     readonly chain: Chain,
-    readonly context: unknown,
+    public context: unknown,
     private readonly sink: Sink,
     private readonly options: EngineOptions | undefined,
+    private readonly host: Host,
   ) {}
 
   get path(): string {
@@ -59,30 +73,78 @@ export class ProjectionImpl implements Projection {
     return this.kept.content()
   }
 
-  // lots L2b3 and L2c
-  setContext(_context: unknown): void {}
-  rechain(_chain: Chain): void {}
+  setContext(context: unknown): void {
+    this.host.idle()
+    if (this.state === 'disposed') throw new ProjectionInternalError('lifecycle', 'setContext on a disposed projection')
+    if (sameContent(context, this.context)) return
+    this.context = copyContext(context)
+    this.contextChanged = true
+  }
+
+  // lot L2c: only the refusal of FL6 is in place for `rechain` (ruling X1)
+  rechain(_chain: Chain): void {
+    this.host.idle()
+  }
+
   setCheck(_rate: number): void {}
   setProbe(_fn: Parameters<Projection['setProbe']>[0]): void {}
-  dispose(): void {}
 
-  /** What this projection does in a flush; `null` when it has no line in the report. */
+  dispose(): void {
+    this.host.idle()
+    if (this.state === 'disposed') return
+    this.leave('disposed')
+    this.host.release(this)
+  }
+
+  /** The one way out of `live`: the state is dropped. */
+  private leave(state: 'invalid' | 'lost' | 'disposed'): void {
+    this.kept = null
+    this.state = state
+  }
+
+  /**
+   * Ruling V2: the copy this projection holds the rows of was replaced, or dropped (`unloaded`). Once dropped, the
+   * engine does not know either that the path holds no collection: `lost` goes too (LC6, ruling X3).
+   */
+  copyGone(unloaded: boolean): void {
+    if (this.state === 'live' || (unloaded && this.state === 'lost')) this.leave('invalid')
+  }
+
+  /** What this projection does in a flush (FL3); `null` when it has no line in the report. */
   turn(date: unknown, faults: Fault[]): Entry | null {
     const source = this.source
-    if (source.state !== 'present') return null
+    if (source.state === 'unloaded') return this.entry('wait', 0, 0)
+    if (source.state === 'absent') {
+      if (this.state === 'lost') return null
+      this.leave('lost')
+      return this.entry('lost', 0, 0)
+    }
     const count: Count = { derived: 0 }
     try {
-      if (this.kept === null) return this.build(count, date)
+      const kept = this.kept
+      if (kept === null) return this.build(count, date)
+      if (this.contextChanged) return this.advance('fold', kept.fold(source, this.chain, this.context, count), count, date)
       if (source.dirty.size === 0 && !source.reordered) return this.entry('idle', 0, 0)
-      return this.delta(this.kept, count, date)
+      return this.advance('delta', kept.delta(source, this.chain, this.context, count), count, date)
     } catch (e) {
       if (!(e instanceof Raised)) throw e
-      return this.fault(e, count, faults)
+      this.leave('invalid')
+      this.report(faults, false, e.kind, e.stage, e.key, e.error)
+      return this.entry('fault', count.derived, 0)
     }
   }
 
-  private entry(path: Entry['path'], derived: number, patches: number): Entry {
-    return { projection: this, path, reranked: false, derived, patches }
+  /** A fault of this projection, to the report and to `onFault` (AT3, ruling W1). */
+  report(
+    faults: Fault[], internal: boolean, kind: string, stage: Fault['stage'], key: Fault['key'], error: unknown,
+  ): void {
+    const fault: Fault = { projection: this, internal, swap: false, kind, stage, key, error }
+    faults.push(fault)
+    this.host.observe(() => this.options?.onFault?.(fault))
+  }
+
+  private entry(path: Entry['path'], derived: number, patches: number, reranked = false): Entry {
+    return { projection: this, path, reranked, derived, patches }
   }
 
   private build(count: Count, date: unknown): Entry {
@@ -96,14 +158,16 @@ export class ProjectionImpl implements Projection {
     } catch (e) {
       throw sinkFault(e)
     }
+    this.contextChanged = false
     return this.entry('build', count.derived, 0)
   }
 
-  private delta(kept: Held, count: Count, date: unknown): Entry {
-    const { cut, groups, patches } = kept.delta(this.source, this.chain, this.context, count)
+  /** What a delta path or a fold made of the state, handed out. */
+  private advance(path: 'delta' | 'fold', changes: Changes, count: Count, date: unknown): Entry {
+    const { cut, groups, patches } = changes
     // ruling U4: both traces when the result is whole, the cut first
-    if (cut.length > 0) this.options?.trace?.({ projection: this, at: 'cut', deltas: cut })
-    if (groups.length > 0) this.options?.trace?.({ projection: this, at: 'group', deltas: groups })
+    if (cut.length > 0) this.host.observe(() => this.options?.trace?.({ projection: this, at: 'cut', deltas: cut }))
+    if (groups.length > 0) this.host.observe(() => this.options?.trace?.({ projection: this, at: 'group', deltas: groups }))
     if (patches.length > 0) {
       try {
         this.sink.patch(patches, date)
@@ -112,24 +176,9 @@ export class ProjectionImpl implements Projection {
       }
     }
     // RC9: the one place after the sink call of a projection that a flush changed
-    return this.entry('delta', count.derived, patches.length)
-  }
-
-  /** AT3: the state is dropped, the fault is reported once. */
-  private fault(raised: Raised, count: Count, faults: Fault[]): Entry {
-    this.kept = null
-    this.state = 'invalid'
-    const fault: Fault = {
-      projection: this,
-      internal: false,
-      swap: false,
-      kind: raised.kind,
-      stage: raised.stage,
-      key: raised.key,
-      error: raised.error,
-    }
-    faults.push(fault)
-    this.options?.onFault?.(fault)
-    return this.entry('fault', count.derived, 0)
+    if (path === 'fold') this.contextChanged = false
+    // ruling W2: the order of a `list` was made again for a reordered source
+    const reranked = path === 'delta' && this.source.reordered && this.chain.terminal.kind === 'list'
+    return this.entry(path, count.derived, patches.length, reranked)
   }
 }
