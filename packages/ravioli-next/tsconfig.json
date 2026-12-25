@@ -16,5 +16,5 @@
     "types": ["jest", "node"]
   },
   "include": ["src", "test"],
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules", "test/dist", "test/types-standalone"]
 }
