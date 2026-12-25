@@ -32,10 +32,13 @@ export function register(name: string, decl: any, composed: boolean): Registrati
   if (typeof decl === 'function') {
     return Object.freeze({ name, fn: decl, isAsync: false, isCancelable: false, strict: composed })
   }
+  const malformed = (what: string): Error => ravioliError(RavioliCode.invalidDeclaration, `the action ${name} is declared ${what}`)
   if (decl === null || typeof decl !== 'object' || (decl.action === undefined && decl.mutation === undefined)) {
-    throw ravioliError(RavioliCode.invalidDeclaration, `the action ${name} is declared with neither \`action\` nor \`mutation\``)
+    throw malformed('with neither `action` nor `mutation`')
   }
   const fn = decl.action
+  if (fn !== undefined && typeof fn !== 'function') throw malformed('with an `action` that is not a function')
+  if (decl.mutation !== undefined && typeof decl.mutation !== 'string') throw malformed('with a `mutation` that is not a string')
   return Object.freeze({
     name, fn, mutation: decl.mutation, isAllowed: decl.isAllowed,
     isAsync: decl.isAsync === true, isCancelable: decl.isCancelable === true,
