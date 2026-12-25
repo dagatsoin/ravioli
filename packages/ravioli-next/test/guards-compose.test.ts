@@ -1,13 +1,17 @@
 /**
  * Daniel's rule (2026-12-25): « Aucune action ne doit bypasser les gardes. Passer par actions.x() ou x() ne doit pas être
  * différent ». An action declared `{ isAllowed, action: open }` is guarded by `actions.open()`; it has to be guarded as well
- * when another action composes its raw function `open()`.
+ * when another action composes it.
  *
- * The design of the fix is not decided: only the effect on the model is asserted (no reason code, no outcome status, no
- * journal). Each case that composes the raw function has a twin through `actions`, green before the fix, which shows that the
- * scenario itself is right.
+ * GUARDS-CONTRACT.md, G5: an action composes the registered actions Ravioli hands it, `addActions(({ actions }) => ...)`. The
+ * cases that composed the raw `open()` by hand in a record-form action now compose the handed `actions.open()`, with the same
+ * expectations: the raw form in the record form is the composing action's own change (C6), pinned by test 8 of
+ * guards-contract.test.ts.
  *
- * In a twin, `actions.open()` is a call of its own (S5b): what it returns, a promise, is left in the list as an item that is
+ * Only the effect on the model is asserted (no reason code, no outcome status, no journal). Each composing case has a twin
+ * through the bound `f.actions`, which shows that the scenario itself is right.
+ *
+ * In a twin, `f.actions.open()` is a call of its own (S5b): what it returns, a promise, is left in the list as an item that is
  * refused on its own (the list keeps partial acceptance), so `mark` beside it is applied.
  */
 import { all, bool, compose, createContainer, model, num } from './step-rig'
@@ -37,17 +41,19 @@ function door(isOpen: boolean, reaction?: any): any {
       setOpen: () => [{ type: 'setOpen' }],
       ping: () => [{ type: 'ping' }],
       open: { isAllowed: notWhenOpen, action: open },
-      parFonctions: () => compose(mark(), open()),
       parActions: () => compose(mark(), f.actions.open()),
-      nestedCompose: () => compose(mark(), compose(open())),
-      nestedList: () => compose(mark(), [open()]),
       nestedComposeActions: () => compose(mark(), compose(f.actions.open())),
       nestedListActions: () => compose(mark(), [f.actions.open()]),
-      atomic: () => all(mark(), open()),
-      laterFonctions: later(() => compose(mark(), open())),
       laterActions: later(() => compose(mark(), f.actions.open())),
       laterOpen: { isAsync: true, isAllowed: notWhenOpen, action: async (gate: Promise<void>) => { await gate; return open() } },
     })
+    .addActions(({ actions }: any) => ({
+      parFonctions: () => compose(actions.mark(), actions.open()),
+      nestedCompose: () => compose(actions.mark(), compose(actions.open())),
+      nestedList: () => compose(actions.mark(), [actions.open()]),
+      atomic: () => all(actions.mark(), actions.open()),
+      laterFonctions: later(() => compose(actions.mark(), actions.open())),
+    }))
   if (reaction !== undefined) factory = factory.addStepReaction(reaction)
   f = factory.create({ isOpen, marks: 0, opens: 0, pings: 0 })
   return f
@@ -72,7 +78,7 @@ describe('guards: baseline, through actions', () => {
   })
 })
 
-describe('guards: a composed raw function', () => {
+describe('guards: a composed handed action', () => {
   it('Daniel 2026-12-25 guard rule: compose(mark(), open()) with OPEN applies mark, not open', async () => {
     const f = door(true)
     await f.actions.parFonctions()
@@ -103,9 +109,8 @@ describe('guards: a composed raw function', () => {
     expect(applied(f)).toEqual(ONLY_MARK)
   })
 
-  // The group semantics depend on the chosen design: here the guarded part is a refusal inside an atomic group, so the whole
-  // group is undone. A design that would drop the guarded part and keep the rest of the group would change this expectation.
-  // No twin through actions: `actions.open()` returns a promise, not a part of the group.
+  // A disabled part inside an atomic group undoes the whole group (C3).
+  // No twin through f.actions: `f.actions.open()` returns a promise, not a part of the group.
   it('Daniel 2026-12-25 guard rule: all(mark(), open()) with OPEN applies neither', async () => {
     const f = door(true)
     await f.actions.atomic()
@@ -177,14 +182,18 @@ describe('guards: a call queued behind a step in progress', () => {
   async function calledBefore(name: string): Promise<any> {
     const f = door(false)
     const calls: Promise<void>[] = []
+    let openAtCall: boolean | undefined
     f.container.autorun(() => {
-      if (f.model.pings === 1 && calls.length === 0) {
-        expect(f.controlStates).not.toContain('OPEN')
-        calls.push(f.actions.setOpen(), f.actions[name]())
+      // once: a call that throws must not run the observer's calls again
+      if (f.model.pings === 1 && openAtCall === undefined) {
+        openAtCall = f.controlStates.includes('OPEN')
+        calls.push(f.actions.setOpen())
+        calls.push(f.actions[name]())
       }
     })
     await f.actions.ping()
     await Promise.all(calls)
+    expect(openAtCall).toBe(false)
     expect(calls).toHaveLength(2)
     expect(f.model.isOpen).toBe(true)
     return f
@@ -194,8 +203,9 @@ describe('guards: a call queued behind a step in progress', () => {
   async function calledDuring(name: string): Promise<any> {
     const f = door(false)
     const calls: Promise<void>[] = []
+    let called = false
     f.container.autorun(() => {
-      if (f.model.isOpen && calls.length === 0) calls.push(f.actions[name]())
+      if (f.model.isOpen && !called) { called = true; calls.push(f.actions[name]()) }
     })
     await f.actions.setOpen()
     await Promise.all(calls)
