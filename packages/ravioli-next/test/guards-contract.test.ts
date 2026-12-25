@@ -264,6 +264,78 @@ describe('guards contract: a part rewritten after it is made', () => {
     })
     expectRefused(inCompose)
   })
+
+  /** The part `p[0]` turned into a group of `members`: its type removed, an `all` list written on it. */
+  const intoGroup = (p: any, members: any[]): any => {
+    delete p[0].type
+    p[0].all = members
+    return p
+  }
+
+  it('[G7][G15] a handed part turned into a group (its type removed, an all list written on it), in a function-form action and in the function of compose: rejected UNREGISTERED_PART as one item, none of its members applied', async () => {
+    const turned = (actions: any): any => intoGroup(actions.mark(), [...actions.ping(), ...actions.mark()])
+    const expectOneRefusal = ({ f, journal }: { f: any; journal: any[] }): void => {
+      expect(last(journal).status).toBe('rejected')
+      expect(last(journal).accepted).toHaveLength(0)
+      expect(last(journal).rejected.map((e: any) => e.reason.code)).toEqual(['UNREGISTERED_PART'])
+      expect(counts(f)).toEqual([0, 0])
+      expect(f.model.pings).toBe(0)
+    }
+    const inAction = make(door().addActions(({ actions }: any) => ({ sneaky: () => turned(actions) })))
+    await inAction.f.actions.sneaky()
+    expectOneRefusal(inAction)
+
+    const inCompose = make(door())
+    await inCompose.f.compose(turned)
+    expectOneRefusal(inCompose)
+  })
+
+  it('[G7] in a record-form action a part whose type was written is the action\'s own: applied, on an instance that has a guarded action and on one that has none; turned into a group there, a handed part of a disabled action among its members is rejected UNAUTHORIZED', async () => {
+    /** `rewritten` turns a part of `mark` into an `open`, by hand, in a record-form action. */
+    const rewriting = (factory: any): any => {
+      let handed: any
+      return factory
+        .addActions(({ actions }: any) => { handed = actions; return {} })
+        .addActions({
+          rewritten: () => {
+            const p = handed.mark()
+            p[0].type = 'open'
+            return p
+          },
+          grouped: () => intoGroup(handed.mark(), [...handed.mark(), ...handed.open()]),
+        })
+    }
+    const guarded = make(rewriting(door()), { isOpen: true })
+    await guarded.f.actions.rewritten()
+    expect(counts(guarded.f)).toEqual([0, 1])
+    expect(last(guarded.journal).rejected).toHaveLength(0)
+
+    const unguarded = make(rewriting(acceptors().addActions({ mark, open })), { isOpen: true })
+    await unguarded.f.actions.rewritten()
+    expect(counts(unguarded.f)).toEqual([0, 1])
+    expect(last(unguarded.journal).rejected).toHaveLength(0)
+
+    const group = make(rewriting(door()), { isOpen: true })
+    await group.f.actions.grouped()
+    expect(counts(group.f)).toEqual([0, 0])
+    expect(refusals(last(group.journal))).toEqual([['mark', 'TRANSACTION_REFUSED'], ['open', 'UNAUTHORIZED']])
+  })
+})
+
+describe('guards contract: a malformed declaration', () => {
+  it('[G1] a declaration object with neither action nor mutation makes addActions throw INVALID_DECLARATION at the builder call', async () => {
+    const declarations: any[] = [
+      { isAllowed: notWhenOpen },
+      { isAllowed: notWhenOpen, actoin: open },
+      { isAllowed: notWhenOpen, mutaton: 'open' },
+    ]
+    for (const bad of declarations) {
+      const inRecord = await failure(() => acceptors().addActions({ bad }))
+      expect(inRecord?.code).toBe('INVALID_DECLARATION')
+      const inFunction = await failure(() => door().addActions(() => ({ bad })))
+      expect(inFunction?.code).toBe('INVALID_DECLARATION')
+    }
+  })
 })
 
 describe('guards contract: the tag', () => {
