@@ -10,7 +10,10 @@ a source; **L2b**, the operators, the flush, the lifecycle and the container ada
 chain, and the check (section 19 says which test file belongs to which).
 **The part "Output" (L3) was written on 2026-12-26, on the code of L2b4 and before any test of L3**: the sink that
 writes the rows of a projection into a node of the representation, clauses `SK1` to `SK36`, in three lots (L3a,
-L3b, L3c); the table "The contract of L3" below names its rulings.
+L3b, L3c); the table "The contract of L3" below names its rulings. **The same day, on the relay's instructions,
+three working rulings (M1 to M3, provisional, to show Daniel before any merge)** add `SK37` to `SK40` and a
+fourth lot, L3d: the joint write of the projections and of the part the transformation writes, with one method
+asked of Crafter, and a named test that no version ships red.
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
 exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
@@ -255,12 +258,24 @@ from the internal choices 56 to 77.
 
 | # | what | clauses |
 |---|---|---|
-| K1 | the route is `owner.applyBatch`, as Crafter stands; the sink builds the patches of RC24 itself and keeps the value it last wrote for each row; nothing is asked of Crafter for L3 | `SK2`, `SK20` |
-| K2 | **all the sinks of a representation land in one batch per flush**: a call stages, `commit()` lands; a reader sees one step and wakes once. With the part the transformation writes it is two transactions until Crafter joins them (`OPEN(N13)`, for L4) | `SK20` to `SK24` |
-| K3 | **the id of a row is its place and its key** (`/open/t1`), and a `$id` in a row names nothing and is not written. It departs from the recommendation of question 17: Daniel's to overrule | `SK9`, `SK10`, `KY3` |
+| K1 | the route is `owner.applyBatch`, as Crafter stands; the sink builds the patches of RC24 itself and keeps the value it last wrote for each row; nothing is asked of Crafter for L3 (**for L3a to L3c; L3d asks one method, M3 below**) | `SK2`, `SK20` |
+| K2 | **all the sinks of a representation land in one batch per flush**: a call stages, `commit()` lands; a reader sees one step and wakes once. With the part the transformation writes it is two transactions until Crafter joins them (`OPEN(N13)`; **moved from L4 into L3 by M3, below: the lot L3d**) | `SK20` to `SK24`, `SK37` to `SK40` |
+| K3 | **the id of a row is its place and its key** (`/open/t1`), and a `$id` in a row names nothing and is not written. It departs from the recommendation of question 17: Daniel's to overrule (**the working ruling since M1, below**) | `SK9`, `SK10`, `KY3` |
 | K4 | a replaced row is written key by key, below the row, by position inside its arrays; the node of a row, and the `List`, keep their identity; a rebuild writes only what differs | `SK4`, `SK13`, `SK17` |
 | K5 | what a row may hold is what an entry of the representation holds; a row that cannot be written is the fault of its projection alone, inside the flush; a batch that does not land is thrown and healed by the engine's `reset()` | `SK5` to `SK7`, `SK25` to `SK27`, `RP3` |
 | K6 | the place is the sink's alone: the owner's `reconcile` carries the `List` in place; a sink with no memory to trust reads the node in place before it writes | `SK31`, `SK34` |
+
+**The relay's rulings on L3 (2026-12-26, same day)** (design arbiter, on instructions transmitted by the relay;
+Crafter read for it at `9adfb4b`: `core.ts`, `apply.ts`, `free.ts`, `hold.ts`, `index.ts`; nothing run). **The
+three are working rulings: provisional, reversible, under internal names, on the branch `feature/projections-l3`,
+and to show Daniel before any merge.** They add `SK37` to `SK40`, the lot L3d and the choice `S13`; of `SK1` to
+`SK36` they rewrite `SK24` and touch one sentence of `SK2`, `SK26`, `SK34` and the surface.
+
+| # | what | clauses |
+|---|---|---|
+| M1 | **`S1` is the working ruling**: the id of a row is its place and its key. Settled for the work of this branch; no test and no code waits for an answer on it | `SK9`, `SK10`, `S1` |
+| M2 | **`S8` is the working ruling**: a projection that faults keeps its content of before, the rest advances, and it is rebuilt at the next step. Settled the same way | `SK26`, `S8` |
+| M3 | **Two wakes for a reader of the projections and of the part the transformation writes is not a final state (V6): the joint write moves from L4 into L3, as the lot L3d.** It can be moved: it asks one method of Crafter's `FreeOwner`, one root transaction that applies patches and then reconciles an entry; the step of Crafter is not changed. **The named test is red from the tests of L3b until L3d lands, and no version ships while it is red** | `SK24`, `SK37` to `SK40`, `S7`, `S13`, `OPEN(N13)` |
 
 # Part "Engine" (lot L2)
 
@@ -2727,6 +2742,7 @@ Choice 55 comes from the rulings on the tests of L2b4 (2026-12-25, on `d3b8578`;
 
 **Choices 56 to 77 come from the contract of L3 (2026-12-26) and are written in the part "Output"** ("Arbiter's
 choices for L3"), after the twelve that a developer sees (`S1` to `S12`): the numbering goes on from here.
+(Choices 78 to 82 and `S13` come from the relay's rulings of the same day, M1 to M3, and are written there too.)
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
@@ -2747,7 +2763,7 @@ the engine's defaults, not answers.** None blocks L2.
 | 1. Is a projection declared once, beside the representation, and kept as long as the instance; or inside the representation function, which is run again at every step? | `OPEN(N6)`; `LC8`, `LC2` | declared once: it is what lets a running chain be modified and one be kept per client | the contract of L4 |
 | 2. A function of a projection receives a frozen copy of its item as plain data, not the model object: does that copy keep `$id`? | `OPEN(N4)`; `FN2`, `FN3`, `KY3` | yes: a row can then name its item to an action | a handful of tests of L2 (the item values, the rows that spread an item) |
 | 3. To modify a running chain, is the operator named, or is the whole chain declared again? | `OPEN(N7)`; `RM1` | by the name; a name is asked only to modify, else a label is derived (`RP4`) | the contract of L4 |
-| 4. When a function of a projection throws: does that projection alone keep its content of before while the rest of the representation advances, or does the whole representation stay at the step before? | `OPEN(Q22)`; `AT6` | that projection alone; the error is never swallowed | the contract of L3: it is built on the recommendation (`SK26`), and the other answer moves one rule of it, when `commit` lands |
+| 4. When a function of a projection throws: does that projection alone keep its content of before while the rest of the representation advances, or does the whole representation stay at the step before? | `OPEN(Q22)`; `AT6` | that projection alone; the error is never swallowed. **The working ruling since the relay of 2026-12-26** (M2, `S8`): provisional, to show Daniel before any merge | the contract of L3: it is built on the recommendation (`SK26`), and the other answer moves one rule of it, when `commit` lands |
 | 5. A sum of decimal prices is accepted (D12) and its result is JavaScript's: is an option wanted that declares the number of decimals, so that a total always falls right to the cent? | `OPEN(N12)`; `OP-S1` | yes, as an optional option, written with the API (L4) | nothing in L2 |
 
 **Open spots.** `OPEN(Q1)` to `OPEN(Q6)` and `OPEN(Q8)` to `OPEN(Q10)`: the names of section 0, and with them: the
@@ -2756,7 +2772,8 @@ form of a sort key and its direction (`OP-L2`, `OP-L3`), the default order and t
 group, the values a group key may take, **with the one-kind rule** (`OP-G1`, `OP-G4` to `OP-G6`). `OPEN(Q12)`: what
 a context may hold (`LC5`). `OPEN(Q13)`: who reads the context (`OP-H4`). `OPEN(Q17)`: a `$id` in a row (`KY3`);
 **ruled by the contract of L3** (`SK9`, `SK10`: the id of a row is its place and its key, a `$id` in a row is not
-written), against the recommendation of the plan, so Daniel's to overrule (`S1`).
+written), against the recommendation of the plan, so Daniel's to overrule (`S1`); **the working ruling since the
+relay of 2026-12-26** (M1), to show him before any merge.
 `OPEN(Q18)`: `shape` required for a list (`OP-H7`; the engine no longer needs it). `OPEN(Q19)`: the sources (`SR8`,
 `AD1`; a `list` over a Map is now possible). `OPEN(Q22)`: what is shown and published on a fault (`AT6`).
 `OPEN(Q23)`: codes and messages (`AT6`, section 13, `NM3`).
@@ -2811,8 +2828,10 @@ written), against the recommendation of the plan, so Daniel's to overrule (`S1`)
   transaction of the representation that holds the owner's `reconcile` and the patches of the projections.**
   Crafter has none today (RC30: an owner transaction with more than one write is not built), so a representation
   that mixes a part written by the transformation and projections is written in two transactions per chain, and
-  its readers wake twice where V6 says once (`SK24`). Recommended: build it in Crafter before L4 ships a
-  representation that mixes the two; L3 does not need it, and `commit(land)` is shaped to take it.
+  its readers wake twice where V6 says once (`SK24`). **Moved from L4 into L3 the same day (ruling M3, on the
+  relay's instruction: two wakes are not a final state): it is the lot L3d.** What is asked of Crafter is written
+  (`SK37`: one method of the owner, patches then an entry, one root transaction); it stays open until Crafter's
+  lot lands it, and until then the named test of `SK40` is red and no version ships.
 
 **Not verified, not measured:**
 - Everything of `ME5`: the feed, the memory of the copy, the freeze, the order structure. No figure exists for
@@ -3029,6 +3048,12 @@ today (`packages/ravioli-next/src/factory.ts:483-488`, `:540-548`; `RAVIOLI-NEXT
 the plan. The choices are at the end of the part: those a developer sees (`S1` to `S12`) apart from the internal
 ones (56 to 77).
 
+**Added the same day, on the relay's instructions (rulings M1 to M3, at the head of this document): `SK37` to
+`SK40`, the lot L3d, `S13` and the choices 78 to 82.** `S1` and `S8` are working rulings. The joint write of the
+projections and of the part the transformation writes (`OPEN(N13)`) is no longer left to L4: `SK24` is rewritten,
+and the section "The joint write" says what is asked of Crafter and what the output owes. All of it is
+provisional, and to show Daniel before any merge.
+
 What the revision had already fixed for it: the sink receives the profile of `OUT2` and a `State`
 (`OUT5`); a whole-row `replace` is written into the node in place; the batches that the representation container
 then emits are the feed of a client's engine (`AR2`), which an end-to-end test of L3 must show (model, engine, sink,
@@ -3099,6 +3124,8 @@ written against them. `Patch` is the core's type; `Batch` and `Hydration` are Cr
 interface OwnerSurface {                       // SK2: all the output uses of a FreeOwner
   readonly container: ContainerSurface & { readonly root: unknown }   // AD1's surface, and `root` for `carried()` (SK34)
   applyBatch(batch: Batch): void
+  reconcile(entry: any): void                  // SK38: the entry alone, when nothing is pending (L3d)
+  writeStep?(patches: Batch['patches'], entry: () => any): void   // SK37: Crafter's joint write; absent until its lot lands (L3d)
 }
 interface OutputOptions { origin?: string }    // the `origin` of its batches; default 'projections'
 type Form = (key: string, row: unknown) => unknown   // SK8: the value written for a row; default: the row itself
@@ -3107,6 +3134,7 @@ interface Output {
   sink(place: string, form?: Form): PlaceSink  // SK1
   readonly pending: number                     // patches staged and not landed yet
   commit(land?: (batch: Batch) => void): Batch | null   // SK21; `land` is owner.applyBatch unless given (SK24)
+  commitWith(entry: () => unknown): Batch | null   // SK38 (L3d): the pending batch and the owner's entry, one transaction
   reset(): void                                // SK33
 }
 interface PlaceSink extends Sink {             // the Sink of section 3: assign(state, date?), patch(patches, date?)
@@ -3118,6 +3146,7 @@ interface PlaceSink extends Sink {             // the Sink of section 3: assign(
 }
 class ProjectionOutputError extends Error {
   readonly kind: 'place' | 'unwritable' | 'no-place' | 'unanchored' | 'protocol' | 'lifecycle' | 'reentrant' | 'commit'
+    | 'no-joint'                               // SK38: the owner has no joint write
   readonly place: string | null
   readonly key: string | null                  // the key of the row at fault, when there is one
   readonly at: string | null                   // where in the value written for that row, as a JSON Pointer ('' is the row)
@@ -3142,7 +3171,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   **parent**. The root is no place. Refused at once, kind `place`: what is no such pointer; a key that a free object
   cannot take (`SK6`); a place equal to, under or above the place of a sink of this output that is not detached.
   Below, `L` is the place and `R` is the path of a row, `L + '/' + <its row id, escaped>` (`SK9`).
-- **SK2. The route is `owner.applyBatch`, as Crafter stands: L3 asks nothing of Crafter.** All the output writes is
+- **SK2. The route is `owner.applyBatch`, as Crafter stands: L3 asks nothing of Crafter.** (**For L3a to L3c.**
+  The lot L3d asks one method of the owner, `SK37`, and `commitWith` uses it and `owner.reconcile`, `SK38`: the
+  only two other members of the owner the output calls; the list of `AR6` gains them with L3d.) All the output writes is
   one batch per commit, given to `owner.applyBatch` (`SK21`). All it reads of the container: `batchId` and `epoch`
   at a commit; `getHydration()` at an anchor (`SK31`), never on the path of a `patch`; `root`, by keys, for
   `carried()` (`SK34`). Every read is made inside `container.untracked` (`AD4`). No other member, no `$` member. A
@@ -3370,12 +3401,13 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   by `owner.reconcile(entry)`, a root transaction of its own (RC13). A chain in which that part and a projection
   both changed is then two transactions: two batches, two wake phases, and between them a reader sees the one new
   and the other not yet. V6 (Daniel, 2026-12-20: one transaction, the readers woken once per chain) holds for each
-  half and not for the pair. **L3 shows it to nobody**: a representation that mixes the two exists only with the
-  part "API". It is **`OPEN(N13)`**, asked of Crafter for L4 and not for L3: one root transaction of the owner
-  that holds a reconcile and patches (RC30 lists "a transaction of the owner that holds more than one reconcile"
-  as not built). `commit(land)` is made for that day: `land` receives the batch and lands its patches by whatever
-  write the owner has, and the output judges the landing by the number of the container alone (`SK27`). Nothing
-  else of this part would move.
+  half and not for the pair. **That is a defect, and not a state in which anything ships** (ruling M3, on the
+  relay's instruction of 2026-12-26; the first writing of this clause left it to L4, because a representation
+  that mixes the two exists only with the part "API"). It is **`OPEN(N13)`**, and it is closed in this lot: the
+  joint write is asked of Crafter now (`SK37`), the output lands a chain by it (`SK38`, `SK39`), and a named test
+  holds the defect in sight until both are there (`SK40`). The lots L3a to L3c neither need it nor wait for it:
+  `commit()` lands by `owner.applyBatch`, and `commit(land)` stays what it was, a landing given by the owner and
+  judged by the number of the container alone (`SK27`).
 
 ## Errors and faults
 
@@ -3392,7 +3424,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   remedy; every other error of this part is `PROJECTION_INTERNAL`.
 - **SK26. `OPEN(Q22)`: built on its default.** When a projection faults, **that projection alone keeps the content
   of before, and the rest of the representation advances**; the error is published, never swallowed; the
-  projection is rebuilt at the next flush. Question 4 of those asked of Daniel on 2026-12-25 is still his. The
+  projection is rebuilt at the next flush. Question 4 of those asked of Daniel on 2026-12-25 is still his; **the
+  default is the working ruling since the relay of 2026-12-26** (M2, `S8`): the tests and the code of L3 are
+  written on it, and it is shown to him before any merge. The
   other answer (the whole representation stays at the step before) moves one rule and no other: `commit` is
   withheld while a projection of the output is `invalid`, the pending batch growing until a flush with no fault.
 - **SK27. A commit that does not land.** After `land(batch)`, by the number of the container:
@@ -3476,13 +3510,17 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   keeps an object at every key down to the parent of the place (an object with no `$id` is the object in place,
   RC19). With that a reconcile writes nothing at or under a place, at a cost that does not depend on the size of
   the projection. `carried()` is `undefined` until a batch of the sink has landed, and once the sink is detached:
-  the entry gives what it likes there, and the first `assign` replaces it (`SK12`). A sink that is `unanchored`
+  the entry gives what it likes there, and the first `assign` replaces it (`SK12`). (**Inside a joint landing a
+  batch that is landing counts as landed**, `SK38`: the entry is asked for after the patches, and carries what
+  they left.) A sink that is `unanchored`
   after batches of it landed still carries what stands there: a recovery lets go of no row.
   **An entry that gives anything else at a place writes behind the sink.** It is not detected in general: a later
   batch may fail (`SK27`), or a row may read wrong until it is written again. The remedy is `output.reset()`, then
   the engine's `reset()`. Building that entry is Ravioli's, with the part "API", and a test of L4 pins it.
   **Order in a chain**: the owner's `reconcile` comes before the flush, or after the commit; never between a flush
-  and its commit.
+  and its commit. **With L3d it comes inside the commit**: `commitWith(entry)` is the one write of a chain
+  (`SK38`), and an owner that has a transformation makes no `reconcile` of its own beside it, but the recovery of
+  `SK39`.
 - **SK35. Cost, and what the measure reads.** Per `patch` call: its patches; one walk of each row that arrives or
   is replaced (`SK17`: of the order of what the cut paid to compare it, `EQ1`); for a `reorder`, the size of the
   projection, as the engine paid. No walk of the list, no read of the container. Per `assign`: the size of the
@@ -3513,6 +3551,161 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
     divergence gives an `assign`, written by `SK13`. That the node holds the content is the oracle of L3's own
     tests, below.
 
+## The joint write (lot L3d; ruling M3)
+
+**Ruled 2026-12-26 on the relay's instruction: a reader of the projections and of the part the transformation
+writes wakes once per chain, and that is owed by L3, not by L4.** A working ruling: provisional, reversible, to
+show Daniel before any merge. **The joint write can be moved into this lot**: what it asks of Crafter is one
+method on a path the sinks of L3 already exercise, and the test that shows the defect needs no Ravioli, only an
+owner written by hand. What L4 still owes is the call from Ravioli's chain and its own test of it (`SK40`).
+
+- **SK37. What is asked of Crafter: one method of the owner of a free container** (`OPEN(N13)`). The name is
+  provisional and Crafter's to settle, with its rule in `API.md`, under Crafter's own lot, tests and review (D8:
+  the milestone touches Crafter through reviewed public entry points; this is one more).
+
+  ```ts
+  interface FreeOwner<T> {
+    reconcile(entry: T): void
+    applyBatch(batch: Batch): void
+    writeStep(patches: Patch[], entry: () => T): void
+  }
+  ```
+
+  1. **One root transaction of the container**, and RC13 in all that this clause does not name: called while the
+     observers of the container wake it is queued and runs after the phase; from the function of a computed it
+     throws `TRANSACTION_IN_COMPUTED`; it returns nothing.
+  2. **First the patches, in order**, judged as `applyBatch` judges those of a batch (RC25: the same forms, the
+     limbo empty at the end, nothing at or under a node the same call added). They carry no `id` and no `epoch`:
+     this is a step of the container, which takes the next number, not a batch received.
+  3. **Then `entry()` is called, once, and the root takes the content of what it answers**, as by `reconcile`
+     (RC13 to RC22). A read of the container made inside `entry` sees the content as the patches left it, and a
+     collection read there and given back at the key that holds it is nothing to write (RC14;
+     `packages/crafter/src/free.ts:626-628`).
+  4. **All or nothing.** A patch that is refused, `entry` that throws, an entry that is refused: the transaction
+     is undone whole, no batch, no number, nobody woken. **What the patches throw is `BAD_PATCH`** (the wrap of
+     `apply.ts:50-55`); **what `entry` throws, or the refusal of its content, is thrown as it is, and is never
+     `BAD_PATCH`**: the caller tells the two apart by the code (`SK39`).
+  5. **One batch, built by the emission rule from the net change of the whole step** (RC24): it is not the patches
+     given. The listeners receive that batch, and its inverse is built the same way when asked. A step whose net
+     change is nothing gives no batch and no number.
+  6. **One wake phase**, after the commit (RC22, RC26): a reader of a key the patches wrote and of a key the entry
+     wrote runs once.
+  7. **Ids.** A node that a patch adds has the ids of its wire; a node that the entry makes is minted as by any
+     reconcile (`<origin>:<key>:<rank>`, RC18).
+  8. **Not asked**: more than one entry, patches after the entry, a transaction of the owner with a function of
+     writes (RC30 keeps "a transaction of the owner that holds more than one reconcile" as not built). An entry
+     that names by `$id` a node the patches of the same call added or removed is reconciled against the content
+     the patches left, and no test of this document leans on it.
+
+  **Why the patches come first, and the entry as a function.** A sink translated its calls against the container
+  as it stands (its mirror, or the node read at the anchor, `SK31`): its patches must meet that very content. A
+  reconcile takes any entry on any content. And the entry must carry at each place what the patches leave there
+  (`SK34`): for a first build that `List` does not exist before the patches, and a number carried from before
+  would write the old number back; so the entry is asked for inside the transaction, after them. The other order
+  fails on an ordinary chain: an `add L` names in `after` a key of the parent read at the anchor, and an entry
+  that lets that key go in the same step makes the patch a `BAD_PATCH`.
+
+  **What it touches in Crafter** (read at `9adfb4b`, not run):
+  - **Code: `packages/crafter/src/index.ts` only**, of the order of 20 lines: the member of `FreeOwner`
+    (`:241-246`) and its body beside `reconcile` (`:315-321`), which is `core.transaction` around
+    `core.applyPatches(patches)` then `core.freeReconcile(entry())`, with the wrap of point 4.
+  - **The step is not changed.** No line of `transaction`, `rootStep`, `prepare`, `seal` or `wake`
+    (`core.ts:531`, `:1040`, `:1062`, `:1226`, `:1256`) moves: the joint write is a root transaction like a
+    reconcile, which builds its batch and wakes once.
+  - **What is new is a path, not code: the emission after applied patches.** `applyPatches` (`apply.ts:67`) has
+    one caller today (`apply.ts:49`), always in the step of a batch received, where `prepare` builds no batch
+    (`core.ts:1093-1094`). In a joint step the emission (`core.ts:1096`) reads for the first time what the
+    replica's writes left (`freeBuild`, `freePut`, `freeTake`, `free.ts:760-809`; `fromWire` with the ids of the
+    wire; the moves through the limbo; the cell written at `apply.ts:398-402`), with the writes of a reconcile
+    after them on the same nodes (two layouts of one object in one step). Those writes go through the kernel's
+    own primitives (`putSlot`, `insertCell`, `removeCell`, `setLink`, `attach`), so it is expected to hold. **It
+    is the risk of the lot**, and a differential pins it (below).
+  - **The hold is neither a route nor touched.** A held step withholds its batch from the listeners, and its
+    observers wake at its commit all the same (`hold.ts:107`): two steps, held or not, are two wake phases. And a
+    free container has no `hold` (RC12, RC29; `hold.ts` drives a container with a schema only).
+  - **`API.md`**: RC12 names three writes of the owner where it names two; RC30 keeps its list; the rule and its
+    choice are Crafter's to number.
+
+  **The tests asked of Crafter's lot** (its files and its titles): one batch and one reader run for a patch and
+  an entry that both change something, the reader never seeing one without the other; the content, the order and
+  the ids equal those of a twin that took `applyBatch` then `reconcile`; **after each joint step a replica fed by
+  `subscribe` has the hydration of the source, ids included, and the inverse replays, on each form of RC24 and
+  on random draws** (the differential of the emission); `entry` reads what the patches left, and a list that a
+  patch of the call added, given back at its key, is nothing to write; a refused patch leaves nothing, of the
+  entry either; a refused entry leaves nothing, of the patches either, and its code is not `BAD_PATCH`; `entry`
+  that throws, the same; queued while the observers wake; `TRANSACTION_IN_COMPUTED`; a net change of nothing, no
+  batch and no number.
+
+  **Size and risk.** Crafter: about 20 lines of `src`, a dozen tests, one rule of `API.md`. The risk is low in
+  what the method does and **medium in the emission after applied patches**: if the differential finds it wrong,
+  the mend is in Crafter's emission or in its free writes (`emit.ts`, `free.ts`), a change of its core with its
+  own review, and L3d waits for it with `SK40` red. No hot path of Crafter gains a line.
+- **SK38. `output.commitWith(entry)`: the one write of a chain.** For an owner whose representation has a part
+  written by the transformation. It calls it when the flush is over, as `commit` (`SK21`): outside any wake, and
+  never while a sink is inside a call (`reentrant`, `SK28`). `entry` is a function that answers the owner's entry,
+  `carried()` at each place (`SK34`).
+  - **Nothing pending**: `owner.reconcile(entry())`, and it answers `null`. One transaction, the transformation's
+    part alone; what it throws is thrown as it is.
+  - **Patches pending**: the batch of `SK21` is made (`id`, `origin`, `epoch`, the patches in the order of the
+    calls) and landed by **`owner.writeStep(batch.patches, entry)`**: one root transaction, one batch for the
+    listeners, one wake phase for the readers of the rows and of the rest. It answers the batch it made. **The
+    batch the listeners receive is Crafter's own for the step** (`SK37`, 5), which holds the change of the entry
+    too; the two have the same `id`, and the one answered says what the projections wrote.
+  - **While `entry` runs, a sink that has patches in the batch being landed carries as a sink whose batch has
+    landed** (`SK34`): `carried()` reads the root as the patches left it, so the `List` of a first build and the
+    new number of a `count` are carried, and the reconcile writes nothing at or under a place.
+  - **An owner with no `writeStep`**: a `ProjectionOutputError` of kind `no-joint`, thrown before anything is
+    written; the pending batch and the mirrors stand. **The output never lands the pair in two transactions**:
+    there is no such fallback, in this method or beside it.
+  - An owner with no transformation part keeps `commit()`. One owner uses one of the two for the life of its
+    output but in the recovery of `SK39`.
+- **SK39. A joint landing that does not land.** After `owner.writeStep`, by the number of the container, as
+  `SK27`:
+  1. it returned, and `batchId` is the batch's: landed, the patches and the entry;
+  2. it threw, and `batchId` is the batch's: **landed**; what was thrown is a reader's (RC26), thrown as it is;
+     the mirrors stand;
+  3. it threw `BAD_PATCH`, and `batchId` did not move: **a patch did not apply, and nothing landed, of the entry
+     either.** The output resets itself (`SK33`) and throws kind `commit`, its `cause` the error. The remedy is
+     the owner's and has one act more than in `SK27`: **it lands its entry alone, `owner.reconcile(entry())`**, so
+     that a defect of the output never holds the transformation's part back (a sink that is `unanchored` still
+     carries, `SK34`); then the engine's `reset()`; the next flush builds and lands by `commitWith`. In such a
+     chain a reader of both may run twice: it is the one case, it is `PROJECTION_INTERNAL`, and it is always
+     thrown;
+  4. it threw anything else, and `batchId` did not move: **the entry is at fault** (Crafter refused it, or `entry`
+     threw; `SK37`, 4). Nothing landed. **The patches stay pending, the mirrors stand and the sinks stay
+     `anchored`**; the error is thrown as it is (for Ravioli it is the error of V21, told as V21 says). The
+     patches land with the next `commitWith` that succeeds, in one batch with what the flushes between staged
+     (`SK21`). So **the representation is whole as it was, the rows included** (`S13`), and when it moves it
+     moves once. The same holds when the transformation itself failed and the owner has no entry to give: it
+     does not call `commitWith`, and the pending batch waits. The pending batch then grows with the changes of
+     the chains that fail; an owner that wants the rows shown without the rest calls `commit()`, which is its
+     choice and leaves V21 true of the transformation's part only;
+  5. it returned, and `batchId` did not move: called while the observers of the container woke (`reentrant`), as
+     `SK27`, 4; the output resets itself. (A joint step whose net change is nothing would read the same; no sink
+     stages one, `SK16`.)
+- **SK40. The named test, and the rule of release.**
+  - **The test**, in `out-joint.test.ts`, under this very title: ***"SK40: a reader of a projected row and of a
+    field written by the transformation function wakes once per step"***. A real free container whose input
+    gives a field `title`; a sink at `/open` that holds the row `t1`; an `autorun` of the container that reads
+    `root.title` and a field of the row `/open/t1`, counted. One step changes both: a `patch` that replaces the
+    row, and an entry with another `title` that carries the place, landed by `commitWith`. **The reader ran once
+    more, exactly; in that run it read the two new values; `batchId` moved by one; a listener received one
+    batch.**
+  - **It is written with the tests of L3b** (the stub of the surface has `commitWith`, inert: it lands nothing and
+    answers `null`), so it is red on its own assertion from the first test commit of the sink. **It stays red
+    when L3b and L3c land**: it is the one file of L3 allowed red then, and each of their reports says so. It
+    turns green with L3d and by nothing else.
+  - **It is never skipped, marked `todo`, deleted, nor rewritten to expect two runs or to land by two
+    transactions.** A change of its title or of its assertion is a ruling of the arbiter, written here.
+  - **No version ships while it is red.** Nothing of `packages/projections` is published, tagged or merged into
+    `release` or `master`, and no version of Ravioli in which a representation can hold a projection, while (a)
+    this test is red, skipped or absent, or (b) **its twin of L4** is: the same sentence through a Ravioli
+    instance (a model, a transformation function, a projection declared by the public API, one chain that
+    changes both, a reader of both counted), which the contract of L4 owes as its first test, with the call of
+    `commitWith` from Ravioli's chain (`factory.ts:540-548` today). A merge between the working branches of the
+    milestone is not a release. The release checklist of the plan gains this line; until it has it, this clause
+    is the rule.
+
 ## Tests of L3, and its lots
 
 The rules of section 19 hold: each test names its clause in its title; the stub is inert (every name of the
@@ -3523,13 +3716,17 @@ files are in `packages/projections/test/`. **Every file but the first two of L3c
 Crafter and calls the sink by hand**, with states and patches written in the test: the engine is not needed to say
 what a sink writes.
 
-**Three lots**, each with whole files, each reviewed:
+**Four lots** (three, and L3d since ruling M3), each with whole files, each reviewed. **Order**: L3a, L3b, then
+L3c and L3d in either order; **Crafter's half of L3d depends on nothing of this package and may start at once**,
+beside L3a. The file `out-joint` is written with the tests of L3b and stays red until L3d (`SK40`); L3b leaves
+`commitWith` inert.
 
 | lot | what it owes | test files, green when it lands | size (lines of `src`, a judgement) |
 |---|---|---|---|
 | **L3a**, the values | what a value may be and what is refused (`SK5`, `SK6`); the ids and the wire (`SK9` to `SK11`: `rowId`, `rowKey`, `valueWire`); below the row (`SK17`: `valuePatches`); the error class. Four pure functions: no output, no sink | `out-values` | 150 to 220 |
 | **L3b**, the sink and the output | the place and the node (`SK1` to `SK4`, `SK7`, `SK8`); each call and each patch (`SK12` to `SK16`); the staging and the one batch (`SK20` to `SK24`); the errors of a call and of a commit (`SK25`, `SK27`, `SK28`); the states, the anchor, `detach`, `reset`, `carried` (`SK29` to `SK34`) | `out-sink`, `out-identity`, `out-flush`, `out-lifecycle` | 280 to 380 |
 | **L3c**, with the engine, and the gate | nothing new in `src` but what its files find, each mended by a test commit then a fix commit; the bench of the plan's measure | `out-atomicity`, `end-to-end`, `out-differential` | 0 to 60, and the bench |
+| **L3d**, the joint write (ruling M3) | **in Crafter, first, as a lot of Crafter**: `writeStep` on the owner of a free container, its rule in `API.md`, its tests, its review (`SK37`). **Then here**: `commitWith`, `carried()` inside a landing, the kind `no-joint`, the landing that does not land (`SK38`, `SK39`); the joint draw of the differential rig | Crafter's own; here `out-joint`, and the joint draw of `out-differential` | Crafter: about 20, and a dozen tests; here 40 to 70 |
 
 **The files, and the cases each one names.**
 
@@ -3641,8 +3838,39 @@ what a sink writes.
   the same ids (`idOf`); never a `BAD_PATCH`; a replica fed by the batches has the hydration of the container; a
   row whose content did not change is the same object as before the flush. **Not compared**: the ids below a row
   and the ids of the cells, which a twin written by `reconcile` mints its own way.
+  **The joint draw (L3d)**: the same seeds with a part beside the places that the owner writes (a few keys, an
+  object, a list with `$id`, drawn again at each step), every flush landed by `commitWith`. The same oracle, the
+  twin reconciled with that part too; and **one batch per step at most, never two**.
+- `out-joint.test.ts` (L3d; written with the tests of L3b, red until L3d) — `SK34`, `SK38` to `SK40`. A real free
+  container, the sinks called by hand, the owner's entry written in the test with `carried()` at each place.
+  - ***the named test of `SK40`***, under its title, word for word;
+  - *a first build in a joint landing*: nothing at the place before; an `assign`, then `commitWith`: the `List` is
+    there in that one step, `carried()` called inside `entry` answers it, and the batch of the step holds one `add`
+    of the place and no `remove`; a `count` beside it carries its new number;
+  - *the rows are the same objects*: after a joint landing that changed one row and the entry, every other row is
+    the object it was, and a reader of another row did not run (`SK18`);
+  - *equal to the two writes*: a twin that lands `commit()` then `owner.reconcile(entry)` has the same snapshot, the
+    same order and the same row ids;
+  - *the batch on a replica*: a replica fed by `subscribe` has the hydration of the container after each joint
+    landing, ids included;
+  - *nothing pending*: the entry is reconciled alone, one batch, and `commitWith` answers `null`; an equal entry,
+    no batch;
+  - *an entry that is refused* (`SK39`, 4; a `Map` in it, the same `$id` twice), and *`entry` that throws*: the
+    error as it is, the container did not move, `pending` is what it was, the sinks are `anchored`; a second
+    flush, then `commitWith` with a good entry: **one batch holds both flushes and the entry**, and the reader of
+    the named test ran once;
+  - *a patch that does not apply* (`SK39`, 3; the owner reconciled a shorter array over a place): kind `commit`
+    with its `cause`, nothing landed and **`title` did not change**; every sink is `unanchored`; the owner
+    reconciles its entry alone, each sink takes an `assign`, `commitWith`: the nodes are right and the rows that
+    stay are the same objects;
+  - *a reader that throws* (2), on a container with no `onError`: landed, thrown as it is, the sinks `anchored`;
+  - *`commitWith` from a reader of the container* (5): `reentrant`;
+  - *an owner with no `writeStep`*: `no-joint`, nothing written, `pending` kept;
+  - *one projection faults, the others and the entry land in one step* (`SK26`): a sink call that threw staged
+    nothing, and the reader of the named test ran once;
+  - and the type test: Crafter's `FreeOwner<any>` has `writeStep` and is assignable to `OwnerSurface`.
 
-**Five mutants**, by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
+**Seven mutants** (five, and 18 and 19 for L3d), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
 agent that wrote neither; a mutant that turns nothing red is a finding):
 
 | # | lot | mutant | clause | expected red in |
@@ -3652,16 +3880,22 @@ agent that wrote neither; a mutant that turns nothing red is a finding):
 | 15 | L3b | `rowId` answers the key alone | `SK9` | `out-sink` (two sinks, one key) |
 | 16 | L3b | a call that throws leaves the patches it had made in the pending batch | `SK20` | `out-flush` |
 | 17 | L3b | an `assign` onto rows writes the whole list again (`remove L`, `add L`) | `SK13`, `SK4` | `out-identity`, `out-lifecycle` |
+| 18 | L3d | `commitWith` lands by `owner.applyBatch` then `owner.reconcile`: two transactions | `SK38`, `SK40` | `out-joint` (the named test), `out-differential` (the joint draw: two batches) |
+| 19 | L3d | inside a landing `carried()` answers as before it: `undefined` for a first build, the old number for a `count` | `SK34`, `SK38` | `out-joint` (a first build in a joint landing) |
 
 ## Arbiter's choices for L3
 
 Each with its reason in a line. The first list is what a developer who uses the library sees, whatever the public
 names end up being; the second is internal and continues the numbers of section 20.
 
-**Seen by a developer (`S1` to `S12`).** Each is ruled. Three are marked as Daniel's to overrule: the first departs
-from a recommendation made to him, the two others stand on a question of his that is not answered.
+**Seen by a developer (`S1` to `S13`).** Each is ruled. Three were marked as Daniel's to overrule: the first departs
+from a recommendation made to him, the two others stand on a question of his that is not answered. **Since the
+relay of 2026-12-26 (rulings M1 to M3): `S1` and `S8` are working rulings, `S7` is rewritten, and `S13` is added.
+All four are provisional and reversible, and are shown to Daniel before any merge**; a working ruling means that
+the tests and the code of this branch are written on it and wait for no answer.
 
-- **S1** *(Daniel's to overrule)*. **The id of a row in the representation is its place and its key, `/open/t1`,
+- **S1** *(working ruling, relay of 2026-12-26; provisional, to show Daniel before any merge; it was "Daniel's to
+  overrule")*. **The id of a row in the representation is its place and its key, `/open/t1`,
   not the id of its item** (`SK9`): it is what `idOf(row)` answers and what `getById` takes. *Reason*: an id names
   one node in the whole representation (RC18; V17), and two projections of one collection are the ordinary case;
   an id that depended on which projection came first would be worse than a longer one. Question 17 of the plan
@@ -3682,13 +3916,17 @@ from a recommendation made to him, the two others stand on a question of his tha
 - **S6.** **Inside a row an array is followed by position, and an array that was empty is a new list when it
   fills** (`SK17`). *Reason*: nothing inside a row has a name (S2); the content is right, and position needs no
   second reconciliation.
-- **S7** *(Daniel's, with L4)*. **All the projections of a step change the representation in one step: one batch,
-  the readers woken once** (`SK22`). **The part the transformation function writes is another transaction** until
-  Crafter gives its owner one that holds both (`SK24`, `OPEN(N13)`): a reader of both then runs twice in a chain
-  that changed both. *Reason*: one batch is what `applyBatch` gives for nothing, and V6 asks one phase; the pair
-  cannot be one transaction with Crafter as it stands. Nothing shows before L4: N13 is a condition of L4, not of
-  L3.
-- **S8** *(Daniel's: his question 4 of 2026-12-25)*. **A projection that faults keeps alone the content of before;
+- **S7** *(ruling M3, relay of 2026-12-26; provisional, to show Daniel before any merge)*. **Everything a chain
+  changes in the representation, the rows of every projection and the part the transformation function writes,
+  changes in one step: one batch, and a reader of both runs once** (`SK22`, `SK38`). *Reason*: V6 says once per
+  chain, and a reader that ran twice would see, between the two, rows of the new step beside fields of the step
+  before. **As Crafter stands it is two transactions** (`SK24`): that is a defect held in sight by a named test,
+  red until Crafter's owner has the joint write (`SK37`, `OPEN(N13)`, the lot L3d), **and no version ships while
+  it is red** (`SK40`). The first writing of this choice accepted the two wakes until L4; the relay did not. The
+  one chain in which a reader may still run twice is the recovery from an internal error of the output, which is
+  always thrown (`SK39`, 3).
+- **S8** *(working ruling, relay of 2026-12-26; provisional, to show Daniel before any merge; his question 4 of
+  2026-12-25)*. **A projection that faults keeps alone the content of before;
   the rest of the representation advances; it is rebuilt at the next step** (`SK26`). *Reason*: the default of
   `AT6`; the other answer is one rule at the commit.
 - **S9.** **A projection whose source collection is gone keeps showing its last rows** (`SK30`), and its report says
@@ -3703,8 +3941,16 @@ from a recommendation made to him, the two others stand on a question of his tha
   `$id` (`SK9`). *Reason*: `KY1` as it stands: a client knows an item by its slot.
 - **S12.** **The order of the keys of a row's node is not promised** (`SK17`). *Reason*: a record carries no order
   (RC15), and promising one would make the sink keep it.
+- **S13** *(new with ruling M3; the arbiter's, Daniel's to overrule; provisional, to show him before any merge)*.
+  **When the transformation function fails in a chain, the projected rows of that chain are not shown either:
+  the representation stays whole as it was, and the rows land with the next chain whose transformation succeeds,
+  in that one step** (`SK39`, 4). *Reason*: V21 says that nothing of a failed run is shown and that the
+  representation is whole as it was; one transaction is all or nothing; and rows of the new step beside fields
+  of the step before is the very sight that `S7` forbids. *The other answer*: the rows advance alone and only the
+  transformation's part stays behind (as a projection that faults stays behind alone, `S8`); it moves one rule,
+  `SK39`, 4, which then lands the patches by `owner.applyBatch`.
 
-**Internal (choices 56 to 77).**
+**Internal (choices 56 to 82).**
 
 56. *The route is `owner.applyBatch`; nothing is asked of Crafter for L3* (`SK2`). A batch costs what its patches
     cost; D8 keeps the milestone off Crafter's calendar.
@@ -3745,12 +3991,31 @@ from a recommendation made to him, the two others stand on a question of his tha
     mints the ids below a row its own way.
 77. *Three lots, the first with no container in its code* (the tests). The values are the part most likely to be
     wrong, and the cheapest to test alone; the part "Engine" is not edited (`SK36`).
+78. *The joint write is a lot of L3, L3d, and not a condition of L4* (ruling M3; `SK24`). The defect can be shown
+    and closed on a free container with an owner written by hand; L4 adds the call from Ravioli's chain and its
+    own test. It amends choice 56: L3a to L3c still ask nothing of Crafter, L3d asks one method.
+79. *One method of the owner, patches then an entry given as a function, and not a transaction of the owner with a
+    function of writes* (`SK37`). The narrowest thing that closes V6: about 20 lines beside `reconcile`, no line
+    of the step. The patches first because they were made against the content as it stands; the entry as a
+    function because it must carry what the patches leave.
+80. *The batch of a joint step is Crafter's emission, not the patches of the sinks* (`SK37`, 5; `SK38`). One step
+    has one batch, and only the emission knows the net change of both halves; choice 65 holds for `commit()`.
+81. *The landing of a chain is a method of the output, `commitWith`, and the output has no two-transaction
+    fallback* (`SK38`). The order, what `carried()` answers inside a landing and what a refusal leaves are one
+    contract, tested here without Ravioli; a fallback would be the defect again, silent. It leaves choice 74 as
+    it is: `commit(land)` stays for an owner that lands by itself.
+82. *A refused entry leaves the patches pending; a refused patch resets the output and the owner lands its entry
+    alone* (`SK39`). The first is the developer's error in the transformation, and V21 already says what is shown;
+    the second is a defect of the output, which must not hold the transformation's part back. The two are told
+    apart by Crafter's code, `BAD_PATCH` or not.
 
-**Open, and whose it is.** `OPEN(N13)` (Crafter, for L4): one root transaction of the owner of a free container
-that holds a reconcile and patches (`SK24`). `OPEN(Q22)` (Daniel): `SK26` is built on its default. `OPEN(Q8)` (the
-part "API"): the form of a group row (`SK8`). `OPEN(N5)` (Crafter): the wire of one node would spare the hydration
-of an anchor (`SK31`). `OPEN(Q17)` is ruled here, by S1 and S2, unless Daniel overrules S1; `OPEN(N4)` stays his
-(`FN2`), and moves nothing of this part (`SK10`).
+**Open, and whose it is.** `OPEN(N13)` (Crafter, **for L3d** since ruling M3; it was "for L4"): one method of the
+owner of a free container, patches then an entry in one root transaction (`SK24`, `SK37`); the name `writeStep` is
+provisional and Crafter's. `OPEN(Q22)` (Daniel): `SK26` is built on its default, the working ruling (M2, `S8`).
+`OPEN(Q8)` (the part "API"): the form of a group row (`SK8`). `OPEN(N5)` (Crafter): the wire of one node would
+spare the hydration of an anchor (`SK31`). `OPEN(Q17)` is ruled here, by S1 and S2, the working ruling (M1) unless
+Daniel overrules S1; `OPEN(N4)` stays his (`FN2`), and moves nothing of this part (`SK10`). **To show Daniel before
+any merge**: `S1`, `S7`, `S8`, `S13`.
 
 **Not verified, not measured.** Nothing of this part was run. Read in Crafter, on the worktree at `8d0991c`: that
 `applyBatch` takes each form of `SK14` and of `SK17` on a free container (`apply.ts:222-410`, `free.ts:662-838`);
@@ -3759,6 +4024,20 @@ walk in place); that a batch refused changes nothing and one whose reader throws
 that `validKey` is `infer.ts:97`. Not read to the end: how the readers of a list wake at a `move` through the limbo
 back to the same place (the tests of `out-identity` say it). No figure exists for the mirror, for an anchor, nor
 for a commit.
+
+**For the joint write (`SK37` to `SK40`; read at `9adfb4b`, nothing run).** Read: that `applyPatches` has one
+caller, in a received step (`apply.ts:49`, `:67`); that a received step builds no batch and a local one emits
+from the net change (`core.ts:1093-1101`); that `owner.reconcile` is `core.transaction` around `freeReconcile`
+(`index.ts:315-320`) and that `transaction` is queued while the observers wake (`core.ts:538-541`); that the
+observers of a held step wake at its commit (`hold.ts:107`, `:153`) and that `hold` is on a container with a
+schema only (`index.ts:157`). **Not verified, and owed by Crafter's lot**: that the emission is right after the
+writes of `applyPatches`, alone and followed by a reconcile on the same nodes (the differential of `SK37`); that
+no path of `freeReconcile` raises `BAD_PATCH` (`SK39` tells a refused patch from a refused entry by that code:
+`freeReconcile` fails by `INVALID_VALUE`, `free.ts:363-380`, and `badPatch` is read in the wire functions only,
+`free.ts:662-838`, not followed to the end); that a read of `container.root` made inside an open transaction
+answers the `List` a patch of that transaction added. **Not decided here**: the name `writeStep`, and the number
+of its rule and of its choice in `API.md`. **Not edited**: `API.md`, `RAVIOLI-NEXT.md` (V6, V21 stand as they
+are; `S13` reads V21 for the rows), the plan and its release checklist (`SK40` is the rule until it has the line).
 
 # Part "API" (lot L4)
 
@@ -3773,6 +4052,12 @@ Crafter's (`DS3`); the option of `sum` that declares a number of decimals, if Da
 one table of the defaults by mode that the profiler asks for (development and tests: the check and the profile at
 rate 1; production: both at 0; `RC8`, `RC11`); the model-side adapter is given `instance.container`, the read
 facade, and a test on Ravioli's side checks that its type is a `ContainerSurface` (`AD1`).
+
+Added by ruling M3 (2026-12-26; provisional, to show Daniel before any merge): **the joint write is no longer a
+condition of L4, it is the lot L3d. What L4 owes of it**: Ravioli's chain lands by `output.commitWith(entry)` and
+by nothing else (`SK38`; today `owner.reconcile(this.transform())`, `factory.ts:547`), with the recovery of
+`SK39`; **its first test is the twin of the named test of `SK40`**, the same sentence through a Ravioli instance,
+and no version ships while either is red; what a developer sees when the transformation fails is `S13`.
 
 # Part "Safeguards" (lot L5)
 
