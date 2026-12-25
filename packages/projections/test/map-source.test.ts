@@ -182,6 +182,21 @@ describe('a Map source on a bare core (FD4: a dirty slot gives up to two keys)',
     expect(t.sink.errors).toEqual([])
   })
 
+  it('SR8 FD4 RC5 two items swapped by replaces alone: the list reads the new order of the Map, as recompute does', () => {
+    const t = bare(chain([], listOf()))
+    const rep = t.feed(
+      { op: 'replace', path: '/m/b', value: item('u9', 9) },
+      { op: 'replace', path: '/m/a', value: item('u2', 0.2) },
+      { op: 'replace', path: '/m/b', value: item('u1', 0.1) },
+    )
+    expect(rep.faults).toEqual([])
+    expect(t.p.held).toBe(3)
+    expect(keys(t.p)).toEqual(['u2', 'u1', 'u3'])
+    expect(t.sink.entries.map(e => e.key)).toEqual(['u2', 'u1', 'u3'])
+    expect((t.e.recompute(t.p) as any).entries.map((e: any) => e.key)).toEqual(['u2', 'u1', 'u3'])
+    expect(t.sink.errors).toEqual([])
+  })
+
   it('SR8 FD4 IN1 an item moved to another slot: no delta for its key, the sum unchanged', () => {
     const t = bare(sumV)
     const rep = t.feed(

@@ -563,6 +563,20 @@ describe('the recomputation of the groups (RC1 to RC5)', () => {
     expect([t.p.state, t.p.held, t.sink.calls.length]).toEqual(['unbuilt', 0, 0])
   })
 
+  it('OP-G5 RC1 recompute gives the sortKey of a group a frozen row, as the engine does: a write into it throws in both', () => {
+    const frozen: boolean[] = []
+    const t = define([['a', 1]], chain([], groupOf((x: any) => x.g, [countAgg], (_k, values) => {
+      frozen.push(Object.isFrozen(values))
+      ;(values as number[])[0] = 99
+      return 0
+    })))
+    const rep = t.e.flush()
+    expect(rep.faults.map(f => [f.kind, f.stage, f.key])).toEqual([['threw', 'terminal', null]])
+    expect(rep.faults[0].error).toBeInstanceOf(TypeError)
+    expect(thrown(() => t.e.recompute(t.p))).toBeInstanceOf(TypeError)
+    expect(frozen).toEqual([true, true])
+  })
+
   it.each<[string, Array<[unknown, unknown]>]>([
     ['keys of two kinds', [[1, 1], ['1', 1]]],
     ['a bad group key', [[null, 1]]],

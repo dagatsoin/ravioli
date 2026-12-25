@@ -33,6 +33,8 @@ const named = (files: string[]): [string, string][] => files.map(f => [relative(
 const all = [join(PKG, 'src'), __dirname].flatMap(walk)
 const core = all.filter(f => f.startsWith(CORE + '/'))
 const others = all.filter(f => !f.startsWith(CORE + '/'))
+const src = all.filter(f => f.startsWith(join(PKG, 'src') + '/'))
+const RECOMPUTE = join(CORE, 'recompute.ts')
 
 describe('boundary of the package (AR1, AR5, AR6)', () => {
   it('AR1 AR6 sees the files of the core, the adapter and the tests', () => {
@@ -59,6 +61,15 @@ describe('boundary of the package (AR1, AR5, AR6)', () => {
       }
       expect(s).not.toMatch(/crafter\/(src|dist|test|bench)/)
     }
+  })
+
+  it.each(named(src.filter(f => f !== RECOMPUTE)))('RC3 %s uses no BigInt, which only recompute.ts may', (_n, file) => {
+    expect(readFileSync(file, 'utf8')).not.toMatch(/BigInt|bigint/)
+  })
+
+  // a lib reference in one file widens the lib of the whole compile of the package
+  it.each(named(src))('AR1 %s has no triple-slash lib reference', (_n, file) => {
+    expect(readFileSync(file, 'utf8')).not.toMatch(/^\s*\/\/\/\s*<reference\s+lib\b/m)
   })
 
   it.each(named(all))('AR6 %s does not import Ravioli nor mobx', (_n, file) => {
