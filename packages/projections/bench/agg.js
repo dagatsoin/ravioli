@@ -67,7 +67,7 @@ const fig = (ls) => {
   if (ls.some((l) => l.passes > 1 && l.work !== 'probation' && l.steps * l.msMin < 1000)) why.push('a pass under 1 s');
   const num = (f) => { const v = ls.map((l) => l[f]).filter((x) => x !== undefined && x !== null); return v.length ? median(v) : undefined; };
   return {
-    v: med, min, max, why, marked: why.length > 0, processes: ls.length, steps: num('steps'), passes: ls.reduce((s, l) => s + (l.passes || 0), 0),
+    v: med, min, max, why, marked: why.length > 0, capped: ls.some((l) => l.cappedByTables === true), processes: ls.length, steps: num('steps'), passes: ls.reduce((s, l) => s + (l.passes || 0), 0),
     wakes: num('wakesPerStep'), patches: num('patchesPerStep'), modelPatches: num('modelPatchesPerStep'),
     heap: num('heapMB'), table: num('feedTableMB'), loadMs: num('loadMs'), hydrationMs: num('hydrationMs'), buildMs: num('buildMs'),
     checks: [...new Set(ls.map((l) => l.checksum).filter(Boolean))], flushMs: ls[0].flushMs,
@@ -98,6 +98,7 @@ for (const [key, g] of groups) {
   byCase[g.id].push(s);
   console.log('');
   for (const [side, x] of Object.entries(s)) if (x.marked) console.log(`- ! ${side} is not cited: ${x.why.join(', ')}`);
+  for (const [side, x] of Object.entries(s)) if (x.capped) console.log(`- ${side}: cappedByTables, the steps of a pass stop at the bound of the tables`);
   if (s.TS && s.PS && s.W) {
     const heapOf = (a, b) => (a && b ? `${f(a.heap - b.heap)} MB` : '-');
     console.log(`- heap split: copy TS - W ${heapOf(s.TS, s.W)}, PS - W ${heapOf(s.PS, s.W)}; operators T - TS ${heapOf(s.T, s.TS)}, P - PS ${heapOf(s.P, s.PS)}`);
@@ -160,7 +161,7 @@ for (const [key, g] of groups) {
         console.log(`- stop rule, excess of the copy <= 0.15 x P: ${marked(s.copy, s.source, s.P) ? NO_VERDICT : stop ? 'STOP and arbitrate' : 'holds'}`);
       }
       if (s.copy.items === 'leaves' && s.copy.work === 'moves') {
-        console.log(`- stop rule, heap of the copy <= 1.5 x the source's: ${hc > 1.5 * hs ? 'STOP and arbitrate' : 'holds'}`);
+        console.log(`- stop rule, heap of the copy <= 1.5 x the source's: ${!(hs > 0) ? NO_VERDICT : hc > 1.5 * hs ? 'STOP and arbitrate' : 'holds'}`);
       }
     }
   }

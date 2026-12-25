@@ -457,11 +457,11 @@ const buildMs = now() - tBuild;
 const visible = ad.view().length;
 
 // warm-up, which also sizes the passes: a pass lasts budget / passes seconds, one second at least, with a margin of 1.25.
-// The warm-up is bounded by time (600 ms at least, the last probe 200 ms at least, on warm code; 8 probes at most); only
-// the tables of a pass stay bounded (2e6 moves).
+// The warm-up is bounded by time (600 ms at least, the last probe 200 ms at least, on warm code; at least one probe after
+// the cold first one, 8 probes at most); only the tables of a pass stay bounded (2e6 moves, or 2e6 steps at k = 0).
 let steps, passes = PASSES;
 const TARGET_MS = Math.max(1000, (BUDGET * 1000) / PASSES);
-const maxSteps = Math.max(10, Math.floor(2e6 / K));
+const maxSteps = Math.max(10, Math.floor(2e6 / Math.max(1, K)));
 if (FIXED > 0) {
   steps = FIXED; passes = 1;
   const sc = schedule(0, steps);
@@ -469,18 +469,20 @@ if (FIXED > 0) {
 } else {
   const probe = Math.min(maxSteps, 200);
   const sc = schedule(0, probe);
+  gc();
   const t0 = now();
   let done = 0;
   while (done < probe && (done < 5 || now() - t0 < 600)) ad.step(done++, sc);
-  let lastMs = now() - t0, warmMs = lastMs, stepMs = lastMs / done;
-  for (let i = 1; i < 8 && (warmMs < 600 || lastMs < 200); i++) {
+  let lastMs = now() - t0, warmMs = lastMs, stepMs = Math.max(lastMs / done, 1e-6);
+  for (let i = 1; i < 8 && (i === 1 || warmMs < 600 || lastMs < 200); i++) {
     const n = Math.min(maxSteps, Math.max(5, Math.ceil(300 / stepMs)));
     const next = schedule(-i, n);
+    gc();
     const t = now();
     for (let s = 0; s < n; s++) ad.step(s, next);
     lastMs = now() - t;
     warmMs += lastMs;
-    stepMs = lastMs / n;
+    stepMs = Math.max(lastMs / n, 1e-6);
   }
   steps = Math.min(maxSteps, Math.max(10, Math.ceil((1.25 * TARGET_MS) / stepMs)));
 }
@@ -507,7 +509,7 @@ const mb = (b) => Math.round((b / 1048576) * 10) / 10;
 const out = {
   path: PATH, n: N, k: K, readers: READERS, sort: SORT, pick: PICK, player: PLAYER, readwork: READWORK, per: PER,
   dreader: PATH === 'crafter-d' ? DREADER : undefined, dkey: PATH === 'crafter-d' ? DKEY : undefined,
-  visible, steps, passes, buildMs: Math.round(buildMs),
+  visible, steps, passes, cappedByTables: steps === maxSteps, buildMs: Math.round(buildMs),
   msMedian: median(perStep), msMin: Math.min(...perStep), msMax: Math.max(...perStep),
   wakesPerStep: wakes / total, wakesPerStepPerReader: READERS ? wakes / total / READERS : 0,
   patchesPerStep: extra.patches !== undefined ? extra.patches / total : undefined,

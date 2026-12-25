@@ -17,7 +17,8 @@
 //   W       the writes alone with one subscriber, the floor
 //   D       the prototype's recompute then reconcile (crafter-d), for orientation
 //   source  a side of measure 1: the prototype's source alone, writes, then take() with the deltas dropped
-//   js      plain objects, fully recomputed (the oracle of verify)
+//   js      plain objects (the oracle of verify). On a list with plain moves (fw-bench.js) the view is recomputed at every
+//           step; on what is run here (other terminals, churn, nested items) only when it is checked, not at every step
 //   verify  the sides of each variant (section 18, ME1, 6) on 5 000 units, 30 fixed steps: the same checksum, rows,
 //           orders and readers woken
 //
@@ -397,7 +398,7 @@ function writesAdapter() {
   };
 }
 
-/** The oracle for what fw-bench has no mode for: plain rows, the same moves or the same splices, fully recomputed. */
+/** The oracle for what fw-bench has no mode for: plain rows, the same moves or the same splices, recomputed at check(). */
 function jsAdapter() {
   const units = copyRows();
   if (ITEMS === 'nested') for (const r of units) r.tags = [{ n: 1 }, { n: 2 }, { n: 3 }];
@@ -516,7 +517,7 @@ function measure(build) {
   const visible = ad.visible();
   let steps, passes = PASSES;
   const TARGET_MS = Math.max(1000, (BUDGET * 1000) / PASSES);
-  const maxSteps = Math.max(10, Math.floor(2e6 / K));
+  const maxSteps = Math.max(10, Math.floor(2e6 / Math.max(1, K))); // the tables of a pass: 2e6 moves, or 2e6 steps at k = 0
   if (FIXED > 0) {
     steps = FIXED; passes = 1;
     const sc = schedule(0, steps);
@@ -524,18 +525,21 @@ function measure(build) {
   } else {
     const probe = Math.min(maxSteps, 200);
     const sc = schedule(0, probe);
+    gc();
     const t0 = now();
     let done = 0;
     while (done < probe && (done < 5 || now() - t0 < 600)) ad.step(done++, sc);
-    let lastMs = now() - t0, warmMs = lastMs, stepMs = lastMs / done;
-    for (let i = 1; i < 8 && (warmMs < 600 || lastMs < 200); i++) {
+    let lastMs = now() - t0, warmMs = lastMs, stepMs = Math.max(lastMs / done, 1e-6);
+    // the first probe runs cold: at least one warm probe follows it
+    for (let i = 1; i < 8 && (i === 1 || warmMs < 600 || lastMs < 200); i++) {
       const n = Math.min(maxSteps, Math.max(5, Math.ceil(300 / stepMs)));
       const next = schedule(-i, n);
+      gc();
       const t = now();
       for (let s = 0; s < n; s++) ad.step(s, next);
       lastMs = now() - t;
       warmMs += lastMs;
-      stepMs = lastMs / n;
+      stepMs = Math.max(lastMs / n, 1e-6);
     }
     steps = Math.min(maxSteps, Math.max(10, Math.ceil((1.25 * TARGET_MS) / stepMs)));
   }
@@ -553,7 +557,7 @@ function measure(build) {
   }
   const counts = ad.counts();
   emit({
-    visible, steps, passes, buildMs: Math.round(buildMs), loadMs: ad.loadMs, hydrationMs: ad.hydrationMs,
+    visible, steps, passes, cappedByTables: steps === maxSteps, buildMs: Math.round(buildMs), loadMs: ad.loadMs, hydrationMs: ad.hydrationMs,
     msMedian: median(perStep), msMin: Math.min(...perStep), msMax: Math.max(...perStep),
     wakesPerStep: counts.wakes / total, patchesPerStep: counts.patches / total, modelPatchesPerStep: counts.modelPatches / total,
     heapMB: mb(h1 - h0), heapWarmMB: mb(h1),
@@ -606,7 +610,7 @@ function fwBench() {
   if (r.status !== 0) { process.stderr.write(r.stderr || String(r.error)); process.exit(1); }
   const o = JSON.parse(r.stdout.trim().split('\n').pop());
   emit({
-    driver: `proto/fw-bench.js ${o.path}`, visible: o.visible, steps: o.steps, passes: o.passes, buildMs: o.buildMs,
+    driver: `proto/fw-bench.js ${o.path}`, visible: o.visible, steps: o.steps, passes: o.passes, cappedByTables: o.cappedByTables, buildMs: o.buildMs,
     msMedian: o.msMedian, msMin: o.msMin, msMax: o.msMax, wakesPerStep: o.wakesPerStep,
     patchesPerStep: o.viewPatchesPerStep || 0, modelPatchesPerStep: o.patchesPerStep,
     heapMB: o.retainedMB, heapWarmMB: o.heapWarmMB, feedTableMB: o.feedTableMB, checksum: o.check,

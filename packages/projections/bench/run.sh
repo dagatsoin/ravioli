@@ -169,6 +169,7 @@ case "$MODE" in
     cfg C9 "T P W" --k 100
     ;;
   baselines)
+    REPS=2
     verified
     for k in 1 100 250 500 1000 2500 5000; do cfg B "P PS W D" --k "$k"; done
     cfg B "P PS W D" --k 100 --player 1
