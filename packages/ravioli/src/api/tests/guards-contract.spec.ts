@@ -186,9 +186,10 @@ describe("the guards contract, 1.x", function () {
     const warn = console.warn as jest.Mock;
     warn.mockClear();
     factory.addActions({ open });
-    expect(warn.mock.calls.map((args) => args.join(" ")).join("\n")).toContain(
-      "open"
-    );
+    expect(warn.mock.calls).toHaveLength(1);
+    const line = warn.mock.calls[0].join(" ");
+    expect(line).toContain("open");
+    expect(line).toContain("isAllowed");
     // The override stands, as before.
     const overridden = createDoorIn(factory);
     overridden.actions.lock();

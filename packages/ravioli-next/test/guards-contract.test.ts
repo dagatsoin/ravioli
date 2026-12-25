@@ -156,7 +156,7 @@ describe('guards contract: composition', () => {
     expect(counts(loose.f)).toEqual([1, 0])
     expect(acceptedTypes(last(loose.journal))).toEqual(['mark'])
     expect(refusals(last(loose.journal))).toEqual([['open', 'UNAUTHORIZED']])
-    expect(JSON.stringify(last(loose.journal).rejected[0].reason)).toContain('open')
+    expect(last(loose.journal).rejected[0].reason.meta.action).toBe('open')
 
     const atomic = make(composing(), { isOpen: true })
     await atomic.f.actions.atomic()
@@ -279,9 +279,8 @@ describe('guards contract: the tag', () => {
     expect(error?.message).toBe('write failed')
     expect(held.f.model.isOpen).toBe(false)
     expect(held.f.actions.open.enabled).toBe(true)
-    expect(seen[seen.length - 1]).toBe(true)
-    expect(atReaction).toBeGreaterThanOrEqual(1)
-    expect(seen.length - atReaction).toBeLessThanOrEqual(1) // the undo wakes the reader at most once
+    expect(seen).toEqual([true, false, true]) // once at the commit, once at the undo (C37)
+    expect(atReaction).toBe(2)
 
     // the refused commit: `vacate` leaves a required node empty
     const Item = model('ContractItem', { label: str })
@@ -545,17 +544,20 @@ describe('guards contract: what the second contradictor found', () => {
     await alone.f.actions.mark() // the instance goes on
     expect(alone.f.model.marks).toBe(1)
 
-    const made: Array<Promise<void>> = []
+    // what each call of the reaction became, listened to at the call
+    const became: Record<string, string> = {}
+    const listen = (name: string, p: Promise<void>): void => {
+      p.then(() => { became[name] = 'resolved' }, e => { became[name] = e.message })
+    }
     const joined = make(composing(door(guard)).addStepReaction(onAppears('LOCKED', actions => {
-      made.push(actions.both(), actions.ping())
+      listen('both', actions.both())
+      listen('ping', actions.ping())
     })))
     const error = await failure(() => joined.f.actions.setLocked())
     expect(error?.message).toBe('guard boom')
-    expect(made).toHaveLength(2)
-    let settled = 0
-    for (const p of made) p.then(() => { settled++ }, () => { settled++ })
     await settle()
-    expect(settled).toBe(2)
+    expect(became).toEqual({ both: 'guard boom', ping: 'resolved' })
+    expect(joined.f.model.pings).toBe(1) // the joined call is examined as if `both` were not there (C33)
     expect(counts(joined.f)).toEqual([0, 0])
   })
 
@@ -698,7 +700,7 @@ describe('guards contract: instance.compose', () => {
     expect(one.f.stepId).toBe(1)
     expect(one.journal).toHaveLength(1)
     expect(refusals(one.journal[0])).toEqual([['heal', 'UNAUTHORIZED']])
-    expect(JSON.stringify(one.journal[0].rejected[0].reason)).toContain('heal')
+    expect(one.journal[0].rejected[0].reason.meta.action).toBe('heal')
 
     const none = hero(heroes(), { noHit: true, noHeal: true })
     await none.f.compose(both)
@@ -748,6 +750,7 @@ describe('guards contract: instance.compose', () => {
     try { f.compose(f.actions.hit(), f.actions.heal()) } catch (e) { thrown = e }
     expect(thrown?.code).toBe('INVALID_VALUE')
     expect(thrown.message).toContain('=>')
+    expect(thrown.message).toContain('already')
     expect(f.stepId).toBe(2)
     await settle()
     expect(journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
@@ -805,7 +808,7 @@ describe('guards contract: instance.compose', () => {
     expect(made).toBeInstanceOf(Promise)
     expect(runs).toBe(0)
     expect(f.model.hits).toBe(0)
-    expect(locked.journal[0]).toMatchObject({ status: 'discarded', reason: { code: 'STEP_LOCKED' } })
+    expect(locked.journal[0]).toMatchObject({ status: 'discarded', action: 'compose', reason: { code: 'STEP_LOCKED' } })
 
     const computed = f.container.computed(() => { f.compose(composeFunction); return 1 })
     expect(() => computed.get()).toThrow(expect.objectContaining({ code: 'TRANSACTION_IN_COMPUTED' }))
