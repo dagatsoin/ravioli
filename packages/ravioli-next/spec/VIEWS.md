@@ -155,6 +155,16 @@ design. The reasons are choice 48 of section 20; what the tests owe is in sectio
 | T4 | `$nullable` is an array of field names; only that member is dropped from the item value | `FN2` |
 | T5 | a test that leans on what Crafter emits for a write asserts that premise on the batch, then the engine's answer; one `move(from, to)` past two elements or more, and a `reverse` of four or more, are safe premises | section 19 |
 
+**Ruling on measure 1 (2026-12-25)** (design arbiter; the copy alone, on the code of L2a at `3f44857`, PC1). Its
+stop rule fired: the excess of the copy over the prototype's source is 0.183 ms per step at k = 100 and 9.85 ms at
+k = 5 000, against 0.053 and 3.05 allowed (0.15 × P); the heap rule holds. The reading of the code, the profile
+asked and what follows the re-run are in `PROJ-M1-ARBITRATION.md`, beside the plan. It changes no clause but a
+permission in `SR4`, and nothing a developer sees. The reason is choice 49 of section 20.
+
+| # | what | clauses |
+|---|---|---|
+| M1 | the excess is not accepted and the rule is not moved: **a lot L2a2, the cost of the feed, lands and measure 1 is run again before the code of L2b1 starts**. It owes the path of the feed with fewer objects and calls per patch, no behaviour changed; and, if the profile asks it, one new item wire per item and per batch instead of one per patch, which `SR4` now permits | `SR4`, `FD1`, `ME5`, section 19 |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -502,6 +512,13 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   made anew and frozen; the others are the same objects as before); the wire of before is not modified. So an
   arriving item costs no copy, a leaf write costs the objects of one branch, and anything that still holds a part of
   an older wire (a row, `IN3`) holds a value that never changes.
+  **Inside one batch the engine may write again into what it made itself** (ruling M1; internal, nothing reads the
+  difference): a later patch of the same batch under the same item may be written into the objects the engine made
+  anew for an earlier patch of that batch, which nothing outside `feed` has read, instead of making them anew a
+  second time. Three things hold whatever the engine does there: an object that was given (a snapshot, a `value`,
+  a resolver's answer), or that the copy held when the batch began, is never written; every object the copy holds
+  is frozen when `feed` returns, and before a resolver is asked; the item wire after the batch is another object
+  than the one before it, and shares every part that no patch of the batch touched.
 - **SR5. The item value is derived from the item wire, lazily, and its identity is stable.** `FN2` gives the form.
   It is computed when a function first needs it, and kept. **While the item wire is the same object, the item value
   is the same object; a part of the value whose part of the wire did not change is the same object too.** So an
@@ -1421,6 +1438,9 @@ adds what the corrections ask of the bench itself:
   copy is measured first and alone**, on the code of L2a, before an operator is built on it: (1) against the
   prototype's source alone and against the floor, (2), (3), and the arrivals and leavers of (4). That measure
   flatters the engine, which records nothing yet: a pass there is not a pass of the gate, a failure is a sure sign.
+  **That measure ran on 2026-12-25 and its stop rule fired** (ruling M1): the copy pays about 1.7 µs per model
+  patch above the writes alone, the prototype's source 0.85, at k = 100 as at k = 5 000. It is run again, whole, on
+  the commit of lot L2a2 (section 19), and the same rule is read on that run.
   Also reported with the engine: a `sum` on decimal contributions beside a `count` at the same k, the cost of the
   exact total (`OP-S3`); a `sum` above 1.25 times the `count` is a finding.
   **Which side carries each point** (ruling B6). The sides `copy` (a bare core, never flushed) and `source` (the
@@ -1458,6 +1478,7 @@ contract names: `core/index.ts`, `core/same.ts`, `adapters/container.ts`):
 |---|---|---|
 | the skeleton | the package, the inert stub of section 3, the boundary (`AR1`, `AR5`, `AR6`) | `boundary.test.ts` |
 | **L2a**, the copy | the equality (`EQ1`); a source named by its path, its copy kept from patches, the snapshot, the frozen shared parts, the order, the hole, a Map source, `wireAt` (`SR1` to `SR4`, `SR6` to `SR9`); `define` as far as it registers a source and answers an `unbuilt` projection (`LC2`); `load`, `feed`, `reset`, `sourceState`, `sourceWire`; the route and the tables of the feed as far as they change the copy (`FD0`, `FD2`, `FD3`, `FD5`); the internal errors as far as they leave a source `unloaded` (`IE1`, `IE2`, the first half of `IE3`). The flush stays the stub's | `same`, `copy`, `copy-edges`, `copy-differential`, `copy-free`; and `exact-sum`, which tests the oracle and is green from its own commit |
+| **L2a2**, the cost of the feed (ruling M1; before the code of L2b1) | no behaviour: the same copy for fewer objects and calls per patch, in `core/feed.ts`, `core/wire.ts`, `core/source.ts` and `core/index.ts` only. The route of a source kept and not built per patch; the slot and the member read from the path without an array of segments, which is made only for a path deeper than `P/<slot>/<member>`; the slot looked up once; no function made per patch; the limbo and the set of final items made at first use. If the profile of ruling M1 asks it: one new item wire per item and per batch (the permission of `SR4`). Then measure 1 is run again, whole | the five files of L2a, none edited. With the permission of `SR4`, three cases are added to `copy.test.ts` in a test commit before the code; they are green before and after, and each pins what the permission must not break: two patches of one batch under one item (the wire of before unchanged and frozen, the wire after another object, deep-frozen, sharing the untouched parts); an item given by an `add` and patched in the same batch (the `value` given is not written), and an item patched, moved through the limbo and patched again; a resolver that reads `sourceWire` between two patches of the batch under one item (what it read is frozen and does not change) |
 | **L2b**, the operators, in four sub-lots (below) | the item value and its identity (`FN1` to `FN4`, `SR5`), the key, the equality at the cut (`EQ2`, `EQ3`); the dirty set (`FD1`, `FD4`); the head and the cut; the terminals; the output (`OUT1` to `OUT5`); the flush (`FL1` to `FL6`, without the `swap` row), `flush(date)` (`DS3`); the fallbacks; lifecycle, hydration, atomicity; the faults of the internal errors (`IE3`, `IE4`); the recomputation (`RC1` to `RC6`); the container adapter (`AD1` to `AD4`); the names in the facts (`RP4`) | `delta-invariants`, `head`, `list-order`, `aggregates`, `group`, `corrections`, `recompute`, `feed`, `flush`, `fallbacks`, `atomicity`, `lifecycle`, `map-source`, `differential`, `differential-replica`, `internal-errors`, `source`, `adapter`, `closure`, `free-feed` |
 | **L2c**, the swap and the check | `rechain` (section 21, the `swap` row of `FL3`); `verify`, `setCheck`, the probation, `setProbe` (`RC7` to `RC11`); the two stages by hand (`DS8`) | `rechain`, `check`, `two-stages`, and the `rechain` draw of the differential rig |
 
@@ -2023,6 +2044,28 @@ Choice 48 comes from the rulings on the tests of L2b1 (2026-12-25, on its uncomm
     **Crafter's premises** (section 19): the engine's answer to a batch is this contract's, the batch that a write
     gives is Crafter's; a test that mixes the two without saying it fails for the wrong package the day choice 52
     moves a threshold.
+
+Choice 49 comes from the ruling on measure 1 (2026-12-25; `PROJ-M1-ARBITRATION.md`, beside the plan).
+
+49. *The excess of the copy is mended before it is priced* (ruling M1; `SR4`, section 19). The plan accepts an
+    excess as the price of D2 only after the levers, and none was pulled; with operators that cost what the
+    prototype's do, the copy as it is puts the engine at about 1.5 times P at k = 100, the line where the plan
+    goes to Daniel. The rule is kept as written: it charges the general feed to the engine by design, and it
+    leaves out the dirty set that the engine does not record yet, so it flatters the copy rather than wrongs it.
+    Read in the code, a patch under an item pays three things the prototype's feed does not: the reading of its
+    path (two arrays and five strings where the prototype makes two strings; `core/feed.ts:24-28`,
+    `core/wire.ts:11-14`), which no clause asks; lookups and functions made twice or for nothing
+    (`core/feed.ts:119-130`, `:246`, `:252`; `core/wire.ts:163-169`), which no clause asks either; and a new item
+    object with its freeze for every patch (`core/wire.ts:166-168`), which is `SR4`, where the prototype clones a
+    row once per batch: the measure writes 2.1 members per item and per batch. The order (`SR6`) costs nothing on
+    that path, and the item value (`SR5`) is not built: the first two levers of the plan have nothing to act on.
+    **The permission of `SR4` is the third lever, on the engine's own objects**: what a function receives is
+    frozen as before, so no write passes in silence and the lever stays internal. Its window is the batch, not
+    "until the next flush": a window that only a flush closes cannot be measured on a copy that is never flushed,
+    and it needs the dirty set of L2b1. Not established: the share of each of the three (a profile is asked before
+    the brief of the lot); whether the clone of a frozen object takes the fast path of the engine that runs it
+    (`core/wire.ts:166`); what a patch costs with several sources, or under a collection nested in an item, which
+    no case of the bench measures.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
