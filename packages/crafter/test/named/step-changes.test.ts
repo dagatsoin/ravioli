@@ -5,8 +5,8 @@
  * namespace, so the file compiles.
  */
 import {
-  createContainer, createFreeContainer, date, frozen, isAlive, keys, list, map, model, nullable, num, observable, pathOf,
-  reference, refuse, resetShared, set, str, CrafterError,
+  createContainer, createFreeContainer, custom, date, frozen, isAlive, keys, list, map, model, nullable, num, observable,
+  pathOf, reference, refuse, resetShared, set, str, CrafterError,
 } from '../../src'
 import * as api from '../../src'
 import { boardRig, expectCode, todo, Todo } from './fixtures'
@@ -141,6 +141,12 @@ describe('container.stepChanges()', () => {
       expect(root.book).toBe(book)
       expectSame(book.toArray(), lines)
       expect(c.hasNetChange()).toBe(false)
+
+      // S3: touched then restored, the list stays listed (no net-change test)
+      const again = read(c).lists
+      expect(again.length).toBe(1)
+      expect(again[0].list).toBe(book)
+      expectSame(again[0].linesBefore, lines)
     })
   })
 
@@ -277,17 +283,18 @@ describe('container.stepChanges()', () => {
       second.root.leaf = { a: 2 }
       expect(read(second.c).slots.map((s: any) => s.key)).toEqual(['rec', 'leaf'])
     })
-    // design ambiguity: S3 says "in order of first write"; whether that order holds ACROSS nodes (leaf of root, tag of a line,
-    // rec of root) or only within one node is not said. Only the order within a node is pinned here.
-    const third = make()
-    third.c.transaction(() => {
-      const { root } = third
+  })
+
+  // R7 design §3 test 10, S3
+  it('10b. the slots are grouped by node: nodes by first write, and within a node its fields by first write', () => {
+    const { c, root } = make()
+    c.transaction(() => {
+      const line = root.book.at(0)
+      const { leaf, rec } = root
       root.leaf = { a: 2 }
-      root.book.at(0).tag = 'z'
+      line.tag = 'z'
       root.rec = null
-      const reading = read(third.c)
-      expect(reading.slots.length).toBe(3)
-      expect(reading.slots.filter((s: any) => s.node === root).map((s: any) => s.key)).toEqual(['leaf', 'rec'])
+      expectSlots(read(c).slots, [[root, 'leaf', leaf], [root, 'rec', rec], [line, 'tag', 'a']])
     })
   })
 
@@ -345,8 +352,54 @@ describe('container.stepChanges()', () => {
     expect(mine.batch).toEqual(twin.batch)
   })
 
+  // R7 design §3 test 11 (S6)
+  it('11c. not a tracked read: a computed, an autorun and a tracker that only read stepChanges() are not run again', () => {
+    const { c, root } = make()
+    const runs = { computed: 0, autorun: 0, tracker: 0, told: 0, control: 0 }
+    const seen: any[] = []
+    let comp: any
+    // the control: an observer that does read the model is woken by the later writes
+    c.autorun(() => { runs.control++; void root.leaf })
+    c.transaction(() => {
+      // something of each sort for the reading to walk: a slot of the root, one of a line, a list
+      root.leaf = { a: 2 }
+      root.book.pop()
+      root.book.at(0).tag = 'z'
+      comp = c.computed(() => { runs.computed++; return read(c) })
+      seen.push(comp.get())
+      c.autorun(() => { runs.autorun++; seen.push(read(c)) })
+      seen.push(c.tracker(() => { runs.told++ }).track(() => { runs.tracker++; return read(c) }))
+    })
+    // the computed and the tracker read the step in progress; the autorun first runs at the commit, with no step open
+    expect(seen.map(reading => reading?.slots.length)).toEqual([2, 2, undefined])
+    const before = { ...runs }
+    c.transaction(() => {
+      root.leaf = { a: 3 }
+      root.rec = null
+      root.book.push({ tag: 'c' })
+      root.book.at(0).tag = 'y'
+    })
+    comp.get()
+    expect(runs.control).toBeGreaterThan(before.control)
+    expect(runs).toEqual({ ...before, control: runs.control })
+  })
+
   // R7 design §3 test 12 (S7)
+  class Dial {
+    n = 0
+    listeners = new Set<(s: { n: number }) => void>()
+    hydrate(s: { n: number }): void { this.n = s.n }
+    subscribe(listener: (s: { n: number }) => void): () => void {
+      this.listeners.add(listener)
+      return () => { this.listeners.delete(listener) }
+    }
+    set(n: number): void {
+      this.n = n
+      for (const l of [...this.listeners]) l({ n })
+    }
+  }
   const Kit = model('Kit', {
+    dial: custom('Dial', Dial),
     due: date,
     scores: map(num),
     labels: set(str),
@@ -358,11 +411,16 @@ describe('container.stepChanges()', () => {
     ['a touched map', root => { root.scores.set('b', 2) }],
     ['a touched set', root => { root.labels.add('blue') }],
     ['a written reference field', root => { root.who = root.todos.at(0) }],
+    ['a written custom field', root => { const dial = new Dial(); root.dial = dial; dial.set(2) }],
   ]
+  const kit = (): any => createContainer(Kit, {
+    input: {
+      dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(1766102400000), scores: { a: 1 }, labels: ['red'],
+      todos: [todo('t0')], who: null,
+    } as any,
+  })
   it.each(beyond)('12. %s is beyond the reading: INVALID_VALUE, and the transaction goes on', (_what, write) => {
-    const c: any = createContainer(Kit, {
-      input: { due: new Date(1766102400000), scores: { a: 1 }, labels: ['red'], todos: [todo('t0')], who: null } as any,
-    })
+    const c = kit()
     const before = JSON.stringify(c.getSnapshot())
     c.transaction(() => {
       // a field of such a kind that nothing wrote is no obstacle
@@ -370,8 +428,53 @@ describe('container.stepChanges()', () => {
       write(c.root)
       expectCode(() => read(c), 'INVALID_VALUE')
     })
-    // design ambiguity: S7 gives the code, not whether the refusal dooms the transaction. Read by S6 (no effect): it does not.
+    // S7: the call dooms nothing
     expect(JSON.stringify(c.getSnapshot())).not.toBe(before)
+  })
+
+  // R7 design §3 test 12, S7
+  it('12b. after a call that raised, the transaction still takes writes and commits them', () => {
+    const c = kit()
+    const batches: any[] = []
+    c.subscribe((b: any) => batches.push(b))
+    c.transaction(() => {
+      c.root.who = c.root.todos.at(0)
+      expectCode(() => read(c), 'INVALID_VALUE')
+      c.root.due = new Date(1766102400001)
+    })
+    expect(batches.length).toBe(1)
+    expect(c.root.who).toBe(c.root.todos.at(0))
+    expect(c.root.due.getTime()).toBe(1766102400001)
+  })
+
+  // R7 design §3 test 12, S7
+  it('12c. a date written on a node born in the transaction raises nothing, and the born node is not listed', () => {
+    const Slip = model('Slip', { due: date })
+    const Diary = model('Diary', { slips: list(Slip) })
+    const c: any = createContainer(Diary, { input: { slips: [] } as any })
+    c.transaction(() => {
+      const born: any = c.create(Slip, { due: new Date(1766102400000) } as any)
+      born.due = new Date(1766102400001)
+      expect(read(c)).toEqual({ transactionId: expect.any(Number), slots: [], lists: [] })
+      c.root.slips.push(born)
+      born.due = new Date(1766102400002)
+      const reading = read(c)
+      expect(reading.slots).toEqual([])
+      expect(reading.lists.length).toBe(1)
+      expect(reading.lists[0].list).toBe(c.root.slips)
+    })
+  })
+
+  // R7 design §3 test 12, S4 and S7
+  it('12d. a reference written inside a refused nested transaction raises nothing afterwards', () => {
+    const c = kit()
+    c.transaction(() => {
+      c.transaction(() => {
+        c.root.who = c.root.todos.at(0)
+        return refuse({ code: 'NO' })
+      })
+      expect(read(c)).toEqual({ transactionId: expect.any(Number), slots: [], lists: [] })
+    })
   })
 })
 
@@ -394,6 +497,15 @@ describe('isNode(v)', () => {
     for (const other of [{}, [], new Date(), null, undefined, 'x', 0, true, new Map(), c, c.getSnapshot()]) {
       expect(isNode(other)).toBe(false)
     }
+
+    // S8: never throws, on a value that refuses to be looked at
+    const revoked = Proxy.revocable({}, {})
+    revoked.revoke()
+    const hostile = new Proxy({}, { getPrototypeOf() { throw new Error('no prototype') } })
+    for (const other of [revoked.proxy, hostile]) {
+      expect(() => isNode(other)).not.toThrow()
+      expect(isNode(other)).toBe(false)
+    }
   })
 })
 
@@ -407,5 +519,13 @@ describe('keys() on a declared model', () => {
     keys(root).push('z')
     expect(keys(root)).toEqual(['leaf', 'rec', 'book'])
     expect(() => keys({})).toThrow(CrafterError)
+  })
+
+  // R7 design §3 test 14 (S9)
+  it('14b. the refusal names both things keys() takes: an observable object, or an instance of a declared model', () => {
+    for (const other of [42, {}]) {
+      expect(() => keys(other as any)).toThrow(/keys\(\).*observable object/i)
+      expect(() => keys(other as any)).toThrow(/keys\(\).*model instance/i)
+    }
   })
 })

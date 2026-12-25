@@ -1676,6 +1676,7 @@ interface ReadContainer<M extends AnyType> {            // exported by Ravioli; 
   untracked<R>(fn: () => R): R
   tracker(onInvalidate: () => void): { track<R>(fn: () => R): R; dispose(): void }
   hasNetChange(): boolean
+  stepChanges(): StepChanges | undefined               // the open step so far
   createAtom(name: string): Atom
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
 }
@@ -1693,7 +1694,8 @@ interface RavioliInstance<M, ...> { readonly container: ReadContainer<M> }
 - **A2-F2. What the facade gives: the reads and the observers of the Crafter container, unchanged.** `root`,
   `batchId`, `epoch`, `lastBatch`, `activity`, `getSnapshot`, `getHydration` (which throws `STEP_HELD` while a
   step is held, HS6), `subscribe`, `autorun`, `computed`, `untracked`, `tracker`: each answers what the same
-  member of the Crafter container answers, at the same moment. *Why `subscribe` stays: receiving the batches is
+  member of the Crafter container answers, at the same moment. `stepChanges` is one of them, a read of the open
+  step defined in `docs/design/R7-STEP-CHANGES.md` §1. *Why `subscribe` stays: receiving the batches is
   a read; a mirror, a store and a log need it (A2-F7).*
 - **A2-F3. Three members stay that are not reads of the model, and write nothing by themselves.** `create(type,
   input)` builds a node for the step that is open: placing it is the acceptor's write, and outside a step it
@@ -1763,7 +1765,7 @@ package has no example and no README to change.
 | `instance.container.reconcile(entry)` | `instance.restore({ data: entry, controlStates })`, or `instance.reset(entry)` |
 | `instance.container.applyBatch(batch)`, an instance that follows another | a mirror (A2-F7): a Crafter container made from `getHydration()` and fed by `subscribe`; to put an instance on a received state: `restore` |
 | `instance.container.create(type, input)` in a mutator | unchanged |
-| `root`, `batchId`, `lastBatch`, `activity`, `getSnapshot`, `getHydration`, `subscribe`, `autorun`, `computed`, `untracked`, `tracker`, `hasNetChange`, `createAtom` | unchanged; `epoch` is new (A2-B) |
+| `root`, `batchId`, `lastBatch`, `activity`, `getSnapshot`, `getHydration`, `subscribe`, `autorun`, `computed`, `untracked`, `tracker`, `hasNetChange`, `createAtom`, `stepChanges` | unchanged; `epoch` is new (A2-B), `stepChanges` is new (R7) |
 | the type `Container<M>` for `instance.container` and `instance.representationContainer` | `ReadContainer<M>`, exported by Ravioli; a function that only reads takes it (a Crafter `Container<M>` is one too) |
 | a payload that is not plain data (a `Date`, a `Map`, a class instance, a node of the model, a function) | plain data: a number for a date, `idOf(node)` or `getSnapshot(node)` for a node (A2-P5) |
 | a `refuse(...)` value in a payload | pass the reason as data; the acceptor calls `refuse(reason)` itself (A2-P5) |
