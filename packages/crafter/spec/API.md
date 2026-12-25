@@ -472,15 +472,16 @@ non-empty string throws `INVALID_VALUE`.
 For a layer that must look at what a step wrote before it is committed, and give places back the objects they held.
 
 ```ts
-interface StepSlot { node: object; key: string; before: unknown; kind: number; stateBefore?: unknown }
+type StepKind = 'str' | 'num' | 'bool' | 'frozen' | 'opaque' | 'custom' | 'reference' | 'model' | 'date' | 'list' | 'map' | 'set'
+interface StepSlot { node: object; key: string; before: unknown; kind: StepKind; stateBefore?: unknown }
 interface StepList { list: List<unknown>; owner: object; key: string; linesBefore: unknown[] }
 interface StepMap { map: Map<string | number, unknown>; owner: object; key: string; entriesBefore: [string | number, unknown][] }
 interface StepSet { set: Set<unknown>; owner: object; key: string; valuesBefore: unknown[] }
-interface StepChanges { transactionId: number; slots: StepSlot[]; lists: StepList[]; maps: StepMap[]; sets: StepSet[] }
+interface StepChanges { transaction: object; slots: StepSlot[]; lists: StepList[]; maps: StepMap[]; sets: StepSet[] }
 stepChanges(): StepChanges | undefined   // Container<M>, and the read container of ravioli-next
 ```
 
-`StepSlot`, `StepList`, `StepMap`, `StepSet` and `StepChanges` are exported. `maps` and `sets` are always there, `[]`
+`StepKind`, `StepSlot`, `StepList`, `StepMap`, `StepSet` and `StepChanges` are exported. `maps` and `sets` are always there, `[]`
 when nothing of the kind was touched. `Map` and `Set` are the types the typed constructors give a map and a set field.
 
 - **S1. Where.** On `Container`; the read facade of ravioli-next passes it through, as `hasNetChange`. Not on
@@ -491,7 +492,8 @@ when nothing of the kind was touched. `Map` and `Set` are the types the typed co
   transaction began only: a node born in it is named neither as `node` nor as `list`, `map` or `set`, and its maps and
   sets have no entry. `slots`: one entry per field written; `before` is the very value `node[key]` read then (a leaf's
   object, an instance, a `CrafterDate`, a custom object or `null`). A list, map or set field is never a slot: assigning
-  it reconciles the same collection, which shows in `lists`, `maps` or `sets`. The slots of one node are together, in
+  it reconciles the same collection, which shows in `lists`, `maps` or `sets`. One exception: a collection field declared
+  `nullable` and given `null` is a slot, whose `before` is the collection. The slots of one node are together, in
   the order of their first write; the nodes come in the order of their first write. `lists`, `maps`, `sets`: one entry
   per collection touched, each array in the order of first touch (no order is kept across the three); `owner[key]` is
   the collection. A field or a collection given back what it held stays listed: the reading says what was written,
@@ -501,10 +503,25 @@ when nothing of the kind was touched. `Map` and `Set` are the types the typed co
     `entriesBefore`: the pairs `[key, value]` of before, in the order of before; the key as `map.keys()` gives it (a
     number in a number map), the value by identity (an instance that left stays readable).
   - `sets`: `valuesBefore`, the values of before, in the order of before.
-- **S3, a slot's `kind`.** The kind of the field, on every slot, as the number `FieldSpec.slot` declares it (`STR`,
-  `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `DATE`; `nullable` is not a kind). It tells a child record
-  (`NODE`), whose `before` a reader may go down into, from a reference (`REF`), whose `before` it must not: both are
-  instances.
+- **S3, a slot's `kind`.** The kind of the field, on every slot, as a word (`StepKind`, a union of string literals:
+  no enum, no constant to import):
+
+  | `kind` | what the model declares | `before` |
+  |---|---|---|
+  | `'str'` | `str` | the text, or `null` |
+  | `'num'` | `num` | the number, or `null` |
+  | `'bool'` | `bool` | the boolean, or `null` |
+  | `'frozen'` | `frozen(...)` | the frozen value |
+  | `'opaque'` | `opaque(...)` | the object held, or `null` |
+  | `'custom'` | `custom(...)` | the object held, or `null`; with `stateBefore` |
+  | `'reference'` | `reference(T)`, plain or `nullify` | the target instance, or `null` |
+  | `'model'` | a model, as a child record | the instance, or `null` |
+  | `'date'` | `date` | the `CrafterDate`, or `null` |
+  | `'list'`, `'map'`, `'set'` | a `nullable` list, map or set, given `null` | the collection |
+
+  `nullable` and `lazy` are not kinds: `nullable(str)` is `'str'`, `nullable(Sub)` and `lazy(() => Sub)` are `'model'`.
+  `kind` tells a child record (`'model'`), whose `before` a reader may go down into, from a reference (`'reference'`),
+  whose `before` it must not: both are instances.
 - **S3, date.** `before` is the `CrafterDate` held, or `null`; it never changes, so it is the state of before. A date
   written with the time it had is no write: no slot.
 - **S3, reference** (plain or `nullify`). `before` is the target instance, not its id (`idOf(before)` gives the id), or
@@ -526,8 +543,15 @@ when nothing of the kind was touched. `Map` and `Set` are the types the typed co
   `stateBefore`, `entriesBefore` or `valuesBefore` of the root transaction. A reading asked from the `hydrate` that
   gives a custom object its state back is already without the write. A Ravioli mutator runs in a nested transaction: it
   reads the writes of the mutations accepted before it, none of a refused one.
-- **S5. `transactionId`** is the same at every depth, and greater at each root transaction, refused and empty ones
-  included.
+- **S5. `transaction`** names the root transaction the reading is of, by an object. It gives no number.
+  - **T1.** It is the same object at every call and at every depth of one root transaction, `hold` included.
+  - **T2.** It is another object at each root transaction, refused, thrown and empty ones included; none comes twice.
+  - **T3.** It is a frozen object with no key: it carries nothing and has no order. It is compared with `===` and used
+    as the key of a `WeakMap`. It is not a handle: nothing is called on it.
+  - **T4.** S6 holds: no tracked read; a reading that is kept keeps its object, which no later transaction gives.
+
+  It is not the step number, the tick of the logical clock, which the reading does not give: that is read where it
+  already is, `container.batchId` in Crafter, `instance.stepId` in Ravioli.
 - **S6. No effect.** A new plain object per call, with new arrays, entries and pairs: a snapshot that later writes do
   not change. `before`, the values of the pairs and `stateBefore` are by identity. Not a tracked read; the batch and
   `hasNetChange()` are those of the same transaction without the call.
