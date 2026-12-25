@@ -201,30 +201,42 @@ describe('two ancestors of the source leave in one batch (FD5)', () => {
   const dElsewhere = move('/$limbo/area', '/archive/area')
   const source = (resolve?: (path: string) => unknown): Engine => sources({ [P]: abc() }, { resolve })
 
-  it('FD5 both come back where they left: the source holds its collection', () => {
-    const e = source(() => abc())
-    feed(e, ...both(), aBack, dBack)
-    expect(e.sourceState(P)).toBe('present')
-    expect(copy(e, P)).toEqual(abc())
-  })
+  /** A source with a resolver that counts its calls and would answer something else than the copy, or with none. */
+  function counted(withResolver: boolean): { e: Engine; asked: string[] } {
+    const asked: string[] = []
+    const e = source(withResolver ? p => { asked.push(p); return listWire(unit('q')) } : undefined)
+    return { e, asked }
+  }
 
-  it('FD5 SR7 the second comes back where it left, then the first goes elsewhere: the old copy does not stay', () => {
-    const gone = source(() => null)
-    feed(gone, ...both(), aBack, dElsewhere)
-    expect([gone.sourceState(P), copy(gone, P)]).toEqual(['absent', null])
-    const waiting = source()
-    feed(waiting, ...both(), aBack, dElsewhere)
-    expect([waiting.sourceState(P), copy(waiting, P)]).toEqual(['unloaded', undefined])
-  })
+  it.each([['with a resolver', true], ['with no resolver', false]])(
+    'FD5 both come back where they left, %s: present with the very item wires of before, resolve never asked',
+    (_name, withResolver) => {
+      const { e, asked } = counted(withResolver as boolean)
+      const before = ['a', 'b', 'c'].map(id => item(e, id, P))
+      feed(e, ...both(), aBack, dBack)
+      expect([e.sourceState(P), asked]).toEqual(['present', []])
+      expect(ids(e, P)).toEqual(['a', 'b', 'c'])
+      ;['a', 'b', 'c'].forEach((id, i) => expect(item(e, id, P)).toBe(before[i]))
+    },
+  )
 
-  it('FD5 SR7 the reverse order: the first goes elsewhere, then the second comes back where it left: the old copy does not stay', () => {
-    const gone = source(() => null)
-    feed(gone, ...both(), dElsewhere, aBack)
-    expect([gone.sourceState(P), copy(gone, P)]).toEqual(['absent', null])
-    const waiting = source()
-    feed(waiting, ...both(), dElsewhere, aBack)
-    expect([waiting.sourceState(P), copy(waiting, P)]).toEqual(['unloaded', undefined])
-  })
+  it.each([['with a resolver', true], ['with no resolver', false]])(
+    'FD5 the second comes back where it left, then the first goes elsewhere, %s: absent, resolve never asked',
+    (_name, withResolver) => {
+      const { e, asked } = counted(withResolver as boolean)
+      feed(e, ...both(), aBack, dElsewhere)
+      expect([e.sourceState(P), copy(e, P), asked]).toEqual(['absent', null, []])
+    },
+  )
+
+  it.each([['with a resolver', true], ['with no resolver', false]])(
+    'FD5 the first goes elsewhere, then the second comes back where it left, %s: absent, resolve never asked',
+    (_name, withResolver) => {
+      const { e, asked } = counted(withResolver as boolean)
+      feed(e, ...both(), dElsewhere, aBack)
+      expect([e.sourceState(P), copy(e, P), asked]).toEqual(['absent', null, []])
+    },
+  )
 
   it('FD5 both go elsewhere, in either order: absent, and resolve is not asked', () => {
     for (const patches of [[dElsewhere, aElsewhere], [aElsewhere, dElsewhere]]) {
@@ -255,6 +267,97 @@ describe('an unloaded source', () => {
     }
     e.load(P, abc())
     expect(ids(e, P)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('SR3 FD5 a move that lands at its path or above it leaves it unloaded and asks no resolver', () => {
+    const P = '/groups/g1/units'
+    const asked: string[] = []
+    const e = createEngine({ resolve: p => { asked.push(p); return abc() } })
+    e.define(P, COUNT, sink)
+    e.define('/spare', COUNT, sink)
+    e.load('/spare', listWire({ $id: 'g1', units: abc() }))
+    for (const patches of [
+      // a node no source holds, at the path, then above it
+      [move('/x/u', '/$limbo/u'), move('/$limbo/u', P)],
+      [move('/x/g', '/$limbo/g'), move('/$limbo/g', '/groups/g1', null)],
+      [move('/x/all', '/$limbo/all'), move('/$limbo/all', '/groups')],
+      // a node the engine holds
+      [move('/spare/g1', '/$limbo/h'), move('/$limbo/h', '/groups/g1', null)],
+    ]) {
+      feed(e, ...patches)
+      expect([patches, e.sourceState(P), e.sourceWire(P), asked]).toEqual([patches, 'unloaded', undefined, []])
+    }
+  })
+})
+
+describe('a node the engine holds lands at or above a source', () => {
+  const archived = '/archive/g1/units'
+  const groups = (): any => listWire({ $id: 'g1', units: abc() }, { $id: 'g2', label: 'no units' })
+
+  /** `/groups` loaded, the other source absent, and a resolver that must not be asked: it counts and throws. */
+  function world(path: string): { e: Engine; asked: string[] } {
+    const asked: string[] = []
+    const e = sources({ '/groups': groups(), [path]: null }, { resolve: p => { asked.push(p); throw new Error(`resolve ${p}`) } })
+    return { e, asked }
+  }
+
+  it('SR7 FD5 landing above the path, the source loads from the held wire: the very item wires, resolve not asked', () => {
+    const { e, asked } = world(archived)
+    const held = item(e, 'g1', '/groups').units.$list.map((c: any) => c.value)
+    feed(e, move('/groups/g1', '/$limbo/g1'), move('/$limbo/g1', '/archive/g1', null))
+    expect([e.sourceState(archived), asked]).toEqual(['present', []])
+    expect(ids(e, archived)).toEqual(['a', 'b', 'c'])
+    copy(e, archived).$list.forEach((c: any, i: number) => expect(c.value).toBe(held[i]))
+    expect(ids(e, '/groups')).toEqual(['g2'])
+  })
+
+  it('SR7 FD5 landing at the path itself, the same', () => {
+    const { e, asked } = world(archived)
+    const held = item(e, 'g1', '/groups').units.$list.map((c: any) => c.value)
+    feed(e, move('/groups/g1/units', '/$limbo/u'), move('/$limbo/u', archived))
+    expect([e.sourceState(archived), asked]).toEqual(['present', []])
+    expect(ids(e, archived)).toEqual(['a', 'b', 'c'])
+    copy(e, archived).$list.forEach((c: any, i: number) => expect(c.value).toBe(held[i]))
+    expect(item(e, 'g1', '/groups').units).toBeNull()
+  })
+
+  it('SR7 FD5 a held node that has nothing at the rest of the path makes the source absent, resolve not asked', () => {
+    const path = '/archive/g2/units'
+    const { e, asked } = world(path)
+    feed(e, move('/groups/g2', '/$limbo/g2'), move('/$limbo/g2', '/archive/g2', null))
+    expect([e.sourceState(path), copy(e, path), asked]).toEqual(['absent', null, []])
+    expect(ids(e, '/groups')).toEqual(['g1'])
+  })
+})
+
+describe('a wire that is wrong costs one source', () => {
+  const cyclic = (): any => {
+    const value: any = unit('d')
+    value.self = value
+    return value
+  }
+  const cases: Array<[string, () => any, () => Patch]> = [
+    [
+      'a patch under a list that holds null',
+      () => listWire(unit('a', { subs: { $list: [null] } })),
+      () => replace('/units/a/subs/s1/n', 2),
+    ],
+    ['an add whose value holds itself', abc, () => add('/units/d', cyclic(), null)],
+  ]
+
+  it.each(cases)('IE2 IE3 FD0 %s: feed does not throw, that source alone is unloaded, and a load heals', (_name, wire, patch) => {
+    const e = sources({ '/units': wire(), '/others': listWire(unit('o'), unit('p')) })
+    const o = item(e, 'o', '/others')
+    const p = item(e, 'p', '/others')
+    const err = thrown(() => feed(e, patch(), replace('/others/p/score', 5)))
+    expect(err === undefined ? 'no error' : String(err)).toBe('no error')
+    expect(states(e, '/units', '/others')).toEqual(['unloaded', 'present'])
+    expect(item(e, 'o', '/others')).toBe(o)
+    expect(item(e, 'p', '/others')).not.toBe(p)
+    expect(item(e, 'p', '/others').score).toBe(5)
+    e.load('/units', abc())
+    feed(e, remove('/units/a'))
+    expect(ids(e)).toEqual(['b', 'c'])
   })
 })
 
@@ -342,6 +445,12 @@ describe('a reorder of a collection that is not there', () => {
     const removed = units()
     feed(removed, remove('/units'), reorder('/units', ['a']))
     expect(removed.sourceState('/units')).toBe('unloaded')
+  })
+
+  it('IE1 FD5 a reorder at the path of a source set aside leaves it unloaded, not absent', () => {
+    const e = units()
+    feed(e, move('/units', '/$limbo/u'), reorder('/units', ['c', 'b', 'a']))
+    expect([e.sourceState('/units'), copy(e)]).toEqual(['unloaded', undefined])
   })
 })
 
