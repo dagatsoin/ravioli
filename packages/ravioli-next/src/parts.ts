@@ -1,0 +1,165 @@
+/**
+ * The registered actions and the parts they make (GUARDS-CONTRACT.md: G1, G5 to G7, G15; C32).
+ *
+ * A registration is the wrapper of one declaration: factory level data, shared by the factories derived from the one that
+ * declared it. A part is a copy of each mutation an action proposes, marked with the registrations it came through, innermost
+ * first. The mark lives beside the object (a `WeakMap`): a copy, a spread of a mutation or a trip through JSON has none.
+ */
+import { flatten, Group, isGroup, isMutation, Proposal, Reason } from './proposal'
+import { ReasonCode } from './reason-code'
+
+export type Guard = (args: { controlStates: ReadonlyArray<string> }) => boolean
+
+export interface Registration {
+  readonly name: string
+  /** The action function; absent for a shortcut to an acceptor. */
+  readonly fn?: (...args: any[]) => unknown
+  /** The type a shortcut proposes. */
+  readonly mutation?: string
+  readonly isAllowed?: Guard
+  readonly isAsync: boolean
+  readonly isCancelable: boolean
+  /** G7: an action function declared through the function form of `addActions`: what it proposes came through handed actions. */
+  readonly strict: boolean
+}
+
+/** One declaration as given to `addActions`, read once. */
+export function register(name: string, decl: any, composed: boolean): Registration {
+  if (typeof decl === 'string') {
+    return Object.freeze({ name, mutation: decl, isAsync: false, isCancelable: false, strict: false })
+  }
+  if (typeof decl === 'function') {
+    return Object.freeze({ name, fn: decl, isAsync: false, isCancelable: false, strict: composed })
+  }
+  const fn = decl.action
+  return Object.freeze({
+    name, fn, mutation: decl.mutation, isAllowed: decl.isAllowed,
+    isAsync: decl.isAsync === true, isCancelable: decl.isCancelable === true,
+    strict: composed && fn !== undefined,
+  })
+}
+
+export type Registrations = Readonly<Record<string, Registration>>
+
+/**
+ * What a part carries: the registrations it came through, and the type it had when it was first made. A part is not frozen; one
+ * whose type was written since is no longer what a registered action made. Its payload is the action's own data, under the
+ * same guard.
+ */
+interface Mark {
+  readonly chain: ReadonlyArray<Registration>
+  readonly type: string
+}
+
+const marks = new WeakMap<object, Mark>()
+
+/** G5: what `reg` proposed, as a part: each mutation copied and marked with `reg`. The given objects are never marked. */
+function partOf(reg: Registration, out: unknown): unknown {
+  if (Array.isArray(out)) return out.map(x => partOf(reg, x))
+  if (isGroup(out)) return Object.freeze({ all: Object.freeze(out.all.map(x => partOf(reg, x))) })
+  if (!isMutation(out)) return out
+  const copy = Object.create(Object.getPrototypeOf(out), Object.getOwnPropertyDescriptors(out))
+  const inner = marks.get(out)
+  // the first type is kept through the layers: a part rewritten and marked again stays rewritten
+  marks.set(copy, inner === undefined ? { chain: [reg], type: out.type } : { chain: [...inner.chain, reg], type: inner.type })
+  return copy
+}
+
+const handed = new WeakMap<Registrations, Readonly<Record<string, (...args: any[]) => unknown>>>()
+
+/** The part makers of a table of actions (G5, G15 f): every action but the `isAsync` ones, frozen, made once. */
+export function handedOf(table: Registrations): Readonly<Record<string, (...args: any[]) => unknown>> {
+  let makers = handed.get(table)
+  if (makers !== undefined) return makers
+  const out: Record<string, (...args: any[]) => unknown> = {}
+  for (const reg of Object.values(table)) {
+    if (reg.isAsync) continue
+    const fn = reg.fn
+    out[reg.name] = fn !== undefined
+      ? (...args) => partOf(reg, fn(...args))
+      : (payload?: unknown) => partOf(reg, [{ type: reg.mutation, payload }])
+  }
+  makers = Object.freeze(out)
+  handed.set(table, makers)
+  return makers
+}
+
+/** An item of a proposal that is refused before the step is built: the step records it with its reason. */
+export class Refused {
+  constructor(readonly mutation: unknown, readonly reason: Reason) {}
+}
+
+/** What the judgement of a proposal asks of the instance. */
+export interface Judge {
+  /** the actions of the instance: a mark counts only when its registration is in this table */
+  readonly table: Registrations
+  /** G7, G15 c: only handed parts are accepted */
+  readonly strict: boolean
+  /** the tag of the action (G8); throws what its guard throws */
+  enabled(reg: Registration): boolean
+  unauthorized(action: string): Reason
+}
+
+const unregistered = (): Reason => ({ code: ReasonCode.unregisteredPart, message: 'not a part made by a registered action' })
+
+/** Why `item` is refused, or undefined. The disabled action named is the one nearest to the mutation (C32). */
+function refusalOf(item: unknown, judge: Judge): Reason | undefined {
+  const mark = typeof item === 'object' && item !== null ? marks.get(item) : undefined
+  let counted = false
+  if (mark !== undefined) {
+    if ((item as { type?: unknown }).type !== mark.type) return unregistered()
+    for (const reg of mark.chain) {
+      if (judge.table[reg.name] !== reg) continue
+      // the innermost action that counts is the one whose function made the object: of the function form, it made it by hand
+      if (!counted && reg.strict) return unregistered()
+      counted = true
+      if (!judge.enabled(reg)) return judge.unauthorized(reg.name)
+    }
+  }
+  return !counted && judge.strict ? unregistered() : undefined
+}
+
+function judged(item: unknown, judge: Judge): unknown {
+  const reason = refusalOf(item, judge)
+  return reason === undefined ? item : new Refused(item, reason)
+}
+
+/**
+ * The proposal with its refused items replaced (G6, G7); the proposal itself when none is. Every tag it needs is read here,
+ * before the step is built (G4); what a guard throws is thrown.
+ */
+export function judgeProposal(proposal: unknown, judge: Judge): unknown {
+  const items: unknown[] = Array.isArray(proposal) ? proposal : [proposal]
+  let out: unknown[] | undefined
+  items.forEach((item, i) => {
+    let next: unknown = item
+    if (isGroup(item) && !marks.has(item)) { // a marked object that reads as a group is a part rewritten: refused below
+      const members = flatten(item.all)
+      const checked = members.map(m => judged(m, judge))
+      if (checked.some((m, k) => m !== members[k])) next = { all: checked }
+    } else next = judged(item, judge)
+    if (next !== item) (out ??= items.slice())[i] = next
+  })
+  return out ?? proposal
+}
+
+// ---- types -----------------------------------------------------------------------------------------------------------
+
+declare const HANDED: unique symbol
+/** A mutation that came through a handed action. A type only: nothing is written on the object. */
+export type Handed<M> = M & { readonly [HANDED]: true }
+
+type PartOfResult<R, M> = R extends Group<any> ? Group<M> : Proposal<M>
+
+type MakerOf<D, Acc, M> = D extends (...args: infer A) => infer R
+  ? (...args: A) => PartOfResult<R, M>
+  : D extends { action: (...args: infer A) => infer R }
+    ? (...args: A) => PartOfResult<R, M>
+    : D extends { mutation: infer N }
+      ? (payload: Acc[N & keyof Acc]) => Proposal<M>
+      : D extends keyof Acc ? (payload: Acc[D]) => Proposal<M> : never
+
+/** The handed actions, as the function form of `addActions` and `instance.compose` are given them. */
+export type PartMakers<Act, Acc, M> = {
+  readonly [K in keyof Act as Act[K] extends { isAsync: true } ? never : K]: MakerOf<Act[K], Acc, M>
+}

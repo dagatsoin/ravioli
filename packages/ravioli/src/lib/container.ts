@@ -21,6 +21,7 @@ import {
   TaggedProposal
 } from "./api/presentable";
 import { Origin } from "./origin";
+import { Guard } from "./parts";
 import { Instance } from "./instance"
 import { StepReaction } from "./api/stepReaction";
 import { StaticTransformation, Transformation } from "./api/transformer";
@@ -96,6 +97,10 @@ export class Factory<
   public staticTransformer?: StaticTransformation<MODEL, ACTIONS>;
   public wrapedActions: Record<keyof ActionDeclarations<CONTROL_STATES, MUTATIONS>, (instance: Loop, origin?: Origin) => (...args: any) => unknown> = {};
   public originalActions: ActionDeclarations<CONTROL_STATES, MUTATIONS> = {};
+  /**
+   * The guards of the synchronous guarded actions, for a composed proposal.
+   */
+  private actionGuards: Record<string, Guard> = {};
 
   private packagedActions: ActionDeclarations<CONTROL_STATES, MUTATIONS> = {};
   private stepReactions: Array<StepReaction<MODEL, MUTATIONS, CONTROL_STATES, ACTIONS, REPRESENTATION>> = [];
@@ -151,11 +156,20 @@ export class Factory<
   addActions<P extends ActionDeclarations<CONTROL_STATES, MUTATIONS>>(
     actions: P
   ): any {
+    warnDroppedGuards(this.packagedActions, actions);
     this.originalActions = {};
     this.packagedActions = { ...this.packagedActions, ...actions };
     this.wrapedActions = {};
+    this.actionGuards = {};
     Object.keys(this.packagedActions).map((k) => {
       const actionPackage = this.packagedActions[k];
+      if (
+        isConfigurableAction(actionPackage) &&
+        !actionPackage.isAsync &&
+        actionPackage.isAllowed
+      ) {
+        this.actionGuards[k] = actionPackage.isAllowed as any;
+      }
 
       if (isMutationShortcut<MUTATIONS>(actionPackage)) {
         // The action is just a shortcut to an acceptor with the same name.
@@ -244,7 +258,7 @@ export class Factory<
     validateControlStatePredicates(this.controlStatePredicates);
     validateExclusions(this.controlStatePredicates, this.exclusions);
 
-    const instance = new Instance(initialValue, this.stepReactions, this, options)
+    const instance = new Instance(initialValue, this.stepReactions, this, options, this.actionGuards)
 
     // Called, not read, as an action is: an autorun which jumps does not
     // come to depend on what the reactions which replay the jump read.
@@ -290,6 +304,32 @@ function isMutationShortcut<M extends Mutation<any, any>>(
 
 
 /**
+ * An action declared again replaces the earlier one, its guard included. When
+ * the new one has no guard, that is said: one warning, one line for each name.
+ */
+function warnDroppedGuards(
+  declared: Record<string, ActionDeclaration<any, any>>,
+  added: Record<string, ActionDeclaration<any, any>>
+) {
+  const isGuarded = (action: ActionDeclaration<any, any>) =>
+    isConfigurableAction(action) && !!action.isAllowed;
+  const lines = Object.keys(added)
+    .filter(
+      (name) =>
+        Object.prototype.hasOwnProperty.call(declared, name) &&
+        isGuarded(declared[name]) &&
+        !isGuarded(added[name])
+    )
+    .map(
+      (name) =>
+        `[RAVIOLI] Action ${name} was declared with a guard (isAllowed) and is declared again without one: its guard is dropped.`
+    );
+  if (lines.length) {
+    console.warn(lines.join("\n"));
+  }
+}
+
+/**
  * The action was refused by its own auth predicate: the proposal is never presented
  * to the model. Report it on the instance so the refusal is not console only.
  */
@@ -325,7 +365,8 @@ function toGate(
     if (instance.refuseIfLocked(origin)) {
       return false;
     }
-    if (!authPredicate || authPredicate({ controlStates: instance.controlStates })) {
+    // A copy: a guard reads the control states, it does not write them.
+    if (!authPredicate || authPredicate({ controlStates: instance.controlStates.slice() })) {
       return true;
     }
     console.warn(
@@ -360,7 +401,13 @@ function toSyncAction<A extends (...args: any[]) => any>(
           if (!gate.isAllowed()) {
               return;
           }
-          const proposal: TaggedProposal = Object.assign(action(...args), {
+          const calledAt = instance.moment;
+          const mutations = action(...args);
+          // The function moved the container: what allowed it may be gone.
+          if (authPredicate && instance.moment !== calledAt && !gate.isAllowed()) {
+              return;
+          }
+          const proposal: TaggedProposal = Object.assign(mutations, {
               stepId: instance.stepId,
           });
           instance.startStep(proposal, gate.origin);
