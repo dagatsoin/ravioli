@@ -1,5 +1,6 @@
 /**
- * The guards contract (GUARDS-CONTRACT.md, 2026-12-25): rules G1 to G15, choices C1 to C31. Each test carries the name and the
+ * The guards contract (GUARDS-CONTRACT.md, 2026-12-25): rules G1 to G15, choices C1 to C31; G15 (`instance.compose`) is the
+ * last block, tests 34 to 47. Each test carries the name and the
  * number of the contract. The 1.x tests (18, 19, 20, 32) are in packages/ravioli/src/api/tests/guards-contract.spec.ts, the
  * type tests (17, 39) in test/types/guards.ts.
  *
@@ -614,5 +615,280 @@ describe('guards contract: what the second contradictor found', () => {
     expect(error?.code).toBe('TRANSACTION_IN_COMPUTED')
     expect(f.model.pings).toBe(0)
     expect(counts(f)).toEqual([0, 0])
+  })
+})
+
+// ---- G15: instance.compose ---------------------------------------------------------------------------------------------
+
+const Hero = model('ContractHero', { hits: num, heals: num, marks: num, pings: num, noHit: bool, noHeal: bool })
+
+const rawHit = (): any[] => [{ type: 'hit' }]
+
+/** `hit` and `heal` are guarded; `forbidHit` and `forbidHeal` disable them; `probe` runs `inside` under the step lock. */
+const heroes = (inside: () => void = () => {}, healGuard?: any): any =>
+  createContainer(Hero)
+    .addAcceptor('hit', { mutator: (m: any) => { m.hits++ } })
+    .addAcceptor('heal', { mutator: (m: any) => { m.heals++ } })
+    .addAcceptor('mark', { mutator: (m: any) => { m.marks++ } })
+    .addAcceptor('ping', { mutator: (m: any) => { m.pings++ } })
+    .addAcceptor('forbidHit', { mutator: (m: any) => { m.noHit = true } })
+    .addAcceptor('forbidHeal', { mutator: (m: any) => { m.noHeal = true } })
+    .addAcceptor('probe', { mutator: () => { inside() } })
+    .addControlState('NO_HIT', ({ data }: any) => data.noHit)
+    .addControlState('NO_HEAL', ({ data }: any) => data.noHeal)
+    .addControlState('HIT', ({ data }: any) => data.hits > 0)
+    .addActions({
+      hit: { isAllowed: ({ controlStates }: any) => !controlStates.includes('NO_HIT'), action: rawHit },
+      heal: {
+        isAllowed: healGuard ?? (({ controlStates }: any) => !controlStates.includes('NO_HEAL')),
+        action: () => [{ type: 'heal' }],
+      },
+      cancelHit: { isCancelable: true, action: rawHit },
+      mark,
+      ping: () => [{ type: 'ping' }],
+      forbidHit: () => [{ type: 'forbidHit' }],
+      forbidHeal: () => [{ type: 'forbidHeal' }],
+      probe: () => [{ type: 'probe' }],
+      nothing: () => [],
+      load: { isAsync: true, action: async () => rawHit() },
+    })
+
+function hero(factory: any = heroes(), data: Record<string, unknown> = {}): { f: any; journal: any[] } {
+  const journal: any[] = []
+  const f = factory.create(
+    { hits: 0, heals: 0, marks: 0, pings: 0, noHit: false, noHeal: false, ...data },
+    { journal: (o: any) => { journal.push(o) } },
+  )
+  return { f, journal }
+}
+
+const blows = (f: any): [number, number, number] => [f.model.hits, f.model.heals, f.model.marks]
+const both = ({ hit, heal }: any): any[] => [hit(), heal()]
+
+describe('guards contract: instance.compose', () => {
+  it('[G15] instance.compose(({ hit, heal }) => [hit(), heal()]): one step, one record that names no action, both applied; the promise resolves once the chain is done', async () => {
+    const gate = deferred()
+    const { f, journal } = hero(heroes().addStepReaction({
+      awaited: true,
+      runOnInit: false,
+      when: ({ controlStates, previousControlStates }: any) =>
+        controlStates.includes('HIT') && !previousControlStates.includes('HIT'),
+      do: () => gate.promise,
+    }))
+    let resolved = false
+    const done = f.compose(both)
+    expect(done).toBeInstanceOf(Promise)
+    done.then(() => { resolved = true })
+    await settle()
+    expect(resolved).toBe(false)
+    gate.resolve()
+    await done
+    expect(blows(f)).toEqual([1, 1, 0])
+    expect(f.stepId).toBe(1)
+    expect(journal).toHaveLength(1)
+    expect(journal[0].status).toBe('stepped')
+    expect(acceptedTypes(journal[0])).toEqual(['hit', 'heal'])
+    expect('action' in journal[0]).toBe(false)
+  })
+
+  it('[G15] with heal disabled: heal rejected UNAUTHORIZED with its name, hit applied, one step; with both disabled: one rejected record, no step', async () => {
+    const one = hero(heroes(), { noHeal: true })
+    await one.f.compose(both)
+    expect(blows(one.f)).toEqual([1, 0, 0])
+    expect(one.f.stepId).toBe(1)
+    expect(one.journal).toHaveLength(1)
+    expect(refusals(one.journal[0])).toEqual([['heal', 'UNAUTHORIZED']])
+    expect(JSON.stringify(one.journal[0].rejected[0].reason)).toContain('heal')
+
+    const none = hero(heroes(), { noHit: true, noHeal: true })
+    await none.f.compose(both)
+    expect(blows(none.f)).toEqual([0, 0, 0])
+    expect(none.f.stepId).toBe(0)
+    expect(none.journal).toHaveLength(1)
+    expect(none.journal[0].status).toBe('rejected')
+    expect(refusals(none.journal[0])).toEqual([['hit', 'UNAUTHORIZED'], ['heal', 'UNAUTHORIZED']])
+  })
+
+  it('[G15] all(hit(), heal()) with heal disabled: heal UNAUTHORIZED, hit TRANSACTION_REFUSED, no step; compose(mark(), all(hit(), heal())): mark applied alone', async () => {
+    const atomic = hero(heroes(), { noHeal: true })
+    await atomic.f.compose(({ hit, heal }: any) => all(hit(), heal()))
+    expect(blows(atomic.f)).toEqual([0, 0, 0])
+    expect(atomic.f.stepId).toBe(0)
+    expect(refusals(last(atomic.journal))).toEqual([['hit', 'TRANSACTION_REFUSED'], ['heal', 'UNAUTHORIZED']])
+
+    const beside = hero(heroes(), { noHeal: true })
+    await beside.f.compose(({ mark: marking, hit, heal }: any) => compose(marking(), all(hit(), heal())))
+    expect(blows(beside.f)).toEqual([0, 0, 1])
+    expect(acceptedTypes(last(beside.journal))).toEqual(['mark'])
+  })
+
+  it('[G15] a raw hit(), a literal, a copy, a part of another factory and the promise of instance.actions.hit() in the list: each rejected UNREGISTERED_PART, the handed parts beside them applied', async () => {
+    let foreign: any
+    heroes().addActions(({ actions }: any) => { foreign = actions; return {} })
+    const { f, journal } = hero()
+    await f.compose(({ hit, heal }: any) => compose(
+      hit(),
+      rawHit(),
+      { type: 'hit' },
+      hit().map((m: any) => ({ ...m })),
+      foreign.hit(),
+      f.actions.hit(),
+      heal(),
+    ))
+    // two hits: the call made inside the function, and the handed part
+    expect(blows(f)).toEqual([2, 1, 0])
+    expect(journal).toHaveLength(2)
+    expect(acceptedTypes(journal[1])).toEqual(['hit', 'heal'])
+    expect(journal[1].rejected.map((e: any) => e.reason.code)).toEqual(Array(5).fill('UNREGISTERED_PART'))
+  })
+
+  it('[G15] Daniel\'s form, instance.compose(instance.actions.hit(), instance.actions.heal()): throws INVALID_VALUE and the message gives the function form; stepId rose by two before the throw, two stepped records, no third', async () => {
+    const { f, journal } = hero()
+    let thrown: any
+    try { f.compose(f.actions.hit(), f.actions.heal()) } catch (e) { thrown = e }
+    expect(thrown?.code).toBe('INVALID_VALUE')
+    expect(thrown.message).toContain('=>')
+    expect(f.stepId).toBe(2)
+    await settle()
+    expect(journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
+    expect(f.stepId).toBe(2)
+    expect(blows(f)).toEqual([1, 1, 0])
+  })
+
+  it('[G15] called by a reaction through the compose it is given: part of the next step, joined with the other calls of the reactions; its all group stays atomic there', async () => {
+    const factory = heroes().addStepReaction({
+      runOnInit: false,
+      once: true,
+      do: ({ actions, compose: composeNow }: any) => {
+        actions.mark()
+        composeNow(({ hit, heal }: any) => all(hit(), heal()))
+      },
+    })
+    const enabled = hero(factory)
+    await enabled.f.actions.ping()
+    await settle()
+    expect(enabled.journal).toHaveLength(2)
+    expect(acceptedTypes(enabled.journal[1])).toEqual(['mark', 'hit', 'heal'])
+
+    const disabled = hero(factory, { noHeal: true })
+    await disabled.f.actions.ping()
+    await settle()
+    expect(disabled.journal).toHaveLength(2)
+    expect(blows(disabled.f)).toEqual([0, 0, 1])
+    expect(acceptedTypes(disabled.journal[1])).toEqual(['mark'])
+    expect(refusals(disabled.journal[1])).toEqual([['hit', 'TRANSACTION_REFUSED'], ['heal', 'UNAUTHORIZED']])
+  })
+
+  it('[G15] called while observers wake: it waits and is a step of its own; a part enabled at the call and disabled at the turn is rejected UNAUTHORIZED', async () => {
+    const { f, journal } = hero()
+    let hitsAtCall: number | undefined
+    await fromObserver(f, () => {
+      const made = [f.actions.forbidHeal(), f.compose(both)]
+      hitsAtCall = f.model.hits
+      return made
+    })
+    expect(hitsAtCall).toBe(0)
+    expect(journal).toHaveLength(3)
+    expect(acceptedTypes(journal[2])).toEqual(['hit'])
+    expect(refusals(journal[2])).toEqual([['heal', 'UNAUTHORIZED']])
+  })
+
+  it('[G15] called under the lock: discarded STEP_LOCKED, the function is not run; from a computed: TRANSACTION_IN_COMPUTED', async () => {
+    let f: any
+    let runs = 0
+    let made: Promise<void> | undefined
+    const composeFunction = ({ hit }: any): any[] => { runs++; return [hit()] }
+    const locked = hero(heroes(() => { made = f.compose(composeFunction) }))
+    f = locked.f
+    await f.actions.probe()
+    await made
+    expect(made).toBeInstanceOf(Promise)
+    expect(runs).toBe(0)
+    expect(f.model.hits).toBe(0)
+    expect(locked.journal[0]).toMatchObject({ status: 'discarded', reason: { code: 'STEP_LOCKED' } })
+
+    const computed = f.container.computed(() => { f.compose(composeFunction); return 1 })
+    expect(() => computed.get()).toThrow(expect.objectContaining({ code: 'TRANSACTION_IN_COMPUTED' }))
+    expect(runs).toBe(0)
+  })
+
+  it('[G15] never stale: a step taken between the call and the turn does not discard it, also when the action of a part is isCancelable', async () => {
+    const queued = hero()
+    await fromObserver(queued.f, () => [
+      queued.f.actions.mark(),
+      queued.f.compose(({ cancelHit }: any) => [cancelHit()]),
+    ])
+    expect(blows(queued.f)).toEqual([1, 0, 1])
+    expect(queued.journal.map(o => o.status)).toEqual(['stepped', 'stepped', 'stepped'])
+
+    // a step taken while the function runs
+    const during = hero()
+    await during.f.compose(({ cancelHit }: any) => { during.f.actions.mark(); return [cancelHit()] })
+    expect(blows(during.f)).toEqual([1, 0, 1])
+    expect(during.journal.map(o => o.status)).toEqual(['stepped', 'stepped'])
+  })
+
+  it('[G15] a function that returns a promise throws INVALID_VALUE and nothing is presented; what the function throws is thrown by compose and makes no record', async () => {
+    const { f, journal } = hero()
+    expect(() => f.compose(async ({ hit }: any) => [hit()])).toThrow(expect.objectContaining({ code: 'INVALID_VALUE' }))
+    const boom = new Error('boom in compose')
+    expect(() => f.compose(({ hit }: any) => { hit(); throw boom })).toThrow(boom)
+    await settle()
+    expect(journal).toHaveLength(0)
+    expect(blows(f)).toEqual([0, 0, 0])
+    expect(f.stepId).toBe(0)
+  })
+
+  it('[G15] a guard that throws when a part is read: the promise of compose rejects and nothing is examined', async () => {
+    const guard = (): boolean => { throw new Error('guard boom') }
+    const { f, journal } = hero(heroes(undefined, guard))
+    const promise = f.compose(both)
+    expect(promise).toBeInstanceOf(Promise)
+    expect((await failure(() => promise))?.message).toBe('guard boom')
+    expect(blows(f)).toEqual([0, 0, 0])
+    expect(journal).toHaveLength(0)
+  })
+
+  it('[G15] a part kept from one compose and returned by a later one, and on another instance of the same factory: judged on the tag of that turn; the handed object is frozen and the same at each call', async () => {
+    const factory = heroes()
+    const first = hero(factory)
+    const handed: any[] = []
+    let kept: any
+    await first.f.compose((parts: any) => { handed.push(parts); kept = parts.hit(); return [kept] })
+    expect(first.f.model.hits).toBe(1)
+    await first.f.actions.forbidHit()
+    await first.f.compose((parts: any) => { handed.push(parts); return [kept] })
+    expect(first.f.model.hits).toBe(1)
+    expect(refusals(last(first.journal))).toEqual([['hit', 'UNAUTHORIZED']])
+
+    const second = hero(factory)
+    await second.f.compose((parts: any) => { handed.push(parts); return [kept] })
+    expect(second.f.model.hits).toBe(1)
+
+    expect(handed).toHaveLength(3)
+    expect(handed[1]).toBe(handed[0])
+    expect(handed[2]).toBe(handed[0])
+    expect(Object.isFrozen(handed[0])).toBe(true)
+    expect(typeof handed[0].hit).toBe('function')
+    expect(handed[0].load).toBeUndefined()
+    expect(() => second.f.compose(({ load }: any) => [load()])).toThrow(TypeError)
+  })
+
+  it('[G15] instance.actions.hit() called inside the function is a step of its own, taken before the step of the compose; an empty list gives the record of an action that returns an empty list', async () => {
+    const { f, journal } = hero()
+    let hitsInside: number | undefined
+    await f.compose(({ heal }: any) => {
+      f.actions.hit()
+      hitsInside = f.model.hits
+      return [heal()]
+    })
+    expect(hitsInside).toBe(1)
+    expect(journal.map(acceptedTypes)).toEqual([['hit'], ['heal']])
+
+    await f.actions.nothing()
+    await f.compose(() => [])
+    const shape = ({ status, step, accepted, rejected, failed }: any): any => ({ status, step, accepted, rejected, failed })
+    expect(journal).toHaveLength(4)
+    expect(shape(journal[3])).toEqual(shape(journal[2]))
   })
 })

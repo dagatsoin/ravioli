@@ -2,6 +2,7 @@
  * Type tests of the guards contract (GUARDS-CONTRACT.md, tests 17 and 39). Every `@ts-expect-error` has a positive control
  * just above it. Red until the function form of `addActions` exists.
  */
+import { Equal, Expect } from './helpers'
 import { compose, createContainer, Player } from '../rig'
 
 const factory = createContainer(Player)
@@ -44,3 +45,24 @@ export const recordRaw = factory.addActions({ byHand: () => compose(raw()) })
 export const literal = factory.addActions(() => ({ use: () => [{ type: 'mark' as const }] }))
 // @ts-expect-error nor the output of a raw function beside a handed part
 export const rawBeside = factory.addActions(({ actions }) => ({ use: () => compose(actions.mark(), raw()) }))
+
+// ---- [39][G15] -----------------------------------------------------------------------------------------------------------
+
+declare const instance: ReturnType<typeof factory.create>
+
+// compose takes the function, and answers what a call answers
+export const composed = () => instance.compose(({ mark }) => [mark()])
+export type ReturnsAPromise = Expect<Equal<ReturnType<typeof composed>, Promise<void>>>
+
+// @ts-expect-error the promises of instance.actions, as two arguments (Daniel's first form)
+export const daniel = () => instance.compose(instance.actions.mark(), instance.actions.mark())
+// @ts-expect-error a promise of instance.actions in the returned list
+export const promised = () => instance.compose(() => [instance.actions.mark()])
+// @ts-expect-error a list instead of the function
+export const listed = () => instance.compose([{ type: 'mark' as const }])
+// @ts-expect-error two functions
+export const twoArguments = () => instance.compose(({ mark }) => [mark()], ({ mark }) => [mark()])
+// @ts-expect-error a raw mutation in the returned list
+export const rawInList = () => instance.compose(({ mark }) => compose(mark(), raw()))
+// @ts-expect-error an isAsync action is not among the handed actions
+export const loading = () => instance.compose(({ load }) => [load()])
