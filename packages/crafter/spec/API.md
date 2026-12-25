@@ -472,30 +472,66 @@ non-empty string throws `INVALID_VALUE`.
 For a layer that must look at what a step wrote before it is committed, and give places back the objects they held.
 
 ```ts
-interface StepSlot { node: object; key: string; before: unknown }
+interface StepSlot { node: object; key: string; before: unknown; kind: number; stateBefore?: unknown }
 interface StepList { list: List<unknown>; owner: object; key: string; linesBefore: unknown[] }
-interface StepChanges { transactionId: number; slots: StepSlot[]; lists: StepList[] }
+interface StepMap { map: Map<string | number, unknown>; owner: object; key: string; entriesBefore: [string | number, unknown][] }
+interface StepSet { set: Set<unknown>; owner: object; key: string; valuesBefore: unknown[] }
+interface StepChanges { transactionId: number; slots: StepSlot[]; lists: StepList[]; maps: StepMap[]; sets: StepSet[] }
 stepChanges(): StepChanges | undefined   // Container<M>, and the read container of ravioli-next
 ```
+
+`StepSlot`, `StepList`, `StepMap`, `StepSet` and `StepChanges` are exported. `maps` and `sets` are always there, `[]`
+when nothing of the kind was touched. `Map` and `Set` are the types the typed constructors give a map and a set field.
 
 - **S1. Where.** On `Container`; the read facade of ravioli-next passes it through, as `hasNetChange`. Not on
   `observable()` containers, not on free containers.
 - **S2. When.** Inside a root transaction, at any depth, `hold` included: the reading of the whole root transaction so
   far. With none open, also after a refusal or a throw: `undefined`.
-- **S3. What.** Only nodes that were in the model when the root transaction began: a node born in it is named neither
-  as `node` nor as `list`. `slots`: one entry per field written; `before` is the very value `node[key]` read then (a
-  leaf's object, an instance or `null`). A list field is never a slot: assigning it reconciles the same list, whose
-  lines show in `lists`. The entries of one node are together, in the order of their first write; the nodes come in the order of their first write. `lists`: one entry per list whose lines were touched,
-  in the order of first touch; `owner[key]` is the list; `linesBefore`: its lines then, by identity. A field or a list
-  given back what it held stays listed: the reading says what was written, `hasNetChange()` what differs.
-- **S4. Nested, refused.** A nested transaction that is refused or thrown takes its first writes out of the reading. A
-  Ravioli mutator runs in one: it reads the writes of the mutations accepted before it, none of a refused one.
+- **S3. What.** Every kind of field and every collection, on the nodes that were in the model when the root
+  transaction began only: a node born in it is named neither as `node` nor as `list`, `map` or `set`, and its maps and
+  sets have no entry. `slots`: one entry per field written; `before` is the very value `node[key]` read then (a leaf's
+  object, an instance, a `CrafterDate`, a custom object or `null`). A list, map or set field is never a slot: assigning
+  it reconciles the same collection, which shows in `lists`, `maps` or `sets`. The slots of one node are together, in
+  the order of their first write; the nodes come in the order of their first write. `lists`, `maps`, `sets`: one entry
+  per collection touched, each array in the order of first touch (no order is kept across the three); `owner[key]` is
+  the collection. A field or a collection given back what it held stays listed: the reading says what was written,
+  `hasNetChange()` what differs.
+  - `lists`: `linesBefore`, the lines of before, by identity.
+  - `maps`: a value set in place, a key added or removed, `clear`, an order changed by an assignment.
+    `entriesBefore`: the pairs `[key, value]` of before, in the order of before; the key as `map.keys()` gives it (a
+    number in a number map), the value by identity (an instance that left stays readable).
+  - `sets`: `valuesBefore`, the values of before, in the order of before.
+- **S3, a slot's `kind`.** The kind of the field, on every slot, as the number `FieldSpec.slot` declares it (`STR`,
+  `NUM`, `BOOL`, `JSON`, `LOCAL`, `EXTERN`, `REF`, `NODE`, `DATE`; `nullable` is not a kind). It tells a child record
+  (`NODE`), whose `before` a reader may go down into, from a reference (`REF`), whose `before` it must not: both are
+  instances.
+- **S3, date.** `before` is the `CrafterDate` held, or `null`; it never changes, so it is the state of before. A date
+  written with the time it had is no write: no slot.
+- **S3, reference** (plain or `nullify`). `before` is the target instance, not its id (`idOf(before)` gives the id), or
+  `null`. Inside the open root transaction it is alive and its fields read; it may be out of the model
+  (`pathOf(before) === undefined`), and it was in the model when the root transaction began. A target removed writes no
+  slot of its referrer, whose field still reads it; the `null` a `nullify` writes at the commit shows in no reading.
+  A reading asked while a received batch is applied holds the target of before.
+- **S3, custom.** `before` is the object the field held, or `null`: the same object after a signal, another one after
+  the field was given a new object. `stateBefore` is the state Crafter knew for it when the root transaction began, the
+  deep-frozen value the snapshot of before carried, the same object at each call. The key is there only when `before`
+  is an object (a state may be `null`). Giving the object back to the field does not give it its state: the state goes
+  back by the object's own protocol, its signal.
+- **S3, giving back.** A leaf, a date, a reference: `node[key] = before`. A custom object: `node[key] = before`, its
+  state by its own protocol. A list: `owner[key] = linesBefore`. A map: `owner[key] = { $map: [{ $key, value }] }`
+  made from `entriesBefore`. A set: `owner[key] = valuesBefore`.
+- **S4. Nested, refused.** A nested transaction that is refused or thrown takes its first writes and its first touches
+  out of the reading, for every kind; a field or a collection written before it stays listed, with the `before`,
+  `stateBefore`, `entriesBefore` or `valuesBefore` of the root transaction. A reading asked from the `hydrate` that
+  gives a custom object its state back is already without the write. A Ravioli mutator runs in a nested transaction: it
+  reads the writes of the mutations accepted before it, none of a refused one.
 - **S5. `transactionId`** is the same at every depth, and greater at each root transaction, refused and empty ones
   included.
-- **S6. No effect.** A new plain object per call, a snapshot that later writes do not change. Not a tracked read; the
-  batch and `hasNetChange()` are those of the same transaction without the call.
-- **S7. A limit, to be lifted.** A written `reference`, `custom` or `date` field, or a touched map or set, is
-  `INVALID_VALUE`. The refusal does not doom the transaction.
+- **S6. No effect.** A new plain object per call, with new arrays, entries and pairs: a snapshot that later writes do
+  not change. `before`, the values of the pairs and `stateBefore` are by identity. Not a tracked read; the batch and
+  `hasNetChange()` are those of the same transaction without the call.
+- **S7. No refusal.** `stepChanges()` raises nothing, whatever the step wrote. (The earlier `INVALID_VALUE` for a
+  reference, custom or date field and for a map or a set is gone.)
 - **S8. `isNode(v: unknown): boolean`** is `true` for a model instance or a collection of any Crafter container, dead
   ones included; it never throws.
 - **S9. `keys(instance)`** also takes an instance of a declared model: a new array of its fields in declaration order,
