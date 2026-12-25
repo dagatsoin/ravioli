@@ -23,10 +23,13 @@ import {
 import { applyPatches, collect, Rng } from './replay-tools'
 import type { Case, GenOptions } from './replay-tools'
 
-/** The seeds of the differential tests (57). A failing seed is added here with its case. */
+/**
+ * The seeds of the differential tests (57). A failing seed is added here with its case. The model of each holds a list of
+ * models at the start: a seed with none compares nothing (section 19).
+ */
 export const SEEDS: number[] = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-  31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 101, 202, 303, 404, 505, 606, 707, 808, 909,
+  1, 6, 7, 10, 15, 16, 20, 21, 23, 25, 28, 29, 31, 32, 34, 36, 38, 40, 41, 43, 45, 47, 48, 49, 50, 54, 55, 56, 59, 61,
+  64, 65, 71, 72, 73, 76, 77, 80, 83, 86, 87, 91, 93, 94, 95, 97, 107, 110, 114, 118, 122, 134, 138, 404, 505, 808, 909,
 ]
 
 /** The options of the replay tools, cycled over the seeds: plain, reorders and entries, instance assignment, transactions. */

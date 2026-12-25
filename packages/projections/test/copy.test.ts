@@ -102,6 +102,49 @@ describe('a source: registered by define, loaded by a snapshot', () => {
     expect(err.kind).toBe('lifecycle')
   })
 
+  it('SR3 sourceWire is null for an absent source, undefined for an unloaded one and for a path nobody reads', () => {
+    const e = sources({ '/gone': null })
+    e.define('/waiting', COUNT, sink)
+    expect([e.sourceState('/gone'), e.sourceWire('/gone')]).toEqual(['absent', null])
+    expect([e.sourceState('/waiting'), e.sourceWire('/waiting')]).toEqual(['unloaded', undefined])
+    expect([e.sourceState('/nobody'), e.sourceWire('/nobody')]).toEqual([undefined, undefined])
+  })
+
+  // the third element has no $id: the two before it must not be left in the copy
+  const halfMap = (): any => mapWire([['x', unit('x')], ['y', unit('y')], ['z', 1]])
+
+  it('SR3 IE4 a load that throws changes nothing: a present source keeps its state and its copy', () => {
+    const e = sources({ '/units': abc(), '/m': mapWire([['k', unit('k')]]) })
+    const a = item(e, 'a')
+    for (const bad of [5, { $id: 'o' }]) expect(thrown(() => e.load('/units', bad))?.kind).toBe('bad-source')
+    expect(thrown(() => e.load('/m', halfMap()))?.kind).toBe('bad-source')
+    expect([e.sourceState('/units'), e.sourceState('/m')]).toEqual(['present', 'present'])
+    expect(copy(e)).toEqual(abc())
+    expect(item(e, 'a')).toBe(a)
+    expect(copy(e, '/m')).toEqual(mapWire([['k', unit('k')]]))
+  })
+
+  it('SR3 IE4 a load that throws changes nothing: an unloaded source stays unloaded, with no copy', () => {
+    const e = createEngine()
+    e.define('/units', COUNT, sink)
+    e.define('/m', COUNT, sink)
+    for (const [path, bad] of [['/units', 5], ['/units', { $set: [1] }], ['/m', halfMap()]] as Array<[string, unknown]>) {
+      expect(thrown(() => e.load(path, bad))?.kind).toBe('bad-source')
+      expect([e.sourceState(path), e.sourceWire(path)]).toEqual(['unloaded', undefined])
+    }
+  })
+
+  it('SR3 IE4 the path is judged before the wire: a bad wire at a path nobody reads is lifecycle', () => {
+    const e = units()
+    for (const bad of [5, halfMap()]) {
+      const err = thrown(() => e.load('/nobody', bad))
+      expect(err).toBeInstanceOf(ProjectionInternalError)
+      expect(err.kind).toBe('lifecycle')
+    }
+    expect(e.sourceState('/nobody')).toBeUndefined()
+    expect(copy(e)).toEqual(abc())
+  })
+
   it('SR3 the patches at or under the path of an unloaded source are ignored', () => {
     const e = createEngine()
     e.define('/units', COUNT, sink)
@@ -319,6 +362,16 @@ describe('the hole: a node that enters without its content (SR7)', () => {
     }
   })
 
+  it('SR7 an item that arrives is a node: an answer that is not an object is read as undefined, the source unloaded', () => {
+    for (const answer of [null, 5]) {
+      const e = units({ resolve: () => answer })
+      feed(e, move('/elsewhere/z', '/$limbo/z'), move('/$limbo/z', '/units/z', null))
+      expect([answer, e.sourceState('/units')]).toEqual([answer, 'unloaded'])
+      e.load('/units', abc())
+      expect(ids(e)).toEqual(['a', 'b', 'c'])
+    }
+  })
+
   it('SR7 a hole under an item: the resolver answers the whole item', () => {
     const asked: string[] = []
     const e = units({ resolve: path => { asked.push(path); return unit('a', { subs: listWire({ $id: 's9', n: 9 }) }) } })
@@ -406,6 +459,11 @@ describe('at the path of the source, and above it (FD5)', () => {
     feed(e, add('/units', abc(), null))
     expect(e.sourceState('/units')).toBe('present')
     expect(copy(e)).toEqual(abc())
+    const m = sources({ '/m': null })
+    const map = mapWire([['x', unit('a')], ['y', unit('b')]])
+    feed(m, add('/m', copyWire(map), null))
+    expect(m.sourceState('/m')).toBe('present')
+    expect(copy(m, '/m')).toEqual(map)
   })
 
   it('FD5 add at the path of something that is neither a list nor a map makes it absent, and is no error', () => {
@@ -490,6 +548,14 @@ describe('at the path of the source, and above it (FD5)', () => {
     const waiting = onBoard()
     feed(waiting, ...patches())
     expect(waiting.sourceState(P)).toBe('unloaded')
+  })
+
+  it('FD5 SR7 the hole at the path: an answer that is neither a list, a map nor undefined is read as null, absent', () => {
+    for (const answer of [5, 'x', true, { $id: 'o' }, { $set: [] }]) {
+      const e = onBoard({ resolve: () => answer })
+      feed(e, move('/board', '/$limbo/old'), move('/spare', '/$limbo/new'), move('/$limbo/new', '/board'))
+      expect([answer, e.sourceState(P), e.sourceWire(P)]).toEqual([answer, 'absent', null])
+    }
   })
 
   it('FD5 IE2 a replace at the path itself is an internal error', () => {
