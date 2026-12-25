@@ -1,7 +1,7 @@
 /**
- * The container adapter (spec/VIEWS.md, section 15, AD1 to AD4), on its plain course (lot L2b1): a collection defined
- * by its path, each successor batch fed, a snapshot before a flush while the container stands where the feed stands.
- * A batch that is not the successor, a held step and the exit of the wait are lot L2b4's.
+ * The container adapter (spec/VIEWS.md, section 15, AD1 to AD4): a collection defined by its path, each successor batch
+ * fed, a snapshot before a flush while the container stands where the feed stands and holds no step; a batch the engine
+ * refused is remembered, and a flush that comes first starts again from the container (ruling J1).
  */
 import { pathOf } from '@warfog/crafter'
 import type { Batch, Hydration } from '@warfog/crafter'
@@ -41,24 +41,59 @@ function pathOfSource(collection: object): string {
 export function attachContainer(container: ContainerSurface, options?: EngineOptions): ContainerFeed {
   /** AD2: the number of the last batch fed */
   let fed = container.batchId
+  /**
+   * Ruling J1: the batch the engine refused, which the copy therefore does not hold. Its number is NaN, which no batch
+   * bears, once two different batches were refused: then none of them can be taken alone. `highest` is the highest
+   * number refused among the batches of the container's epoch `of` (ruling J4).
+   */
+  let refused:
+    | { readonly id: number; readonly epoch: number | undefined; readonly highest: number; readonly of: number }
+    | undefined
+
+  /** J4: `-Infinity` when no batch of the container's epoch is remembered as refused. */
+  function highestRefused(): number {
+    return refused !== undefined && refused.of === container.epoch ? refused.highest : -Infinity
+  }
+
+  /** The document as the container stands; `undefined` while a step is held: no hydration then, to be waited for. */
+  function stateNow(): unknown {
+    try {
+      return container.getHydration().state
+    } catch (e) {
+      if ((e as { code?: unknown } | null)?.code === 'STEP_HELD') return undefined
+      throw e
+    }
+  }
+
   const engine = createEngine({
     ...options,
-    resolve: path => (container.batchId === fed ? wireAt(container.getHydration().state, path) : undefined),
+    resolve: path => (container.batchId === fed ? wireAt(stateNow(), path) : undefined),
   })
   /** the paths of the sources */
   const paths = new Set<string>()
 
+  /** From the container as it stands: the copy holds nothing of any batch. A refused `reset` changes nothing. */
+  function restart(): void {
+    engine.reset()
+    fed = container.batchId
+    refused = undefined
+  }
+
   /** AD3: the sources that wait are loaded, only where the feed stands. */
   function snapshots(): void {
+    // a refused batch with nothing given after it (J1); or the exit of the wait: a number given back, by an undone
+    // step, is one whose batch will never come
+    if (refused !== undefined || container.batchId < fed) restart()
     if (container.batchId !== fed) return
     let state: unknown
-    paths.forEach(path => {
-      if (engine.sourceState(path) !== 'unloaded') return
+    for (const path of Array.from(paths)) {
+      if (engine.sourceState(path) !== 'unloaded') continue
       // one hydration for all of them: it builds the wire of the whole document
-      if (state === undefined) state = container.getHydration().state
+      if (state === undefined) state = stateNow()
+      if (state === undefined) return
       const wire = wireAt(state, path)
       engine.load(path, isCollectionWire(wire) ? wire : null)
-    })
+    }
   }
 
   return {
@@ -73,11 +108,34 @@ export function attachContainer(container: ContainerSurface, options?: EngineOpt
     },
 
     feed(batch) {
-      fed = batch.id
-      engine.feed(batch)
+      const again = refused === undefined || (batch.id === refused.id && batch.epoch === refused.epoch)
+      const before = fed
+      try {
+        // AD2: what is not the successor is not applied; every source then waits for its snapshot
+        if (!again || batch.id !== before + 1 || (batch.epoch ?? 0) !== container.epoch) {
+          engine.reset()
+          // J4: a refused batch was given, so it is no batch still to come
+          fed = Math.max(batch.id, highestRefused())
+        } else {
+          fed = batch.id // the resolver reads it while the batch is fed
+          engine.feed(batch)
+        }
+      } catch (e) {
+        // a refused call (FL6) applied nothing: the feed stands where it stood, and the batch is remembered. The
+        // adapter's resolver calls nothing of the engine, so a `reentrant` error that leaves here is the refusal.
+        // Any other error leaves every copy dropped (FD0): the number is taken
+        if (e instanceof ProjectionInternalError && e.kind === 'reentrant') {
+          fed = before
+          const counted = (batch.epoch ?? 0) === container.epoch ? batch.id : -Infinity
+          const highest = Math.max(highestRefused(), counted)
+          refused = { id: again ? batch.id : NaN, epoch: batch.epoch, highest, of: container.epoch }
+        } else refused = undefined
+        throw e
+      }
+      refused = undefined
     },
 
-    reset: () => engine.reset(),
+    reset: restart,
 
     // AD4: nothing the flush or a developer function reads is tracked
     flush: date =>

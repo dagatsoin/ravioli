@@ -17,14 +17,20 @@ import { ExactSum } from './sum'
 type GroupTerminal = Extract<Terminal, { kind: 'group' }>
 
 interface Group {
-  readonly key: GroupKey
+  /** changes kind, never name (ruling Z1) */
+  key: GroupKey
   members: number
   /** one per `sum` aggregate, in the order of `aggs` */
-  readonly sums: readonly ExactSum[]
+  sums: readonly ExactSum[]
   /** the row last emitted; `null` before the first one */
   row: readonly number[] | null
   /** the sort key kept with the row (OP-G6) */
   k: SortKey
+}
+
+/** What the order has to take out and put in, and the groups that changed kind (ruling Z1). */
+interface Regroup extends Moves<Group> {
+  readonly renamed: Set<Group>
 }
 
 const textOf = (g: Group): string => String(g.key)
@@ -90,8 +96,23 @@ export class GroupState implements Held {
   delta(source: Source, chain: Chain, context: unknown, count: Count): Changes {
     const terminal = chain.terminal as GroupTerminal
     const { cut, groups, patches, moves } = this.change(cutDirty, source, terminal, chain, context, count)
+    if (moves.renamed.size > 0) this.turned(terminal, moves)
     place(this.order, moves, byKey(terminal), textOf, rowOf, patches)
     return { cut, groups, patches }
+  }
+
+  /**
+   * After a change of kind on the delta path: the groups that stay are all renamed ones, the others of the old kind
+   * having left (OP-G1). Numbers and texts do not sort alike (OP-L3): if they no longer read in order, each is re-placed.
+   */
+  private turned(terminal: GroupTerminal, { out, into, renamed }: Regroup): void {
+    const compare = byKey(terminal)
+    const staying = this.order.filter(g => renamed.has(g))
+    if (!staying.some((g, i) => i > 0 && compare(staying[i - 1], g) > 0)) return
+    for (const g of staying) {
+      out.add(g)
+      into.push(g)
+    }
   }
 
   /** The same groups moved by the pass over the copy, then the order made again by one sort (OUT3, 5). */
@@ -153,11 +174,41 @@ export class GroupState implements Held {
     touched.add(group)
   }
 
+  /** The present group whose key is written as `key` is, in the other kind. */
+  private twin(key: GroupKey): Group | undefined {
+    if (typeof key === 'number') return this.groups.get(String(key))
+    const n = Number(key)
+    return String(n) === key ? this.groups.get(n) : undefined
+  }
+
+  /**
+   * A group that empties and one that fills under the same name are one member that stays (ruling Z1): the object
+   * that left, which the order holds, takes the key, the members and the sums of the one that arrives.
+   */
+  private rename(touched: Set<Group>): Set<Group> {
+    const renamed = new Set<Group>()
+    touched.forEach(group => {
+      if (group.row !== null || group.members === 0) return
+      const left = this.twin(group.key)
+      if (left === undefined || left.members > 0 || left.row === null) return
+      this.groups.delete(left.key)
+      if (typeof left.key === 'number') this.numeric--
+      left.key = group.key
+      left.members = group.members
+      left.sums = group.sums
+      this.groups.set(left.key, left)
+      touched.delete(group)
+      renamed.add(left)
+    })
+    return renamed
+  }
+
   /**
    * Once every delta of the flush is in (OP-G4): at most one delta per touched group, its `remove` or its `replace`,
    * and what the order has to take out and put in.
    */
-  private settle(terminal: GroupTerminal, touched: Set<Group>, deltas: Delta<unknown>[], patches: Patch[]): Moves<Group> {
+  private settle(terminal: GroupTerminal, touched: Set<Group>, deltas: Delta<unknown>[], patches: Patch[]): Regroup {
+    const renamed = this.rename(touched)
     const out = new Set<Group>()
     const into: Group[] = []
     touched.forEach(group => {
@@ -176,20 +227,23 @@ export class GroupState implements Held {
       if (group.members === 0) return
       const row = rowNow(terminal, group)
       const old = group.row
-      if (old !== null && sameContent(old, row)) return
-      const k = sortKeyOf(terminal, group.key, row)
-      deltas.push({ key: group.key, old, cur: row })
+      const same = old !== null && sameContent(old, row)
+      // a renamed group has another key to give to `sortKey`, whether a row leaves or not (ruling Z1)
+      const rekeyed = renamed.has(group)
+      if (same && !rekeyed) return
+      const k = sortKeyOf(terminal, group.key, same ? old! : row)
       if (old === null) into.push(group)
-      else {
-        patches.push({ op: 'replace', path: rowPath(textOf(group)), value: row })
-        if (compareKeys(group.k, k) !== 0) {
-          out.add(group)
-          into.push(group)
-        }
+      // its place after a change of kind is judged on the whole order, not on its sort key alone
+      else if (!rekeyed && compareKeys(group.k, k) !== 0) {
+        out.add(group)
+        into.push(group)
       }
-      group.row = row
       group.k = k
+      if (same) return
+      deltas.push({ key: group.key, old, cur: row })
+      if (old !== null) patches.push({ op: 'replace', path: rowPath(textOf(group)), value: row })
+      group.row = row
     })
-    return { out, into }
+    return { out, into, renamed }
   }
 }
