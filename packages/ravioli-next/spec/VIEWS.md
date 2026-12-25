@@ -143,6 +143,18 @@ are choices 46 and 47 of section 20.
 | G | **the whole-row `replace` of a row stands, and is final.** The economy of the engine stops at the row; below the row it is the sink's, which writes a replaced row into the node in place; the engine spells no change inside a row | `OUT2`, `OUT3`, part "Output" |
 | H | L2b is built in four sub-lots, L2b1 to L2b4, each with its tests before its code and a review of its own; each turns whole test files green; what each keeps open for L2c is said clause by clause | section 19 |
 
+**Rulings on the tests of L2b1 (2026-12-25)** (design arbiter; on the uncommitted tests of L2b1, four files, whose
+author asked four readings and two premises). Each is a sentence where the contract was silent; none changes the
+design. The reasons are choice 48 of section 20; what the tests owe is in section 19.
+
+| # | what | clauses |
+|---|---|---|
+| T1 | a build makes no delta and is not traced; the `old` of the first delta after it is the row the build held | section 3 (`trace`), `IN2`, `FB3` |
+| T2 | the whole list of what makes a chain malformed; the path is judged first, and a refused `define` registers nothing; a `group` reads `dir` without `sortKey`, a `list` refuses it | `LC2`, `OP-H7`, `OP-G6` |
+| T3 | a fault of kind `sink` has `stage: null` and `key: null`; its projection reports `patches: 0` | `AT3` |
+| T4 | `$nullable` is an array of field names; only that member is dropped from the item value | `FN2` |
+| T5 | a test that leans on what Crafter emits for a write asserts that premise on the batch, then the engine's answer; one `move(from, to)` past two elements or more, and a `reverse` of four or more, are safe premises | section 19 |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -408,7 +420,10 @@ function attachContainer(container: ContainerSurface, options?: EngineOptions): 
 
 `trace` is for the tests of the invariants: it is called once per projection, per flush and per point (`cut`: the
 deltas that leave the cut; `group`: those that leave the `group` operator), only when the array is not empty, before
-the sink is called.
+the sink is called. **A build makes no delta, so a build is not traced** (ruling T1): `FB3` compares with nothing and
+makes its state anew, and `trace` is not called for a projection in the flush that builds it, at `cut` nor at
+`group`, whatever the cause of the build. The first delta of a key after a build has for `old` the row that the build
+held: for a `list`, and for the rows of the groups, the very object that the `assign` handed out (`OUT1`, `IN2`).
 
 `sourceWire` and `sourceState` are for the tests, which read the copy through them alone while the flush is the
 stub's (`copy.test.ts`, section 19). `sourceWire(path)` answers by the state of the source and never throws:
@@ -547,7 +562,12 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   - a leaf (text, number, boolean, `null`): itself;
   - a model, or an object of `observable()`: an object with its fields in the order of the wire, **its `$id` kept**
     (`OPEN(N4)`: the alternative drops every `$id`, as the user snapshot does), then its added keys (`$added`) in
-    order; `$nullable` and `$added` themselves are not in the value;
+    order; `$nullable` and `$added` themselves are not in the value. **`$nullable` is an array of field names**
+    (ruling T4; `API.md:2498-2501`: `"$nullable": ["<field>", ...]`, the fields created as `null`, in the wire of an
+    object of an `observable()` container; a free container never has it, RC23): each field it names is also a
+    member of the wire, holding `null` or a value, and is in the value as any other field, in its place; only the
+    member `$nullable` is dropped. No patch names it (it never changes during the life of the object), and the
+    engine checks nothing of it (`IE2`);
   - an object of a free container (the representation's, `AR2`), `{ $id, $added: [...] }` and nothing else: its
     `$id`, then its keys in the order of `$added`, a key that is `null` included (RC23);
   - `{ $list }`: an array of the values of its entries, in order; `{ $set }`: an array of its values;
@@ -634,7 +654,7 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
 - **OP-H7. A `list` may have no `shape`.** The row is then the item value itself, which is plain and frozen. (The
   first version refused it because a live node is never a row; that reason is gone. Whether the API still asks for
   a `shape` is `OPEN(Q18)`.) `define` refuses a malformed chain with a `ProjectionInternalError` of kind
-  `bad-chain`.
+  `bad-chain`: `LC2` gives the list of what is malformed.
 
 ## 7. The terminals
 
@@ -730,7 +750,9 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   only (`OP-S1`), a write and its undo leave the row of a group equal (`EQ1`): no patch.
 - **OP-G6. Order.** The group rows form a list handed to the sink as a `list` is (`OUT2`), ordered by group key
   ascending with the order of `OP-L3`, or, with `sortKey`, by that key and `dir`, groups with equal sort keys by
-  group key ascending. No source order is read.
+  group key ascending. No source order is read. **Without `sortKey` the sort key of a group is its group key, and
+  `dir` applies to it** (ruling T2): `dir: -1` alone reads the groups by group key descending. It is what the hand
+  oracle of the rig computes.
 
 ## 8. What a projection hands out
 
@@ -984,6 +1006,23 @@ patch is applied to a source is that source's internal error (`IE2`).
   starts with `/`); kind `bad-chain` for a malformed chain (`OP-H7`). **The functions kept are those given to
   `define`** (E4), until `rechain` gives others (section 21): the engine never takes a function by itself. (What
   makes a bad source for a developer is `OPEN(Q19)` and the adapter's to say, `AD1`.)
+  **A chain is malformed when its shape is not the type `Chain` of section 3, and by nothing else** (ruling T2). The
+  whole list, where "present" means "not `undefined`":
+  1. the chain is not an object, or its `head` is not an array;
+  2. a stage that is not an object, whose `kind` is neither `keep` nor `shape`, or whose `fn` is not a function;
+  3. a `terminal` that is not an object, or whose `kind` is none of `list`, `count`, `sum`, `group`;
+  4. on a `list` or a `group`: a `sortKey` that is present and is not a function; a `dir` that is present and is
+     neither `1` nor `-1`. On a `list` only: a `dir` with no `sortKey` (there is no key to turn round, and a field the
+     engine would ignore is not accepted);
+  5. on a `sum`: an `of` that is not a function;
+  6. on a `group`: a `by` that is not a function; `aggs` that is not an array; an aggregate that is not an object,
+     whose `kind` is neither `count` nor `sum`, or a `sum` aggregate whose `of` is not a function.
+
+  Accepted, and never a `bad-chain`: an empty head; an empty `aggs` (the row of each group is an empty array); a
+  `group` with a `dir` and no `sortKey` (`OP-G6`); a `name` of any kind and any other property, which the engine
+  does not read. The engine calls no function to judge a chain. **The path is judged first** (`bad-source`), then
+  the chain; **a `define` that throws registers nothing**: no projection, and no source for a path that nobody else
+  reads. `rechain` judges by the same list (`RM2`).
 - **LC3. Built once.** A projection is built by the first flush that finds its source present, and by nothing else
   while it is `live`. Defining another projection on the same path, building another projection, or a flush with
   nothing dirty never makes a `live` projection push its rows again. A projection defined on a source that is
@@ -1046,6 +1085,9 @@ patch is applied to a source is that source's internal error (`IE2`).
   and in the report, with the stage, the key of the item being derived and the error. `flush()` does not throw for
   a fault and goes on with the other projections. **There is no undo log in the operators.** The copy of the source
   is not touched by a fault: it is the feed's, not the projection's.
+  **A fault of kind `sink` names no operator and no item** (ruling T3): `stage: null`, `key: null`, `internal:
+  false`, and `error` is the very value the sink threw, on an `assign` as on a `patch`. In the report the
+  projection has `path: 'fault'` and `patches: 0`: nothing counts as handed to a sink that threw.
 - **AT4. The other projections are untouched.** The other projections of the same source receive, in the same
   flush, exactly what they would have received without the fault (`FL4`).
 - **AT5. The next flush rebuilds.** An `invalid` projection whose source is present is built by the next flush,
@@ -1467,6 +1509,38 @@ in his report:
   `fallbacks.test.ts`; the reverse half stays, and so does case 3 of "The sum" (a scalar ignores a reorder, with or
   without the re-rank). On the engine of L2b1 a `count` projection stays `unbuilt`, so the `count` cases of this
   file are red there like the others.
+
+**What the rulings on the tests of L2b1 ask of them** (T1 to T5, 2026-12-25; in the test commit of L2b1, before
+its code):
+
+- T1, `delta-invariants.test.ts`: the `takeTraces()` that follow a building flush discard nothing and may stay; one
+  case asserts it: after a first build, and after the build that follows a fault, no trace was received for that
+  projection; and one case of `IN2` reads the `old` of the first delta after a build against the object that the
+  `assign` handed for that key. The case "the trace of the cut is called once per projection and flush" asserts
+  that its log is empty after the build before it goes on.
+- T2, `head.test.ts`: the ten refusals stand. Added, each `bad-chain`: a chain that is `null`; a stage that is
+  `null`; a terminal that is `null`; a `sortKey` that is `null`; a `dir` of `0`, `2`, `'1'` and `null` on a `list`
+  with a `sortKey`; a `list` with a `dir` and no `sortKey`; a `group` whose `aggs` is absent; an aggregate that is
+  `null`. Added, each accepted: `sortKey: undefined` and `dir: undefined` written out; an unknown property on a
+  stage and on a terminal; a `group` with an empty `aggs`. And one case on a bare core: after a refused `define`,
+  `sourceState` of its path is `undefined` and the flush reports nothing. `dir` on a `group`, with and without
+  `sortKey`, is `group.test.ts`'s (L2b2).
+- T3, `head.test.ts`: the two cases of a sink that throws assert `stage: null`, `key: null` and `swap: false` on the
+  fault, and `path: 'fault'`, `patches: 0` in the report of that projection.
+- T4, `source.test.ts`: nothing changes; `$nullable: ['nothing']` beside `nothing: null` is the wire, and the value
+  keeps `nothing: null` in its place.
+- T5, **what Crafter emits is a premise, and a test says its premises.** `FD6` is informative for the engine; what
+  Crafter writes for a change of order is its own rule (`API.md`, choice 52, `:3201-3258`), normative there. A test
+  whose expected patches depend on it asserts first, on the batch it fed (`w.batches`), what it leans on. **A
+  `reverse` of four elements or more is one `reorder`** (`m = r - 1 >= 3`, `16 * m > r`; `API.md:1083-1084`): the
+  case of `FL4` already asserts it, and stands. **One `move(from, to)` that passes two elements or more is one
+  round trip through the limbo, of the element moved**: choice 52 gives `m = 1` and the moves form, and allows more
+  round trips than `m` in general; with one element moved past two or more, the set of one is the only smallest
+  one, and it is what the emitter computes (`packages/crafter/src/emit.ts:399-415`, read, not run). So the cases of
+  `list-order.test.ts` that spell the single `move` of the engine (`units.move(3, 0)`, `units.move(0, 3)`) add the
+  premise: the batch holds two `move` patches, from `/units/<id>` to the limbo and back. **A move past one element
+  is not a premise**: which of the two neighbours goes through the limbo is not said anywhere, and no test names
+  the key that moves there.
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -1931,6 +2005,24 @@ Choices 46 and 47 come from the rulings before the tests of L2b (2026-12-25, aft
     sub-lots. The
     estimates of the sub-lots are a judgement; the moves were read on the titles of the files of the first
     contract, not on every assertion, which is why the test author may add to the list.
+
+Choice 48 comes from the rulings on the tests of L2b1 (2026-12-25, on its uncommitted tests).
+
+48. *Five readings, each the one that adds nothing to the engine* (rulings T1 to T5). **A build is not traced**
+    (section 3): a delta is what the cut makes when it compares, and a build compares with nothing (`FB3`); the
+    build is written as the head filling the cut, then the terminal made from the cut (`RM5`), so deltas there
+    would be made for the trace alone, N of them. Section 4 names the paths that carry deltas and the build is not
+    one; the checker of the rig already forgets a projection that was built. What a test loses, the rows held after
+    a build, it reads on the `assign`. **A chain is judged on its shape** (`LC2`): the type of section 3 is the
+    list, with two edges decided. An empty `aggs` is a list of the groups and costs nothing to allow. A `dir`
+    without a `sortKey` is read on a `group`, whose order then has a key, the group key, as the oracle of the rig
+    and the draws of the differential rig already have it; on a `list` it would be ignored, and a field that is
+    silently ignored is a trap for whoever writes the API, so it is refused. **A sink fault names nothing**
+    (`AT3`): `stage` and `key` say which operator and which item to mend, and here there is none; `patches: 0`
+    because the report says what a sink took. **`$nullable`** (`FN2`) is read in Crafter's contract, not chosen.
+    **Crafter's premises** (section 19): the engine's answer to a batch is this contract's, the batch that a write
+    gives is Crafter's; a test that mixes the two without saying it fails for the wrong package the day choice 52
+    moves a threshold.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
