@@ -223,6 +223,16 @@ that come first are in section 19.
 | Y2 | **`FB1` holds as written, and is said in sizes**: per fold and per re-rank, one array of references of the size of the projection at most; no object per member, no Map and no Set with an entry per member; in a fold no second walk of the copy. What leaves is made from the deltas and from the two orders, not from two copies of the content. The code of L2b3 is brought to it before its commit | `FB1`, `OP-L6`, `RM6` |
 | Y3 | an installation followed by an `absent` in one call: the `live` projection is `invalid` when the call returns, and the flush gives `lost`. It is V2 then X3, in the order of the events | `LC1` |
 
+**Rulings after the second review of the code of L2b3, and on the third run of measure 1 (2026-12-25)** (design
+arbiter; the code read as reviewed, uncommitted, over `cabdc44`; the run on `de5b4c0`). The review passed and left
+one point, Z1, which does not hold its commit and is mended in L2b4, before L3. M3 is a reading of a figure: it
+changes no clause. The reasons are choice 54 of section 20; the tests of Z1 are in section 19.
+
+| # | what | clauses |
+|---|---|---|
+| Z1 | **a patch counts a key by its name.** A group that leaves and a group that arrives in one flush under one name, `1` and `'1'`, are one member that stays for everything the terminal hands out: no `remove` and no `add`, one `replace` if the rows differ, its place taken as a staying member's; one delta of `group` at most. On the delta path and in a fold alike, and in a swap | `OUT3` (1), `OP-G4`, `OP-G1`, `RM6`, part "Output" |
+| M3 | **measure 1 is closed, and its run on `de5b4c0` fires nothing.** The side `copy` never flushes, so on a code that records dirty slots its dirty set holds the whole source: the excess it shows (0.125 ms at k = 100 against 0.088 before) is that table, which no flushed engine pays. The copy with its dirty set is read on F1 (TS against PS), early, on the commit of L2b3; part B of lot L2a2 is decided on that reading, by a rule written beforehand | `ME5`; `PROJ-M1-ARBITRATION.md`, section 8 |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -852,6 +862,24 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   was never emitted: created and emptied in the same flush); a group with members emits its row unless it equals
   the last one (`EQ1`). A group emptied then filled again in one flush is a replacement, or nothing. **A group with
   no member has no row** (`OPEN(Q9)`).
+  **A group that leaves and a group that arrives under one name are one member that stays** (ruling Z1). `OP-G1`
+  keeps two kinds of keys from being present together, but a flush may change the kind of every key: the group `1`
+  empties and the group `'1'` fills, two groups for the state and one name for a patch (`String(key)`, `OUT2`).
+  For everything the terminal hands out they are one member, on the delta path, in a fold and in a swap alike:
+  - **one delta at most**, keyed by the key that arrives, its `old` the row the leaving group last emitted, its
+    `cur` the row of the arriving one; none when the two rows are equal by content (`EQ1`), and then the arriving
+    group holds the very row object the other held (`IN3`): the sink holds it still;
+  - **no `remove` and no `add`** for that name; one `replace` when there is a delta (`OUT3`, 1 and 2);
+  - **its place is a staying member's**: numbers and strings do not sort alike (`OP-L3`), so the order may change
+    with the kind; on the delta path a re-placed member is moved (`OUT3`, 4), after a fold it counts among the
+    staying members whose relative order decides the `reorder` (`OUT3`, 5);
+  - **its sort key is made for the key that arrives**: with a `sortKey`, the function is called once for it, with
+    the new key and its row, whether a row is emitted or not (the group key is one of its arguments; it is the one
+    case where `OP-G6` calls it for a group that emits nothing).
+
+  What the state does with the two (one group object given another key, or one dropped and one made) is the
+  coder's: the values are the same either way (`OP-S1`). `content()` and `recompute` then give the keys in their
+  new kind, with no patch for a row that did not change: a sink knows a row by its name alone (`OUT5`).
 - **OP-G5. Row** (`OPEN(Q8)`, `OPEN(Q9)`). The row of a group is the frozen array of its aggregate values, in the
   order of `aggs`. The names a developer sees are the part "API". Since a `sum` value depends on the contributions
   only (`OP-S1`), a write and its undo leave the row of a group equal (`EQ1`): no patch.
@@ -930,7 +958,10 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   by the sink, which writes a replaced row into the node in place (`OUT2`, part "Output"); the engine emits one
   `replace` for the whole row and nothing finer.
   1. per key and per flush: one `add`, or one `remove`, or (for a member that stays) at most one `move` and at most
-     one `replace`. A key that leaves and comes back within one flush is a member that stays;
+     one `replace`. A key that leaves and comes back within one flush is a member that stays. **A key is counted
+     here by its name**, `String(key)`, which is all a patch says of it (ruling Z1): no array of patches holds a
+     `remove` and an `add` of one path. Only the keys of a `group` have two kinds (`OP-G4`); the key of an item is
+     a string (`KY1`);
   2. a `replace` leaves only when the row `v` differs by content (`EQ1`);
   3. **a flush in which no staying member is re-placed emits no `move` and no `reorder`**;
   4. on the delta path: no `reorder`; a `move` only for a re-placed member, one each at most; and when exactly one
@@ -1659,6 +1690,12 @@ adds what the corrections ask of the bench itself:
   **That measure ran on 2026-12-25 and its stop rule fired** (ruling M1): the copy pays about 1.7 µs per model
   patch above the writes alone, the prototype's source 0.85, at k = 100 as at k = 5 000. It is run again, whole, on
   the commit of lot L2a2 (section 19), and the same rule is read on that run.
+  **It was, and measure 1 is closed** (ruling M3; `PROJ-M1-ARBITRATION.md`, section 8). On `943b866` the excess is
+  0.088 ms at k = 100 for 0.051 allowed: inside the band of 0.30 × P that ruling M1 set, so the code of L2b1
+  started and the excess is carried to measure 2. A third run, on `de5b4c0`, shows 0.125 ms and decides nothing:
+  the side `copy` never flushes, so on a code that records dirty slots its dirty set comes to hold the whole
+  source (1.6 MB more of retained heap on every case, the same 0.18 µs more per model patch at every k), which is
+  the regime that ruling B6, below, already sets aside. Measure 1 is not run again on a later commit.
   Also reported with the engine: a `sum` on decimal contributions beside a `count` at the same k, the cost of the
   exact total (`OP-S3`); a `sum` above 1.25 times the `count` is a finding.
   **Which side carries each point** (ruling B6). The sides `copy` (a bare core, never flushed) and `source` (the
@@ -1898,6 +1935,28 @@ order). Y3 may be pinned by one case of `lifecycle.test.ts`, expected green on t
 such: a
 `live` projection, a batch that holds an `add` at `P` of another collection then a `remove` at `P`; right after
 the `feed`, `state` `invalid` and `held` 0; at the flush the line `lost`, no call of the sink, no fault.
+
+**What ruling Z1 asks of the tests, and where it is mended** (2026-12-25). In L2b4, as the first thing its closing
+mends: a test commit, then a fix commit, reviewed with the sub-lot; in any case before L3. The code of L2b3 is
+committed as reviewed. The cases, red on that code (it hands a `remove` and an `add` of one path), each on a
+`group` with a `count` and a `sum`, the mirror compared with `recompute` at the end and the keys of `content()`
+read in their new kind:
+
+- `group.test.ts`, on the delta path, `by` reading a field that one batch rewrites from a number to its text on
+  every item (`1` to `'1'`, `2` to `'2'`):
+  - *nothing else changes*: the sink is not called; no trace at `group`; the rows that `content()` gives are the
+    very objects it gave before (`IN3`);
+  - *a row changes too* (a score is written in the same batch): one `replace` for that name and nothing else; one
+    delta at `group`, keyed by the text, its `old` the row held before;
+  - *the order changes with the kind* (groups `9` and `10`, which read `'10'` then `'9'` as texts): no `remove`
+    and no `add`; the mirror reads in the new order;
+  - *with a `sortKey`*: it is called once per group in that flush, with the text.
+- `fallbacks.test.ts`, in a fold, a `shape` that gives the field as a number or as its text by the context:
+  - *nothing else changes*: after `setContext` the flush has the line `fold` and the sink is not called;
+  - *the order changes with the kind*: one `reorder` and nothing else, no `remove`, no `add`, no `move`.
+- One case is already there and stays: only some of the keys change kind, and the flush faults with
+  `bad-group-key` (`OP-G1`).
+- For L2c, in `rechain.test.ts`: the same through a swap of the terminal whose `by` gives the text (`RM6`).
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -2512,6 +2571,33 @@ Choice 53 comes from the rulings after the review of the code of L2b3 (2026-12-2
     code keeps one flag per source, "a copy was installed or dropped in this call", and reads it when the call
     ends; asking it to see that the copy did not survive would add a rule for a state nobody reads but a test.
 
+Choice 54 comes from the second review of the code of L2b3 and from the third run of measure 1 (2026-12-25).
+
+54. *A patch knows a key by its name, so the economy counts names; a measure is read only in the regime it was
+    built for* (rulings Z1 and M3). **One name, one member.** `OP-G1` already drew the consequence of "a patch
+    names a row by the text of its key" for two groups present together: they are refused. It left the passage
+    from one kind to the other, where the two are never present together and still meet in one array of patches:
+    `remove /1` then `add /1`. The delta path has handed that pair since L2b2 (`core/group.ts`, `settle`: the
+    emptied group is removed, the new one is placed); the fold handed a `replace` while it compared two contents
+    by `String(key)`, and hands the pair since it is made from the deltas (ruling Y2). For the sink of L3 the pair
+    is the one thing it cannot write: a batch that removes an id and adds it again is refused, and the readers of
+    the row would be lost with the node. Three ways were open. *Refuse the flush* (a fault, as for two kinds
+    together): it would make a fault of a change that is right, a `by` that goes from a number to its text, and a
+    fault is something a developer sees. *Let the sink mend it*: the sink of L3 would have to pair a `remove` and
+    an `add` of one path in every array it receives, for a case the engine alone can know. *Count by name in the
+    engine*: `OUT3`, 1 already says that a key that leaves and comes back in one flush is a member that stays; it
+    is read with the name for the key, and the terminal pairs the two groups when it hands out. It is taken: it
+    is the reading that changes nothing for a developer, and it is a dozen lines where the groups are settled.
+    The delta of `group` follows the patch, one for one, so that a trace still says what the sink received.
+    The sort key is the exception written in `OP-G4` because the group key is an argument of `sortKey`: a value
+    kept from the key of before would be the value of another key. Mended in L2b4 and not held against L2b3: its
+    review found it and passed, nothing built so far reads a pair, and L3 is the first that would. **Measure 1 on
+    a code that records.** The plan and `ME5` (ruling B6) both say that a copy that is never flushed is no steady
+    state once the engine records dirty slots; the third run is that case, and its two signs are in the figures
+    (the heap, and a cost per patch that does not move with k). What the run does not say is what the dirty set
+    costs when it is emptied at every flush: that is F1, and it is asked on the commit of L2b3 with a profile of
+    TS, before anything is built on a figure I would have to deduce (the estimate of ruling M2 was a fifth off).
+
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
 provisional (D1, `NM1`). Question 20, the check (D9, `RC7` to `RC11`; what is published when it finds a difference
@@ -2683,7 +2769,8 @@ run):
   made anew from them. The held `x` are the same objects after as before.
 - **RM6. The readers see the difference, as one diff.** The new state is compared with the content the sink holds:
   - same family (a list of items before and after; a list of groups before and after; a number before and after):
-    **one `sink.patch` call with the difference**, by key, under the rules of `OUT3`, 5: a `remove` for a key that
+    **one `sink.patch` call with the difference**, by key (by its name, `String(key)`: ruling Z1, `OP-G4`), under
+    the rules of `OUT3`, 5: a `remove` for a key that
     leaves, an `add` with `after` for one that arrives, a `replace` only where the row differs by content (`EQ1`; a
     row that is equal keeps its held object, `IN3`, and gets nothing), one `reorder` at most and only if the staying
     members changed relative order; for a number, one `replace` if it differs. No difference: the sink is not called;
@@ -2823,7 +2910,8 @@ replaced row whole, and the sink goes below the row.** What it fixes for L3, whi
   readers; only the keys that differ are written, as Crafter writes a node that takes an entry (RC17, RC19 to
   RC22). So **a reader of one field of a row is not woken by a change of another field of that row**, nor a reader
   of a row by a change of another row (`OUT3`). Never a `remove` then an `add` of the row: one batch cannot remove
-  an id and add it again (`API.md:352-354`), and the readers of the row would be lost with it.
+  an id and add it again (`API.md:352-354`), and the readers of the row would be lost with it. The engine hands no
+  such pair: a patch counts a key by its name (`OUT3`, 1; ruling Z1), a group whose key changes kind included.
 - **The sink translates in any case**, whatever the route. The paths of `OUT2` are relative to the projection; its
   `move` names one path where a batch of Crafter goes through the limbo; a row is a plain value where `applyBatch`
   takes a wire with its ids. So the profile of `OUT2` was never to be handed to the container as it is, and no
