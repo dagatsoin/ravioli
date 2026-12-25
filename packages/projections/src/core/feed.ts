@@ -252,6 +252,7 @@ export function feedSources(sources: readonly Source[], batch: FeedBatch, resolv
   const run: Run = { resolve, limbo: new Map(), final: new Set() }
   for (const s of sources) s.resolved = false
   try {
+    if (!Array.isArray(batch.patches)) throw new TypeError('feed: batch.patches is not an array')
     for (const p of batch.patches) step(run, sources, p)
   } catch (e) {
     // a resolver that throws, or no batch at all: a copy half fed is not to be trusted, every source waits for a
