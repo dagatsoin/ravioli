@@ -5,6 +5,7 @@
  * declared it. A part is a copy of each mutation an action proposes, marked with the registrations it came through, innermost
  * first. The mark lives beside the object (a `WeakMap`): a copy, a spread of a mutation or a trip through JSON has none.
  */
+import { RavioliCode, ravioliError } from './errors'
 import { flatten, Group, isGroup, isMutation, Proposal, Reason } from './proposal'
 import { ReasonCode } from './reason-code'
 
@@ -31,6 +32,9 @@ export function register(name: string, decl: any, composed: boolean): Registrati
   if (typeof decl === 'function') {
     return Object.freeze({ name, fn: decl, isAsync: false, isCancelable: false, strict: composed })
   }
+  if (decl === null || typeof decl !== 'object' || (decl.action === undefined && decl.mutation === undefined)) {
+    throw ravioliError(RavioliCode.invalidDeclaration, `the action ${name} is declared with neither \`action\` nor \`mutation\``)
+  }
   const fn = decl.action
   return Object.freeze({
     name, fn, mutation: decl.mutation, isAllowed: decl.isAllowed,
@@ -43,8 +47,8 @@ export type Registrations = Readonly<Record<string, Registration>>
 
 /**
  * What a part carries: the registrations it came through, and the type it had when it was first made. A part is not frozen; one
- * whose type was written since is no longer what a registered action made. Its payload is the action's own data, under the
- * same guard.
+ * whose type was written since is no longer a part (C38): a composition refuses it, a record-form action has it as its own
+ * (C39). Its payload is the action's own data, under the same guard, and is not checked (C41).
  */
 interface Mark {
   readonly chain: ReadonlyArray<Registration>
@@ -56,11 +60,13 @@ const marks = new WeakMap<object, Mark>()
 /** G5: what `reg` proposed, as a part: each mutation copied and marked with `reg`. The given objects are never marked. */
 function partOf(reg: Registration, out: unknown): unknown {
   if (Array.isArray(out)) return out.map(x => partOf(reg, x))
-  if (isGroup(out)) return Object.freeze({ all: Object.freeze(out.all.map(x => partOf(reg, x))) })
+  // a part turned into a group stays one refused item in a composition; a record-form action has it as its own group
+  if (isGroup(out)) return reg.strict && marks.has(out) ? out : Object.freeze({ all: Object.freeze(out.all.map(x => partOf(reg, x))) })
   if (!isMutation(out)) return out
   const copy = Object.create(Object.getPrototypeOf(out), Object.getOwnPropertyDescriptors(out))
-  const inner = marks.get(out)
-  // the first type is kept through the layers: a part rewritten and marked again stays rewritten
+  let inner = marks.get(out)
+  // a rewritten part is a record-form action's own, as a copy is; through a composition it stays rewritten
+  if (inner !== undefined && inner.type !== out.type && !reg.strict) inner = undefined
   marks.set(copy, inner === undefined ? { chain: [reg], type: out.type } : { chain: [...inner.chain, reg], type: inner.type })
   return copy
 }
@@ -107,7 +113,8 @@ function refusalOf(item: unknown, judge: Judge): Reason | undefined {
   const mark = typeof item === 'object' && item !== null ? marks.get(item) : undefined
   let counted = false
   if (mark !== undefined) {
-    if ((item as { type?: unknown }).type !== mark.type) return unregistered()
+    // C39: rewritten, it is no part: refused in a composition, a record-form action's own otherwise
+    if ((item as { type?: unknown }).type !== mark.type) return judge.strict ? unregistered() : undefined
     for (const reg of mark.chain) {
       if (judge.table[reg.name] !== reg) continue
       // the innermost action that counts is the one whose function made the object: of the function form, it made it by hand
@@ -133,7 +140,8 @@ export function judgeProposal(proposal: unknown, judge: Judge): unknown {
   let out: unknown[] | undefined
   items.forEach((item, i) => {
     let next: unknown = item
-    if (isGroup(item) && !marks.has(item)) { // a marked object that reads as a group is a part rewritten: refused below
+    // in a composition a marked object that reads as a group is a part rewritten: refused below, as one item
+    if (isGroup(item) && !(judge.strict && marks.has(item))) {
       const members = flatten(item.all)
       const checked = members.map(m => judged(m, judge))
       if (checked.some((m, k) => m !== members[k])) next = { all: checked }
