@@ -519,7 +519,8 @@ when nothing of the kind was touched. `Map` and `Set` are the types the typed co
   back by the object's own protocol, its signal.
 - **S3, giving back.** A leaf, a date, a reference: `node[key] = before`. A custom object: `node[key] = before`, its
   state by its own protocol. A list: `owner[key] = linesBefore`. A map: `owner[key] = { $map: [{ $key, value }] }`
-  made from `entriesBefore`. A set: `owner[key] = valuesBefore`.
+  made from `entriesBefore`, `$key` being the key as text (`String(key)`: a number map gives numbers, and a cell with a
+  numeric `$key` is refused). A set: `owner[key] = valuesBefore`.
 - **S4. Nested, refused.** A nested transaction that is refused or thrown takes its first writes and its first touches
   out of the reading, for every kind; a field or a collection written before it stays listed, with the `before`,
   `stateBefore`, `entriesBefore` or `valuesBefore` of the root transaction. A reading asked from the `hydrate` that
