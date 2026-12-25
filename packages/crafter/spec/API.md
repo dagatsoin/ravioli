@@ -484,8 +484,8 @@ stepChanges(): StepChanges | undefined   // Container<M>, and the read container
   far. With none open, also after a refusal or a throw: `undefined`.
 - **S3. What.** Only nodes that were in the model when the root transaction began: a node born in it is named neither
   as `node` nor as `list`. `slots`: one entry per field written; `before` is the very value `node[key]` read then (a
-  leaf's object, an instance or `null`, a list itself). The entries of one node are together, in the order of their
-  first write; the nodes come in the order of their first write. `lists`: one entry per list whose lines were touched,
+  leaf's object, an instance or `null`). A list field is never a slot: assigning it reconciles the same list, whose
+  lines show in `lists`. The entries of one node are together, in the order of their first write; the nodes come in the order of their first write. `lists`: one entry per list whose lines were touched,
   in the order of first touch; `owner[key]` is the list; `linesBefore`: its lines then, by identity. A field or a list
   given back what it held stays listed: the reading says what was written, `hasNetChange()` what differs.
 - **S4. Nested, refused.** A nested transaction that is refused or thrown takes its first writes out of the reading. A

@@ -423,12 +423,18 @@ export function pathOf(node: unknown): string | undefined {
   }
   return s
 }
+/** Is `node` a model instance or a collection still in its model? Never throws. */
 export function isAlive(node: any): boolean {
-  return (node instanceof ModelNode || node instanceof Coll) && node.$live
+  return isNode(node) && node.$live
 }
 /** Is `v` a model instance or a collection of a Crafter container, alive or dead (S8)? Never throws. */
 export function isNode(v: unknown): boolean {
-  return v instanceof ModelNode || v instanceof Coll
+  // `instanceof` reads the prototype, which a proxy may refuse (revoked, or a throwing trap)
+  try {
+    return v instanceof ModelNode || v instanceof Coll
+  } catch {
+    return false
+  }
 }
 
 export { CrafterError } from './schema'
