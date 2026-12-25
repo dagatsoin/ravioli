@@ -13,11 +13,11 @@ stepChanges(): StepChanges | undefined   // Container<M>, ravioli-next's ReadCon
 
 - **S1 Where.** On `Container`; `readFacade` passes it through, as `hasNetChange`. Not on observable or free containers.
 - **S2 When.** Inside a root transaction, at any depth, `hold` included: the reading of the whole root transaction so far. With none open, also after a refusal or a throw: `undefined`.
-- **S3 What.** Only nodes that were in the model when the root transaction began. `slots`: one entry per field written, in order of first write; `before` is the very value `node[key]` read then (a leaf's object, an instance or `null`, a list itself). `lists`: one entry per list whose lines changed, in order of first touch; `owner[key]` is the list; `linesBefore`: its lines then, by identity.
+- **S3 What.** Only nodes that were in the model when the root transaction began. `slots`: one entry per field written, grouped by node — nodes in order of first write, and within a node its fields in order of first write (the notebook keeps no order across nodes; review of cd21511); `before` is the very value `node[key]` read then (a leaf's object, an instance or `null`, a list itself). `lists`: one entry per list whose lines were touched, in order of first touch — a list touched then restored stays listed (no net-change test; the reader compares `linesBefore`); `owner[key]` is the list; `linesBefore`: its lines then, by identity.
 - **S4 Nested, refused.** A nested transaction refused or thrown takes its first writes out of the reading. A Ravioli mutator runs in one: it reads the writes of the mutations accepted before it, none of a refused one.
 - **S5** `transactionId`: the same at every depth, greater at each root transaction, refused and empty ones included.
 - **S6 No effect.** A new plain object per call; not a tracked read; batch and `hasNetChange()` as without the call.
-- **S7 Limit.** A written reference, custom or date field, a touched map or set: `INVALID_VALUE`.
+- **S7 Limit.** A written reference, custom or date field, a touched map or set: `INVALID_VALUE`, on nodes S3 lists only — a node born in the transaction, or a write a refused nested transaction took out, raises nothing (decided at the review of cd21511). The call dooms nothing.
 - **S8** `isNode(v: unknown): boolean`, a new Crafter export: `true` for a model instance or collection of any Crafter container, dead ones included; never throws.
 - **S9** Crafter's `keys(instance)`, extended to a declared model: its fields in declaration order.
 
