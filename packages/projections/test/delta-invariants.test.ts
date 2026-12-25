@@ -158,7 +158,7 @@ describe('one delta per key (IN1), the old object (IN2), a row never rewritten (
     expect(w.takeTraces()).toEqual([])
     w.go(r => { r.units.at(1).name = 'bad' })
     expect(d.view.state).toBe('invalid')
-    w.takeTraces()
+    expect(w.takeTraces()).toEqual([])
     w.go(r => { r.units.at(1).name = 'u1'; r.units.at(0).score = 1 })
     expect(d.view.state).toBe('live')
     expect(w.takeTraces()).toEqual([])

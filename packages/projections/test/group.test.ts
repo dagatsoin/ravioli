@@ -226,6 +226,30 @@ describe('trace at group (KY2, IN1, IN2, IN3, section 3)', () => {
     w.go(r => { r.units.at(0).score = 1 })
     expect(order).toEqual(['cut', 'group', 'sink'])
   })
+
+  it('section 3 a cut delta whose groups emit nothing traces the cut alone', () => {
+    const w = world({ units: 6 })
+    const d = w.define(chain([], countSum))
+    w.flush()
+    w.takeTraces()
+    w.go(r => { r.units.at(0).name = 'zz' })
+    const traces = w.takeTraces()
+    expect(traces.map(t => t.at)).toEqual(['cut'])
+    expect(traces[0].deltas.map(x => x.key)).toEqual([w.idOfUnit(0)])
+    expect(d.sink.calls).toHaveLength(1)
+    expect(d.view.state).toBe('live')
+  })
+
+  it('section 3 AT1 a flush that faults at the terminal is not traced, at cut nor at group', () => {
+    const w = world({ units: 4 })
+    const d = w.define(chain([], groupOf((x: any) => (x.score > 100 ? 'big' : 1), [countAgg])))
+    w.flush()
+    w.takeTraces()
+    const rep = w.go(r => { r.units.at(0).score = 200 })
+    expect(rep.faults.map(f => f.kind)).toEqual(['bad-group-key'])
+    expect(d.view.state).toBe('invalid')
+    expect(w.takeTraces()).toEqual([])
+  })
 })
 
 describe('the functions of a group (OP-H4)', () => {
@@ -249,10 +273,55 @@ describe('the functions of a group (OP-H4)', () => {
   it('OP-H4 the sortKey of a group receives the group key and the aggregate values', () => {
     const w = world({ units: 6 })
     const seen: unknown[][] = []
-    w.define(chain([], groupOf(byGroup, [countAgg, sumAgg(score)], (k, v) => { seen.push([k, v]); return 0 })))
+    const d = w.define(chain([], groupOf(byGroup, [countAgg, sumAgg(score)], (k, v) => { seen.push([k, v]); return 0 })))
     w.flush()
     expect(seen.map(s => s[0]).sort()).toEqual(['g0', 'g1', 'g2'])
     expect(seen.find(s => s[0] === 'g0')![1]).toEqual([2, 50])
+    expect([...seen].sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))).toEqual(entries(d.view.content()))
+  })
+
+  /** A projection of the groups with a counted `sortKey`, built, its calls of the build checked and cleared. */
+  const counted = (units: number | UnitInput[], groups: number) => {
+    const w = world({ units })
+    const sortKey = jest.fn((_k: number | string, _values: readonly number[]) => 0)
+    const d = w.define(chain([], groupOf(byGroup, [countAgg, sumAgg(score)], sortKey)))
+    w.flush()
+    expect(sortKey).toHaveBeenCalledTimes(groups)
+    sortKey.mockClear()
+    return { w, d, sortKey }
+  }
+
+  it('OP-G6 OP-H6 a flush that changes the row of one group calls its sortKey once, with that group', () => {
+    const { w, d, sortKey } = counted(6, 3)
+    w.go(r => { r.units.at(0).score = 11 })
+    expect(sortKey.mock.calls).toEqual([['g0', [2, 51]]])
+    expectCoherent(w, d)
+  })
+
+  it('OP-G6 EQ1 a flush whose deltas leave every row equal does not call the sortKey of a group', () => {
+    const { w, d, sortKey } = counted(6, 3)
+    w.go(r => { r.units.at(0).name = 'zz' })
+    w.step(r => { r.units.at(1).score = 99 })
+    w.step(r => { r.units.at(1).score = 20 })
+    w.flush()
+    expect(sortKey).not.toHaveBeenCalled()
+    expect(d.sink.calls).toHaveLength(1)
+    expect(d.view.state).toBe('live')
+  })
+
+  it('OP-G6 OP-G4 a group that leaves is not given to the sortKey', () => {
+    const { w, d, sortKey } = counted(mk(['g0', 'g1', 'g1']), 2)
+    w.go(r => { r.units.shift() })
+    expect(keysOf(d.view.content())).toEqual(['g1'])
+    expect(sortKey).not.toHaveBeenCalled()
+    expectCoherent(w, d)
+  })
+
+  it('OP-G6 OP-G4 a group that arrives is given to the sortKey once', () => {
+    const { w, d, sortKey } = counted(6, 3)
+    w.go(r => { r.units.push(w.c.create(Unit, unitInput(9, { group: 'g1b', score: 5 }))) })
+    expect(sortKey.mock.calls).toEqual([['g1b', [1, 5]]])
+    expectCoherent(w, d)
   })
 
   it.each(['by', 'of'])('AT2 AT5 a throw of %s is a fault at the terminal, with the key; mended, the next flush builds', which => {
@@ -311,7 +380,7 @@ describe('group keys (OP-G1)', () => {
     const w = world({ units: 4 })
     const d = w.define(chain([], groupOf((x: any) => (x.name === 'u2' ? '1' : 1), [countAgg])))
     const rep = w.flush()
-    expect(rep.faults.map(f => [f.kind, f.internal])).toEqual([['bad-group-key', false]])
+    expect(rep.faults.map(f => [f.kind, f.internal, f.stage, f.key])).toEqual([['bad-group-key', false, 'terminal', null]])
     expect(d.view.state).toBe('invalid')
     expect(d.sink.calls).toEqual([])
   })
@@ -321,7 +390,7 @@ describe('group keys (OP-G1)', () => {
     const d = w.define(chain([], oneOrBig))
     w.flush()
     const rep = w.go(r => { r.units.at(0).score = 200 })
-    expect(rep.faults.map(f => f.kind)).toEqual(['bad-group-key'])
+    expect(rep.faults.map(f => [f.kind, f.stage, f.key])).toEqual([['bad-group-key', 'terminal', null]])
     expect(d.view.state).toBe('invalid')
     expect(d.sink.calls).toHaveLength(1)
     w.go(r => { r.units.at(0).score = 10 })
@@ -391,7 +460,7 @@ describe('the sum aggregate of a group (OP-G3, OP-S1, OP-S2)', () => {
   it('OP-S2 an overflow of one group is not-finite with no key; taken back, the next flush builds', () => {
     const t = bare([['a', 1.7e308], ['a', 1], ['b', 1]], sumByG)
     const rep = t.write(1, 'v', 1.7e308)
-    expect(rep.faults.map(f => [f.kind, f.key])).toEqual([['not-finite', null]])
+    expect(rep.faults.map(f => [f.kind, f.stage, f.key])).toEqual([['not-finite', 'terminal', null]])
     expect(t.p.state).toBe('invalid')
     expect(t.sink.calls).toHaveLength(1)
     t.write(1, 'v', 2)
@@ -460,9 +529,20 @@ describe('the order of the groups (OP-G6)', () => {
 
   it('OP-G6 OP-L3 AT2 a sortKey of a group that gives no string nor number is a fault of kind bad-sort-key', () => {
     const w = world({ units: 3 })
-    const d = w.define(chain([], groupOf(byGroup, [countAgg], () => NaN)))
+    const d = w.define(chain([], groupOf(byGroup, [countAgg], k => (k === 'g1' ? NaN : 0))))
     const rep = w.flush()
-    expect(rep.faults.map(f => [f.kind, f.stage])).toEqual([['bad-sort-key', 'terminal']])
+    expect(rep.faults.map(f => [f.kind, f.stage, f.key])).toEqual([['bad-sort-key', 'terminal', null]])
+    expect(d.view.state).toBe('invalid')
+    expect(d.sink.calls).toEqual([])
+  })
+
+  it('OP-G6 AT2 AT3 a sortKey of a group that throws is a fault of kind threw, with no key', () => {
+    const boom = new Error('boom')
+    const w = world({ units: 3 })
+    const d = w.define(chain([], groupOf(byGroup, [countAgg], k => { if (k === 'g1') throw boom; return 0 })))
+    const rep = w.flush()
+    expect(rep.faults.map(f => [f.kind, f.stage, f.key])).toEqual([['threw', 'terminal', null]])
+    expect(rep.faults[0].error).toBe(boom)
     expect(d.view.state).toBe('invalid')
     expect(d.sink.calls).toEqual([])
   })

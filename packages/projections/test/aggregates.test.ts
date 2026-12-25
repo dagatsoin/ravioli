@@ -365,7 +365,7 @@ describe('what a sum refuses (OP-S2)', () => {
   it('OP-S2 AT5 an overflow on the delta path is not-finite with no key; taken back, the next flush builds', () => {
     const t = bare([1.7e308, 1], sumV)
     const rep = t.write([[1, 1.7e308]])
-    expect(rep.faults.map(f => [f.kind, f.key])).toEqual([['not-finite', null]])
+    expect(rep.faults.map(f => [f.kind, f.stage, f.key])).toEqual([['not-finite', 'terminal', null]])
     expect(t.p.state).toBe('invalid')
     expect(t.sink.calls).toHaveLength(1)
     t.write([[1, 2]])
