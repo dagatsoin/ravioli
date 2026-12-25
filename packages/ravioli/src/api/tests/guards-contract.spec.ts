@@ -260,4 +260,39 @@ describe("the guards contract, 1.x", function () {
       }
     }
   });
+
+  it("[G14] 1.x: a guarded action whose mutation carries a then function, composed with its guard saying no, is rejected UNAUTHORIZED", async function () {
+    const composer = (actions: any) => [actions.mark(), actions.open()];
+    // A mutation, not a promise: it has a type.
+    const openOptions = {
+      isAllowed: notWhenLocked,
+      action: () => [{ type: "open", then: () => {} }],
+    };
+    const expectOpenRefused = (door: any) => {
+      expect(counts(door)).toEqual([1, 0]);
+      const attempt = asAccepted<any>(door.lastAttempt);
+      expect(attempt.accepted.map((m: any) => m.type)).toEqual(["mark"]);
+      expect(
+        attempt.rejected.map((r: any) => [r.mutation.type, r.reason.code])
+      ).toEqual([["open", "UNAUTHORIZED"]]);
+    };
+
+    const composed = createDoorIn(createDoor(undefined, openOptions));
+    composed.actions.lock();
+    composed.compose(composer);
+    expectOpenRefused(composed);
+
+    const attempted = createDoorIn(createDoor(undefined, openOptions));
+    attempted.actions.lock();
+    await attempted.attempt(composer);
+    expectOpenRefused(attempted);
+
+    const reacting = createDoorIn(
+      createDoor(({ compose }) => compose(composer), openOptions)
+    );
+    reacting.actions.lock();
+    reacting.actions.ping();
+    await settle();
+    expectOpenRefused(reacting);
+  });
 });
