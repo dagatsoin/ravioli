@@ -227,11 +227,13 @@ const modelOrFail = (obj: unknown, what: string): ModelNode => {
   return obj
 }
 
-/** The fields of the layout in order (the added keys follow them: open shape). */
+/**
+ * The fields of the layout in order (the added keys follow them: open shape). On an instance of a declared model, its
+ * fields in declaration order (S9): that set never changes, so there is nothing to track.
+ */
 export function keys(obj: object): string[] {
   const n = modelOrFail(obj, 'keys()')
-  if (n.$t.open !== true) throw new CrafterError('INVALID_VALUE', 'keys() takes an observable object')
-  n.$c.track(n, '$keys')
+  if (n.$t.open === true) n.$c.track(n, '$keys')
   return (n.$t.keys as string[]).slice()
 }
 export function remove<T extends object>(obj: T, key: OptionalKeyOf<T>): boolean {

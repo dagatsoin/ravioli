@@ -8,6 +8,7 @@ import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, List, SnapshotOf } from './types'
 import { CrafterDate } from './date'
 import { FREE_T, newFreeState } from './free'
+import { readStep, StepChanges } from './step-changes'
 
 export * from './schema'
 export * from './dsl'
@@ -22,6 +23,7 @@ export { isRefusal, refuse } from './refusal'
 export type { Refusal } from './refusal'
 export type { Batch, Patch } from './core'
 export type { HeldStep } from './hold'
+export type { StepChanges, StepList, StepSlot } from './step-changes'
 
 /** `epoch` is left out in epoch 0 (choice 73, A2-B5); absent is read as 0. */
 export interface Hydration { batch: number; epoch?: number; state: any }
@@ -79,6 +81,11 @@ export interface Container<M extends AnyType> {
    * @implements choice 66
    */
   hasNetChange(): boolean
+  /**
+   * What the open root transaction wrote so far (S1 to S7): `undefined` with none open. A new plain object per call, not a
+   * tracked read, no effect on the step.
+   */
+  stepChanges(): StepChanges | undefined
   /**
    * A source with no value, outside the tree and the batches (AT1 to AT9): `reportObserved()` is its tracked read,
    * `reportChanged()` its write, undone with the transaction and no net change. Since the lot C66b.
@@ -221,6 +228,10 @@ class ContainerImpl {
       }
     }
     return count === 0 || k.emit(D, A).length > count
+  }
+  stepChanges(): StepChanges | undefined {
+    const k = this.core
+    return k.depth === 0 ? undefined : readStep(k)
   }
 }
 
@@ -414,6 +425,10 @@ export function pathOf(node: unknown): string | undefined {
 }
 export function isAlive(node: any): boolean {
   return (node instanceof ModelNode || node instanceof Coll) && node.$live
+}
+/** Is `v` a model instance or a collection of a Crafter container, alive or dead (S8)? Never throws. */
+export function isNode(v: unknown): boolean {
+  return v instanceof ModelNode || v instanceof Coll
 }
 
 export { CrafterError } from './schema'

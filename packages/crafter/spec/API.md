@@ -277,6 +277,8 @@ interface Container<M> {
                                               // transaction, and atoms", below; choice 66; not coded yet)
   createAtom(name: string): Atom              // a source with no value, outside the tree and the batches (same heading; choice 66;
                                               // not coded yet)
+  stepChanges(): StepChanges | undefined      // what the open root transaction wrote so far ("The public reading of a
+                                              // step", below)
   hold<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R   // a root transaction whose step, if it is one, is
                                               // held: its batch does not leave, it can be undone ("A held step", below;
                                               // choice 67; since the lot C67a; `undo` is lot C67b)
@@ -297,6 +299,8 @@ getSnapshot(node): any     // user snapshot of any instance (model, list, map, s
                            // one and when it meets a dead instance under it (section 5, "User snapshot"; choice 69)
 idOf(node): string         // id of a model instance; throws DEAD_INSTANCE on a dead one
 isAlive(node): boolean     // never throws
+isNode(v: unknown): boolean   // a model instance or a collection, dead ones included; never throws ("The public reading
+                              // of a step", S8)
 pathOf(node): string | undefined   // the place of a model, list, map or set instance: the path its patches carry (section 6, "Place of a node: `pathOf`")
 sameContent(a: unknown, b: unknown): boolean   // the content equality of content computeds, exported (section 5, "Compared by content"; section 6, "Place of a node: `pathOf`")
 class CrafterError extends Error { readonly code: ErrorCode }
@@ -462,6 +466,42 @@ non-empty string throws `INVALID_VALUE`.
 - Not in this lot: an atom of an `observable()` container, a module-level `createAtom` (outside any container, as
   MobX's), MobX's `onBecomeObserved` / `onBecomeUnobserved` arguments, an atom that carries a
   value.
+
+### The public reading of a step: `stepChanges`, `isNode`, `keys` (normative; R7, `docs/design/R7-STEP-CHANGES.md`)
+
+For a layer that must look at what a step wrote before it is committed, and give places back the objects they held.
+
+```ts
+interface StepSlot { node: object; key: string; before: unknown }
+interface StepList { list: List<unknown>; owner: object; key: string; linesBefore: unknown[] }
+interface StepChanges { transactionId: number; slots: StepSlot[]; lists: StepList[] }
+stepChanges(): StepChanges | undefined   // Container<M>, and the read container of ravioli-next
+```
+
+- **S1. Where.** On `Container`; the read facade of ravioli-next passes it through, as `hasNetChange`. Not on
+  `observable()` containers, not on free containers.
+- **S2. When.** Inside a root transaction, at any depth, `hold` included: the reading of the whole root transaction so
+  far. With none open, also after a refusal or a throw: `undefined`.
+- **S3. What.** Only nodes that were in the model when the root transaction began: a node born in it is named neither
+  as `node` nor as `list`. `slots`: one entry per field written; `before` is the very value `node[key]` read then (a
+  leaf's object, an instance or `null`, a list itself). The entries of one node are together, in the order of their
+  first write; the nodes come in the order of their first write. `lists`: one entry per list whose lines were touched,
+  in the order of first touch; `owner[key]` is the list; `linesBefore`: its lines then, by identity. A field or a list
+  given back what it held stays listed: the reading says what was written, `hasNetChange()` what differs.
+- **S4. Nested, refused.** A nested transaction that is refused or thrown takes its first writes out of the reading. A
+  Ravioli mutator runs in one: it reads the writes of the mutations accepted before it, none of a refused one.
+- **S5. `transactionId`** is the same at every depth, and greater at each root transaction, refused and empty ones
+  included.
+- **S6. No effect.** A new plain object per call, a snapshot that later writes do not change. Not a tracked read; the
+  batch and `hasNetChange()` are those of the same transaction without the call.
+- **S7. A limit, to be lifted.** A written `reference`, `custom` or `date` field, or a touched map or set, is
+  `INVALID_VALUE`. The refusal does not doom the transaction.
+- **S8. `isNode(v: unknown): boolean`** is `true` for a model instance or a collection of any Crafter container, dead
+  ones included; it never throws.
+- **S9. `keys(instance)`** also takes an instance of a declared model: a new array of its fields in declaration order,
+  with no tracked read.
+
+The reading is built at the call from the notebook of the step: nothing is added to a write.
 
 ### Where the container is: `activity` (normative for lot C67c; choice 70)
 
@@ -2453,6 +2493,8 @@ the users of `observable()`, and its cost falls on the objects that use it.
   key to another object wakes nobody.
 - **`keys(obj)`** returns a new array: the fields of the layout in their order, then the added keys in insertion
   order. It registers the reader on the set and on the order of the added keys of that object (not on any value).
+  On an instance of a declared model it gives the declared fields and registers nothing ("The public reading of a
+  step", S9).
 - **`remove(obj, key)`** removes an added key: a write, inside an update. It returns `true` when the key was there
   and `false` when it was absent (no change, no batch). The kind of the key goes with it at once: added again, in
   the same step or later, the key goes to the end and takes the kind of its new value. A field of the layout cannot
