@@ -68,16 +68,24 @@ function editCells(node: Record<string, any>, field: string, edit: (cells: any[]
   node[field] = Object.freeze(cells)
 }
 
+/** An edit of a node: a module function, so that none is made per patch; `seg`, `a` and `b` are what it works with. */
+export type Edit<A, B> = (target: Record<string, any>, seg: string, a: A, b: B) => unknown
+
+/** The node `edit` is applied to must be one. */
+export function editTarget(node: unknown): Record<string, any> {
+  if (!isRecord(node)) throw unknownKey('the path leads to a leaf')
+  return node
+}
+
 /** The node found down `segs` from `node` replaced by what `edit` makes of it; the branch down to it is made anew. */
-export function editAt(node: unknown, segs: readonly string[], from: number, to: number, edit: (target: Record<string, any>) => unknown): unknown {
-  if (from === to) {
-    if (!isRecord(node)) throw unknownKey('the path leads to a leaf')
-    return edit(node)
-  }
+export function editAt<A, B>(
+  node: unknown, segs: readonly string[], from: number, to: number, edit: Edit<A, B>, last: string, a: A, b: B,
+): unknown {
+  if (from === to) return edit(editTarget(node), last, a, b)
   const seg = segs[from]
   const child = childOf(node, seg)
   if (child === undefined) throw unknownKey(`nothing under "${seg}"`)
-  const next = editAt(child, segs, from + 1, to, edit)
+  const next = editAt(child, segs, from + 1, to, edit, last, a, b)
   const parent = node as Record<string, any>
   const copy: Record<string, any> = { ...parent }
   putChild(copy, seg, next)
@@ -88,13 +96,17 @@ export function editAt(node: unknown, segs: readonly string[], from: number, to:
 function putChild(node: Record<string, any>, seg: string, value: unknown): void {
   const kind = cellsOf(node)
   if (kind === 'list' || kind === 'map') {
-    const i = indexIn(node, kind, seg)
-    editCells(node, kind === 'list' ? '$list' : '$map', cells => { cells[i] = Object.freeze({ ...cells[i], value }) })
+    const field = kind === 'list' ? '$list' : '$map'
+    node[field] = withValue(node[field], indexIn(node, kind, seg), value)
   } else if (isMember(node, seg)) node[seg] = value
-  else {
-    const i = addedIndex(node, seg)
-    editCells(node, '$added', cells => { cells[i] = Object.freeze({ ...cells[i], value }) })
-  }
+  else node.$added = withValue(node.$added, addedIndex(node, seg), value)
+}
+
+/** A new frozen array of cells whose cell `i` holds `value`. */
+function withValue(cells: readonly any[], i: number, value: unknown): readonly any[] {
+  const out = cells.slice()
+  out[i] = Object.freeze({ ...out[i], value })
+  return Object.freeze(out)
 }
 
 /** The position that follows `after` among `cells`. */
@@ -161,10 +173,24 @@ export function takeChild(node: Record<string, any>, seg: string): { node: Recor
 }
 
 export function replaceChild(node: Record<string, any>, seg: string, value: unknown): Record<string, any> {
-  if (cellsOf(node) === 'set') throw badRoute('a set has no value to replace')
-  if (childOf(node, seg) === undefined) throw unknownKey(`"${seg}" is not there`)
+  const kind = cellsOf(node)
+  if (kind === 'set') throw badRoute('a set has no value to replace')
+  // where `seg` sits: a cell of `field` at `i`, or else the member itself
+  let field: '$list' | '$map' | '$added' | null = null
+  let i = -1
+  if (kind !== null) {
+    field = kind === 'list' ? '$list' : '$map'
+    i = indexIn(node, kind, seg)
+  } else if (!isMember(node, seg)) {
+    field = '$added'
+    i = addedIndex(node, seg)
+  }
+  if (field === null ? node[seg] === undefined : i < 0 || node[field][i].value === undefined) {
+    throw unknownKey(`"${seg}" is not there`)
+  }
   const copy: Record<string, any> = { ...node }
-  putChild(copy, seg, value)
+  if (field === null) copy[seg] = value
+  else copy[field] = withValue(node[field], i, value)
   return Object.freeze(copy)
 }
 

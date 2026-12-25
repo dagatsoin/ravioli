@@ -142,6 +142,8 @@ const unbuiltProjection = (path: string, chain: Chain, name: string): Projection
 export function createEngine(options?: EngineOptions): Engine {
   /** by path, in the order first read (FL2) */
   const sources = new Map<string, Source>()
+  /** the same sources as an array, made again when one is added: a batch walks it as it is */
+  let walked: readonly Source[] = []
 
   return {
     fullThreshold: 0,
@@ -150,7 +152,10 @@ export function createEngine(options?: EngineOptions): Engine {
       if (typeof path !== 'string' || (path !== '' && path[0] !== '/')) {
         throw new ProjectionInternalError('bad-source', 'the path is not a JSON Pointer')
       }
-      if (!sources.has(path)) sources.set(path, new Source(path))
+      if (!sources.has(path)) {
+        sources.set(path, new Source(path))
+        walked = Array.from(sources.values())
+      }
       return unbuiltProjection(path, chain, name ?? '')
     },
 
@@ -164,10 +169,10 @@ export function createEngine(options?: EngineOptions): Engine {
       source.install(collection, wire)
     },
 
-    feed: batch => feedSources(Array.from(sources.values()), batch, options?.resolve),
+    feed: batch => feedSources(walked, batch, options?.resolve),
 
     reset() {
-      for (const source of Array.from(sources.values())) source.unload()
+      for (const source of walked) source.unload()
     },
 
     flush: () => ({ projections: [], faults: [], stale: [] }),

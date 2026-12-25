@@ -6,7 +6,7 @@ import { badRoute, unknownKey } from './errors'
 import { deepFreeze, isCollectionWire, isRecord, permute } from './wire'
 
 /** A slot, in a doubly linked list: a structural patch costs no walk of the source (FD1). */
-interface Slot {
+export interface Slot {
   readonly id: string
   wire: unknown
   prev: Slot | null
@@ -72,8 +72,12 @@ export class Source {
   aside: (Departure & { readonly later: Departure[] }) | null = null
   /** SR7: the resolver answered for the whole collection in the batch being fed */
   resolved = false
+  /** what starts every path under the source (FD2), made once */
+  readonly prefix: string
 
-  constructor(readonly path: string) {}
+  constructor(readonly path: string) {
+    this.prefix = path + '/'
+  }
 
   private drop(): void {
     this.slots.clear()
@@ -198,8 +202,7 @@ export class Source {
   }
 
   /** The item wire of a held slot becomes `wire`, already frozen. */
-  write(id: string, wire: unknown): void {
-    const s = this.slot(id)
+  write(s: Slot, wire: unknown): void {
     if (this.kind === 'map' && itemId(s.wire) !== itemId(wire)) {
       this.items.delete(itemId(s.wire)!)
       this.take(wire)
