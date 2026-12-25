@@ -16,6 +16,7 @@ stepChanges(): StepChanges | undefined   // Container<M>, ravioli-next's ReadCon
 - **S3 What.** Only nodes that were in the model when the root transaction began. `slots`: one entry per field written, grouped by node — nodes in order of first write, and within a node its fields in order of first write (the notebook keeps no order across nodes; review of cd21511); `before` is the very value `node[key]` read then (a leaf's object, an instance or `null`, a list itself). `lists`: one entry per list whose lines were touched, in order of first touch — a list touched then restored stays listed (no net-change test; the reader compares `linesBefore`); `owner[key]` is the list; `linesBefore`: its lines then, by identity.
 - **S4 Nested, refused.** A nested transaction refused or thrown takes its first writes out of the reading. A Ravioli mutator runs in one: it reads the writes of the mutations accepted before it, none of a refused one.
 - **S5** `transactionId`: the same at every depth, greater at each root transaction, refused and empty ones included.
+  **Replaced by section 7.3**: the reading names its root transaction by an object, `transaction`, and gives no number.
 - **S6 No effect.** A new plain object per call; not a tracked read; batch and `hasNetChange()` as without the call.
 - **S7 Limit.** A written reference, custom or date field, a touched map or set: `INVALID_VALUE`, on nodes S3 lists only — a node born in the transaction, or a write a refused nested transaction took out, raises nothing (decided at the review of cd21511). The call dooms nothing. **To be lifted: section 6**, which replaces this point and widens S3 once its code is in.
 - **S8** `isNode(v: unknown): boolean`, a new Crafter export: `true` for a model instance or collection of any Crafter container, dead ones included; never throws.
@@ -23,7 +24,7 @@ stepChanges(): StepChanges | undefined   // Container<M>, ravioli-next's ReadCon
 
 Replacements in Jared's `src/engine2.mjs`:
 
-- `stepOf` (`root.$c`, `$c.stepNo`): `rec.instance.container` as WeakMap key; `transactionId`. `stepNotebook`'s `null`: both arrays empty.
+- `stepOf` (`root.$c`, `$c.stepNo`): `rec.instance.container` as WeakMap key; `transactionId` (section 7.3: `transaction`). `stepNotebook`'s `null`: both arrays empty.
 - `records`, `slots(n)` (`modelsTouched`, `$touched`, `$tn`): `slots`, grouped by `node`.
 - `lists`, `linesBefore`, `lengthBefore`, `placeOf`: the `lists` entry (`linesBefore.length`, `owner`, `key`).
 - `before(n, key)`: the entry's `before`, else `n[key]`; an unlisted list: `toArray()`.
@@ -42,7 +43,7 @@ A reading is a snapshot: the adapter reads again after its lists pass.
 
 ## 3. Tests
 
-**Ravioli side.** N1 to N10: the ten tests of Jared's `test/engine2-crafter-notebook.test.mjs`, in order, the oracle. Rig: its `make()`.
+**Ravioli side.** N1 to N10: the ten tests of Jared's `test/engine2-crafter-notebook.test.mjs`, in order, the oracle. Rig: its `make()`. Section 7.4 replaces what 2, 7, 8, 15, 16, 17 and 21 say of `transactionId`.
 
 `packages/crafter/test/named/step-changes.test.ts`:
 1. At rest, after a committed, a refused, a throwing transaction: `undefined`.
@@ -95,7 +96,12 @@ Decided by the session for now (relay, 2026-12-25: Daniel left technical choices
 provisional and reversible while nothing is published. This is the single list to show Daniel before the branch is merged
 into `dev`:
 
-1. **Names**: `transactionId`, `isNode`, `./standalone` (`stepChanges` is the plan's).
+1. **Names**: `transaction`, `isNode`, `./standalone` (`stepChanges` is the plan's). `transaction` replaces
+   `transactionId` (ruled 2026-12-25, section 7.3): **the reading gives no number.** It names the open root transaction
+   by an object, the same at every depth, another one at each root transaction, refused and empty ones included; it
+   has no order and carries nothing. The step number, the tick of the logical clock, is read where it already is:
+   `container.batchId` in Crafter, `instance.stepId` in Ravioli. Reversible: the other reading is the number, under a
+   name that does not say "step".
 2. **`keys()`** answers for a declared model instance, where it threw.
 3. **S7 is a limit to lift, not a contract.** A step that wrote a reference, custom or date field, or touched a map or a
    set, gets `INVALID_VALUE`: a clear refusal rather than a wrong reading. It is to be lifted once `before` has a defined
@@ -111,9 +117,13 @@ into `dev`:
    - **Every reading has two more arrays**, `maps` and `sets`, empty when no map or set was touched.
    - **A reference's `before` is the target instance, not its id** (`idOf(before)` gives the id; nothing gives the
      instance from an id). Reversible: the other reading is the id.
-   - **`kind` is a number, the one `FieldSpec.slot` declares** (`REF`, `EXTERN`, `DATE`, `NODE`...), not a name such as
-     `'reference'`. Reversible: the other reading is the name of the typed constructor.
+   - **`kind` is a word** (ruled 2026-12-25, section 7.2; it was the number `FieldSpec.slot` declares): `'str'`,
+     `'num'`, `'bool'`, `'frozen'`, `'opaque'`, `'custom'`, `'reference'`, `'model'`, `'date'`, the word of the typed
+     constructor; `'list'`, `'map'`, `'set'` for one corner (7.2). A new exported type, `StepKind`. Reversible: the
+     other reading is the number.
    - **A custom field's state of before is given**, frozen, as `stateBefore`; the object itself stays in `before`.
+5. **Ruled, not in the code yet**: `transaction` (point 1) and `kind` as a word (point 4). The code of `9e5fb50` still
+   gives `transactionId` and a number; section 7.5 is the order of the commits that change it.
 
 **No version change.** The branch stays at 2.0.0-alpha.4: no alpha.5, no tag, no release notes, no merge into `dev`
 without Daniel's accord (relay, 2026-12-25).
@@ -151,6 +161,9 @@ interface StepSet { set: Set<unknown>; owner: object; key: string; valuesBefore:
 interface StepChanges { transactionId: number; slots: StepSlot[]; lists: StepList[]; maps: StepMap[]; sets: StepSet[] }
 ```
 
+**Section 7.1 replaces two members**: `kind: number` by `kind: StepKind`, a word, and `transactionId: number` by
+`transaction: object`.
+
 `maps` and `sets` are always there, `[]` when nothing of the kind was touched. Crafter exports `StepMap` and `StepSet` as
 it does `StepList`. `Map` and `Set` are the types the typed constructors already give a map and a set field.
 
@@ -166,7 +179,8 @@ write, fields of a node by first write). Two members say what that law cannot:
   into the second. The oracle does go down: `contentBefore` (`engine2.mjs:154-156`) walks every instance it is given, so a
   reference read as a record would be compared by the content of its target, and two targets of equal content would pass
   for "no change". A number and not a name: the shape API is the one vocabulary of the engine, and the typed
-  constructors are a layer that may leave the package (lot B2).
+  constructors are a layer that may leave the package (lot B2). **Replaced by section 7.2: a word.** In the table and
+  the text below, read `DATE`, `REF`, `EXTERN` and `NODE` as `'date'`, `'reference'`, `'custom'` and `'model'`.
 - **`stateBefore`**, on a custom slot that held an object: see below.
 
 | kind | `before` | what a reader compares | how it gives back |
@@ -246,6 +260,9 @@ writes out of `$touched` and its first touches out of `collsTouched` (`abandon`,
 - A nested transaction that is kept changes nothing to the reading.
 
 ### 6.4 Tests, red first
+
+Section 7.4 replaces what the rows below say of `kind` (12b, 12c, 12e, 12f, 12l, 12m, 12n, 15b, 16, 17, 21) and of
+`transactionId` (2, 7).
 
 Rig: the `Kit` of case 12, widened: `lead: reference(Todo)`, `byKey: map(Todo)`, `ranks: map(num, { key: 'number' })`,
 `spare: nullable(custom('Dial', Dial))`, `late: nullable(date)`; the root's `todos` hold the targets.
@@ -354,3 +371,192 @@ custom's record, the `CrafterDate`), and per header and per cell of a collection
 
 Only point 4 of section 4: the names, and the five behaviours a user sees. Everything else here is internal and the
 session's: the notebook read as it is, the gate, the order of commits, the rig.
+
+## 7. Two rulings (relay, 2026-12-25): `kind` is a word, and the reading gives no number
+
+Relayed from Daniel's session, which leaves both to the sessions. Design, before any test; from `9e5fb50`, whose code
+still gives a number for each. What is user-visible is in points 1, 4 and 5 of section 4.
+
+### 7.1 The interfaces
+
+```ts
+type StepKind = 'str' | 'num' | 'bool' | 'frozen' | 'opaque' | 'custom' | 'reference' | 'model' | 'date' | 'list' | 'map' | 'set'
+interface StepSlot { node: object; key: string; before: unknown; kind: StepKind; stateBefore?: unknown }
+interface StepChanges { transaction: object; slots: StepSlot[]; lists: StepList[]; maps: StepMap[]; sets: StepSet[] }
+```
+
+`StepList`, `StepMap` and `StepSet` do not move. `transactionId` goes. Crafter exports the type `StepKind` beside the
+others, on the `export type` line `index.ts` already has.
+
+### 7.2 `kind`, a word
+
+A union of string literals, not an enum and not exported constants: a reader writes `slot.kind === 'reference'`, and a
+word outside the union is a type error. One word per kind of field:
+
+| word | what the model declares | `FieldSpec.slot` | `before` |
+|---|---|---|---|
+| `'str'` | `str` | `STR` | the text, or `null` |
+| `'num'` | `num` | `NUM` | the number, or `null` |
+| `'bool'` | `bool` | `BOOL` | the boolean, or `null` |
+| `'frozen'` | `frozen(...)` | `JSON` | the frozen value |
+| `'opaque'` | `opaque(...)` | `LOCAL` | the object held, or `null` |
+| `'custom'` | `custom(...)` | `EXTERN` | the object held, or `null`; `stateBefore` |
+| `'reference'` | `reference(T)`, plain or `nullify` | `REF` | the target instance, or `null` |
+| `'model'` | a model, as a child record | `NODE` | the instance, or `null` |
+| `'date'` | `date` | `DATE` | the `CrafterDate`, or `null` |
+| `'list'`, `'map'`, `'set'` | `nullable(list(...))` and the like, given `null` | `LIST`, `MAP`, `SET` | the collection |
+
+- **Why these words.** They are the ones a user writes to declare the field (`str`, `frozen`, `custom`, `reference`),
+  the ones of the snapshot (`$custom`, `$opaque`), of Crafter's messages ("a set only holds str, num or bool") and of
+  the engine's descriptors (`RT.kind`). Section 6.2 chose the number because the typed constructors may leave the
+  package (lot B2): the words would stay, they are the engine's own. A second vocabulary (`'string'`, `'json'`,
+  `'local'`, `'extern'`, `'node'`) would be one more table to learn for the same nine things.
+- **Nullable and lazy, as today.** `leafType` resolves a `lazy` field and takes `nullable` off: `nullable(str)` is
+  `'str'`, `nullable(Sub)` and `lazy(() => Sub)` are `'model'`, a `nullify` reference is `'reference'`.
+- **Where the table lives.** `KIND`, in `packages/crafter/src/step-changes.ts`, where it is today: from the kind of the
+  descriptor (`leafType(n.$t.props[key]).kind`) to the public word, typed `Record<string, StepKind>`. Each word is the
+  descriptor's own today; the table stays written out, so that a rename inside the engine does not change a public
+  word in silence, and test 12n pins every word. The imports of `STR` to `DATE` leave the file.
+- **The last three words: a finding.** A list, map or set field is never a slot (S3), with one exception read in the
+  code, not run: a collection field declared `nullable` and given `null` goes through `putSlot` (`slots.ts:377-381`),
+  so it is a slot whose `before` is the collection, and `KIND` has no entry for it: **at `9e5fb50` its `kind` is
+  `undefined`**, against the type. No test and no line of `API.md` covers a nullable collection on a declared model
+  (given an array again, such a field answers `INVALID_VALUE`, `slots.ts:406-409`). The union holds the twelve words so
+  that the table is total whatever that corner does; test 12p is run alone first. If the corner is closed at the
+  declaration, the three words leave the union.
+
+### 7.3 `transaction`, an object: the reading gives no number
+
+**The tick.** Daniel (relay, 2026-12-25): the step is the tick of the logical clock. The documents say the same:
+"`step` is the name of the clock unit: the step number. The clock that never goes back is the pair (epoch, step)"
+(`RAVIOLI-NEXT.md`, "Transactions"); "the step of a container is its step number, which `batchId` and `batch.id`
+already name" (`API.md`, A2-B, "Words"); "logical time is the position (epoch, step) the proposal was proposed on. No
+clock in Ravioli" (`CONSOLIDATION-TRIPLET.md`, D16).
+
+**Where it is in this code.**
+
+- Crafter: `Core.batchId` (`core.ts:238`), public as `container.batchId`, a plain read allowed inside a transaction
+  (A2-B1). It moves at the end of a commit only, when a batch leaves or a net change is kept (`core.ts:1248-1251`);
+  the undo of a held step gives the number back (`hold.ts:323`).
+- Ravioli: `instance.stepId` (`factory.ts:551`), written as the last act of the root transaction, `before + 1` only
+  when `hasNetChange()` (`factory.ts:1377-1386`), and given back when the commit refuses (`:1394-1399`). It is one
+  number with `batchId` until the first `restore` or `reset`, two after it (RS5b, A2-B12).
+- Not in this code: the stamp of R4 (action id, provenance, the time `on`), `position`, the confirmed step. In
+  `packages/ravioli-next/src`, `stamp` (`queue.ts:33`) is the step number read at the call of a cancelable action, and
+  `clock` (`factory.ts:434`) a private count that makes such an action stale (U13); `Core.clock` (`core.ts:243`) dates
+  the channels for the computed values. None of the three is public, none is the logical clock.
+
+**What `transactionId` was.** `Core.stepNo` (`core.ts:252`): one more at every `begin` (`:857`), which every root
+transaction and every `hold` calls, whatever becomes of it. The notebook uses it to tell its entries of this
+transaction from older ones.
+
+| a root transaction that... | the tick (`batchId`, `stepId`) | `stepNo` |
+|---|---|---|
+| wrote, and is kept | one more | one more |
+| is refused or throws | the same | one more |
+| wrote nothing, or nothing that differs at the end | the same | one more |
+
+After one step kept and two refused, the tick has moved by 1 and `stepNo` by 3.
+
+**Is the tick known while the root transaction is open?** No. `batchId` and `stepId` read the last step taken, which
+is the `on` of D16. The transaction in progress has only a candidate, `batchId + 1` (its default key for the ids it
+mints, `core.ts:858`), which becomes its number if the commit keeps a net change; and the same candidate is offered to
+every root transaction until one is kept. It tells no transaction from the next.
+
+**Ruling.**
+
+1. **`stepChanges()` does not give the tick, neither instead of the number nor beside it.** Instead: a refused
+   transaction and the one after it would read the same number, which breaks the one use the member has (below).
+   Beside: it would be a second place for what `container.batchId` answers in the same transaction, and on a Ravioli
+   instance that jumped it would be the container's number where the step is `instance.stepId` (RS5b): a wrong tick
+   under the right name.
+2. **`transactionId` goes, and no number replaces it.** A counter that grows by one at each root transaction is, on a
+   container whose transactions are all kept, `batchId` plus a constant: code that takes one for the other passes every
+   test until the first refusal. A new name would leave that trap. The reading says which root transaction it reads by
+   an object:
+   - **T1.** `transaction` is the same object at every call and at every depth of one root transaction, `hold`
+     included.
+   - **T2.** It is another object at each root transaction, refused, thrown and empty ones included; none comes twice.
+   - **T3.** It is a frozen object with no key: it carries nothing and has no order. It is compared with `===` and
+     used as the key of a `WeakMap`. It is not a handle: nothing is called on it.
+   - **T4.** S6 holds: no tracked read; a reading that is kept keeps its object, which no later transaction gives.
+3. **The names.** `transaction`: the reading is what the open root transaction did so far, and this member is that
+   transaction. Not a name in `Id` (`batchId` and `stepId` are step numbers), not `key` (the key of a transaction is
+   what its ids are minted with, `TransactionOptions.key`), not `step`. The tick keeps the two names it has,
+   `container.batchId` and `instance.stepId`; the reading adds none.
+
+**In the code**, `step-changes.ts` only: a `WeakMap` from the `Core` to `{ no, id }`; `readStep` makes a new entry,
+with a new `Object.freeze({})`, when `no` is not `k.stepNo`. Nothing is added to `begin` or to a write, and a
+container that is never asked makes no object: the gate of 6.6 holds as written.
+
+**Who reads it.** Jared's adapter only, `markStep` (`engine2.mjs:49-56`): per container it keeps `{ no, origin }` and
+starts a new `origin` when `no` is not the one it kept. It is a test of identity; no order is read. With `transaction`,
+line 52 reads the object and `m?.no !== no` stays as it is. A refused root transaction and an empty one each have
+their own object (T2), so what a refused proposal marked does not pass to the next one, which is what N8 and N9 hold.
+The tick would fail exactly there. Nothing in Ravioli's own `src` reads the member (the facade passes the reading
+through).
+
+### 7.4 Tests, red first
+
+`packages/crafter/test/named/step-changes.test.ts`:
+- 2, 7. The empty reading is `{ transaction: expect.any(Object), slots: [], lists: [], maps: [], sets: [] }`; it has no
+  key `transactionId`.
+- 8. `transaction` is a frozen object with no key; the same object (`toBe`) at each call and at every depth, after a
+  nested transaction kept and one refused; over six root transactions (written, refused, written then refused, empty,
+  written, `hold`) six different objects. No assertion of order.
+- 8b (new). **Not the tick.** Over the same six, `c.batchId` read inside each is the number of the last step taken and
+  the reading does not move it; it is one more after each of the three that are kept, the same after the three others;
+  `transaction` differed each time.
+- 12b. `kind` is `'date'` (`due`, `late`).
+- 12c. `kind` is `'reference'` (`lead`, `who`).
+- 12e, 12f. `kind` is `'custom'` (`dial`, `spare`).
+- 12l. The rebuild chooses its form on `'reference'`, `'custom'`, `'date'`.
+- 12m. `kind` is `'reference'`.
+- 12n. The pairs are `['s', 'str']`, `['n', 'num']`, `['b', 'bool']`, `['j', 'frozen']`, `['l', 'opaque']`,
+  `['child', 'model']`, `['maybe', 'model']`, `['word', 'str']`; the model gains `again: lazy(() => Sub)`, written:
+  `['again', 'model']`.
+- 12o (new). Every `kind` of every reading of 12a to 12n is a string, one of the twelve words; none is a number or
+  `undefined`.
+- 12p (new, run alone first). A model with `tags: nullable(list(str))`, `tags` holding a list, `root.tags = null`: the
+  slot is `{ root, 'tags', before: the list }` with `kind` `'list'`. What the run shows instead (a declaration refused,
+  a write refused) is the finding of 7.2 to bring back, not a test to bend.
+
+`packages/crafter/test/named/step-changes-internals.test.ts`:
+- 15. `internal()` returns no number. Agreement: two readings have the same `transaction` exactly when `$c.stepNo` was
+  the same at both (a map from `stepNo` to the object, filled wherever 2 to 10 read).
+- 15b. The same agreement in place of `transactionId`; the test's `KIND` table holds words (`dial: 'custom'`,
+  `due: 'date'`, `who: 'reference'`, `lead: 'reference'`, `spare: 'custom'`, `late: 'date'`, `title: 'str'`) and its
+  branches read `'reference'` and `'custom'`.
+
+`packages/crafter/test/types/step-changes.ts`:
+- 16. `StepKind` is exported and equal to the union of the twelve literals; `StepSlot['kind']` is `StepKind`; a slot
+  with `kind: 'str'` compiles, with `kind: 1` or `kind: 'string'` is an error. `StepChanges['transaction']` is
+  `object`; `c.stepChanges()?.transaction` is `object | undefined`; assigning it to a `number`, and reading
+  `transactionId`, are errors; the control "`undefined` must be handled" reads `.transaction`.
+
+`packages/ravioli-next/test/container-facade.test.ts`:
+- 17. Test 13: the `title` slot's `kind` is `'str'`; the reading of the next proposal has another `transaction`
+  (`not.toBe`), where it asserted a greater number. It gains: `f.stepId` is one more after `mixed` and the same after
+  `look`, which changes nothing; a second `look` leaves `f.stepId` again and its reading has a third `transaction`.
+
+`packages/ravioli-next/test/types-standalone/public-api.ts`:
+- 21. `crafter.StepKind`; `reading?.slots[0]?.kind` is `crafter.StepKind | undefined`; `reading?.transaction` is
+  `object | undefined`; the unhandled control reads `.transaction`. Red until the build is run again.
+
+Jared, with the next vendored copy:
+- J2. `test/engine2-crafter-notebook.test.mjs:154-188`: `typeof no` is `'object'`, where it was `'number'`; the five
+  root transactions give five different objects, where each number was greater than the one before.
+  `src/engine2.mjs:52` reads `.transaction`.
+
+### 7.5 Order of commits
+
+Nothing pushed, no version change, no merge into `dev` (section 4).
+1. docs: this section (this commit).
+2. docs: `packages/crafter/spec/API.md`, "The public reading of a step": the interfaces of 7.1, "S3, a slot's `kind`"
+   by 7.2, S5 by T1 to T4.
+3. test: the rows of 7.4, red, by an agent that will not write the code; 12p run alone first.
+4. feat: `KIND` and the `WeakMap` in `step-changes.ts`, `StepKind` on the `export type` line of `index.ts`; reviewed on
+   the uncommitted diff, then committed. Gate: under `packages/crafter/src` the diff names those two files only.
+5. test: 21, red; then `build:esm` and the dist tests, a run and not a commit.
+
+Jared: the adapter's line and J2, with the vendored copy that carries commit 4, not before.
