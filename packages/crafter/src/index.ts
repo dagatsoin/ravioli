@@ -23,7 +23,7 @@ export { isRefusal, refuse } from './refusal'
 export type { Refusal } from './refusal'
 export type { Batch, Patch } from './core'
 export type { HeldStep } from './hold'
-export type { StepChanges, StepList, StepSlot } from './step-changes'
+export type { StepChanges, StepList, StepMap, StepSet, StepSlot } from './step-changes'
 
 /** `epoch` is left out in epoch 0 (choice 73, A2-B5); absent is read as 0. */
 export interface Hydration { batch: number; epoch?: number; state: any }
