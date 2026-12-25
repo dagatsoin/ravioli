@@ -118,6 +118,8 @@ describe('RC2: the chain given is used, else the projection\'s own', () => {
 describe('RC4: the states it takes, and a fault thrown to the caller', () => {
   it('RC4 it works on an unbuilt projection and on an invalid one, and changes no state', () => {
     const w = world({ units: 3 })
+    w.define(plainList())
+    w.flush() // AD3: the adapter loads a source only right before a flush
     const a = w.define(plainList())
     expect(contentDiff(w.engine.recompute(a.view), oracle(itemsOf(w.c, w.root.units), plainList()))).toBeNull()
     expect(a.view.state).toBe('unbuilt')

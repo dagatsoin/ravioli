@@ -174,6 +174,21 @@ describe('LC1: the states and the transitions', () => {
     expectInvalid(d.view)
   })
 
+  it('LC1 X3 a source that became absent changes no state before the flush: live with its rows, recompute lifecycle', () => {
+    const { e, d } = live()
+    const rows = d.sink.rows()
+    feed(e, remove('/units'))
+    expect(d.view.state).toBe('live')
+    expect(d.view.held).toBe(3)
+    const entries = (d.view.content() as any).entries
+    expect(entries.map((x: any) => x.key)).toEqual(['a', 'b', 'c'])
+    entries.forEach((x: any, k: number) => expect(x.row).toBe(rows[k]))
+    expect(kindOf(() => e.recompute(d.view))).toBe('lifecycle')
+    const rep = e.flush()
+    expect(reportOf(rep, d.view).path).toBe('lost')
+    expect(d.view.state).toBe('lost')
+  })
+
   it('LC6 reset(): the next flush builds again, by assign, never patches; a dirty set of before is emptied', () => {
     const { e, d } = live()
     feed(e, replace('/units/a/score', 1))
@@ -450,6 +465,15 @@ describe('FL3 W4: stale', () => {
     e.reset()
     expect(e.flush().stale).toEqual(['/b', '/a'])
   })
+
+  it('W4 X6 LC7 a path dropped and defined again is a new source, last in stale', () => {
+    const { e } = bare()
+    const a = on(e, '/a', plainList())
+    on(e, '/b', plainList())
+    a.view.dispose()
+    on(e, '/a', plainList())
+    expect(e.flush().stale).toEqual(['/b', '/a'])
+  })
 })
 
 describe('RP4: the names', () => {
@@ -469,6 +493,13 @@ describe('RP4: the names', () => {
   it('RP4 a named define is counted in the rank', () => {
     const { e } = bare()
     on(e, '/units', plainList(), undefined, 'team')
+    expect(on(e, '/units', plainList()).view.name).toBe('/units#1')
+  })
+
+  it('RP4 X2 a define that throws is not counted in the rank', () => {
+    const { e } = bare()
+    on(e, '/units', plainList())
+    expect(kindOf(() => e.define('/units', null as any, recSink()))).toBe('bad-chain')
     expect(on(e, '/units', plainList()).view.name).toBe('/units#1')
   })
 

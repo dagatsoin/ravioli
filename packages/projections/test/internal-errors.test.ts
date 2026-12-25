@@ -4,7 +4,9 @@
  */
 import { abc, add, bare, expectBare, feed, kindOf, listWire, move, on, remove, reorder, replace, reportOf, unit } from './bare'
 import type { Bare, BareDefined } from './bare'
-import { chain, countOf, expectCoherent, plainList, thrown, Unit, unitInput, world } from './rig'
+import {
+  chain, countOf, expectCoherent, listOf, plainList, ProjectionInternalError, rowOf, shape, thrown, Unit, unitInput, world,
+} from './rig'
 import type { Fault, Projection } from './rig'
 import type { Engine, Patch } from '../src/core'
 
@@ -55,6 +57,11 @@ describe('W1 IE3: the Fault of an internal error', () => {
     const rep = e.flush()
     expect(rep.faults).toHaveLength(1)
     expectInternal(rep.faults[0], d.view, kind)
+    if (kind === 'unknown-key') {
+      // ruling X5: the engine's own error; for 'route' the class is not asserted
+      expect(rep.faults[0].error).toBeInstanceOf(ProjectionInternalError)
+      expect((rep.faults[0].error as ProjectionInternalError).kind).toBe('unknown-key')
+    }
     expect(faults).toEqual([rep.faults[0]])
     expect(reportOf(rep, d.view)).toMatchObject({ path: 'wait', patches: 0 })
     expect(d.view.state).not.toBe('live')
@@ -92,6 +99,7 @@ describe('W1 IE3: the Fault of an internal error', () => {
     const rep = e.flush()
     expect(rep.faults).toHaveLength(2)
     for (const x of [d, b]) expectInternal(rep.faults.find(f => f.projection === x.view), x.view, 'unknown-key')
+    expect(rep.faults[1].error).toBe(rep.faults[0].error) // ruling X5: one error object per source
     expect(faults).toHaveLength(2)
     expect(d.sink.calls).toEqual([])
     expect(b.sink.calls).toEqual([])
@@ -138,6 +146,7 @@ describe('W1 IE3: the Fault of an internal error', () => {
     e.load('/units', null)
     e.flush()
     feed(e, reorder('/units', []))
+    expect(d.view.state).toBe('invalid') // ruling X3: at once
     const rep = e.flush()
     expect(rep.faults).toHaveLength(1)
     expectInternal(rep.faults[0], d.view, 'unknown-key')
@@ -164,6 +173,28 @@ describe('W1 IE3: the Fault of an internal error', () => {
     expect(rep.faults).toHaveLength(1)
     expectInternal(rep.faults[0], d.view, 'unknown-key')
     expect(faults).toHaveLength(1)
+  })
+
+  it('W1 X6 the internal fault of a projection comes before the fault of its turn, the projections in order', () => {
+    const { e, faults } = bare()
+    const first = on(e, '/units', chain([shape((u: any) => { if (u.score === 99) throw new Error('x'); return rowOf(u) })], listOf()))
+    const second = on(e, '/units', plainList())
+    e.load('/units', abc())
+    e.flush()
+    feed(e, remove('/units/ghost'))
+    e.load('/units', listWire(unit('a', { score: 99 })))
+    const rep = e.flush()
+    expect(rep.faults.map(f => [f.projection === first.view ? 'first' : 'second', f.internal, f.kind])).toEqual([
+      ['first', true, 'unknown-key'],
+      ['first', false, 'threw'],
+      ['second', true, 'unknown-key'],
+    ])
+    expect(rep.faults[1].projection).toBe(first.view)
+    expect(rep.faults[2].projection).toBe(second.view)
+    expect(faults).toHaveLength(3)
+    faults.forEach((f, k) => expect(f).toBe(rep.faults[k]))
+    expect(reportOf(rep, first.view).path).toBe('fault')
+    expect(reportOf(rep, second.view).path).toBe('build')
   })
 
   it('IE1 IE3 no delta is made from a patch the copy could not take: no phantom row, the sink holds what it held', () => {

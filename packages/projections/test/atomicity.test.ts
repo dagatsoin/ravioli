@@ -142,6 +142,7 @@ describe.each(faultCases)('$name', fc => {
     w.step(r => { r.units.at(2).score = fc.poison })
     const rep = w.flush()
     expectFaulted(w, fc, bad, rep, key)
+    expect(reportOf(rep, bad.view)).toMatchObject({ path: 'fault', reranked: false })
     expect(reportOf(rep, ok.view)).toMatchObject({ path: 'delta' })
     expectCoherent(w, ok)
     w.step(r => { r.units.at(2).score = 55 })
@@ -244,6 +245,7 @@ describe('AT2 AT3 a sink that throws (kind sink)', () => {
     bad.sink.throwNext = sinkBoom
     const rep = w.go(r => { r.units.reverse() })
     expectSinkFault(w, bad, rep)
+    expect(reportOf(rep, bad.view)).toMatchObject({ path: 'fault', reranked: false })
     expectCoherent(w, ok)
     rebuilds(w, bad)
   })

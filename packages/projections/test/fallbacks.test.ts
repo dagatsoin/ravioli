@@ -323,6 +323,7 @@ describe('FB1: the context changed, the fold', () => {
     const d = w.define(ctxChain(), { context: { add: 0 } })
     const chk = new DeltaChecker()
     w.flush()
+    chk.forget('v') // ruling T1: a build is not traced, its rows are not known to the checker
     w.go(r => { r.units.at(1).score = 5 })
     w.takeTraces().forEach(t => chk.check(t, () => 'v'))
     d.view.setContext({ add: 1 })
