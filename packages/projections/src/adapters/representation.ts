@@ -1,0 +1,250 @@
+/**
+ * The values of the output (spec/VIEWS.md, part "Output": SK5, SK6, SK9 to SK11, SK17; lot L3a). Pure functions: no
+ * container, no output, no sink. A value is read once into a `Read`, judged on the way, and the wire and the patches
+ * are written from what was read.
+ */
+import type { Patch } from '../core'
+import { unescapeSegment } from '../core/wire'
+
+export type OutputErrorKind =
+  | 'place' | 'unwritable' | 'no-place' | 'unanchored' | 'protocol' | 'lifecycle' | 'reentrant' | 'commit' | 'no-joint'
+/** The words of SK6. */
+export type UnwritableReason = 'not-plain' | 'not-finite' | 'item' | 'key' | 'wire' | 'cycle' | 'row'
+
+export interface OutputErrorDetail {
+  readonly place?: string | null
+  readonly key?: string | null
+  readonly at?: string | null
+  readonly reason?: UnwritableReason | null
+  readonly cause?: unknown
+}
+
+export class ProjectionOutputError extends Error {
+  readonly kind: OutputErrorKind
+  readonly place: string | null
+  readonly key: string | null
+  /** Where in the value written for the row, as a JSON Pointer ('' is that value). */
+  readonly at: string | null
+  readonly reason: UnwritableReason | null
+  readonly cause: unknown
+
+  constructor(kind: OutputErrorKind, detail: OutputErrorDetail = {}) {
+    const reason = detail.reason ?? null
+    const at = detail.at ?? null
+    super('projection output: ' + kind + (reason === null ? '' : ' (' + reason + ')') + (at === null ? '' : ' at "' + at + '"'))
+    this.name = 'ProjectionOutputError'
+    this.kind = kind
+    this.place = detail.place ?? null
+    this.key = detail.key ?? null
+    this.at = at
+    this.reason = reason
+    this.cause = detail.cause
+  }
+}
+
+const unwritable = (reason: UnwritableReason, at: string): never => {
+  throw new ProjectionOutputError('unwritable', { reason, at })
+}
+
+const escapeSegment = (s: string): string => s.replace(/~/g, '~0').replace(/\//g, '~1')
+
+// ---- SK9 ------------------------------------------------------------------------------------------------------------
+
+export const rowId = (place: string, key: string): string => place + '/' + escapeSegment(key)
+
+export function rowKey(place: string, id: string): string | undefined {
+  if (!id.startsWith(place + '/')) return undefined
+  const rest = id.slice(place.length + 1)
+  return rest.indexOf('/') >= 0 || /~(?![01])/.test(rest) ? undefined : unescapeSegment(rest)
+}
+
+/** SK11, ruling P1: `~#` is in no escaped key, so a position is never the segment of a key. */
+const positionId = (id: string, n: number): string => id + '/~#' + n
+
+// ---- SK5, SK6: a value read once ------------------------------------------------------------------------------------
+
+class ReadDate {
+  constructor(readonly time: number) {}
+}
+/** A value as it is written: `-0` is `0`, no `undefined` member, no `$id`, a date by its time. */
+type Read = string | number | boolean | null | ReadDate | Read[] | Map<string, Read>
+type Kind = 'string' | 'number' | 'boolean' | 'null' | 'date' | 'object' | 'list'
+
+const kindOf = (v: Read): Kind => {
+  if (v === null) return 'null'
+  if (v instanceof ReadDate) return 'date'
+  if (v instanceof Map) return 'object'
+  return Array.isArray(v) ? 'list' : (typeof v as Kind)
+}
+
+/** A copy of Crafter's rule (RC14; `validKey` of infer.ts is not public), pinned by the differential of the tests. */
+const validKey = (k: string): boolean => k[0] !== '$' && k !== '__proto__' && !(k in Object.prototype)
+
+/** `items` is given for an item of an array: the kind of the first item, or null for the first item itself. */
+const admit = (kind: Kind, at: string, items: Kind | null | undefined): void => {
+  if (items === undefined) return
+  if (kind === 'null' || kind === 'date' || kind === 'list' || (items !== null && kind !== items)) unwritable('item', at)
+}
+
+/** The time of a date form (ruling P6); `keys` are the keys of an object that has a member of the wire. */
+const formTime = (o: any, keys: readonly string[], at: string): number => {
+  let custom: unknown
+  let state: unknown
+  for (const k of keys) {
+    const x = o[k]
+    if (x === undefined) continue
+    if (k === '$custom') custom = x
+    else if (k === 'state') state = x
+    else return unwritable('wire', at)
+  }
+  if (custom !== 'Date' || typeof state !== 'number' || new Date(state).getTime() !== state) return unwritable('wire', at)
+  return state + 0
+}
+
+const isWireMember = (o: any, keys: readonly string[]): boolean =>
+  keys.some(k => (k === '$ref' || k === '$opaque' || k === '$custom') && o[k] !== undefined)
+
+/**
+ * Reads and judges `value`, met at `at` below the objects and arrays `above`. A value is judged for itself first, then
+ * as an item, then for what it holds.
+ */
+const read = (value: unknown, at: string, above: Set<object>, items?: Kind | null): Read => {
+  if (value === null) {
+    admit('null', at, items)
+    return null
+  }
+  switch (typeof value) {
+    case 'string':
+    case 'boolean':
+      admit(typeof value as Kind, at, items)
+      return value
+    case 'number':
+      if (!Number.isFinite(value)) unwritable('not-finite', at)
+      admit('number', at, items)
+      return value + 0
+    case 'object':
+      break
+    default:
+      return unwritable('not-plain', at)
+  }
+  const o = value as any
+  if (above.has(o)) unwritable('cycle', at)
+  if (Array.isArray(o)) {
+    admit('list', at, items)
+    above.add(o)
+    const list: Read[] = []
+    let first: Kind | null = null
+    for (let n = 0; n < o.length; n++) {
+      const item = read(o[n], at + '/' + n, above, first)
+      if (n === 0) first = kindOf(item)
+      list.push(item)
+    }
+    above.delete(o)
+    return list
+  }
+  if (o instanceof Date) {
+    const time = o.getTime()
+    if (Number.isNaN(time)) unwritable('not-plain', at)
+    admit('date', at, items)
+    return new ReadDate(time)
+  }
+  const proto = Object.getPrototypeOf(o)
+  if (proto !== Object.prototype && proto !== null) unwritable('not-plain', at)
+  const keys = Object.keys(o)
+  if (isWireMember(o, keys)) {
+    const time = formTime(o, keys, at)
+    admit('date', at, items)
+    return new ReadDate(time)
+  }
+  admit('object', at, items)
+  above.add(o)
+  const object = new Map<string, Read>()
+  for (const k of keys) {
+    const x = o[k]
+    if (x === undefined || k === '$id') continue
+    const below = at + '/' + escapeSegment(k)
+    if (!validKey(k)) unwritable('key', below)
+    object.set(k, read(x, below, above))
+  }
+  above.delete(o)
+  return object
+}
+
+const readValue = (value: unknown): Read => read(value, '', new Set())
+
+// ---- SK11: the wire -------------------------------------------------------------------------------------------------
+
+const dateForm = (d: ReadDate): { $custom: 'Date'; state: number } => ({ $custom: 'Date', state: d.time })
+
+const wireOf = (v: Read, id: string): unknown => {
+  if (v instanceof ReadDate) return dateForm(v)
+  if (Array.isArray(v)) {
+    return {
+      $list: v.map((item, n) => {
+        const j = positionId(id, n)
+        return { $id: j, value: wireOf(item, j) }
+      }),
+    }
+  }
+  if (v instanceof Map) {
+    if (v.size === 0) return { $id: id }
+    return { $id: id, $added: Array.from(v, ([k, x]) => ({ $key: k, value: wireOf(x, id + '/' + escapeSegment(k)) })) }
+  }
+  return v
+}
+
+export const valueWire = (value: unknown, id: string): unknown => wireOf(readValue(value), id)
+
+// ---- SK17: below a row ----------------------------------------------------------------------------------------------
+
+/** The patches from `a` to `b` at the node `path`, born `id`; `after` is where it goes if it is added again. */
+const write = (a: Read, b: Read, path: string, id: string, after: string | null, out: Patch[]): void => {
+  if (a instanceof Map && b instanceof Map) return writeKeys(a, b, path, id, out)
+  // by position: a list that held items keeps their kind, an empty one's kind is not known
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length === 0 && b.length === 0) return
+    if (a.length > 0 && (b.length === 0 || kindOf(a[0]) === kindOf(b[0]))) return writeItems(a, b, path, id, out)
+  } else if (kindOf(a) === kindOf(b)) {
+    // two leaves of one kind
+    if (b instanceof ReadDate) {
+      if ((a as ReadDate).time !== b.time) out.push({ op: 'replace', path, value: dateForm(b) })
+    } else if (a !== b) out.push({ op: 'replace', path, value: b })
+    return
+  }
+  out.push({ op: 'remove', path }, { op: 'add', path, value: wireOf(b, id), after })
+}
+
+const writeKeys = (a: Map<string, Read>, b: Map<string, Read>, path: string, id: string, out: Patch[]): void => {
+  for (const k of a.keys()) if (!b.has(k)) out.push({ op: 'remove', path: path + '/' + escapeSegment(k) })
+  let after: string | null = null
+  for (const [k, x] of b) {
+    const segment = escapeSegment(k)
+    const before = a.get(k)
+    if (before === undefined) out.push({ op: 'add', path: path + '/' + segment, value: wireOf(x, id + '/' + segment), after })
+    else write(before, x, path + '/' + segment, id + '/' + segment, after, out)
+    after = k
+  }
+}
+
+/** `a` is not empty, and the items of `b` are of its kind: no item is removed and added again. */
+const writeItems = (a: Read[], b: Read[], path: string, id: string, out: Patch[]): void => {
+  const pathOfItem = (j: string): string => path + '/' + escapeSegment(j)
+  const common = Math.min(a.length, b.length)
+  for (let n = 0; n < common; n++) {
+    const j = positionId(id, n)
+    write(a[n], b[n], pathOfItem(j), j, null, out)
+  }
+  for (let n = a.length - 1; n >= b.length; n--) out.push({ op: 'remove', path: pathOfItem(positionId(id, n)) })
+  for (let n = a.length; n < b.length; n++) {
+    const j = positionId(id, n)
+    out.push({ op: 'add', path: pathOfItem(j), value: wireOf(b[n], j), after: positionId(id, n - 1) })
+  }
+}
+
+/** `after` is what was written at `path`, `before` what was; `after` is judged first, and whole. */
+export function valuePatches(before: unknown, after: unknown, path: string, id: string): Patch[] {
+  const b = readValue(after)
+  const out: Patch[] = []
+  write(readValue(before), b, path, id, null, out)
+  return out
+}
