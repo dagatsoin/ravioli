@@ -15,7 +15,13 @@
     "./standalone": {
       "types": "./dist/ravioli-next.d.ts",
       "import": "./dist/ravioli-next.mjs"
-    }
+    },
+    "./package.json": "./package.json",
+    "./dist/*": "./dist/*.js",
+    "./dist/*.js": "./dist/*.js",
+    "./dist/*.mjs": "./dist/*.mjs",
+    "./dist/*.ts": "./dist/*.ts",
+    "./dist/*.map": "./dist/*.map"
   },
   "scripts": {
     "build": "yarn --cwd ../crafter build && tsc -p tsconfig.build.json",
