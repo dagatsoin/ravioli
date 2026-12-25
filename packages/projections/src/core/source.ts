@@ -72,6 +72,10 @@ export class Source {
   aside: (Departure & { readonly later: Departure[] }) | null = null
   /** SR7: the resolver answered for the whole collection in the batch being fed */
   resolved = false
+  /** FD4: the slots a batch touched since the last flush, in the order first recorded; `true`: rank-dirty */
+  readonly dirty = new Map<string, boolean>()
+  /** FD4: a `reorder` at the path since the last flush */
+  reordered = false
   /** what starts every path under the source (FD2), made once */
   readonly prefix: string
 
@@ -79,7 +83,32 @@ export class Source {
     this.prefix = path + '/'
   }
 
+  get isMap(): boolean {
+    return this.kind === 'map'
+  }
+
+  /** the first slot in the order of the source (SR6) */
+  get first(): Slot | null {
+    return this.head
+  }
+
+  find(id: string): Slot | undefined {
+    return this.slots.get(id)
+  }
+
+  /** FL4: once every projection of the source has run. */
+  clearDirty(): void {
+    this.dirty.clear()
+    this.reordered = false
+  }
+
+  private mark(id: string, rankDirty: boolean): void {
+    // setting a key that is there keeps its place in the map: the order of the first recordings
+    if (rankDirty || !this.dirty.has(id)) this.dirty.set(id, rankDirty)
+  }
+
   private drop(): void {
+    this.clearDirty()
     this.slots.clear()
     this.items.clear()
     this.head = this.tail = null
@@ -192,12 +221,14 @@ export class Source {
     if (this.kind === 'map') this.take(wire)
     if (keys !== undefined) this.numberKeys = true
     this.link({ id, wire, prev: null, next: null }, prev)
+    this.mark(id, true)
   }
 
   remove(id: string): unknown {
     const s = this.slot(id)
     this.unlink(s)
     if (this.kind === 'map') this.items.delete(itemId(s.wire)!)
+    this.mark(id, false)
     return s.wire
   }
 
@@ -208,6 +239,7 @@ export class Source {
       this.take(wire)
     }
     s.wire = wire
+    this.mark(s.id, false)
   }
 
   /** The collection is there: the feed has checked it (IE1). */
@@ -217,5 +249,6 @@ export class Source {
     const ordered = permute<Slot>(all, s => s.id, order)
     this.head = this.tail = null
     for (const s of ordered) this.link(s, this.tail)
+    this.reordered = true
   }
 }

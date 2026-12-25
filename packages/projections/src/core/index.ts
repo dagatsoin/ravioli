@@ -1,15 +1,20 @@
 /**
  * The internal surface of the engine (spec/VIEWS.md, section 3). Nothing here imports anything outside core/ (AR1).
  *
- * Written by lot L2a: the equality, `wireAt`, and the copy of the sources (`define` as far as it registers a source,
- * `load`, `feed`, `reset`, `sourceState`, `sourceWire`). The rest is still the INERT STUB of section 19: it changes
- * nothing, throws nothing and answers an empty value of its type, until lots L2b and L2c.
+ * Written by lot L2a: the equality, `wireAt`, and the copy of the sources. Lot L2b1: one `list` projection, built and
+ * kept by deltas (`define`, `flush`, `recompute`, `stateOf`). What the later lots owe is still the INERT STUB of section
+ * 19: it changes nothing, throws nothing and answers an empty value of its type.
  */
+import { checkChain, copyContext } from './chain'
 import { ProjectionInternalError } from './errors'
 import { feedSources } from './feed'
+import { ProjectionImpl } from './projection'
+import type { Entry } from './projection'
+import { recomputeList } from './recompute'
 import { readCollection, Source } from './source'
 
 export { sameContent } from './same'
+export { stateOf } from './state'
 export { wireAt } from './wire'
 export { ProjectionInternalError } from './errors'
 
@@ -121,42 +126,34 @@ export interface Projection {
   dispose(): void
 }
 
-const noContent = (): Content => ({ kind: 'list', entries: [] })
-
-/** A projection as L2a knows it: registered on its source, `unbuilt`. The rest is inert (L2b, L2c). */
-const unbuiltProjection = (path: string, chain: Chain, name: string): Projection => ({
-  name,
-  path,
-  state: 'unbuilt',
-  held: 0,
-  chain,
-  setContext: () => undefined,
-  rechain: () => undefined,
-  probation: 0,
-  setCheck: () => undefined,
-  setProbe: () => undefined,
-  content: noContent,
-  dispose: () => undefined,
-})
-
 export function createEngine(options?: EngineOptions): Engine {
   /** by path, in the order first read (FL2) */
   const sources = new Map<string, Source>()
   /** the same sources as an array, made again when one is added: a batch walks it as it is */
   let walked: readonly Source[] = []
+  /** the projections of each source, in the order they were defined */
+  const readers = new Map<Source, ProjectionImpl[]>()
 
   return {
-    fullThreshold: 0,
+    fullThreshold: Infinity,
 
-    define(path, chain, _sink, _context, name) {
+    define(path, chain, sink, context, name) {
+      // the path is judged first, then the chain; a define that throws registers nothing (LC2)
       if (typeof path !== 'string' || (path !== '' && path[0] !== '/')) {
         throw new ProjectionInternalError('bad-source', 'the path is not a JSON Pointer')
       }
-      if (!sources.has(path)) {
-        sources.set(path, new Source(path))
+      checkChain(chain)
+      const held = copyContext(context)
+      let source = sources.get(path)
+      if (source === undefined) {
+        source = new Source(path)
+        sources.set(path, source)
         walked = Array.from(sources.values())
+        readers.set(source, [])
       }
-      return unbuiltProjection(path, chain, name ?? '')
+      const projection = new ProjectionImpl(name ?? '', source, chain, held, sink, options)
+      readers.get(source)!.push(projection)
+      return projection
     },
 
     load(path, wire) {
@@ -175,14 +172,30 @@ export function createEngine(options?: EngineOptions): Engine {
       for (const source of walked) source.unload()
     },
 
-    flush: () => ({ projections: [], faults: [], stale: [] }),
-    recompute: noContent,
+    flush(date) {
+      const projections: Entry[] = []
+      const faults: Fault[] = []
+      // FL2: sources in the order first read, projections in the order defined
+      readers.forEach((defined, source) => {
+        for (const projection of defined) {
+          const entry = projection.turn(date, faults)
+          if (entry !== null) projections.push(entry)
+        }
+        source.clearDirty()
+      })
+      return { projections, faults, stale: [] }
+    },
+
+    recompute(projection, chain) {
+      const { source, context, chain: own } = projection as ProjectionImpl
+      if (source.state !== 'present') throw new ProjectionInternalError('lifecycle', 'the source is not present')
+      const ran = chain ?? own
+      // the other terminals are lot L2b2's
+      return ran.terminal.kind === 'list' ? recomputeList(source, ran, context) : { kind: 'list', entries: [] }
+    },
+
     verify: () => null,
     sourceState: path => sources.get(path)?.state,
     sourceWire: path => sources.get(path)?.wire(),
   }
-}
-
-export function stateOf(_content: Content): State {
-  return { $list: [] }
 }
