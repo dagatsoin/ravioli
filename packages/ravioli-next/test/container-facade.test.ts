@@ -14,7 +14,7 @@
  *    names of the interface `ReadContainer`; the five writers exist (`in`) as own, NON enumerable properties.
  */
 import { inspect } from 'util'
-import { CrafterError, custom, STR } from '@warfog/crafter'
+import { CrafterError, custom } from '@warfog/crafter'
 import { build, createContainer, Fraktar, fraktarBase, fraktarInput, model, num, refuse, settle, str } from './queue-rig'
 import type { Run } from './queue-rig'
 import { crafterContainer, start } from './awaited-rig'
@@ -398,8 +398,8 @@ describe('the read facade (A2-F)', () => {
     expect(Object.keys(f.container.getHydration()).sort()).toEqual(['batch', 'state'])
   })
 
-  // 13. R7 design §3 test 17 (S4, S5)
-  it('13. stepChanges in a mutator lists the writes of the mutations accepted before it and none of a refused one; the next proposal has a greater transactionId', async () => {
+  // 13. R7 design §3 test 17 (S4, S5), §7.4
+  it('13. stepChanges in a mutator lists the writes of the mutations accepted before it and none of a refused one; the next proposal has another transaction', async () => {
     const box: { f?: any; seen: any[] } = { seen: [] }
     const factory = boardBase()
       .addAcceptor('refusedNote', { mutator: (m: any) => { m.note = 'n'; return refuse('NO') } })
@@ -412,7 +412,9 @@ describe('the read facade (A2-F)', () => {
     box.f = f
     expect(f.container.stepChanges()).toBeUndefined()
 
+    const stepId: number = f.stepId
     await f.actions.mixed()
+    expect(f.stepId).toBe(stepId + 1)
     expect(f.lastProposal.failed.map((x: any) => x.message)).toEqual([])
     expect(f.lastProposal.rejected.map((x: any) => x.mutation.type)).toEqual(['refusedNote'])
     expect(box.seen.length).toBe(1)
@@ -422,7 +424,7 @@ describe('the read facade (A2-F)', () => {
     expect([first.slots[0].key, first.slots[0].before]).toEqual(['title', 'Board'])
     expect(first.lists).toEqual([])
     expect([first.maps, first.sets]).toEqual([[], []])
-    expect(first.slots[0].kind).toBe(STR)
+    expect(first.slots[0].kind).toBe('str')
     expect(f.container.stepChanges()).toBeUndefined()
 
     await f.actions.look()
@@ -430,6 +432,17 @@ describe('the read facade (A2-F)', () => {
     expect(box.seen[1].slots).toEqual([])
     expect(box.seen[1].lists).toEqual([])
     expect([box.seen[1].maps, box.seen[1].sets]).toEqual([[], []])
-    expect(box.seen[1].transactionId).toBeGreaterThan(first.transactionId)
+    expect(typeof first.transaction).toBe('object')
+    expect(typeof box.seen[1].transaction).toBe('object')
+    expect(box.seen[1].transaction).not.toBe(first.transaction)
+
+    // `look` changes nothing: the step stays, and each of its proposals is another transaction
+    expect(f.stepId).toBe(stepId + 1)
+    await f.actions.look()
+    expect(f.stepId).toBe(stepId + 1)
+    expect(box.seen.length).toBe(3)
+    expect(typeof box.seen[2].transaction).toBe('object')
+    expect(box.seen[2].transaction).not.toBe(box.seen[1].transaction)
+    expect(box.seen[2].transaction).not.toBe(first.transaction)
   })
 })

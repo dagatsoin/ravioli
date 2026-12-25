@@ -5,10 +5,12 @@
  * reads the internals on purpose; a change of the notebook is to be mended here.
  *
  * Test 15b (section 6.4): the same agreement for the kinds the lift of S7 adds, wherever tests 12b to 12i read.
+ *
+ * Section 7: two readings have the same `transaction` exactly when the step number of the core, `$c.stepNo`, was the same
+ * at both; a slot's `kind` is a word.
  */
 import {
-  bool, createContainer, custom, date, DATE, EXTERN, frozen, keys, list, map, model, nullable, num, pathOf, REF, reference,
-  refuse, set, str, STR,
+  bool, createContainer, custom, date, frozen, keys, list, map, model, nullable, num, pathOf, reference, refuse, set, str,
 } from '../../src'
 import { Coll, ModelNode } from '../../src/core'
 
@@ -39,7 +41,7 @@ const stepNotebook = (root: any): any => {
 }
 
 /** The internal notebook in the shape of the public reading, without the nodes born in the transaction. */
-function internal(root: any): { transactionId: number; slots: any[]; lists: any[] } {
+function internal(root: any): { slots: any[]; lists: any[] } {
   const k = root.$c
   const s = stepNotebook(root)
   const held = (n: any): boolean => k.pub(k.beforeView, n)
@@ -55,7 +57,24 @@ function internal(root: any): { transactionId: number; slots: any[]; lists: any[
       lists.push({ list: l, owner, key, linesBefore: s.linesBefore(l) })
     }
   }
-  return { transactionId: k.stepNo, slots, lists }
+  return { slots, lists }
+}
+
+/** Per core, the object each step number was read with. */
+const transactions = new WeakMap<object, Map<number, object>>()
+
+/** The same `transaction` as every reading at this step number of this core, and that of no other step number. */
+function agreeTransaction(k: any, got: any): void {
+  expect(typeof got.transaction).toBe('object')
+  let byNo = transactions.get(k)
+  if (byNo === undefined) transactions.set(k, byNo = new Map())
+  const known = byNo.get(k.stepNo)
+  if (known !== undefined) {
+    expect(got.transaction).toBe(known)
+  } else {
+    expect(Array.from(byNo.values())).not.toContain(got.transaction)
+    byNo.set(k.stepNo, got.transaction)
+  }
 }
 
 /** The internal notebook lists by record: the public slots, grouped by node in the order each node first appears. */
@@ -71,7 +90,7 @@ function agree(c: any): void {
   const k = c.root.$c
   const want = internal(c.root)
   const got = c.stepChanges()
-  expect(got.transactionId).toBe(want.transactionId)
+  agreeTransaction(k, got)
 
   const slots = byNode(got.slots)
   expect(slots.map(s => s.key)).toEqual(want.slots.map(s => s.key))
@@ -235,8 +254,10 @@ const kitFields = {
 const Kit = model('Kit', { ...kitFields, lead: reference(Todo) })
 const Seed = model('Kit', { ...kitFields, lead: nullable(reference(Todo)) })
 
-/** The `FieldSpec.slot` of the type of each field the scenarios write. */
-const KIND: Record<string, number> = { dial: EXTERN, due: DATE, who: REF, lead: REF, spare: EXTERN, late: DATE, title: STR }
+/** The word of the type of each field the scenarios write. */
+const KIND: Record<string, string> = {
+  dial: 'custom', due: 'date', who: 'reference', lead: 'reference', spare: 'custom', late: 'date', title: 'str',
+}
 
 function kit(who?: number): any {
   const seed: any = createContainer(Seed, {
@@ -257,7 +278,7 @@ function agreeKinds(c: any): void {
   const k = c.root.$c
   const D = k.beforeView
   const got = c.stepChanges()
-  expect(got.transactionId).toBe(k.stepNo)
+  agreeTransaction(k, got)
 
   // the slots: those of the notebook on the nodes of before, grouped by node
   const want: Array<{ node: any; key: string }> = []
@@ -272,10 +293,10 @@ function agreeKinds(c: any): void {
     expect(k.pub(D, slot.node)).toBe(true)
     expect(slot.kind).toBe(KIND[slot.key])
     const leaf = D.leaf(slot.node, slot.key)
-    if (slot.kind === REF) {
+    if (slot.kind === 'reference') {
       expect(slot.before).toBe(leaf === null ? null : leaf.target)
       if (slot.before !== null) expect(k.pub(D, slot.before)).toBe(true)
-    } else if (slot.kind === EXTERN) {
+    } else if (slot.kind === 'custom') {
       expect(slot.before).toBe(leaf === null ? null : leaf.obj)
       expect('stateBefore' in slot).toBe(leaf !== null)
       if (leaf !== null) expect(slot.stateBefore).toBe(leaf.state)

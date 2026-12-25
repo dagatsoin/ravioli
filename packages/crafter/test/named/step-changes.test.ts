@@ -6,20 +6,43 @@
  *
  * Section 6 ("Lifting S7") replaces test 12 by 12a to 12l (12m too) and adds `maps` and `sets` to every reading. The new
  * members are read through `any`, so the file compiles before the code.
+ *
+ * Section 7: a slot's `kind` is a word, and the reading names its root transaction by an object, `transaction`, and gives
+ * no number (tests 2, 7, 8, 8b, 12b, 12c, 12e, 12f, 12l to 12p).
  */
 import {
-  bool, createContainer, createFreeContainer, custom, date, DATE, EXTERN, frozen, idOf, isAlive, JSON as JSON_KIND, keys,
-  list, LOCAL, map, model, NODE, nullable, num, BOOL, NUM, observable, opaque, pathOf, REF, reference, refuse, resetShared,
-  set, str, STR, CrafterError,
+  bool, createContainer, createFreeContainer, custom, date, frozen, idOf, isAlive, keys, lazy, list, map, model, nullable,
+  num, observable, opaque, pathOf, reference, refuse, resetShared, set, str, CrafterError,
 } from '../../src'
 import * as api from '../../src'
 import { boardRig, todo, Todo } from './fixtures'
 
 const isNode = (v: unknown): boolean => (api as unknown as { isNode: (x: unknown) => boolean }).isNode(v)
-const read = (c: any): any => c.stepChanges()
+
+/** Every `kind` of every reading asked through `read`, in this file's order: test 12o looks at them. */
+const kindsRead: unknown[] = []
+const read = (c: any): any => {
+  const reading = c.stepChanges()
+  if (reading !== undefined) for (const s of reading.slots) kindsRead.push(s.kind)
+  return reading
+}
 
 /** The reading of a step that wrote and touched nothing. */
-const emptyReading = { transactionId: expect.any(Number), slots: [], lists: [], maps: [], sets: [] }
+const emptyReading = { transaction: expect.any(Object), slots: [], lists: [], maps: [], sets: [] }
+
+/** The empty reading, and no number beside `transaction`. */
+function expectEmpty(reading: any): void {
+  expect(reading).toEqual(emptyReading)
+  expect(reading).not.toHaveProperty('transactionId')
+}
+
+/** `transaction` of the reading of the open root transaction: an object, never `undefined`. */
+function named(c: any): object {
+  const reading = read(c)
+  expect(typeof reading.transaction).toBe('object')
+  expect(reading.transaction).not.toBeNull()
+  return reading.transaction
+}
 
 const Line = model('Line', { tag: frozen(null) })
 const Rec = model('Rec', { x: frozen(null) })
@@ -69,11 +92,11 @@ describe('container.stepChanges()', () => {
   it('2. a transaction that wrote nothing reads four empty arrays, a read being no write, at every depth', () => {
     const { c, root } = make()
     c.transaction(() => {
-      expect(read(c)).toEqual(emptyReading)
+      expectEmpty(read(c))
       expect(root.leaf.a).toBe(1)
       expect(root.book.at(0).tag).toBe('a')
-      expect(read(c)).toEqual(emptyReading)
-      c.transaction(() => { expect(read(c)).toEqual(emptyReading) })
+      expectEmpty(read(c))
+      c.transaction(() => { expectEmpty(read(c)) })
     })
   })
 
@@ -187,46 +210,108 @@ describe('container.stepChanges()', () => {
     const { c, root } = make()
     c.transaction(() => { root.leaf = { a: 2 }; root.book.pop() })
     c.transaction(() => {
-      expect(read(c)).toEqual(emptyReading)
+      expectEmpty(read(c))
       const old = root.leaf
       root.leaf = { a: 3 }
       expectSlots(read(c).slots, [[root, 'leaf', old]])
     })
   })
 
-  // R7 design §3 test 8 (N8, N9)
-  it('8. transactionId is the same at every depth, and greater at each root transaction, refused and empty ones included', () => {
+  // R7 design §7.4 test 8 (N8, N9; §7.3, T1 to T3)
+  it('8. transaction is a frozen object with no key, the same at every depth, another one at each root transaction', () => {
     const { c, root } = make()
     c.transaction(() => {
-      const id = read(c).transactionId
-      expect(typeof id).toBe('number')
+      const id = named(c)
+      expect(Object.isFrozen(id)).toBe(true)
+      expect(Reflect.ownKeys(id)).toEqual([])
+      expect(named(c)).toBe(id)
       c.transaction(() => {
         root.leaf = { a: 2 }
-        expect(read(c).transactionId).toBe(id)
-        c.transaction(() => { expect(read(c).transactionId).toBe(id) })
+        expect(named(c)).toBe(id)
+        c.transaction(() => { expect(named(c)).toBe(id) })
       })
       c.transaction(() => {
-        expect(read(c).transactionId).toBe(id)
+        expect(named(c)).toBe(id)
         return refuse({ code: 'NO' })
       })
-      expect(read(c).transactionId).toBe(id)
+      expect(named(c)).toBe(id)
     })
 
-    const seen: number[] = []
+    const seen: object[] = []
     const begin = (fn: () => unknown): void => {
-      c.transaction(() => { seen.push(read(c).transactionId); return fn() })
+      c.transaction(() => { seen.push(named(c)); return fn() })
     }
     begin(() => { root.leaf = { a: 3 } })
     begin(() => refuse({ code: 'NO' }))
     begin(() => { root.leaf = { a: 4 }; return refuse({ code: 'NO' }) })
     begin(() => undefined)
     begin(() => { root.leaf = { a: 5 } })
-    // S2: `hold` is a root transaction too
-    c.hold(() => { root.leaf = { a: 6 }; seen.push(read(c).transactionId) })
+    // S2: `hold` is a root transaction too, and a transaction nested in it is not another one
+    c.hold(() => {
+      root.leaf = { a: 6 }
+      const id = named(c)
+      c.transaction(() => { expect(named(c)).toBe(id) })
+      expect(named(c)).toBe(id)
+      seen.push(id)
+    })
     expect(read(c)).toBeUndefined()
     c.held?.release()
     expect(seen.length).toBe(6)
-    expect(seen.slice(1).map((id, i) => id > seen[i])).toEqual([true, true, true, true, true])
+    expect(new Set(seen).size).toBe(6)
+  })
+
+  // R7 design §7.4 test 8 (§7.3, T2): no object comes twice
+  it('8. over 50 root transactions, kept, refused, thrown and empty, 50 distinct objects', () => {
+    const { c, root } = make()
+    const seen = new Set<object>()
+    const boom = new Error('boom')
+    for (let i = 0; i < 50; i++) {
+      const run = (): unknown => c.transaction(() => {
+        seen.add(named(c))
+        if (i % 4 === 3) return undefined // empty
+        root.leaf = { a: i + 2 }
+        if (i % 4 === 1) return refuse({ code: 'NO' })
+        if (i % 4 === 2) throw boom
+        return undefined
+      })
+      if (i % 4 === 2) expect(run).toThrow(boom)
+      else run()
+    }
+    expect(seen.size).toBe(50)
+  })
+
+  // R7 design §7.4 test 8b (§7.3): `transaction` is not the tick of the logical clock
+  it('8b. batchId is the number of the last step taken, the reading does not move it, and transaction differs each time', () => {
+    const { c, root } = make()
+    const seen: object[] = []
+    /** One root transaction: the tick before, inside (before and after the reading) and after. */
+    const ticks = (run: (body: () => void) => void, write: () => unknown): number => {
+      const before: number = c.batchId
+      run(() => {
+        expect(c.batchId).toBe(before)
+        write()
+        seen.push(read(c).transaction)
+        expect(c.batchId).toBe(before)
+      })
+      return c.batchId - before
+    }
+    const kept = (body: () => void): void => { c.transaction(() => { body() }) }
+    const refused = (body: () => void): void => { c.transaction(() => { body(); return refuse({ code: 'NO' }) }) }
+    const held = (body: () => void): void => {
+      c.hold(() => { body() })
+      c.held?.release()
+    }
+    const moved = [
+      ticks(kept, () => { root.leaf = { a: 3 } }),
+      ticks(refused, () => undefined),
+      ticks(refused, () => { root.leaf = { a: 4 } }),
+      ticks(kept, () => undefined),
+      ticks(kept, () => { root.leaf = { a: 5 } }),
+      ticks(held, () => { root.leaf = { a: 6 } }),
+    ]
+    expect(moved).toEqual([1, 0, 0, 0, 1, 1])
+    expect(seen.map(t => typeof t)).toEqual(Array(6).fill('object'))
+    expect(new Set(seen).size).toBe(6)
   })
 
   // R7 design §3 test 9 (N10)
@@ -493,7 +578,7 @@ describe('container.stepChanges()', () => {
       root.due = new Date(T0 + 1)
       const reading = read(c)
       expectSlots(reading.slots, [[root, 'due', old]])
-      expect(reading.slots[0].kind).toBe(DATE)
+      expect(reading.slots[0].kind).toBe('date')
       expect('stateBefore' in reading.slots[0]).toBe(false)
       expect([reading.lists, reading.maps, reading.sets]).toEqual([[], [], []])
 
@@ -513,7 +598,7 @@ describe('container.stepChanges()', () => {
       root.late = new Date(T0)
       const reading = read(c)
       expectSlots(reading.slots, [[root, 'late', null]])
-      expect(reading.slots[0].kind).toBe(DATE)
+      expect(reading.slots[0].kind).toBe('date')
     })
   })
 
@@ -528,7 +613,7 @@ describe('container.stepChanges()', () => {
       const slot = slotOf(read(c), 'lead')
       expect(slot.node).toBe(root)
       expect(slot.before).toBe(t0)
-      expect(slot.kind).toBe(REF)
+      expect(slot.kind).toBe('reference')
       expect('stateBefore' in slot).toBe(false)
       expect({ $ref: idOf(slot.before) }).toEqual(shown.lead)
 
@@ -540,7 +625,7 @@ describe('container.stepChanges()', () => {
       root.who = t0
       const who = slotOf(read(c), 'who')
       expect(who.before).toBeNull()
-      expect(who.kind).toBe(REF)
+      expect(who.kind).toBe('reference')
     })
   })
 
@@ -593,7 +678,7 @@ describe('container.stepChanges()', () => {
       expect(slot.node).toBe(root)
       expect(slot.before).toBe(dial)
       expect(root.dial).toBe(dial)
-      expect(slot.kind).toBe(EXTERN)
+      expect(slot.kind).toBe('custom')
       expect(slot.stateBefore).toEqual({ n: 1 })
       expect(Object.isFrozen(slot.stateBefore)).toBe(true)
       expect(slotOf(read(c), 'dial').stateBefore).toBe(slot.stateBefore)
@@ -622,7 +707,7 @@ describe('container.stepChanges()', () => {
       root.spare = new Dial()
       const spare = slotOf(read(c), 'spare')
       expect(spare.before).toBeNull()
-      expect(spare.kind).toBe(EXTERN)
+      expect(spare.kind).toBe('custom')
       expect('stateBefore' in spare).toBe(false)
     })
   })
@@ -965,10 +1050,11 @@ describe('container.stepChanges()', () => {
       expect(c.getSnapshot()).not.toEqual(shown)
       const reading = read(c)
 
+      expect(reading.slots.map((s: any) => typeof s.kind)).toEqual(reading.slots.map(() => 'string'))
       const wire = (s: any): any => {
-        if (s.kind === REF) return s.before === null ? null : { $ref: idOf(s.before) }
-        if (s.kind === EXTERN) return s.before === null ? null : { $custom: 'Dial', state: s.stateBefore }
-        if (s.kind === DATE) return s.before === null ? null : { $custom: 'Date', state: s.before.getTime() }
+        if (s.kind === 'reference') return s.before === null ? null : { $ref: idOf(s.before) }
+        if (s.kind === 'custom') return s.before === null ? null : { $custom: 'Dial', state: s.stateBefore }
+        if (s.kind === 'date') return s.before === null ? null : { $custom: 'Date', state: s.before.getTime() }
         return s.before
       }
       /** The snapshot a node had, each listed place given its form of before. */
@@ -1024,19 +1110,21 @@ describe('container.stepChanges()', () => {
     const slot = slotOf(reading, 'lead')
     expect(slot.node).toBe(replica.root)
     expect(slot.before).toBe(t0)
-    expect(slot.kind).toBe(REF)
+    expect(slot.kind).toBe('reference')
     expect(pathOf(t0)).not.toBeUndefined()
     expect(replica.root.lead).toBe(replica.root.todos.at(1))
   })
 
-  // R7 design §6.2: `kind` is on every slot, the number FieldSpec.slot declares; `nullable` is not a kind
-  it('12n. every slot carries its kind: the other kinds of field, a nullable one included', () => {
+  // R7 design §7.2: `kind` is on every slot, a word; `nullable` and `lazy` are not kinds
+  it('12n. every slot carries its kind: the other kinds of field, a nullable and a lazy one included', () => {
     const Sub = model('Sub', { x: num })
     const Plain = model('Plain', {
       s: str, n: num, b: bool, j: frozen(null), l: opaque('Local', () => ({})), child: Sub, maybe: nullable(Sub),
-      word: nullable(str),
+      word: nullable(str), again: lazy(() => Sub),
     })
-    const c: any = createContainer(Plain, { input: { s: 'a', n: 1, b: true, j: 1, child: { x: 1 }, maybe: { x: 1 }, word: null } as any })
+    const c: any = createContainer(Plain, {
+      input: { s: 'a', n: 1, b: true, j: 1, child: { x: 1 }, maybe: { x: 1 }, word: null, again: { x: 1 } } as any,
+    })
     c.transaction(() => {
       const { root } = c
       root.s = 'b'
@@ -1047,9 +1135,37 @@ describe('container.stepChanges()', () => {
       root.child = c.create(Sub, { x: 2 } as any)
       root.maybe = null
       root.word = 'w'
+      root.again = c.create(Sub, { x: 3 } as any)
       expect(read(c).slots.map((s: any) => [s.key, s.kind])).toEqual([
-        ['s', STR], ['n', NUM], ['b', BOOL], ['j', JSON_KIND], ['l', LOCAL], ['child', NODE], ['maybe', NODE], ['word', STR],
+        ['s', 'str'], ['n', 'num'], ['b', 'bool'], ['j', 'frozen'], ['l', 'opaque'], ['child', 'model'], ['maybe', 'model'],
+        ['word', 'str'], ['again', 'model'],
       ])
+    })
+  })
+
+  // R7 design §7.4 test 12o. It looks at the readings of the tests above it: run the whole file, not this test alone.
+  it('12o. every kind of every reading of 12a to 12n is one of the words', () => {
+    const words = ['str', 'num', 'bool', 'frozen', 'opaque', 'custom', 'reference', 'model', 'date', 'list', 'map', 'set']
+    expect(kindsRead.filter(kind => typeof kind !== 'string' || words.indexOf(kind) < 0)).toEqual([])
+    // and the readings looked at are not few: each word a slot of 12a to 12n can have
+    expect(Array.from(new Set(kindsRead)).sort()).toEqual(
+      ['bool', 'custom', 'date', 'frozen', 'model', 'num', 'opaque', 'reference', 'str'],
+    )
+  })
+
+  // R7 design §7.4 test 12p (§7.2, the corner where a collection field is a slot)
+  it('12p. a nullable collection given null is a slot: before is the list, kind is its word', () => {
+    const Tagged = model('Tagged', { tags: nullable(list(str)) })
+    const c: any = createContainer(Tagged, { input: { tags: ['a', 'b'] } as any })
+    c.transaction(() => {
+      const { root } = c
+      const before = root.tags
+      expect(Array.from(before)).toEqual(['a', 'b'])
+      root.tags = null
+      expect(root.tags).toBeNull()
+      const { slots } = read(c)
+      expectSlots(slots, [[root, 'tags', before]])
+      expect(slots[0].kind).toBe('list')
     })
   })
 })

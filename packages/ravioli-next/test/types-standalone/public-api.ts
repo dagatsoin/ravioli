@@ -55,7 +55,8 @@ export type Read = ReadContainer<typeof Player>
 // the reading of a step, on the container
 export type StepReading = Expect<Equal<ReturnType<Read['stepChanges']>, crafter.StepChanges | undefined>>
 export const reading: crafter.StepChanges | undefined = instance.container.stepChanges()
-export const transactionId: number | undefined = reading?.transactionId
+export const transaction: object | undefined = reading?.transaction
+export const kind: crafter.StepKind | undefined = reading?.slots[0]?.kind
 export const slots: crafter.StepSlot[] | undefined = reading?.slots
 export const lists: crafter.StepList[] | undefined = reading?.lists
 export const maps: crafter.StepMap[] | undefined = reading?.maps
@@ -68,4 +69,4 @@ export const badGold: string = snapshot.gold
 // @ts-expect-error no such control state
 export const noState = instance.restore({ data: { gold: 1, inventory: [] }, controlStates: ['NOPE'] })
 // @ts-expect-error outside a step there is no reading: `undefined` must be handled
-export const unhandled: number = instance.container.stepChanges().transactionId
+export const unhandled: object = instance.container.stepChanges().transaction
