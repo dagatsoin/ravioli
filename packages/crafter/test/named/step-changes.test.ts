@@ -418,6 +418,7 @@ describe('container.stepChanges()', () => {
     due: date,
     scores: map(num),
     labels: set(str),
+    counts: set(num),
     todos: list(Todo),
     who: reference(Todo, { onDelete: 'nullify' as const }),
     byKey: map(Todo),
@@ -433,7 +434,7 @@ describe('container.stepChanges()', () => {
   function kit(options: { who?: number; origin?: string; alwaysEmit?: boolean } = {}): any {
     const seed: any = createContainer(Seed, {
       input: {
-        dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(T0), scores: { a: 1, b: 2 }, labels: ['red', 'blue'],
+        dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(T0), scores: { a: 1, b: 2 }, labels: ['red', 'blue'], counts: [3, 1],
         todos: [todo('t0'), todo('t1')], who: null, lead: null, byKey: { x: todo('x'), y: todo('y') },
         ranks: { 1: 10, 2: 20 }, spare: null, late: null,
       } as any,
@@ -722,6 +723,27 @@ describe('container.stepChanges()', () => {
     })
   })
 
+  // R7 design §6.4 test 12h, numbers: the cell key of a value is a text, the value of before is not
+  it('12h. set of numbers: the values of before are the numbers themselves, not their cell keys, in their order', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      root.counts.delete(3)
+      root.counts.add(2)
+      const reading = read(c)
+      expect([reading.slots, reading.lists, reading.maps]).toEqual([[], [], []])
+      expect(reading.sets.length).toBe(1)
+      const [entry] = reading.sets
+      expect(entry.set).toBe(root.counts)
+      expect(entry.key).toBe('counts')
+      expect(entry.valuesBefore).toStrictEqual([3, 1])
+
+      root.counts = entry.valuesBefore
+      expect(Array.from(root.counts)).toStrictEqual([3, 1])
+      expect(c.hasNetChange()).toBe(false)
+    })
+  })
+
   // R7 design §6.4 test 12i (S4, per kind): the write, then another write of the same place
   const perKind: Array<[string, (root: any) => void, (root: any) => void]> = [
     ['a date', root => { root.due = new Date(T0 + 1) }, root => { root.due = new Date(T0 + 2) }],
@@ -810,7 +832,7 @@ describe('container.stepChanges()', () => {
     }
     c.transaction(() => {
       const born: any = c.create(Part, {
-        dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(T0), scores: {}, labels: [], byKey: {}, ranks: {},
+        dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(T0), scores: {}, labels: [], counts: [], byKey: {}, ranks: {},
         lead: { $ref: idOf(c.root.todos.at(0)) },
       } as any)
       writeAll(born, 1)
