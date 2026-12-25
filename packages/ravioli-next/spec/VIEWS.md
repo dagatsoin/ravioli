@@ -164,6 +164,20 @@ permission in `SR4`, and nothing a developer sees. The reason is choice 49 of se
 | # | what | clauses |
 |---|---|---|
 | M1 | the excess is not accepted and the rule is not moved: **a lot L2a2, the cost of the feed, lands and measure 1 is run again before the code of L2b1 starts**. It owes the path of the feed with fewer objects and calls per patch, no behaviour changed; and, if the profile asks it, one new item wire per item and per batch instead of one per patch, which `SR4` now permits | `SR4`, `FD1`, `ME5`, section 19 |
+| M2 | **the profile does not ask it** (PC1, on `3f44857`, before part A): the clone and the freeze of an item are 17 % at most of the feed's time, under the quarter that was set. L2a2 is its part A alone (`943b866`); the permission of `SR4` stays, unused, and is the first lever if the rule fires again | `SR4`, section 19 |
+
+**Rulings on the tests of L2b2 (2026-12-25)** (design arbiter; on the tests of L2b2, `d1ae537`, whose author left six
+points). Each is a sentence where the contract was silent; none changes the design. The reasons are choice 50 of
+section 20; what the tests owe is in section 19.
+
+| # | what | clauses |
+|---|---|---|
+| U1 | two kinds of group keys in one flush: a fault `bad-group-key` with `stage: 'terminal'` and `key: null` | `OP-G1`, `AT3` |
+| U2 | a `sortKey` of a group that gives a refused value, or throws: `bad-sort-key`, or `threw`, with `stage: 'terminal'` and `key: null` | `OP-G6`, `AT3` |
+| U3 | a total that is not finite: `stage: 'terminal'`, `key: null`, for a `sum` as for a `sum` aggregate | `OP-S2`, `AT3` |
+| U4 | the trace of `cut` is called before the trace of `group`, both when the result of the projection is whole; a projection that faults before that is not traced in that flush | section 3 (`trace`) |
+| U5 | an overflow of the total itself faults in every computation and is tested; an intermediate overflow is tested neither way, and the rigs stay away from it | `OP-S2` |
+| U6 | the `sortKey` of a group runs once for each group that emits a row in the flush, with the group key and that row, and for no other group | `OP-G6`, `OP-H6` |
 
 # Part "Engine" (lot L2)
 
@@ -434,6 +448,10 @@ the sink is called. **A build makes no delta, so a build is not traced** (ruling
 makes its state anew, and `trace` is not called for a projection in the flush that builds it, at `cut` nor at
 `group`, whatever the cause of the build. The first delta of a key after a build has for `old` the row that the build
 held: for a `list`, and for the rows of the groups, the very object that the `assign` handed out (`OUT1`, `IN2`).
+**The trace of `cut` is called before the trace of `group`, and both when the result of the flush for that
+projection is whole** (ruling U4; `AT1`), before its sink when the sink is called: a projection that faults before
+that is not traced in that flush, at either point, and a fault of the sink comes after its traces. When the cut
+has deltas and no group emits, `cut` alone is traced.
 
 `sourceWire` and `sourceState` are for the tests, which read the copy through them alone while the flush is the
 stub's (`copy.test.ts`, section 19). `sourceWire(path)` answers by the state of the source and never throws:
@@ -730,6 +748,12 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
      tested once per touched accumulator when the terminal has taken the deltas of the flush (an accumulator that
      is not finite never becomes finite again). Near the overflow a held sum and a fresh one may differ on whether
      they fault (the order of the additions differs), never on a value.
+     **Its stage is the terminal's** (ruling U3): `stage: 'terminal'`, `key: null`, for a `sum` and for a `sum`
+     aggregate of a group alike. **What is sure, and what a test may assert** (ruling U5): a total faults in every
+     computation, held or fresh, in any order, when the exact sum of the contributions rounds to an infinity; when
+     only a partial sum leaves the range, it faults or not with the order, and no test asserts it either way. A
+     rig that compares a held sum with a fresh one keeps its contributions where no sum of them, in any order,
+     leaves the range.
 
   Not refused: a decimal; huge and tiny magnitudes in one sum; an integer past 2^53 (`2^53 + 1 + 1` is
   `9007199254740994`); `-0`, read as `0`. The guard is on in every mode. Its effect is `AT3`: the projection keeps
@@ -750,6 +774,9 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   kinds is a fault of kind `bad-group-key`. (The first version made `1` and `'1'` two groups. A patch names a row
   by the text of its key, `OUT2`, as a Crafter map does, so the two would be one name. The check reads the present
   groups only, so a held projection and a fresh recomputation fault on the same states.)
+  **The two faults do not name the same thing** (ruling U1). A `by(x)` that is neither a string nor a number is
+  raised in the head (`OP-H4`), with `stage: 'terminal'` and the key of the item. Two kinds of keys are found when
+  the deltas of the flush are in, on the groups and on no item: `stage: 'terminal'`, `key: null`.
 - **OP-G2. State.** Per group: its number of members, one accumulator per aggregate, and the row it last emitted.
   No list of members.
 - **OP-G3. Rule of a delta.** The old side first: the group of `old` loses a member and each accumulator loses
@@ -770,6 +797,13 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   group key ascending. No source order is read. **Without `sortKey` the sort key of a group is its group key, and
   `dir` applies to it** (ruling T2): `dir: -1` alone reads the groups by group key descending. It is what the hand
   oracle of the rig computes.
+  **The `sortKey` of a group is called once for each group that emits a row in the flush** (ruling U6), with the
+  group key and that row (`OP-G5`): an arrival or a replacement of `OP-G4`, and each group at a build. It is not
+  called for a group that emits nothing (its row is equal, `EQ1`) nor for one that leaves; the sort key is kept
+  with the row, as a `list` keeps the sort key of a member (`OP-H4`), and `OP-H6` holds for it: once per group
+  and per flush at most. **A value that `OP-L3` refuses is a fault of kind `bad-sort-key`, and a throw one of kind
+  `threw`, both with `stage: 'terminal'` and `key: null`** (ruling U2): the function ran on a group, and
+  `Fault.key` names an item (`KY1`). In which order the groups are taken is not specified.
 
 ## 8. What a projection hands out
 
@@ -1105,6 +1139,11 @@ patch is applied to a source is that source's internal error (`IE2`).
   **A fault of kind `sink` names no operator and no item** (ruling T3): `stage: null`, `key: null`, `internal:
   false`, and `error` is the very value the sink threw, on an `assign` as on a `patch`. In the report the
   projection has `path: 'fault'` and `patches: 0`: nothing counts as handed to a sink that threw.
+  **A fault that the terminal raises when the deltas of the flush are in names no item** (rulings U1 to U3):
+  `stage: 'terminal'`, `key: null`. They are three: a total that is not finite (`OP-S2`, 2), two kinds of group
+  keys (`OP-G1`), and what the `sortKey` of a group gives or throws (`OP-G6`). No item is being derived then, and
+  the one that happened to come last would differ between a held projection and a fresh pass. A flush reports one
+  fault per projection, the first the engine meets; when a state would raise several, which one is not specified.
 - **AT4. The other projections are untouched.** The other projections of the same source receive, in the same
   flush, exactly what they would have received without the fault (`FL4`).
 - **AT5. The next flush rebuilds.** An `invalid` projection whose source is present is built by the next flush,
@@ -1478,7 +1517,7 @@ contract names: `core/index.ts`, `core/same.ts`, `adapters/container.ts`):
 |---|---|---|
 | the skeleton | the package, the inert stub of section 3, the boundary (`AR1`, `AR5`, `AR6`) | `boundary.test.ts` |
 | **L2a**, the copy | the equality (`EQ1`); a source named by its path, its copy kept from patches, the snapshot, the frozen shared parts, the order, the hole, a Map source, `wireAt` (`SR1` to `SR4`, `SR6` to `SR9`); `define` as far as it registers a source and answers an `unbuilt` projection (`LC2`); `load`, `feed`, `reset`, `sourceState`, `sourceWire`; the route and the tables of the feed as far as they change the copy (`FD0`, `FD2`, `FD3`, `FD5`); the internal errors as far as they leave a source `unloaded` (`IE1`, `IE2`, the first half of `IE3`). The flush stays the stub's | `same`, `copy`, `copy-edges`, `copy-differential`, `copy-free`; and `exact-sum`, which tests the oracle and is green from its own commit |
-| **L2a2**, the cost of the feed (ruling M1; before the code of L2b1) | no behaviour: the same copy for fewer objects and calls per patch, in `core/feed.ts`, `core/wire.ts`, `core/source.ts` and `core/index.ts` only. The route of a source kept and not built per patch; the slot and the member read from the path without an array of segments, which is made only for a path deeper than `P/<slot>/<member>`; the slot looked up once; no function made per patch; the limbo and the set of final items made at first use. If the profile of ruling M1 asks it: one new item wire per item and per batch (the permission of `SR4`). Then measure 1 is run again, whole | the five files of L2a, none edited. With the permission of `SR4`, three cases are added to `copy.test.ts` in a test commit before the code; they are green before and after, and each pins what the permission must not break: two patches of one batch under one item (the wire of before unchanged and frozen, the wire after another object, deep-frozen, sharing the untouched parts); an item given by an `add` and patched in the same batch (the `value` given is not written), and an item patched, moved through the limbo and patched again; a resolver that reads `sourceWire` between two patches of the batch under one item (what it read is frozen and does not change) |
+| **L2a2**, the cost of the feed (ruling M1; before the code of L2b1) | no behaviour: the same copy for fewer objects and calls per patch, in `core/feed.ts`, `core/wire.ts`, `core/source.ts` and `core/index.ts` only. The route of a source kept and not built per patch; the slot and the member read from the path without an array of segments, which is made only for a path deeper than `P/<slot>/<member>`; the slot looked up once; no function made per patch; the limbo and the set of final items made at first use. If the profile of ruling M1 asks it: one new item wire per item and per batch (the permission of `SR4`); **it does not** (ruling M2), so the lot is this first part alone, `943b866`. Then measure 1 is run again, whole | the five files of L2a, none edited. With the permission of `SR4`, three cases are added to `copy.test.ts` in a test commit before the code; they are green before and after, and each pins what the permission must not break: two patches of one batch under one item (the wire of before unchanged and frozen, the wire after another object, deep-frozen, sharing the untouched parts); an item given by an `add` and patched in the same batch (the `value` given is not written), and an item patched, moved through the limbo and patched again; a resolver that reads `sourceWire` between two patches of the batch under one item (what it read is frozen and does not change) |
 | **L2b**, the operators, in four sub-lots (below) | the item value and its identity (`FN1` to `FN4`, `SR5`), the key, the equality at the cut (`EQ2`, `EQ3`); the dirty set (`FD1`, `FD4`); the head and the cut; the terminals; the output (`OUT1` to `OUT5`); the flush (`FL1` to `FL6`, without the `swap` row), `flush(date)` (`DS3`); the fallbacks; lifecycle, hydration, atomicity; the faults of the internal errors (`IE3`, `IE4`); the recomputation (`RC1` to `RC6`); the container adapter (`AD1` to `AD4`); the names in the facts (`RP4`) | `delta-invariants`, `head`, `list-order`, `aggregates`, `group`, `corrections`, `recompute`, `feed`, `flush`, `fallbacks`, `atomicity`, `lifecycle`, `map-source`, `differential`, `differential-replica`, `internal-errors`, `source`, `adapter`, `closure`, `free-feed` |
 | **L2c**, the swap and the check | `rechain` (section 21, the `swap` row of `FL3`); `verify`, `setCheck`, the probation, `setProbe` (`RC7` to `RC11`); the two stages by hand (`DS8`) | `rechain`, `check`, `two-stages`, and the `rechain` draw of the differential rig |
 
@@ -1562,6 +1601,31 @@ its code):
   premise: the batch holds two `move` patches, from `/units/<id>` to the limbo and back. **A move past one element
   is not a premise**: which of the two neighbours goes through the limbo is not said anywhere, and no test names
   the key that moves there.
+
+**What the rulings on the tests of L2b2 ask of them** (U1 to U6, 2026-12-25; in a test commit before the code of
+L2b2, the tests being `d1ae537`):
+
+- U1, `group.test.ts`: the two cases of the one-kind rule (`1` and `'1'` at the build; a flush that would leave
+  both kinds) assert `stage: 'terminal'` and `key: null` on the fault. The cases of a `by(x)` that is no key keep
+  the key of the item.
+- U2, `group.test.ts`: the case of a `sortKey` that gives `NaN` asserts `key: null` beside `stage: 'terminal'`;
+  one case is added, a `sortKey` of a group that throws: kind `threw`, `stage: 'terminal'`, `key: null`, `error`
+  the value thrown. A test raises one terminal fault at a time: which comes first of two is not specified
+  (`AT3`).
+- U3, `aggregates.test.ts`, `group.test.ts`: the overflow at the build already asserts the stage; the two
+  overflows on the delta path (a `sum`, a group) assert `stage: 'terminal'` beside `key: null`.
+- U4, `group.test.ts`: `['cut', 'group']` and `['cut', 'group', 'sink']` stand. Added: a flush whose cut has a
+  delta and whose groups emit nothing traces `cut` alone; a flush that faults at the terminal (two kinds of keys)
+  is not traced, at `cut` nor at `group`. In `delta-invariants.test.ts`, the `takeTraces()` that follows the
+  faulting flush of "a build is not traced" may assert that it is empty.
+- U5: nothing is added. The overflows tested are overflows of the total itself (`1.7e308` twice in one sum, in
+  one group) and stand; no case puts a contribution of the other sign beside them so that only a partial sum
+  would leave the range; the random cases and the differential rig keep their contributions small.
+- U6, `group.test.ts`: the case "the sortKey of a group receives the group key and the aggregate values" stands
+  (three groups at a build, three calls) and asserts that the second argument equals the row handed out. Added,
+  with a counted `sortKey`: after the build, a flush that changes the row of one group calls it once, with that
+  group; a flush whose deltas leave every row equal (a field that no aggregate reads; a write and its undo)
+  calls it not at all; a group that leaves is not given to it, and a group that arrives is, once.
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -2066,6 +2130,30 @@ Choice 49 comes from the ruling on measure 1 (2026-12-25; `PROJ-M1-ARBITRATION.m
     the brief of the lot); whether the clone of a frozen object takes the fast path of the engine that runs it
     (`core/wire.ts:166`); what a patch costs with several sources, or under a collection nested in an item, which
     no case of the bench measures.
+    **Since, the profile** (ruling M2; PC1, `3f44857`, the side `copy` at k = 100; `PROJ-M1-ARBITRATION.md`,
+    section 7). Of the ticks of the feed: the reading of the path about 17 %, the two lookups of the slot 13 %, a
+    lookup in the empty set of final items 12 %, the member tested and read three times 11 %, the clone 12 % and
+    the freeze 5 % at most. The clone of a frozen object does leave the fast path (`CloneObjectIC_Slow`, one
+    `CreateDataProperty` per member). Clone and freeze together are under the quarter set for the permission of
+    `SR4`, so it is not taken; part A removes the first four but one lookup of the slot. The collector is no
+    lever: its share is the same on the prototype's side.
+
+Choice 50 comes from the rulings on the tests of L2b2 (2026-12-25, on `d1ae537`).
+
+50. *What the terminal finds once the deltas are in has no item to name* (rulings U1 to U6). **`key: null`** for
+    the two kinds of group keys, the total and the `sortKey` of a group (`AT3`): `Fault.key` is the id of an item
+    (`KY1`), and these three are found on a group or on an accumulator. Naming the last item derived would make a
+    held projection and a fresh pass report two different keys for one state, and a group key is not a `Key` (it
+    may be a number). **`stage: 'terminal'`** for the three: it is the operator to mend. **The traces** (section
+    3): the deltas of the cut exist before a group can emit, so `cut` comes first; calling both when the result
+    is whole costs nothing (the arrays are there) and spares the tests a third case, "half traced, then
+    faulted". **The intermediate overflow** (`OP-S2`): the contract already says that it depends on the order of
+    the additions, so a test of it would pin one implementation's order, and a comparison of a held sum with a
+    fresh one there would fail for no defect. **The `sortKey` of a group** (`OP-G6`): once per emitted row is
+    what `OP-H6` gives every other developer function, and what the engine does by itself if it keeps the sort
+    key with the row; a group whose row is equal has the same sort key, since the function sees the key and the
+    row only. Not specified, on purpose: the order in which the groups are taken, and which of two terminal
+    faults is met first.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
