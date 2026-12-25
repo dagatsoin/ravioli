@@ -102,7 +102,8 @@ into `dev`:
    form for those kinds. Jared does not meet it today: the spec-validate adapter declares only `frozen` leaves, lists and
    models (`src/engine2.mjs:203-227`), and no reference, custom, date, map or set type is declared in `conception/src`,
    `server/core/si-process` or `server/spike` (checked 2026-12-25, at Jared `feature/ravioli2-r6` 5269fee3). To check again
-   when conception moves to 2.0 (R10). **Daniel's relay asked to lift it (2026-12-25): section 6.**
+   when conception moves to 2.0 (R10). **Daniel's relay asked to lift it (2026-12-25): section 6. Lifted in `7f3b9a3`;
+   full suites, build and dist tests green on PC2 at `21e3138`.**
 4. **The lifted reading (section 6), provisional like the rest.**
    - **New names**: on a slot, `kind` and `stateBefore`; on the reading, `maps` and `sets`; the types `StepMap` and
      `StepSet`; their members `map`, `entriesBefore`, `set`, `valuesBefore` (`owner` and `key` as on a list entry).
