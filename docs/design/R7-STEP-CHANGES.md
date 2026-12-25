@@ -91,11 +91,16 @@ A reading is a snapshot: the adapter reads again after its lists pass.
 - J5. **E6**, `server/core/src/si/engine2-load.test.ts`: `deno` with `processArgs`' flags, a probe importing `src/engine2.mjs` takes one step: exit 0. Control: a `createRequire` probe fails `NotCapable`.
 - J6. `test/engine2-callers.test.mjs`: the default engine is 2.
 
-## 4. What is user-visible: provisional, shown to Daniel before any merge into `dev`
+## 4. What is user-visible: retained (Daniel, 2026-12-25)
 
-Decided by the session for now (relay, 2026-12-25: Daniel left technical choices to the session). Each point below is
-provisional and reversible while nothing is published. This is the single list to show Daniel before the branch is merged
-into `dev`:
+**Retained.** The list below was shown to Daniel (`R7-CHOIX-DANIEL.md`, 12 items, each with its recommendation) and he
+answered in writing « Oui pour la fusion » (relay, 2026-12-25): the branch is merged into `dev` with every point as
+recommended. The names are now these: `stepChanges`, `transaction`, `isNode`, `./standalone`; on a slot `node`, `key`,
+`before`, `kind` (a `StepKind` word), `stateBefore`; on the reading `slots`, `lists`, `maps`, `sets`; the types
+`StepMap` and `StepSet` with `map`, `entriesBefore`, `set`, `valuesBefore`. Still reversible while nothing is published
+(no tag, no release: Daniel was asked again about alpha.5). Point 5 below is history: both were coded in `22dd423`.
+
+Decided by the session first (relay, 2026-12-25: Daniel left technical choices to the session), then shown to Daniel:
 
 1. **Names**: `transaction`, `isNode`, `./standalone` (`stepChanges` is the plan's). `transaction` replaces
    `transactionId` (ruled 2026-12-25, section 7.3): **the reading gives no number.** It names the open root transaction
@@ -130,8 +135,8 @@ into `dev`:
    transaction had, every entry already given back. It is what the code does; nothing changes. Reversible: the other
    reading is `undefined`, by a flag in `hold.ts` read in `index.ts`.
 
-**No version change.** The branch stays at 2.0.0-alpha.4: no alpha.5, no tag, no release notes, no merge into `dev`
-without Daniel's accord (relay, 2026-12-25).
+**No version change.** The branch stays at 2.0.0-alpha.4: no alpha.5, no tag, no release notes. Merged into `dev` on
+Daniel's written yes (2026-12-25); the tag is a separate question, asked again.
 
 Internal: S3's filter, `owner` and `key` on a list entry, the recipe.
 
