@@ -4,14 +4,22 @@ Status: part "Engine" written 2026-12-20 by the design arbiter for lot L2 of `IV
 day after Daniel's decisions of about 19:50 and the two that followed** (below). The parts "Output" (L3), "API" (L4)
 and "Safeguards" (L5) are written with their lots. Order of the lot: this contract, then the tests (red) by a test
 author, then the code by a coder who never edits a test, then the blocking review of the uncommitted diff.
+**Revised 2026-12-25 by a contract delta of eighteen points, written before any test of L2** (the table "The delta
+of 2026-12-25" below). L2 is built in three reviewed lots, each with its tests before its code: **L2a**, the copy of
+a source; **L2b**, the operators, the flush, the lifecycle and the container adapter; **L2c**, modifying a running
+chain, and the check (section 19 says which test file belongs to which).
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
-exists (D8) and the public name is final: moving and renaming it is one commit of its own.
+exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
+(D1; Daniel set the naming aside on 2026-12-21), so the file stays here for the whole of L2.
 
 Sources: `IVM-2.0-PLAN.md` (with its section "Revision after Daniel's decisions of 2026-12-20"), `IVM-FRAMEWORK.md`
 (the 19 defects), `IVM-FRAMEWORK-REVUE-OPUS.md` (8 more), `IVM-SPIKE.md`, the prototype `ivm-framework/*.js`,
 `RAVIOLI-NEXT.md` ("Representation"), and `packages/crafter/spec/API.md`: section 6 (wire form, paths, patches,
-emission rule) and choices 52 and 62 to 65.
+emission rule) and choices 52 and 62 to 65. For the delta of 2026-12-25: `PROJECTIONS-NEXT-STEP.md` (revision 2,
+section 2.3) and the contradictor's review `PROJECTIONS-NEXT-STEP-CONTRA.md`, `PROFILER-DESIGN.md` (section 6),
+`API.md` again (choices 67, 68 and 73: a held step, the free container, the epochs), and the code of `dev` at
+`3576d10`, where every file and line cited by the delta was read.
 
 **Daniel's decisions that this revision carries (2026-12-20):**
 
@@ -53,6 +61,38 @@ emission rule) and choices 52 and 62 to 65.
   and a remedy in one sentence, enough to mend the code without reading the engine's. Part "Safeguards", clauses
   `RP1` to `RP6`.
 
+**Decisions since, carried by the delta of 2026-12-25:**
+
+- **D11. Heavy work leaves the Mac** (Daniel, 2026-12-24): tests, builds and measures go to a PC under a
+  reservation; the Mac is a last resort, one test file at a time. Clause `ME0`.
+- **D12. A sum of decimals is not refused** (relayed from Daniel's side, 2026-12-25: prices are decimals; a refusal
+  stays only where nothing else holds). It closes `OPEN(Q7)` the other way round from its recommendation. Clauses
+  `OP-S1` to `OP-S3`.
+
+**The delta of 2026-12-25** (design arbiter; before any test of L2). One point changes a rule a developer sees (13);
+none changes the design. Each row names the clauses it touched.
+
+| # | what | clauses |
+|---|---|---|
+| 1 | the machine of the milestone is a PC under a reservation (D11) | `ME0` (section 18) |
+| 2 | `attachContainer` takes any object with the read surface it uses: a Crafter `Container`, Ravioli's read facade, a free container | section 3 (`ContainerSurface`), `AD1` |
+| 3 | the adapter follows the position of the feed: the number of the last batch fed; no snapshot while a step is held or in the middle of a release; the wait has an exit | `AD2`, `AD3`, `FD0` |
+| 4 | a `restore` or a `reset` of a Ravioli instance is an ordinary batch; a held step feeds nothing until its release | `FD0`, `FD6`, `HY1`, `AD3`, section 20 |
+| 5 | the representation's container is a free container: its wire and its patches named; two test files on a real one | `AR2`, `FN2`, `FD3`, sections 19 and 20 |
+| 6 | the one test file that re-exports Crafter's replay tools also re-exports the reference applier | `RC6`, section 19 |
+| 7 | the core's equality is copied from `sameContent` as it stands on `dev` today | `EQ1`, section 19 |
+| 8 | the prototype's baselines are rerun, its engine files unchanged, its driver ported to `transaction` | `ME1` |
+| 9 | the premise of the part "Output" changed: a free container, written whole by its owner | part "Output" |
+| 10 | a feed by touched nodes, if ever built, is an adapter over `stepChanges()`, not a core hook | `AR5`, `AR6`, `AD5` |
+| 11 | the entry a probe receives gains `cause` and `check`; `stages` is reserved | section 3 (`ProbeEntry`), `RC11` |
+| 12 | `ContainerFeed.define` takes a `name`, as `Engine.define` does | section 3, `AD1` |
+| 13 | **`sum` takes finite numbers, decimals included: the exact sum, rounded once** (D12) | section 0, section 3 (`Fault.kind`), `OP-S1`, `OP-S2`, `OP-S3`, `OP-G3`, `OP-G5`, `AT2`, `RC3`, `RC5`, sections 19 and 20, `RP3` |
+| 14 | the whole-row `replace` of a projection's output is provisional until the first read of L3 rules | `OUT2`, part "Output", section 20 |
+| 15 | the tests: an inert stub, the files of L2a, the oracle of the sums, two cases moved or added, twelve mutants | section 19, section 3 (`Projection.name`), `RP4` |
+| 16 | what the bench owes, said before it is written | `ME1`, `ME5` |
+| 17 | the `epoch` of a date is Ravioli's, not Crafter's | `DS3`, part "API" |
+| 18 | three unverified points closed, and the two readings made before this delta | section 20 |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -92,14 +132,14 @@ emission rule) and choices 52 and 62 to 65.
 | stage `keep` | `where` | `OPEN(Q2)` |
 | stage `shape` | `map` | `OPEN(Q3)` |
 | terminal `list`, with or without `sortKey` | `orderBy` | `OPEN(Q4)`, `OPEN(Q5)` |
-| terminals `count`, `sum` | `count()`, `sum(fn)` | `OPEN(Q6)`, `OPEN(Q7)` |
+| terminals `count`, `sum` | `count()`, `sum(fn)`; an option of `sum` that declares the number of decimals, no name yet | `OPEN(Q6)`, `OPEN(N12)` (`Q7` is closed: D12) |
 | terminal `group` | `groupBy` | `OPEN(Q8)`, `OPEN(Q9)` |
 | *context* | `with({...})` | `OPEN(Q10)`, `OPEN(Q12)`, `OPEN(Q13)` |
 | fault kinds of section 3 | the codes of question 23 | `OPEN(Q23)` |
 
 **Scope (E8).** One linear chain per projection: a head of `keep` and `shape` stages, then one terminal among `list`
-(in source order, or by a sort key with ties in source order), `count`, `sum` on safe integers, and `group` with
-`count` and `sum` aggregates. Not in 2.0: `join`, `free`, `min`, `max`, exact sums of non-integers, nested
+(in source order, or by a sort key with ties in source order), `count`, `sum` on finite numbers, decimals included
+(D12, `OP-S1`), and `group` with `count` and `sum` aggregates. Not in 2.0: `join`, `free`, `min`, `max`, nested
 projections, a projection on a projection (`OUT5` says what the revision makes free and what it does not), a tracked
 production mode, a balanced tree for very large sorted projections. Also not in L2, by this contract: a whole
 re-sort on the delta path (`OUT3`). After the projections (roadmap): an optimiser that reorders the operators of a
@@ -145,21 +185,33 @@ that runs an arbitrary function over a whole collection, and none is to be added
 - **AR2. One input.** A source is built from **a snapshot** (the wire form of its collection, `SR3`) and then kept
   right by **batches in Crafter's patch format** (`API.md`, section 6: `add`, `remove`, `replace` with the node
   `replace` of choice 62, `move`, `reorder`; paths made of keys and ids, never positions; the limbo). Nothing else
-  enters the engine.
+  enters the engine. **Two containers give this input today.** On the model side, a container with a schema. On the
+  client side the document is the representation, and its container is a **free container** (`API.md`, choice 68;
+  Ravioli makes it at `factory.ts:486`), not an `observable()` one as the first revision read it. Its wire is RC23
+  (`API.md:2849`): an object is `{ $id, $added: [{ $key, value }, ...] }`, every key an added key, no `$nullable`.
+  Its patches are RC24 (`API.md:2857`): the paths start at the root; the keys of an object are emitted as the keys
+  of a map are (`add` with `after`, `remove`, `replace` of a leaf); a key that takes a value of another kind is
+  `remove` then `add`, never a `replace`; the items of a list, of a map and of a set as in any container. The
+  tables of `FD3` and `FD5` take both; `copy-free.test.ts` and `free-feed.test.ts` (section 19) run the second on a
+  real free container.
 - **AR3. One value for the functions.** On both sides a developer function receives a plain frozen value built from
   what the patches carried (`FN2`), never a node.
 - **AR4. One output.** A projection hands out patches of the same format, and a snapshot of the same wire form
   (`OUT2`, `OUT5`).
 - **AR5. Adapters are outside the core** (`src/adapters/`, section 15). They may import `@warfog/crafter`, **by its
   public entry only**. The container adapter turns a live collection into a path (`pathOf`), gives the snapshots,
-  and feeds the batches of the container. A feed by the hook `onCommitTouched` (lot L1), if it is kept, is another
-  adapter: it builds batches of the same format; it adds nothing to the core.
+  and feeds the batches of the container. A feed by touched nodes (lot L1, out of this round), if it is ever built,
+  is another adapter: it builds batches of the same format; it adds nothing to the core. **It is not a core hook**:
+  the first revision named a hook `onCommitTouched`; if the lot comes back it reads the public
+  `container.stepChanges()` of lot R7, which is on a branch of its own and not merged when this is written, so the
+  sentence holds only if R7 is merged (`AD5`).
 - **AR6. A package of its own (D8).** The projections live in `packages/projections`, not in `packages/ravioli-next`:
   `src/core/` (the engine, `AR1`), `src/adapters/` (`AR5`), `src/names.ts` (`NM1`). The package does not depend on
   Ravioli; Ravioli depends on it for the model side (L4). What it uses of Crafter is a short list of reviewed public
-  entry points, in the adapters and the tests only: `pathOf`, `getHydration`, `untracked`, `batchId`, the content
-  comparison `sameContent` (as the reference of `EQ1`), later `onCommitTouched` (L1) and the wire of one node
-  (`OPEN(N5)`). The boundary test of the package pins three rules: `AR1`; the adapters name Crafter by
+  entry points, in the adapters and the tests only: `pathOf`, `getHydration`, `untracked`, `batchId`, `epoch`, the
+  content comparison `sameContent` (as the reference of `EQ1`), later the wire of one node (`OPEN(N5)`) and, if L1
+  is ever built and R7 is merged, `stepChanges()` (`AR5`; no hook `onCommitTouched` is asked of Crafter). The
+  boundary test of the package pins three rules: `AR1`; the adapters name Crafter by
   `@warfog/crafter` only; one test file may re-export Crafter's replay tools (section 19). A client that imports the
   core pulls no code of Crafter.
 
@@ -215,7 +267,7 @@ interface Fault {
   readonly internal: boolean                 // true: section 13; false: section 12
   readonly swap: boolean                     // true: raised while a new chain was tried (RM7)
   readonly kind: string                      // 'threw' | 'bad-row' | 'bad-sort-key' | 'bad-group-key' |
-                                             // 'not-safe-integer' | 'sink' | 'unknown-key' | 'route'
+                                             // 'not-finite' | 'sink' | 'unknown-key' | 'route'
   readonly stage: number | 'terminal' | null // index in chain.head, or the terminal
   readonly key: Key | null                   // the item being derived, when there is one
   readonly error: unknown
@@ -232,6 +284,15 @@ interface FlushReport {
   readonly stale: readonly string[]          // paths of the sources that wait for a snapshot (SR3, SR7, IE3)
 }
 interface Trace { readonly projection: Projection; readonly at: 'cut' | 'group'; readonly deltas: ReadonlyArray<Delta<unknown>> }
+interface ProbeEntry {                         // RC11: what a probe receives for its projection, after each flush
+  readonly path: 'idle' | 'delta' | 'fold' | 'build' | 'swap' | 'fault' | 'lost' | 'wait'   // as in the report
+  readonly cause: 'first' | 'load' | 'reset' | 'fault' | 'diverged' | 'back' | null         // why a build ran; null on any other path
+  readonly reranked: boolean
+  readonly derived: number
+  readonly patches: number
+  readonly check: { readonly ran: boolean; readonly ms: number | null; readonly diverged: boolean } | null   // null: the check is off
+  readonly stages: null                        // reserved for the per-stage detail of the profiler (L5); null in L2
+}
 
 interface EngineOptions {
   onFault?: (fault: Fault) => void
@@ -255,7 +316,8 @@ interface Engine {
 }
 interface Divergence { readonly expected: Content; readonly obtained: Content }   // RC7
 interface Projection {
-  readonly name: string                      // the name given to `define`, else `<path>#<rank among those of the path>` (RP4)
+  readonly name: string                      // the name given to `define`, else `<path>#<rank>`: the number of `define` calls
+                                             // the engine took for that path before this one, from 0, disposed ones counted (RP4)
   readonly path: string                      // the path of its source
   readonly state: 'unbuilt' | 'live' | 'invalid' | 'lost' | 'disposed'            // LC1
   readonly held: number                      // number of members; 0 unless 'live'
@@ -264,7 +326,7 @@ interface Projection {
   rechain(chain: Chain): void                // section 21: another chain, from the next flush
   readonly probation: number                 // RC10: the checked flushes still owed
   setCheck(rate: number): void               // RC8: 0 is off; hot, per projection
-  setProbe(fn: ((entry: object, ms: number) => void) | null): void                // RC11
+  setProbe(fn: ((entry: ProbeEntry, ms: number) => void) | null): void            // RC11
   content(): Content                         // what the sink holds if it applied everything; 'live' only
   dispose(): void                            // LC7
 }
@@ -275,17 +337,23 @@ function stateOf(content: Content): State                    // OUT5
 function sameContent(a: unknown, b: unknown): boolean        // EQ1: the core's own
 
 // ---- adapters/container.ts: may import '@warfog/crafter' (AR5, section 15) -----------------------------------
+interface ContainerSurface {                 // AD1: all the adapter reads of a container; `Hydration` is Crafter's type
+  readonly batchId: number
+  readonly epoch: number
+  getHydration(): Hydration                  // may throw STEP_HELD (AD3)
+  untracked<R>(fn: () => R): R
+}
 interface ContainerFeed {
   readonly engine: Engine
   readonly fullThreshold: number
-  define(collection: object, chain: Chain, sink: Sink, context?: unknown): Projection   // AD1
+  define(collection: object, chain: Chain, sink: Sink, context?: unknown, name?: string): Projection   // AD1, RP4
   feed(batch: Batch): void                   // AD2
   reset(): void                              // AD3
   flush(date?: unknown): FlushReport         // AD3, AD4
   recompute(projection: Projection, chain?: Chain): Content
   verify(projection: Projection, chain?: Chain): Divergence | null
 }
-function attachContainer(container: Container<any>, options?: EngineOptions): ContainerFeed
+function attachContainer(container: ContainerSurface, options?: EngineOptions): ContainerFeed
 ```
 
 `trace` is for the tests of the invariants: it is called once per projection, per flush and per point (`cut`: the
@@ -396,13 +464,16 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   `TypeError` in strict code) and is a fault of the projection (`AT2`, kind `threw`). What it cannot enforce (a
   function that reads a variable of an enclosing function, or a node it captured) is the oracle of L4 and the
   tracked runs of L5.
-- **FN2. The item value** (`OPEN(N4)`; this settles question 14 of the plan: a plain value, since D2 leaves no
-  other). It is **what `getSnapshot(item)` gives (`API.md`, "User snapshot"), plus the ids**, read from the item
-  wire without a schema, deep-frozen:
+- **FN2. The item value** (`OPEN(N4)`, question 2 of those asked of Daniel on 2026-12-25: whether the value keeps
+  `$id`; provisional recommendation, which is the default here: yes. This settles question 14 of the plan: a plain
+  value, since D2 leaves no other). It is **what `getSnapshot(item)` gives (`API.md`, "User snapshot"), plus the
+  ids**, read from the item wire without a schema, deep-frozen:
   - a leaf (text, number, boolean, `null`): itself;
   - a model, or an object of `observable()`: an object with its fields in the order of the wire, **its `$id` kept**
     (`OPEN(N4)`: the alternative drops every `$id`, as the user snapshot does), then its added keys (`$added`) in
     order; `$nullable` and `$added` themselves are not in the value;
+  - an object of a free container (the representation's, `AR2`), `{ $id, $added: [...] }` and nothing else: its
+    `$id`, then its keys in the order of `$added`, a key that is `null` included (RC23);
   - `{ $list }`: an array of the values of its entries, in order; `{ $set }`: an array of its values;
   - `{ $map }`: a record from the text of each key to its value, in the order of the entries;
   - a reference `{ $ref: id }`, an opaque `{ $opaque: name }`, a custom `{ $custom: name, state }` (a date is
@@ -434,7 +505,12 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   to `-0`, an accessor makes a leaf, a revisit of a cycle counts as different. The core does not import Crafter's
   function (`AR1`): it holds a copy (`core/same.ts`, about sixty lines), **pinned by a differential test against
   `sameContent` of `@warfog/crafter`** on the table of Crafter's own test and on random values (`same.test.ts`), so
-  the two cannot drift unseen. There is no option, no `same` parameter, on any stage.
+  the two cannot drift unseen. There is no option, no `same` parameter, on any stage. **The copy is taken from the
+  text of `sameContent` as it stands on `dev` at `3576d10`** (`packages/crafter/src/observe.ts`, exported at
+  `packages/crafter/src/index.ts:20`): the function was reworked by `0230c5e` after this clause was first written
+  (accessors checked in one pass), the rule is the same, the text moved. Its rule is read in `API.md:3036-3043`,
+  with the two documented limits (a `Proxy`, an accessor on an array index, `API.md:3047-3048`), which the copy has
+  too. The table of `same.test.ts` is copied from `packages/crafter/test/named/same-content.test.ts` of that commit.
 - **EQ2. Applied at the cut, on every path.** A held row and a new row are compared where the row leaves the head,
   and nowhere before: on the delta path, in a fold and in a re-rank alike. So a chain `shape` then `keep` re-emits
   nothing when nothing changed.
@@ -514,15 +590,44 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
 - **OP-C1.** State: one integer, `0` for no member. A delta adds `(cur !== null ? 1 : 0) - (old !== null ? 1 : 0)`.
   One patch leaves if the number at the end of the flush differs from the one at its start (`OUT2`).
 
-### `sum`, on safe integers
+### `sum`, on finite numbers (D12)
 
-- **OP-S1.** State: one number, `0` for no member. A delta subtracts `old` (when not `null`) then adds `cur` (when
-  not `null`); the old side first. One patch leaves if the number changed over the flush. The value is never `-0`.
-- **OP-S2. Guard** (`OPEN(Q7)`). A contribution that is not a safe integer (`Number.isSafeInteger`) is a fault of
-  kind `not-safe-integer`, raised in the head, with the key. The running total is checked after **each** addition
-  and each subtraction; a total that is not a safe integer is the same fault. So a sum that did not fault is exact,
-  and equal to a fresh sum. Near the bound, a held sum and a fresh one may differ on whether they fault (the order
-  of the additions differs), never on a value. The guard is on in every mode.
+- **OP-S1. The value.** `sum`, and the `sum` aggregate of `group` (`OP-G3`), take finite numbers, decimals
+  included. **The value is the exact sum of the members' contributions, rounded once to the nearest double (ties to
+  even)**; `0` for no member; never `-0`. **It is a function of the contributions alone: neither the order of the
+  source nor the history of the writes enters it.** So a held sum and a fresh one are one number, bit for bit
+  (`RC5`); a `reverse` or a `sort` of the source moves no sum (`FB2`); a write that is undone gives the same number
+  back. One patch leaves if the number at the end of the flush is not the one at its start (`OUT2`).
+  (The first revision kept one number, subtracted `old` then added `cur`, and took safe integers only: on decimals
+  that total is not the fresh sum in almost every state, section 20, choice 24.)
+  **What a developer sees** (for the part "API"): the number is the one JavaScript gives for a careful sum; `0.1 +
+  0.2` is `0.30000000000000004`, as anywhere in the language, and a total is rounded when it is shown; it may differ
+  in the last digits from a hand `reduce`, by being nearer the true value, and it does not drift. A total that is
+  exact to the cent whatever is shown needs the number of decimals declared: that is an option of the API,
+  **`OPEN(N12)`**, question 5 of those asked of Daniel on 2026-12-25 (recommended: yes, as an optional option,
+  written with the part "API"), and not a rule of the engine (section 20; no test of L2 depends on it).
+- **OP-S2. The guard: only what the output cannot hold is refused** (`OPEN(Q7)` is closed by D12). One kind,
+  `not-finite`, two cases:
+  1. **A contribution that `Number.isFinite` rejects**: `NaN`, an infinity, and anything that is not a number
+     (`undefined` for a missing field, a text). A fault of kind `not-finite`, raised in the head (`OP-H4`), with
+     the key and `stage: 'terminal'`. Nothing else holds here: the sum is written into the representation, and a
+     number of a free container is finite (`API.md:2786`, RC14; `packages/crafter/src/free.ts:193`); JSON has
+     neither value; and once such a value is in a running total it never leaves it.
+  2. **A total that is not finite**: an overflow, an intermediate one included. The same fault, with `key: null`,
+     tested once per touched accumulator when the terminal has taken the deltas of the flush (an accumulator that
+     is not finite never becomes finite again). Near the overflow a held sum and a fresh one may differ on whether
+     they fault (the order of the additions differs), never on a value.
+
+  Not refused: a decimal; huge and tiny magnitudes in one sum; an integer past 2^53 (`2^53 + 1 + 1` is
+  `9007199254740994`); `-0`, read as `0`. The guard is on in every mode. Its effect is `AT3`: the projection keeps
+  the content of before, the fault is published with the key, the next flush rebuilds.
+- **OP-S3. The accumulator** *(informative)*. Two doubles, `hi` and `lo`, whose exact sum is the total, `hi` being
+  its rounding, and one pointer, `null` until needed: 24 bytes per `sum` projection, and per group and `sum`
+  aggregate (`OP-G2` stands: no list of members). Adding `x` is two error-free additions; when a third term would be
+  needed the total spills into an array of partials that do not overlap (Shewchuk's, the algorithm of Python's
+  `fsum`), and it comes back to two doubles when two suffice. A delta adds `-old`, then `cur`. The worked reference
+  is `projections-sum/sum-bench.js:52-119`, beside the plan. The partials alone give the same value by definition:
+  the two-term path is a saving, not a second rule.
 
 ### `group`, with `count` and `sum`
 
@@ -535,15 +640,18 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
 - **OP-G2. State.** Per group: its number of members, one accumulator per aggregate, and the row it last emitted.
   No list of members.
 - **OP-G3. Rule of a delta.** The old side first: the group of `old` loses a member and each accumulator loses
-  `old`'s contribution; then the group of `cur` gains a member and each accumulator gains `cur`'s contribution. A
-  `sum` accumulator is guarded as `OP-S2` after each operation.
+  `old`'s contribution; then the group of `cur` gains a member and each accumulator gains `cur`'s contribution. **A
+  `sum` aggregate is a sum of `OP-S1`, per group**: the same value (exact, rounded once, never `-0`, the same
+  whatever the order and the history), and the same guard (`OP-S2`): the contribution is checked in the head, with
+  the key; the total of each touched accumulator once, when the deltas of the flush are in.
 - **OP-G4. Out.** When all the deltas of the flush are in, each touched group emits at most one delta (`IN1`), keyed
   by the group key: a group with no member left is dropped from the state and leaves (`cur` is `null`; nothing if it
   was never emitted: created and emptied in the same flush); a group with members emits its row unless it equals
   the last one (`EQ1`). A group emptied then filled again in one flush is a replacement, or nothing. **A group with
   no member has no row** (`OPEN(Q9)`).
 - **OP-G5. Row** (`OPEN(Q8)`, `OPEN(Q9)`). The row of a group is the frozen array of its aggregate values, in the
-  order of `aggs`. The names a developer sees are the part "API".
+  order of `aggs`. The names a developer sees are the part "API". Since a `sum` value depends on the contributions
+  only (`OP-S1`), a write and its undo leave the row of a group equal (`EQ1`): no patch.
 - **OP-G6. Order.** The group rows form a list handed to the sink as a `list` is (`OUT2`), ordered by group key
   ascending with the order of `OP-L3`, or, with `sortKey`, by that key and `dir`, groups with equal sort keys by
   group key ascending. No source order is read.
@@ -566,6 +674,13 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
     change. (A Crafter container writes a `replace` on an element only for a primitive cell, since its other
     elements are nodes; the rows of a projection are values. A sink that writes into a container assigns the row
     to the node in place, part "Output".)
+    **PROVISIONAL (delta of 2026-12-25, point 14): this whole-row form stands until the first read of L3 rules, and
+    that ruling is due before the first tests that spell a `replace` are committed** (the operator tests of L2b).
+    Reason: the representation's container is a free container (`AR2`), and a free container refuses a node wire
+    in a `replace` (RC25, `API.md:2877-2879`: `BAD_PATCH`), so the sink of L3 may need the change of a row key by
+    key. The engine holds both rows at the cut (`IN2`), so the other form would ask no new state: it would change
+    what is emitted here, the mirror of the rig, and the tests that spell a `replace` of a row literally. The author
+    of each such test file gives their number in his report. The copy tests of L2a do not touch this form.
   - `move { from: '/<seg>', path: '/<seg>', after }`, **the same path twice, no limbo**: the key is there; its entry
     is taken out and put back at the head (`null`) or right after `after`, which is there and is not the key.
   - `reorder { path: '', order }`: `order` holds exactly the keys that are there at that point, each once; the
@@ -603,10 +718,15 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
 
 **FD0. What the feeder owes.** For each source: a snapshot (`load`) that is the collection as some batch left it,
 then **every later batch of the document, in the order they were sealed**, given to `feed`; or, when a state is
-replaced without a batch (a hydration, a `restore`), `reset()` and new snapshots (`LC6`). The core reads
-`batch.patches` only (never `inverse`) and checks no batch number: a gap is the feeder's to see (`applyBatch` has
-`BATCH_GAP`; `AD2`). A batch received by a replica is fed as it is. A refused step and an abandoned nested
-transaction produce no batch: nothing is fed. A feeder that gives `resolve` answers for the batch being fed (`SR7`).
+replaced without a batch (a client that takes a new hydration), `reset()` and new snapshots (`LC6`). **The
+`restore` and the `reset` of a Ravioli instance are not that case**: they land as one root transaction of the
+model's container, so they reach the feeder as an ordinary batch (`FD6`). The core reads `batch.patches` only
+(never `inverse`, `id`, `epoch` nor `origin`) and checks no batch number: a gap is the feeder's to see
+(`applyBatch` has `BATCH_GAP`; the container adapter keeps the number of the last batch it fed, `AD2`). A batch
+received by a replica is fed as it is. A refused step and an abandoned nested transaction produce no batch: nothing
+is fed. **A held step** (`API.md`, choice 67) **gives its batch at its release, and none if it is undone**: nothing
+is fed meanwhile, and nothing is ever to undo in the engine. A feeder that gives `resolve` answers for the batch
+being fed (`SR7`).
 
 - **FD1. Feeding applies and records, and computes nothing (E5).** `feed` applies the patches to the copies of the
   sources they concern, in order, and records the dirty slots. It calls no developer function and no sink, derives
@@ -620,7 +740,7 @@ transaction produce no batch: nothing is fed. A feeder that gives `resolve` answ
 
 | the path is | operation | effect on the source |
 |---|---|---|
-| `P/<slot>/...` (deeper than the element) | `replace`, `add`, `remove`, `reorder` | applied to the item wire (`SR4`): a leaf, the node `replace` of choice 62, an element of a collection under the item, its order; the slot is dirty |
+| `P/<slot>/...` (deeper than the element) | `replace`, `add`, `remove`, `reorder` | applied to the item wire (`SR4`): a leaf, the node `replace` of choice 62, an element of a collection under the item, its order, **an added key of an object (an entry of its `$added`, placed by `after`, removed, its value replaced: every key of an object of a free container, `AR2`)**; the slot is dirty |
 | `P/<slot>/...` | `move`, as `from` | the node leaves the item wire and waits in the limbo, held by the engine; the slot is dirty |
 | `P/<slot>/...` | `move`, as `path` | the waiting node is placed in the item wire; if the engine does not hold it, a hole (`SR7`); the slot is dirty |
 | `P/<slot>` | `add` | the slot is placed after `after` with `value` as its item wire; dirty, rank-dirty |
@@ -645,9 +765,9 @@ transaction produce no batch: nothing is fed. A feeder that gives `resolve` answ
 
 | the path is | operation | effect |
 |---|---|---|
-| `P` | `add` | the source is loaded from `value` (as `SR3`): its projections are built at the flush |
+| `P` | `add` | the source is loaded from `value` (as `SR3`): its projections are built at the flush. **A `value` that is neither the wire of a list nor of a map makes it `absent`, and is no error**: in a free container a key may take a value of another kind (RC17: `remove` then `add`), so a leaf, an object or a set may arrive where the list was |
 | `P`, or a strict prefix | `remove` | the source is `absent`: its projections become `lost` at the flush (`LC1`) |
-| a strict prefix | `add`, `replace` (choice 62) | `wireAt(value, the rest of P)`: a collection loads the source; `undefined` or `null` makes it `absent` |
+| a strict prefix | `add`, `replace` (choice 62) | `wireAt(value, the rest of P)`: a list or a map loads the source; `undefined`, `null` or anything else makes it `absent` |
 | a strict prefix | `reorder` | nothing: a path does not hold a position |
 | `P`, or a strict prefix | `move`, as `from` | the source is set aside with the node that leaves, its copy kept, while that node waits in the limbo |
 | `P`, or a strict prefix | `move`, as `path` | if the node that lands is the one the source was set aside with, and it lands where it left: **nothing happened** for the source (an ancestor that only changed place in its list keeps its path: no dirty slot, no build). Otherwise a hole at `P` (`SR7`): `resolve(P)`, or `unloaded` |
@@ -675,6 +795,9 @@ transaction produce no batch: nothing is fed. A feeder that gives `resolve` answ
 | `reverse`, `sort` of many elements | one `reorder P` | reordered |
 | the parent of the collection moved inside its own list | `move` out to the limbo and back to the same path | nothing |
 | the parent of the collection removed, replaced, or moved to another path | a patch at a strict prefix of `P` | absent, or loaded from the value that arrives |
+| the root reconciled with an entry: `container.reconcile(entry)` in a root transaction, which is how the `restore` and the `reset` of a Ravioli instance land (`packages/ravioli-next/src/factory.ts:1093-1097`) | the patches of what differs, like any other write, in **one batch that is the next number of the same container** | per patch, by the rows above: the delta path, no `reset()` of the engine. Ravioli's own epoch moves at that landing (`DS3`); the feed does not read it |
+| a step that is held (`container.hold`, choice 67; Ravioli holds a step so, `factory.ts:1389`) | nothing while it is held; at its release its batch, then those that waited behind it, in order; **nothing at all if it is undone** | per batch, when it is given. What the adapter does with its snapshots meanwhile is `AD3` |
+| an object of a free container reconciled by its owner (`owner.reconcile(entry)`, RC24) | `add`, `remove` and `replace` at the keys of the object; `remove` then `add` for a key that changes kind; the patches of any container for its lists, maps and sets | per patch; a key that changes kind at `P` itself is `absent` then loaded (`FD5`) |
 
 ## 10. The flush (E5)
 
@@ -777,15 +900,20 @@ transaction produce no batch: nothing is fed. A feeder that gives `resolve` answ
 - **LC8. What the engine does not decide (E4).** Whether the transformation function runs, whether a projection "at
   the same place" is the same projection, when a projection is defined or disposed: these are its owner's (part
   "API"). The engine keeps the state of a projection between two flushes for as long as its handle lives, and
-  nothing more.
+  nothing more. Where a developer declares a projection is **`OPEN(N6)`**, question 1 of those asked of Daniel on
+  2026-12-25 (section 20): once, beside the representation, or inside the representation function, run again at
+  every step. Provisional recommendation, not an answer: once. The engine takes both.
 
 **Hydration, restore, a client that joins late.**
 
 - **HY1. A source is always built from a snapshot, then patches** (`SR3`, `FD0`). There is no other way in: on the
-  model side at the first definition, on a client at its arrival, on both after a `restore`.
+  model side at the first definition, on a client at its arrival, on both whenever a state is replaced without a
+  batch (`LC6`). The `restore` of a Ravioli instance is not such a replacement: it is a batch of the model's
+  container (`FD6`).
 - **HY2. From a hydration.** A feeder that holds a hydration `{ batch, state }` (the model container's
   `getHydration()`, or what a client received when it joined) loads each path with `wireAt(state, path)`
-  (`undefined` is given as `null`), then feeds the batches numbered after `batch`. The core checks no number.
+  (`undefined`, and what is neither the wire of a list nor of a map, is given as `null`: `FD5`), then feeds the
+  batches numbered after `batch`. The core checks no number.
 - **HY3. A client that joins late** does exactly `HY2`: it never needs the batches of before its hydration.
 - **HY4. A path defined after batches were consumed** needs the collection as it is now. The container adapter reads
   it from the container (`AD3`). A client reads it from its own copy of the document if it keeps one, or asks for a
@@ -798,7 +926,8 @@ transaction produce no batch: nothing is fed. A feeder that gives `resolve` answ
   sink.
 - **AT2. A fault** is any of: an exception thrown by a developer function (kind `threw`), whatever it is (the
   `TypeError` of a write into a frozen value included, `FN1`); `bad-row` (`OP-H3`); `bad-sort-key` (`OP-L3`);
-  `bad-group-key` (`OP-G1`); `not-safe-integer` (`OP-S2`); an exception thrown by the sink (kind `sink`). It may
+  `bad-group-key` (`OP-G1`); `not-finite` (`OP-S2`: a contribution, with the key, or a total, with none); an
+  exception thrown by the sink (kind `sink`). It may
   come on the delta path, in a fold, in a re-rank or in a build, on the first, a middle or the last item derived.
 - **AT3. Effect.** For that projection and that flush: the sink is not called (when the sink threw: L3 rolls its
   nested transaction back; in L2 the sink of the tests is responsible for its own half-written state), the state of
@@ -814,6 +943,11 @@ transaction produce no batch: nothing is fed. A feeder that gives `resolve` answ
   costs one full pass per flush; whether the owner spaces the retries is the part "API".)
 - **AT6. Open.** What the representation shows while a projection is `invalid`, and how the error is published to
   the developer, is `OPEN(Q22)`; the codes and the messages are `OPEN(Q23)`. The engine gives the facts of `Fault`.
+  `OPEN(Q22)` is question 4 of those asked of Daniel on 2026-12-25 (section 20): when a function of a projection
+  throws, does that projection alone keep its content of before while the rest of the representation advances, or
+  does the whole representation stay at the step before? **Provisional recommendation, not an answer: that
+  projection alone**, the error published and never swallowed, the projection rebuilt at the next step; it is what
+  `AT3` to `AT5` do. The answer is for the part "Output" (it blocks the contract of L3); it moves no test of L2.
 
 ## 13. Internal errors
 
@@ -851,19 +985,24 @@ it has one, is `OPEN(Q23)`.
   of L4 passes the functions of the current run), else the projection's own.
 - **RC3.** It is written as the plain function a developer would write, apart from the engine's operators: the item
   values of the source in order, the head stage by stage, then for a `list` a stable sort by sort key (`OP-L3`),
-  for `count` the length, for `sum` and `group` a fresh accumulation in source order with the guards of `OP-S2` and
-  `OP-G1`. It shares with the engine the copy of the source, `sameContent`, the comparison of sort keys, and nothing
-  else. **It is not a classic computed (D3, D4)**: it is a check and a rebuild of a projection, never offered to a
-  developer as a way to derive a value.
+  for `count` the length, for `group` a fresh grouping with the guard of `OP-G1`, and **for `sum` and each `sum`
+  aggregate a fresh exact pass over the contributions, in code of its own**: the value of `OP-S1` (the exact sum,
+  rounded once, never `-0`) and the guard of `OP-S2`, written apart from the engine's accumulator (`OP-S3`), so
+  that a defect of the one is not a defect of the other. It shares with the engine the copy of the source,
+  `sameContent`, the comparison of sort keys, and nothing else. **It is not a classic computed (D3, D4)**: it is a
+  check and a rebuild of a projection, never offered to a developer as a way to derive a value.
 - **RC4.** A fault is thrown to the caller, as it comes. It may be called on a projection in any state but
   `disposed`, provided its source is present; otherwise it throws `lifecycle`.
 - **RC5. Equality with the held projection.** After any flush that left a projection `live`: `projection.content()`
   and `recompute(projection)` have the same keys in the same order, and rows equal by content (`EQ1`); for a scalar,
-  the same number.
+  the same number. **For a `sum`, of decimals too, it is the same number bit for bit** (`Object.is`; `OP-S1`): the
+  check of `RC7` needs no tolerance and no second equality beside `EQ1`.
 - **RC6. What it does not check.** It reads the same copy as the projection, so it cannot see a copy that drifted
   from the document. That is checked apart: in the tests the copy is compared with the document after each batch
   (`sourceWire(path)` against `wireAt` of a document kept by Crafter's reference applier, section 19), and the hand
-  oracle of the rig runs on the snapshots of the live items.
+  oracle of the rig runs on the snapshots of the live items. The reference applier is `applyPatches`, with
+  `toUserSnapshot` for the hand oracle (`packages/crafter/test/replay/tools/applier.ts:198`, `:380`): the tests
+  reach them through `test/replay-tools.ts`, the one file allowed to (section 19).
 - **RC7. The development check (D9) is `recompute`, a comparison, and the build: nothing more.**
   `verify(projection, chain?)` computes `recompute(projection, chain)` and compares it with `projection.content()`
   as `RC5` says (the same keys in the same order, rows equal by `EQ1`; the same number). Equal: it answers `null`
@@ -900,38 +1039,103 @@ it has one, is `OPEN(Q23)`.
   probation starts again. **The probation is not a state of `LC1`**: the projection is `live` and serves its sink
   all along; `projection.probation` gives what is left of it. The default of 3 is a guard's default, adjustable,
   to confirm with the cost measured in L2 (`ME5`).
-- **RC11. The profiler: a hook, no design here.** The profiler is designed by another arbiter
-  (`PROFILER-DESIGN.md`, not written when this clause was). The engine owes it the same three properties as the
-  check and nothing else yet: per projection, switched hot, nothing when off. `projection.setProbe(fn | null)`:
-  when set, `fn` receives after each flush the entry of this projection in the report (`path`, `derived`,
-  `patches`, `reranked`) and the time the flush spent on it; the engine reads a clock only for a projection that
-  has a probe. To align with the profiler's design when it exists.
+- **RC11. The profiler: a hook, aligned with its design.** The profiler is designed by another arbiter
+  (`PROFILER-DESIGN.md`; its section 6 asks six things of this clause, A1 to A6). The engine owes it the same three
+  properties as the check: per projection, switched hot, nothing when off. `projection.setProbe(fn | null)`:
+  when set, `fn` receives after each flush a `ProbeEntry` for this projection (section 3) and the time the flush
+  spent on it, the check left out; the engine reads a clock only for a projection that has a probe, and with a
+  probe every path is timed, the rare ones included (a build, a fold, a re-rank, a swap; request A6). The entry
+  holds the facts of the report (`path`, `derived`, `patches`, `reranked`) and two that only the engine knows:
+  - **`cause`** (request A2): why a build ran; `null` on every path but `build`. `first`: the projection was never
+    built. `load`: the copy of its source was replaced while it was `live` (a load by the feeder, or the snapshot
+    that heals an internal error or a hole, `IE3`, `SR7`). `reset`: `reset()` (`LC6`). `fault`: a fault (`AT3`), a
+    build that faulted included. `diverged`: a difference found by `verify` or by the check (`RC7`, `RC8`, `RC10`).
+    `back`: it was `lost`, and its path holds a collection again. It is set where the projection becomes `invalid`
+    or `lost`, never on the delta path; when several happened since the projection was last `live`, it is the last;
+    a projection that was never built says `first` whatever happened since.
+  - **`check`** (request A5): `null` when the check is off for this projection (rate `0`, no probation left: `RC9`,
+    nothing is done); else `{ ran, ms, diverged }`: `ran` says whether this flush ended with a comparison for this
+    projection (the one in `n` of `RC8`, a flush of the probation, the double computation of a build under
+    probation, `RC10`), `ms` its time (`null` when it did not run), `diverged` its result.
+  - **`stages`** is reserved for the per-stage detail (request A1: the twin loop of the head, lot L5) and is `null`
+    in L2.
+
+  The engine samples nothing for a probe: it calls it at every flush. A profiler that samples takes the rule of the
+  check (request A3): one in `n` of the flushes that changed the projection, counted per projection (`RC8`), and
+  for its first flushes the count of the probation (`RC10`). The table of the defaults by mode (request A4) is the
+  part "API". `check.test.ts` pins the entry.
 
 ## 15. Adapters (outside the core)
 
 - **AD1. The container adapter** (`adapters/container.ts`, in L2 because the tests run on real batches).
   `attachContainer(container, options?)` creates an engine with a `resolve` of its own and answers a `ContainerFeed`.
-  `define(collection, chain, sink, context?)` reads `pathOf(collection)` (`API.md`, choice 65) and defines at that
-  path; it throws `bad-source` when `pathOf` throws or answers `undefined` (what else is a bad source is
-  `OPEN(Q19)`). It keeps no node: a collection that moves to another path leaves the projection `lost`, and the
-  owner defines another at the new place (part "API": recognition by the place in the result and by the path).
-- **AD2. Feeding.** The adapter does not subscribe by itself: its owner calls `feed(batch)` for every batch of the
-  container, in order. Its `resolve(path)` answers `wireAt(container.getHydration().state, path)` when the container
-  is at the batch being fed (`container.batchId === batch.id`), and `undefined` otherwise (the source then waits
-  for the snapshot of `AD3`).
-- **AD3. Snapshots.** Right before each flush the adapter loads every source that is `unloaded`, from
-  `wireAt(container.getHydration().state, path)`. So a new path, an internal error and a hole are healed inside the
-  flush that follows them, and `reset()` (the engine's `reset()`, for a `restore` or a hydration) is followed by a
-  reload by path: a collection that sits at the same path after a `restore` is the same source, whatever nodes hold
-  it. **Cost: `getHydration()` builds the wire of the whole document** for one collection; a read of the wire of
-  one node is a third small public addition to ask of Crafter (`OPEN(N5)`), needed before the measure of L3, not
-  before the tests of L2.
+  **It takes any object with the read surface it uses, `ContainerSurface` (section 3): `batchId`, `epoch`,
+  `getHydration()`, `untracked()`, and nothing else of a container.** Three objects have it today: a Crafter
+  `Container` (`packages/crafter/src/index.ts:46`), a `FreeContainer` (`:249`: the representation's, the feed of a
+  client's engine, `AR2`), and the read facade that a Ravioli instance hands out as `instance.container`
+  (`ReadContainer`, `packages/ravioli-next/src/read-container.ts:10`), which has no write member. The first revision
+  typed the argument `Container<any>`, which refuses the other two. The adapter writes nothing into the container
+  and calls no member outside the surface, so a member the facade gains later breaks nothing. `adapter.test.ts`
+  checks by types that Crafter's `Container` and `FreeContainer` are assignable to the surface, and runs the
+  adapter on an object that holds these four members only, as a facade does; **the check against Ravioli's own type
+  is a test of Ravioli's side, with L4**: this package does not depend on Ravioli (`AR6`), and no test of L2 imports
+  it.
+  `define(collection, chain, sink, context?, name?)` reads `pathOf(collection)` (`API.md`, choice 65) and defines at
+  that path, with the `name` it was given (`RP4`), as `Engine.define` does; it throws `bad-source` when `pathOf`
+  throws or answers `undefined` (what else is a bad source is `OPEN(Q19)`). It keeps no node: a collection that
+  moves to another path leaves the projection `lost`, and the owner defines another at the new place (part "API":
+  recognition by the place in the result and by the path).
+- **AD2. Feeding, and the position of the feed.** The adapter does not subscribe by itself: its owner calls
+  `feed(batch)` for every batch of the container, in order. **The adapter keeps the number of the last batch it
+  fed**: set at the attach from `container.batchId`, then `batch.id` at each feed. (A batch is dated `(epoch, id)`,
+  but Crafter's `container.epoch` is the one the container was born with and nothing moves it,
+  `packages/crafter/src/core.ts:239-240`: for one container the pair is the number alone. A batch whose epoch,
+  absent being 0, is not the container's is no batch of this container, and no successor.) A batch whose number is
+  the adapter's plus one is its successor and is fed. **A batch that is not its successor** (a number skipped, a
+  number given twice) **is not applied: the adapter calls the engine's `reset()` first and takes the number of that
+  batch**; every source is then `unloaded` and heals by the snapshot of `AD3`. Its `resolve(path)` answers
+  `wireAt(container.getHydration().state, path)` when the container is at the batch being fed
+  (`container.batchId === batch.id`), and `undefined` otherwise (the source then waits for the snapshot of `AD3`):
+  it is so for every batch of a release but the last (HS9 d, `API.md:609-612`).
+- **AD3. Snapshots: only where the feed stands.** Right before each flush the adapter loads every source that is
+  `unloaded`, from `wireAt(container.getHydration().state, path)` (what is neither the wire of a list nor of a map
+  is given as `null`: the path holds no collection now, `FD5`), **on one condition: the container stands where
+  the feed stands (`container.batchId` is the adapter's number) and holds no step.** A snapshot taken anywhere else
+  holds batches that are still to come: the copy would be ahead of the feed, and the next batches would be internal
+  errors that heal by a rebuild. So:
+  - **while a step is held, no snapshot.** `getHydration()` then throws `STEP_HELD` (HS6, `API.md:567-569`;
+    `packages/crafter/src/index.ts:142`): the adapter reads that error as "wait", and lets any other error through.
+    The number of the container is already one ahead (HS5; `packages/crafter/src/hold.ts:107-108`), and the batch
+    is withheld. A free container never holds a step and never throws it (RC29, `API.md:2901-2902`);
+  - **in the middle of a release, no snapshot.** The waiting batches are given one after the other while the
+    container already stands past the last (`hold.ts:367`; HS9 d): its number is above the adapter's until the last
+    one is fed;
+  - a source that waits stays `unloaded`: its projections report `wait`, its path is in `stale` (`FL3`), and the
+    sources that are loaded go on with the batches fed;
+  - **the wait has an exit.** A container whose number is *below* the adapter's (the adapter was attached while a
+    step was held, and the step was then undone: the undo gives the number back, `hold.ts:323`, and no listener
+    ever receives its batch, `hold.ts:193-197`) makes the adapter call the engine's `reset()` and take the
+    container's number; the same flush then loads and builds. A number above the adapter's ends with the batches
+    still to come, or with the reset of a batch that is not the successor (`AD2`).
+
+  So a new path, an internal error and a hole are healed inside the first flush that finds the container where the
+  feed stands, and `reset()` (the engine's, called by the owner or by the adapter itself, `AD2`) is followed by a
+  reload by path: a collection that sits at the same path afterwards is the same source, whatever nodes hold it.
+  **A `restore` of a Ravioli instance asks no `reset()`**: it is a batch like another (`FD6`). **Cost:
+  `getHydration()` builds the wire of the whole document** for one collection; a read of the wire of one node is a
+  third small public addition to ask of Crafter (`OPEN(N5)`), needed before the measure of L3, not before the tests
+  of L2. (Read in `API.md` and in `hold.ts`, not run: `adapter.test.ts` pins the five cases, section 19.)
 - **AD4. Nothing is tracked.** The adapter's `flush()` runs inside `container.untracked`. The core reads no node, so
   it subscribes to nothing by itself; this covers a developer function that reads a node it captured.
 - **AD5. The other feeders.** A network receiver (client side) is `HY2` and `FD0` and nothing else: in L2 the tests
-  play it by hand on a bare core, with no container (`source.test.ts`); its public form is the part "API". The feed
-  by `onCommitTouched` (L1), if that lot is kept, is an adapter that makes batches of this format from the touched
-  nodes; how it writes a touched item (it has no patch to copy) is the contract of L1.
+  play it by hand on a bare core, with no container (`copy.test.ts`, `source.test.ts`), and on the batches of a
+  real free container (`copy-free.test.ts`); its public form is the part "API". The feed by touched nodes (L1, out
+  of this round), if that lot is ever built, is an adapter that makes batches of this format from the touched
+  nodes, **read through the public `container.stepChanges()` of lot R7 and not through a core hook**
+  (`onCommitTouched`, which the first revision named, is not asked of Crafter). It is conditional on the merge of
+  R7, and `stepChanges()` is not offered on a free container, so it would serve the model side only. How it writes
+  a touched item (it has no patch to copy, and must make `add`, `remove` and `move` with `after` and the limbo) is
+  the contract of L1.
 
 ## 16. E1 to E8: where each stands in this contract
 
@@ -968,16 +1172,47 @@ sort key is computed in the head, so a context change folds it); Opus 5 (the cas
 
 ## 18. Measures: what the bench of L2 owes (corrections 5 and 6)
 
-The protocol is section 3 of the plan (one machine; ten alternated passes; baselines rerun in the session). **The
-machine of this milestone is the Mac** (D8: GLaDOS, PC1 and PC2 serve the alpha), so no figure of the prototype
-taken on PC1 is compared with a figure of this engine: the prototype's benches are rerun on the Mac in the same
-session, and every criterion is a ratio inside one session. A series runs alone on the Mac, under a lock, with no
-other agent at work. This contract adds what the corrections ask of the bench itself:
+The protocol is section 3 of the plan (one machine; ten alternated passes; baselines rerun in the session), with
+the cases, the thresholds and the rule on a failed gate of `PROJECTIONS-NEXT-STEP.md`, section 2.7. This contract
+adds what the corrections ask of the bench itself:
 
+- **ME0. The machine (D11).** **The machine of this milestone is a PC under a reservation** (PC1 or PC2), alone for
+  a measure, fed from a git bundle of the branch; a series is never split between two machines; the suites, which
+  are not timed, may share a PC. The Mac is the last resort and runs one test file at a time. (The first revision
+  said "the Mac, alone, under a lock", when the PCs served the alpha: superseded by Daniel's order of 2026-12-24.)
+  No figure taken before is compared with a figure of this engine: the baselines are rerun in the same session, on
+  the same machine and the same build of Crafter, and every criterion is a ratio inside one session. The results
+  file names the machine, the Node version, the commit of the branch and the commit of the bench's review.
 - **ME1. Like for like.** The incremental side and the recompute side of a comparison run the same writes on the
   same model, both pay the comparison and the same readers, and both are measured in alternation in one process
   series. The cost of the feed (the copy kept right) is measured apart (the writes alone, with a subscriber, are
-  the floor).
+  the floor). **What the bench owes, said before it is written** (delta of 2026-12-25, points 8 and 16):
+  1. **The baselines are the prototype's, rerun.** Its engine files are committed unchanged with the bench
+     (`flow.js`, `operators.js`, `view.js`, `source.js`, `zset.js`, and `ivm.js`, which the driver requires); only
+     its driver `fw-bench.js` is ported, from `container.step` to `container.transaction`: the API of the morning
+     of 2026-12-20 is gone (the driver calls `c.step`, `ivm-framework/fw-bench.js:171-284`; a `Container` of `dev`
+     has `transaction` and `hold` and no `step`, `packages/crafter/src/index.ts:46-95`). The port is reviewed for
+     like for like before a figure is used, and it is proven before a figure of the engine exists: the `verify`
+     set of the prototype's runner (a fixed number of steps on every path, `ivm-framework/run-fw.js:36`,
+     `:82-83`) gives one checksum of the view for all the paths.
+  2. **The check and the probation are off on every timed side**: the engine runs with `check: 0` and
+     `probation: 0`. The prototype has neither, and `RC10` would add to the engine one recomputation at the build
+     and three after it. The cost of the check is measured where it is the subject (rate 1; the first three
+     changing flushes of a new projection).
+  3. **The sink of the engine's side counts its patches and wakes the same reader stand-ins as the prototype's view
+     does, and applies nothing.** The prototype's view keeps its content inside itself, as a projection keeps its
+     own (`content()`): neither side pays a second copy.
+  4. **Each total is reported with its split.** The two feeds are not alike: the prototype's is six lines of its
+     driver written for one flat model (`fw-bench.js:186-197`, a field written into a shallow clone,
+     `source.js:20-26`); the engine pays the routing of `FD3`, a branch made anew and a freeze per patch. That is
+     the price of D2 and the gate sees it, but a failure must be readable. So two more sides run the cheapest chain
+     on each engine: **TS**, the engine with one `count` projection and no stage; **PS**, the prototype with its
+     `Count` operator and no other. With T and P the totals and W the floor (the writes alone, one subscriber),
+     every gated case reports: T, P, W; the copy, TS − W and PS − W; the operators, T − TS and P − PS; and the
+     ratio (T − W) / (P − W) beside the gate's T / P.
+  5. **The feed alone is the copy under the cheapest chain, on both sides** (TS against PS): a feed that is never
+     flushed is a steady state on neither side (the engine's dirty set fills, the prototype's staging is never
+     cleared). It is point (1) of `ME5`.
 - **ME2. Passes bounded by time.** A pass lasts one measured second at least, whatever k. A figure whose range
   passes ±15 % of its median is not cited.
 - **ME3. Memory** is read on the heap after a collection, the tables of the bench excluded.
@@ -987,28 +1222,63 @@ other agent at work. This contract adds what the corrections ask of the bench it
   source. D2 leaves the copy alone, so the rule decides nothing and the half-day goes. In its place the measure of
   L2 reports, at N = 50 000 and with the prototype's figures rerun beside (they were taken with a copy of the
   source, so they are the right reference): (1) the feed alone per step at k = 1, 100 and 5 000 (patch applied,
-  branch made anew, frozen); (2) the memory of the copy, for items of leaves only and for items that hold a nested
+  branch made anew, frozen), **measured as the copy under the cheapest chain on both sides** (TS against PS, `ME1`,
+  5); (2) the memory of the copy, for items of leaves only and for items that hold a nested
   list (the prototype's shallow copy was 4.6 MB at 50 000, by Opus's correction); (3) one load of 50 000 (the
   freeze); (4) a step with arrivals and leavers in the middle of the source followed by comparisons of source order
   (`SR6`); (5) one fold of 50 000 over the copy. None is a gate of its own; the exit criteria of L2 in the plan
-  stand, and the arbiter decides on the freeze, the order structure and the item value from these figures.
+  stand, and the arbiter decides on the freeze, the order structure and the item value from these figures. **The
+  copy is measured first and alone**, on the code of L2a, before an operator is built on it: (1) against the
+  prototype's source alone and against the floor, (2), (3), and the arrivals and leavers of (4). That measure
+  flatters the engine, which records nothing yet: a pass there is not a pass of the gate, a failure is a sure sign.
+  Also reported with the engine: a `sum` on decimal contributions beside a `count` at the same k, the cost of the
+  exact total (`OP-S3`); a `sum` above 1.25 times the `count` is a finding.
 
 ## 19. Tests the test author writes (`packages/projections/test/`)
 
-Every test names the clause it pins. All are red until the code exists, on an assertion (the module is read as a
-namespace), and none stops the suite from compiling.
+Every test names the clause it pins, in the title of its `it`: the reviewer lists the titles that hold none, and
+the list is empty. No test stops the suite from compiling.
+
+**The stub is inert, and a test is red on its own assertion** (delta of 2026-12-25, point 15 a). Until a lot lands,
+every function of section 3 that the lot owes exists, **changes nothing, throws nothing, and answers an empty value
+of its type**: `undefined` where its type allows it, else `null`, `0`, `false`, `''`, an empty array, a content
+with no entry, a report with nothing in it; `define` answers a projection that stays `unbuilt` with no member;
+`flush` calls no sink. So a test fails on the assertion it makes, or on the read of an answer that the stub left
+empty, never on "not implemented": a stub that throws makes every test red for one reason and shows nothing. **Each
+test commit is run on the code of its parent, one file at a time** (the stub for the tests of L2a and of L2b; the
+engine of L2b, on which `rechain`, `verify`, `setCheck` and `setProbe` are still inert, for those of L2c), and the
+count of red and green per file is in the commit message. **Every test that is green there is listed in its
+author's report, with the assertion of it that a wrong engine would break**; the reviewer rules on each: kept, or
+strengthened in a test commit. (The first revision said "red on an assertion, the module read as a namespace", and
+the stub of the first tests threw: 450 tests were red on "not implemented".)
+
+**Three lots, each with whole test files** (the split of `src/core/` is the coder's, apart from the three files this
+contract names: `core/index.ts`, `core/same.ts`, `adapters/container.ts`):
+
+| lot | what it owes | test files, green when it lands |
+|---|---|---|
+| the skeleton | the package, the inert stub of section 3, the boundary (`AR1`, `AR5`, `AR6`) | `boundary.test.ts` |
+| **L2a**, the copy | the equality (`EQ1`); a source named by its path, its copy kept from patches, the snapshot, the frozen shared parts, the order, the hole, a Map source, `wireAt` (`SR1` to `SR4`, `SR6` to `SR9`); `define` as far as it registers a source and answers an `unbuilt` projection (`LC2`); `load`, `feed`, `reset`, `sourceState`, `sourceWire`; the route and the tables of the feed as far as they change the copy (`FD0`, `FD2`, `FD3`, `FD5`); the internal errors as far as they leave a source `unloaded` (`IE1`, `IE2`, the first half of `IE3`). The flush stays the stub's | `same`, `copy`, `copy-differential`, `copy-free`; and `exact-sum`, which tests the oracle and is green from its own commit |
+| **L2b**, the operators | the item value and its identity (`FN1` to `FN4`, `SR5`), the key, the equality at the cut (`EQ2`, `EQ3`); the dirty set (`FD1`, `FD4`); the head and the cut; the terminals; the output (`OUT1` to `OUT5`); the flush (`FL1` to `FL6`, without the `swap` row), `flush(date)` (`DS3`); the fallbacks; lifecycle, hydration, atomicity; the faults of the internal errors (`IE3`, `IE4`); the recomputation (`RC1` to `RC6`); the container adapter (`AD1` to `AD4`); the names in the facts (`RP4`) | `delta-invariants`, `head`, `list-order`, `aggregates`, `group`, `corrections`, `recompute`, `feed`, `flush`, `fallbacks`, `atomicity`, `lifecycle`, `map-source`, `differential`, `differential-replica`, `internal-errors`, `source`, `adapter`, `closure`, `free-feed` |
+| **L2c**, the swap and the check | `rechain` (section 21, the `swap` row of `FL3`); `verify`, `setCheck`, the probation, `setProbe` (`RC7` to `RC11`); the two stages by hand (`DS8`) | `rechain`, `check`, `two-stages`, and the `rechain` draw of the differential rig |
+
+L2c adds to L2b and rewrites none of it; so the code of L2b is built for six clauses of L2c, and its review answers
+them one by one: `RM3`, `RM5`, `RM6`, `RM7`, `RC9`, `RC10`.
 
 **The package and its boundary, first, in a commit of its own** (`AR6`): the skeleton of `packages/projections` as
 P0 made the one of `packages/ravioli-next`, and `test/boundary.test.ts` with its three rules: (1) **`AR1`: every
 import specifier of a file under `src/core/` is a relative path that stays inside `core/`**; (2) any other file of
 `src` and of `test` names Crafter by `@warfog/crafter` only; (3) the one exception of the first version:
-`test/replay-tools.ts` alone may re-export from `packages/crafter/test/replay/tools`. The change the first version
-made to `packages/ravioli-next/test/boundary.test.ts` (uncommitted) is not kept: that package no longer holds these
-tests.
+`test/replay-tools.ts` alone may re-export from `packages/crafter/test/replay/tools`: **the generator and the
+runner of the cases (`ops`, `rng`, `exec`, the type of `schema`) and, since the delta of 2026-12-25, the reference
+applier, `applyPatches` with `toUserSnapshot` (`applier.ts`)**, which `RC6` needs and the first list did not hold.
+The change the first version made to `packages/ravioli-next/test/boundary.test.ts` (uncommitted) is not kept: that
+package no longer holds these tests.
 
-**What the tests written on the first contract keep** (they are uncommitted, under
-`packages/ravioli-next/test/views/`; the scratch engine `src/views/index.ts` is not kept: it imports the rig and
-Crafter's runtime).
+**What the tests written on the first contract keep** (they were uncommitted, under
+`packages/ravioli-next/test/views/`, and are kept since the pause of 2026-12-20 as a copy beside the plan,
+`projections-wip/`, which the port reads; the scratch engine `src/views/index.ts` is not kept: it imports the rig
+and Crafter's runtime, and it throws, which the inert stub must not).
 
 Everywhere, by rote: the files move to `packages/projections/test/`; `View` is `Projection`, `ViewInternalError` is
 `ProjectionInternalError`, `Fault.view`, `Trace.view` and `FlushReport.views` are `projection` and `projections`;
@@ -1019,17 +1289,17 @@ snapshots of the live items, with ids), keyed by `idOf`.
 
 | file | stands | what changes |
 |---|---|---|
-| `rig.ts`, `diff-rig.ts` | yes | the rote changes; `diff-rig`: "lost while its source is alive" becomes "lost while its path still holds a collection"; the copy compared with the document after each batch (`RC6`) |
+| `rig.ts`, `diff-rig.ts` | yes, and more than by rote | the rote changes; `diff-rig`: "lost while its source is alive" becomes "lost while its path still holds a collection"; the copy compared with the document after each batch (`RC6`). **The mirror and the hand oracle are rewritten** (the profile of `OUT2`; item values instead of live nodes), so the two rigs are the first work of the port and are reviewed against the copies before a test file is built on them. The sums of the hand oracle come from `exact-sum.ts`, and a drawn `sum` takes one of three contributions (below, "The sum") |
 | `delta-invariants.test.ts` | yes | rote only |
 | `head.test.ts` | yes | `EQ3`: the node in a row becomes a `Date` in a row; `OP-H7`: the two refusals become "a `list` with no `shape` gives the item value as its row" |
-| `list-order.test.ts`, `aggregates.test.ts` | yes | patches read in the profile of `OUT2` (the `value` patch is `replace` at `''`); the cut of a `count` or a `sum` now carries a delta for a member whose `x` changed (`OP-H4`), with no patch when the number is the same |
-| `group.test.ts` | yes | `OP-G1`: "`1` and `'1'` are two groups" becomes the one-kind rule and its fault |
-| `flush.test.ts`, `fallbacks.test.ts`, `atomicity.test.ts`, `recompute.test.ts`, `corrections.test.ts` | yes | `FL3`: the dead source becomes an absent path; `load` joins the reentrant calls; correction 8 is fed on a bare core |
-| `lifecycle.test.ts` | mostly | `lost` is not final (`LC1`); `setContext` on a `lost` projection is allowed (`LC7`); `reset()` reloads by path, so a `restore` that keeps the path rebuilds and does not lose (`LC6`, `AD3`); the displaced source: an ancestor that moves inside its list changes nothing (`FD5`) |
-| `feed.test.ts` | mostly | the rows of `FD3` and `FD6` stand (the functions that call `toArray()` read arrays); the group "the source itself, and its ancestors" is rewritten on `FD5` (moved inside its list: idle; moved to another collection, removed, replaced: `lost`; a value that arrives above the path: loaded); hand-made batches carry real values |
+| `list-order.test.ts`, `aggregates.test.ts` | yes | patches read in the profile of `OUT2` (the `value` patch is `replace` at `''`); the cut of a `count` or a `sum` now carries a delta for a member whose `x` changed (`OP-H4`), with no patch when the number is the same. **`aggregates.test.ts`: the cases of `OP-S2` are rewritten on the sum of the delta** (the table of refused values, the running total at the safe bound, the exactness on integers, the guard behind a head): below, "The sum" |
+| `group.test.ts` | yes | `OP-G1`: "`1` and `'1'` are two groups" becomes the one-kind rule and its fault; the guard of a `sum` aggregate is `not-finite` (`OP-G3`) |
+| `flush.test.ts`, `fallbacks.test.ts`, `atomicity.test.ts`, `recompute.test.ts`, `corrections.test.ts` | yes | `FL3`: the dead source becomes an absent path; `load` joins the reentrant calls; correction 8 is fed on a bare core. **`flush.test.ts` gains the case of `DS3`** (the `date` of a flush reaches every sink call, of an `assign` and of a `patch`), moved from `two-stages.test.ts`: `flush(date)` is L2b's. `atomicity.test.ts`: the poison of the sum case is `NaN`, its kind `not-finite`. `recompute.test.ts`: the refusal of a decimal becomes "on decimals `recompute` gives the oracle's number; on a `NaN` it throws" |
+| `lifecycle.test.ts` | mostly | `lost` is not final (`LC1`); `setContext` on a `lost` projection is allowed (`LC7`); `reset()` reloads by path, so a state replaced without a batch that keeps the path rebuilds and does not lose (`LC6`, `AD3`); the displaced source: an ancestor that moves inside its list changes nothing (`FD5`). **It gains the names** (`RP4`): `Projection.name` is the name given to `define`; with none it is `<path>#<rank>`, the rank counted from 0 over the `define` calls of that path, a disposed projection included (two projections never share a derived name) |
+| `feed.test.ts` | mostly | the rows of `FD3` and `FD6` stand (the functions that call `toArray()` read arrays); the group "the source itself, and its ancestors" is rewritten on `FD5` (moved inside its list: idle; moved to another collection, removed, replaced: `lost`; a value that arrives above the path: loaded); hand-made batches carry real values. **Two cases more** (`FD6`): a root reconciled with an entry in one root transaction, as a `restore` lands, is the next batch of the container and goes the delta path, with no `assign`; a held step feeds nothing, then its batch at the release, and nothing if it is undone |
 | `map-source.test.ts` | mostly | the two refusals of a `list` over a Map become its tests (`SR8`) |
 | `differential.test.ts`, `differential-replica.test.ts` | yes | rote, through `diff-rig` |
-| `entry.test.ts` | **no** | rewritten as `source.test.ts` and `adapter.test.ts` (below); only "`held` counts members" and "a key written then removed is not an error" move as they are |
+| `entry.test.ts` | **no** | rewritten as `copy.test.ts`, `source.test.ts` and `adapter.test.ts` (below); only "`held` counts members" and "a key written then removed is not an error" move as they are |
 | `internal-errors.test.ts` | **no** | rewritten on `IE1` to `IE3`: the copy is the judge, on a bare core; the table "last event against the live item" is gone |
 
 Old clause names: `EN1` is `SR2` and `FN2`; `EN2` is `SR2`; `EN3` is `SR6`; `EN4` is `AD4`; `EN5` is `FN1` and
@@ -1037,26 +1307,60 @@ Old clause names: `EN1` is `SR2` and `FN2`; `EN2` is `SR2`; `EN3` is `SR6`; `EN4
 
 **New files.**
 
-- `source.test.ts` — `SR1` to `SR9`, `FN1` to `FN4`, `HY1` to `HY4`, **on a bare core, with no container**: a source
-  loaded from a hand-written wire then fed hand-written batches; each row of `FD3` applied to the copy
-  (`sourceWire`); the item value of each wire form of `FN2` (a model with `$id`, a nested list, a map, a set, a
-  reference, a date, an added key); the value and the context are frozen and a write is a fault `threw`; **identity**
+- `copy.test.ts` (L2a) — what the first list gave `source.test.ts` to say of the copy, `SR1` to `SR4`, `SR6` to
+  `SR9`, `FD2`, `FD3`, `FD5`, `IE1`, `IE2`, **on a bare core, with no container, read back by `sourceWire` and
+  `sourceState` alone** (the flush is still the stub's): a source loaded from a hand-written wire then fed
+  hand-written batches; each row of `FD3` and of `FD5`; the given values are frozen, the untouched parts of a
+  touched item are the same objects, the wire of before is not rewritten (`SR4`); the order kept from `after` and
+  `order` (`SR6`); a hole with a resolver, without one, and under an item (`SR7`); a move between two sources needs
+  no resolver; a Map source (`SR8`); `wireAt` (`SR9`); patches at an unloaded source are ignored; each case of
+  `IE1` and of `IE2` leaves its source `unloaded` and the others as they were; a late hydration (`HY2`): a copy
+  loaded at batch b then fed the batches after b equals a copy fed from the start.
+- `copy-differential.test.ts` (L2a) — `RC6` on the seeds of the differential rig (57 today), with their options: a
+  bare core fed by `subscribe`; after each batch the copy of each source equals `wireAt` of the document kept by
+  Crafter's reference applier.
+- `copy-free.test.ts` (L2a) — `AR2`, `FN2`, `SR9` **on a real free container**, written by sequences of
+  `owner.reconcile(entry)`: a key that appears, disappears, changes kind (`remove` then `add`); the items of a list
+  named by `$id`, added, removed, moved; an object under an item that gains and loses keys. A bare core is loaded
+  from `wireAt` of the hydration and fed by `subscribe`; after each batch the copy equals `wireAt` of the new
+  hydration. It is the feed of a client's engine, and it was never run.
+- `source.test.ts` (L2b) — what is left of the first list: `FN1` to `FN4`, `SR5`, on a bare core: the item value of
+  each wire form of `FN2` (a model with `$id`, a nested list, a map, a set, a reference, a date, an added key, an
+  object of a free container); the value and the context are frozen and a write is a fault `threw`; **identity**
   (`SR5`): an untouched item gives the same value object at a fold, an untouched part of a touched item is the same
-  object, a row that kept a part of an old value still reads the old content (`SR4`); the engine does not rewrite a
-  value it was given; a hole with a resolver, without one, and under an item (`SR7`); a move between two sources
-  needs no resolver; patches at an unloaded source are ignored and its path is in `stale`; a client that joins late
-  (`HY2`): a hydration at batch b, then the batches after b, equals an engine fed from the start.
-- `same.test.ts` — `EQ1`: the core's `sameContent` and Crafter's give the same answer on the table of
-  `packages/crafter/test/named/same-content.test.ts` (copied, since the boundary forbids the path) and on random
-  plain values, cycles, accessors and leaves by identity included.
+  object, a row that kept a part of an old value still reads the old content (`SR4`); the path of an unloaded
+  source is in `stale`; a client that joins late (`HY2`, `HY3`) holds the projections of an engine fed from the
+  start.
+- `free-feed.test.ts` (L2b) — the same free container **through `attachContainer`** (`AD1`: a `FreeContainer` is a
+  surface), a projection defined by a live list of it (so `pathOf` answers for a collection of a free container,
+  section 20): after each flush each projection equals its recomputation (`RC5`) and the mirror; the key that
+  holds the source disappears, or takes a leaf: `lost` (`FD5`); it holds a list again: built, by `assign`.
+- `test/exact-sum.ts`, and `exact-sum.test.ts` — **the oracle of the sums**, a third computation that shares
+  nothing with the engine nor with `recompute`: each double is written as a whole number of 2^-1074, the whole
+  numbers are added as BigInt, and the total is rounded back to the nearest double, ties to even (with `BigInt(...)`
+  calls, not literals, if the tests compile below ES2020). Its own test pins it on a table worked by hand: `0.1 +
+  0.2` is `0.30000000000000004`; `2^53 + 1 + 1` is `9007199254740994`; `1e16 + 0.01 - 1e16` is `0.01`; no term is
+  `0`; `-0` alone is `0`. It tests the oracle, not the engine: it is green from its own commit.
+- `same.test.ts` (L2a) — `EQ1`: the core's `sameContent` and Crafter's give the same answer on the table of
+  `packages/crafter/test/named/same-content.test.ts` as it stands on `dev` today (copied, since the boundary forbids
+  the path) and on random plain values, cycles, accessors and leaves by identity included.
 - `closure.test.ts` — `OUT5`: a second engine whose source at `''` is loaded by the `assign` of a first projection
   and fed by its `patch`; after each flush of both, the second projection equals its recomputation on the content
   of the first.
-- `adapter.test.ts` — `AD1` to `AD4`: `define` by a live collection; `bad-source`; the snapshot before the flush; a
-  hole resolved from the container (an item moved in from a collection no projection reads); a collection moved to
-  another path leaves the projection `lost`; `reset()` after a `restore`; nothing is tracked (an autorun that
-  flushes is not woken by what the flush or a function read); the typing check that a Crafter `Batch` is a
-  `FeedBatch`.
+- `adapter.test.ts` (L2b) — `AD1` to `AD4`: `define` by a live collection, with and without a `name`; `bad-source`;
+  the snapshot before the flush; a hole resolved from the container (an item moved in from a collection no
+  projection reads); a collection moved to another path leaves the projection `lost`; `reset()` called by the
+  owner reloads by path; nothing is tracked (an autorun that flushes is not woken by what the flush or a function
+  read); the typing check that a Crafter `Batch` is a `FeedBatch`. **The surface** (`AD1`): by types, a Crafter
+  `Container` and a `FreeContainer` are assignable to `ContainerSurface`; the adapter runs on an object that holds
+  the four members only. **The position of the feed** (`AD2`, `AD3`), five cases: (1) a flush while a step is held:
+  a source defined meanwhile waits (`wait`, its path in `stale`), no error, and the loaded ones are served; (2) a
+  release of two batches with a flush after the first: no snapshot is taken there, and after the second the
+  projection defined meanwhile is built and equals its recomputation; (3) a held step that is undone feeds
+  nothing, and the next step is fed as the successor; (4) a batch skipped: `reset()`, then every projection is
+  built again by `assign`; (5) attached while a step is held: the step undone and no batch after, the next flush
+  builds; the step released, the flush after its batch builds. And one case for `SR4`: a replica that is given the
+  very batch objects after the engine froze them applies them.
 - `rechain.test.ts` — `RM1` to `RM10` (section 21): a `keep` added at the end, in the middle and at the head of a
   head; a stage removed; a `shape` changed; the same objects given again change nothing; **a terminal changed alone
   runs no function of the head** (a new `sortKey`, another `dir`, `count` to `sum`), counted; a change of family is
@@ -1064,8 +1368,9 @@ Old clause names: `EN1` is `SR2` and `FN2`; `EN2` is `SR2`; `EN3` is `SR6`; `EN4
   held object and gets no patch, the economy of `OUT3`, 5 holds, nothing leaves when the content is the same;
   upstream does not move: the copy of the source holds the same objects, no snapshot is asked, another projection
   of the same source is `idle`; a new operator that throws on the first, a middle and the last element, a bad sort
-  key, a `sum` on a non-integer: the chain in place stays, `live`, its held rows are the same objects, the sink is
-  not called, one fault with `swap: true`, and the same flush still serves the dirty keys with the chain in place;
+  key, a `sum` on a `NaN` (`not-finite`; a `sum` on a decimal is no fault any more): the chain in place stays,
+  `live`, its held rows are the same objects, the sink is not called, one fault with `swap: true`, and the same
+  flush still serves the dirty keys with the chain in place;
   a sink that throws on the swap; a swap with a context change, and with dirty keys, in one flush; `rechain` on an
   `unbuilt`, an `invalid` and a `lost` projection; two `rechain` before one flush; a malformed chain; after each
   swap `RC5` with the new chain.
@@ -1076,11 +1381,41 @@ Old clause names: `EN1` is `SR2` and `FN2`; `EN2` is `SR2`; `EN3` is `SR6`; `EN4
   functions run exactly as many times as without the check** (`RC9`); the probation: a function that answers
   differently twice is caught at the build, the first three changing flushes are compared and the fourth is not,
   a `rechain` and a rebuild start it again, `probation: 0` turns it off; `onDivergence` receives the projection;
-  the probe receives its entry and a time, and no clock is read without one.
-- `two-stages.test.ts` — section 22, what L2 owes it: `DS3` (the `date` of a flush reaches every sink call, of an
-  `assign` and of a `patch`); a second engine behind a hand-made connection (the messages of `DS4` kept in an array,
-  one dropped, one batch replayed after a gap, a snapshot taken again): the second stage equals the first after each
-  recovery.
+  the probe receives its entry and a time, and no clock is read without one; **the entry** (`RC11`): `cause` is
+  `first`, `load`, `reset`, `fault`, `diverged` and `back` for a build that follows each, and `null` on the other
+  paths; `check` is `null` with the check off, `{ ran: false, ms: null, diverged: false }` on a flush the rate
+  skipped, `ran: true` with a time on one it compared, `diverged: true` on a divergence; `stages` is `null`.
+- `two-stages.test.ts` — section 22, what L2 owes it: a second engine behind a hand-made connection (the messages
+  of `DS4` kept in an array, one dropped, one batch replayed after a gap, a snapshot taken again): the second stage
+  equals the first after each recovery. (The case of `DS3` moved to `flush.test.ts`.)
+
+**The sum** (`OP-S1`, `OP-S2`; delta of 2026-12-25, point 13). **Three computations, one number**: the engine's
+kept total; `recompute`, a fresh pass in code of its own (`RC3`); `test/exact-sum.ts`, the BigInt oracle. **Every
+assertion on a sum compares with `Object.is`.** In `aggregates.test.ts` unless said, each naming `OP-S1` or
+`OP-S2`:
+
+1. prices: 1 000 random updates of 10 prices (from 0.01 to 999.99), and of 1 000; after each flush the three
+   numbers are one;
+2. a write then its undo, in two flushes: the second patch carries the first number again; in one flush: no patch;
+3. a `reverse` and a `sort` of the source: no patch for a `sum`, the same number;
+4. magnitudes: `1e32`, `1e16` and `0.01`, then the two large ones leave: `0.01` (it cannot pass if a third term is
+   dropped);
+5. integers past 2^53: no fault, the exact number;
+6. the value is never `-0` (the two cases of the first tests stand);
+7. each of `NaN`, `Infinity`, `-Infinity`, `undefined`, `'5'`: one fault `not-finite`, `stage: 'terminal'`, with
+   the key; the projection is `invalid`, the sink is not called; the item mended, the next flush builds and gives
+   the oracle's number: nothing of the bad value is left;
+8. an overflow, `1.7e308` twice: a fault `not-finite` with no key;
+9. a sum behind a head: `of(x)` on the result of a `shape` (`score / 2` is summed, where the first tests expected
+   a fault);
+10. `group.test.ts`: cases 1, 7 and 8 per group; after a write and its undo the row of a group is equal by `EQ1`:
+    no patch;
+11. `recompute.test.ts`: `recompute` on decimals gives the oracle's number; on a `NaN` it throws;
+12. `atomicity.test.ts`: the poison of the sum case is `NaN`, its kind `not-finite`;
+13. `rechain.test.ts`: the refused chain with a sum sums a `NaN`;
+14. `diff-rig.ts`: a drawn `sum`, or `sum` aggregate, takes one of three contributions: the integer the first rig
+    drew; that integer divided by 100; or, by the integer modulo 3, the integer times 1e15, divided by 100, or
+    times 1e-9, so that one sum holds three scales and its accumulator spills (`OP-S3`).
 
 The differential tests keep their options (leaves and nested nodes under an item, instance assignment of choice 62,
 `replaceAt` of choice 64, an array assigned to the collection, `reverse` and `sort` of the source, moves between
@@ -1089,7 +1424,31 @@ flush, random chains with every terminal, a context change in one flush in ten, 
 and their checks after each flush (`RC5`, the mirror, `IN1` to `IN3`, `DL2`, `OUT3`, `held`), plus `RC6`, and one
 more draw: **a `rechain` in one flush in twenty** (a stage added, removed or changed, or another terminal of the
 same family), after which the same checks hold. The second oracle (recompute then reconcile into a container) joins
-in L3.
+in L3. By lot: at L2a the copy alone is checked after each batch (`copy-differential.test.ts`, on a container with
+a schema; `copy-free.test.ts`, on a free one); at L2b the checks above after each flush, the sums of the hand oracle
+taken from `exact-sum.ts`; at L2c the same with the `rechain` draw. A failing seed joins the list with its case.
+
+**The twelve mutants** (delta of 2026-12-25, point 15 f). A test that asserts nothing passes on the stub and on a
+wrong engine alike; the run on the stub shows the first, the mutants the second. Each mutant is one edit of one
+engine file, made after the review of its lot by an agent that wrote neither the tests nor the code; the test file
+named is run, alone; the mutant is undone by the reverse edit before the next one. One line each is kept in
+`packages/projections/MUTANTS.md`: the file and line edited, the test expected red, the tests that went red. **A
+mutant that turns no test red is a finding**: a test commit, then the mutant again.
+
+| # | lot | mutant | clause | expected red in |
+|---|---|---|---|---|
+| 1 | L2a | an `add` at `P/<slot>` ignores `after` and puts the slot last | `FD3`, `SR6` | `copy.test.ts`, `copy-differential.test.ts` |
+| 2 | L2a | a patch under a slot the copy does not hold is ignored instead of leaving the source `unloaded` | `IE1`, `IE3` | `copy.test.ts` |
+| 3 | L2a | `sameContent` compares two arrays by length only | `EQ1` | `same.test.ts` |
+| 4 | L2b | the equality at the cut is removed: an equal row leaves as a delta | `OP-H5`, `EQ2` | `corrections.test.ts` (3), `delta-invariants.test.ts` |
+| 5 | L2b | an `add` leaves without `after` | `OUT3`, 6; `DL2` | `corrections.test.ts` (4), `list-order.test.ts` |
+| 6 | L2b | a held row is not replaced after its delta left | `IN2`, `OP-H5` | `delta-invariants.test.ts` |
+| 7 | L2b | a `keep` that rejects does not stop the head: the later stages run | `OP-H2`, `FB1` | `head.test.ts` (counted calls) |
+| 8 | L2b | a `reorder` is emitted after a re-rank that left the order the same | `OUT3`, 5; `FB2` | `corrections.test.ts` (4), `fallbacks.test.ts` |
+| 9 | L2b | the sum is kept as `total - old + cur` on plain numbers | `OP-S1` | `aggregates.test.ts` (the prices against the oracle), `differential.test.ts` |
+| 10 | L2b | a projection that faults keeps its state and stays `live` | `AT3` | `atomicity.test.ts` |
+| 11 | L2c | a swap keeps the new chain after a fault while it was built | `RM7` | `rechain.test.ts` |
+| 12 | L2c | the check runs when the rate is 0 and no probation is left | `RC9` | `check.test.ts` (counted calls) |
 
 ## 20. Arbiter's choices, open spots, and what is not verified
 
@@ -1116,7 +1475,9 @@ stand from the first version; 17 to 20 come from D6 and D7.
    choice 65 froze; a shared third module, a package for one function. The test closes the only risk of a copy.
 7. *The output is in the same format, with a whole-row `replace` and a one-patch `move`* (`OUT2`, `OUT5`): one
    applier serves a source, a client's perception and a later chain of projections. A projection on a projection
-   stays out of 2.0: the format is free, the scheduling and the fault rule are not.
+   stays out of 2.0: the format is free, the scheduling and the fault rule are not. **The whole-row `replace` is
+   provisional since the delta of 2026-12-25** (`OUT2`): the first read of L3 rules on it, since a free container
+   refuses a node wire in a `replace`.
 8. *Inside the package (D8), the core is a directory behind an import boundary, and the adapters another* (`AR6`):
    one package to publish, and a client that imports the core pulls nothing of Crafter.
 9. *The terminal's functions run in the head, and no developer function runs on an old row* (`IN4`, `OP-H4`).
@@ -1143,15 +1504,64 @@ stand from the first version; 17 to 20 come from D6 and D7.
     readers wait for a check, or add a transition to every table, for a guard that changes no output.
 23. *The reports are made outside the core, from its facts* (`RP1`): the core spells no public name (`NM2`).
 
+Choices 24 to 29 come from the delta of 2026-12-25.
+
+24. *A sum is the exact sum of its contributions, rounded once; it is kept by a two-term total that spills into
+    partials, recomputed by a fresh exact pass, and judged in the tests by a BigInt sum* (`OP-S1` to `OP-S3`,
+    `RC3`, section 19; D12). The figures are those of `PROJECTIONS-NEXT-STEP.md`, section 2.8, measured by the
+    contradictor and rerun once by the arbiter of its revision 2 (`projections-sum/sum-bench.js`, the Mac, Node
+    22.21.1, 10 prices from 0.01 to 999.99, 10^6 updates, checked after each one); they were not rerun for this
+    delta. Subtracting the old and adding the new, on decimals: 998 589 states of 10^6 differ from a fresh
+    left-to-right sum, by up to 924 units in the last place, and a write then its undo does not give the total
+    back in 3.9 % of the trials. The same, made again in full every 1 024 updates: 922 864 still differ, so the
+    check would need a tolerance, a second equality beside `EQ1`. Recomputing the touched group left to right:
+    equal by construction, but that sum depends on the order (a `reverse` would move it and emit a patch with no
+    data changed, against `FB2`), costs with the group, and needs the members of each group in order, which `OP-G2`
+    excludes. The exact two-term total: 0 difference from the exact sum in 10^6 checks, 0.017 µs per changed item
+    for the accumulator alone. Read to the cent every way gave the right amount: the drift is not a money error;
+    what it breaks is the equality with a recomputation (`RC5`, the check of `RC7`), what is printed, and the undo.
+    The refusal that stays is what no representation can hold (`OP-S2`).
+25. *The container adapter follows the position of the feed and takes a snapshot only there* (`AD2`, `AD3`). A
+    snapshot taken while a step is held, or in the middle of a release, holds batches still to come; the copy
+    would then be ahead of the feed and heal by internal errors. One number kept by the adapter is enough, since
+    Crafter's epoch never moves for a container.
+26. *The adapter is typed on a read surface of four members* (`AD1`): it serves the model's container, the read
+    facade of a Ravioli instance and a free container with one code, and a member that a facade gains breaks
+    nothing. The check against Ravioli's own type is Ravioli's, with L4, so that this package keeps no dependency
+    on Ravioli (`AR6`).
+27. *A source whose path holds something that is not a list nor a map is `absent`, not an error* (`FD5`, `AD3`,
+    `HY2`): in a free container a key may change kind, and the engine cannot tell that from a parent that left.
+28. *The stub is inert, the tests are run on it, and those that pass on it are listed and justified; twelve named
+    mutants are run per lot* (section 19). A stub that throws makes every test red for one reason, and the one
+    cheap sign of a test that asserts nothing is lost.
+29. *The cause of a build and the result of a check enter the probe's entry in L2* (`RC11`): both are facts only
+    the engine knows, and adding them later would change a shape the tests pin. The per-stage detail waits for L5.
+
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
 provisional (D1, `NM1`). Question 20, the check (D9, `RC7` to `RC11`; what is published when it finds a difference
 is `RP1` to `RP5`, and `OPEN(Q21)` keeps only whether it throws). Settled by D2 without a question: 14 (`FN2`: a plain value) and 15 (`FN3`: a reference
 cannot be followed).
 
-**Open spots.** `OPEN(Q1)` to `OPEN(Q10)`: the names of section 0, and with them: the form of a sort key and its
-direction (`OP-L2`, `OP-L3`), the default order and the ties (`OP-L2`), `count` and `sum` as numbers (`OUT4`), the
-refusal of non-integers (`OP-S2`), the form of the aggregates and of a group row, the order of groups, the empty
+**Closed since.** Question 7 of the plan, `OPEN(Q7)`, **the other way round from its recommendation** (D12, relayed
+from Daniel's side, 2026-12-25): a sum of decimals is not refused; `OP-S1` and `OP-S2` say what a sum is and the
+little that stays refused. What it leaves open is `OPEN(N12)`, below.
+
+**The five questions asked of Daniel on 2026-12-25** (`PROJECTIONS-NEXT-STEP.md`, section 4a: what a developer
+writes or sees). **Each stays OPEN at its clause. The recommendations of questions 1 to 4 are provisional: they are
+the engine's defaults, not answers.** None blocks L2.
+
+| question | marker, clause | provisional recommendation | what another answer moves |
+|---|---|---|---|
+| 1. Is a projection declared once, beside the representation, and kept as long as the instance; or inside the representation function, which is run again at every step? | `OPEN(N6)`; `LC8`, `LC2` | declared once: it is what lets a running chain be modified and one be kept per client | the contract of L4 |
+| 2. A function of a projection receives a frozen copy of its item as plain data, not the model object: does that copy keep `$id`? | `OPEN(N4)`; `FN2`, `FN3`, `KY3` | yes: a row can then name its item to an action | a handful of tests of L2 (the item values, the rows that spread an item) |
+| 3. To modify a running chain, is the operator named, or is the whole chain declared again? | `OPEN(N7)`; `RM1` | by the name; a name is asked only to modify, else a label is derived (`RP4`) | the contract of L4 |
+| 4. When a function of a projection throws: does that projection alone keep its content of before while the rest of the representation advances, or does the whole representation stay at the step before? | `OPEN(Q22)`; `AT6` | that projection alone; the error is never swallowed | the contract of L3 |
+| 5. A sum of decimal prices is accepted (D12) and its result is JavaScript's: is an option wanted that declares the number of decimals, so that a total always falls right to the cent? | `OPEN(N12)`; `OP-S1` | yes, as an optional option, written with the API (L4) | nothing in L2 |
+
+**Open spots.** `OPEN(Q1)` to `OPEN(Q6)` and `OPEN(Q8)` to `OPEN(Q10)`: the names of section 0, and with them: the
+form of a sort key and its direction (`OP-L2`, `OP-L3`), the default order and the ties (`OP-L2`), `count` and
+`sum` as numbers (`OUT4`), the form of the aggregates and of a group row, the order of groups, the empty
 group, the values a group key may take, **with the one-kind rule** (`OP-G1`, `OP-G4` to `OP-G6`). `OPEN(Q12)`: what
 a context may hold (`LC5`). `OPEN(Q13)`: who reads the context (`OP-H4`). `OPEN(Q17)`: a `$id` in a row (`KY3`).
 `OPEN(Q18)`: `shape` required for a list (`OP-H7`; the engine no longer needs it). `OPEN(Q19)`: the sources (`SR8`,
@@ -1162,20 +1572,23 @@ a context may hold (`LC5`). `OPEN(Q13)`: who reads the context (`OP-H4`). `OPEN(
 - `OPEN(N1)`: does `keep` pass on a truthy result (as `Array.prototype.filter`) or on `true` only (as a condition
   of Ravioli)? Default here: truthy.
 - `OPEN(N2)`: a `shape` that returns `null` or `undefined`: an error (default here) or an item left out?
-- `OPEN(N4)`: **the item a function receives is what `getSnapshot(item)` gives; does it keep `$id` (its own and
-  those of the models inside it)?** Default here: yes. With it a row can name its item to an action, and the copy
-  holds one object per item. Without it the value is exactly the user snapshot. Either way: collections are arrays
-  and records, a date is `{ $custom: 'Date', state }`, a reference is `{ $ref: id }` (`FN3`).
+- `OPEN(N4)` (question 2 of 2026-12-25; the recommendation is provisional): **the item a function receives is what
+  `getSnapshot(item)` gives; does it keep `$id` (its own and those of the models inside it)?** Default here: yes.
+  With it a row can name its item to an action, and the copy holds one object per item. Without it the value is
+  exactly the user snapshot. Either way: collections are arrays and records, a date is
+  `{ $custom: 'Date', state }`, a reference is `{ $ref: id }` (`FN3`).
 - `OPEN(N5)`: **a third public addition in Crafter, the wire form of one node** (beside `pathOf` and
   `sameContent`; question 26). Default here: yes, named as `idOf` and `pathOf` are. Without it the container adapter
   builds the wire of the whole document for each snapshot (`AD3`).
-- `OPEN(N6)`: **on the model side, is a projection written inside the transformation function, which runs again at
-  every step (E4, as the plan had it), or declared once, in place of `setTransformation`, and kept as an object?**
-  Recommended: declared once. D6 (a chain changed while it runs) and D7 (one projection per subscription of a
-  client) both need a projection that outlives a run, and a function made again at every run cannot be told changed
-  from unchanged. Its context is then given at each step by its owner (a function of the model, or the value of a
-  computed, D4). The engine takes both (`LC8`); it shapes the part "API".
-- `OPEN(N7)`: **how does a developer change a running chain (D6)?** Recommended: by operations on the projection
+- `OPEN(N6)` (question 1 of 2026-12-25; the recommendation is provisional): **on the model side, is a projection
+  written inside the transformation function, which runs again at every step (E4, as the plan had it), or declared
+  once, in place of `setTransformation`, and kept as an object?** Recommended: declared once. D6 (a chain changed
+  while it runs) and D7 (one projection per subscription of a client) both need a projection that outlives a run,
+  and a function made again at every run cannot be told changed from unchanged. Its context is then given at each
+  step by its owner (a function of the model, or the value of a computed, D4). The engine takes both (`LC8`); it
+  shapes the part "API".
+- `OPEN(N7)` (question 3 of 2026-12-25; the recommendation is provisional): **how does a developer change a
+  running chain (D6)?** Recommended: by operations on the projection
   that name the operator (add after, remove, replace), each operator having a name when it is declared; not by
   declaring the whole chain again and letting the system compare. Reason: the same as `N6`; a name says which
   operator is meant.
@@ -1193,21 +1606,70 @@ a context may hold (`LC5`). `OPEN(Q13)`: who reads the context (`OP-H4`). `OPEN(
   several collections, as a selection of Jared covers today? Recommended: decide with the inventory of Jared's
   subscriptions (lot L6), which says whether a source of one node is needed. Reason: it changes the scope of the
   engine, and no figure exists yet.
+- `OPEN(N12)` (question 5 of 2026-12-25; it takes the place of question 7, which D12 closed): **a sum of decimal
+  prices is accepted, and its result is JavaScript's: is an option wanted that declares the number of decimals, so
+  that a total always falls right to the cent?** Two lines at `0.10` and `0.20` sum to `0.30000000000000004`, as
+  `0.1 + 0.2` does anywhere in JavaScript, and one rounds when showing it; with two decimals declared the total
+  would always be `0.3` (whole cents added as integers). Recommended: yes, as an optional option, written with the
+  part "API" (L4); L2 does not need it and none of its tests depends on it. Without the option the sum is already
+  safe: it never drifts and gives the number a sum made again gives, in any order (`OP-S1`); only a price that is
+  missing, `NaN` or infinite is an error, which names the item (`OP-S2`). The option has no name yet (`NM1`).
 
 **Not verified, not measured:**
 - Everything of `ME5`: the feed, the memory of the copy, the freeze, the order structure. No figure exists for
   this design; the prototype's are the nearest.
 - That Crafter never writes into the value of a patch once the batch is sealed, nor into a hydration it gave
-  (`SR4` freezes them in place). Read in `API.md` for the state of a `custom` only.
-- That `batch.id` equals `container.batchId` while the subscribers of that batch run (`AD2`).
+  (`SR4` freezes them in place). **Read again for the delta of 2026-12-25, not run.** The wire of a model and of a
+  collection in a patch is built anew at each emission (`packages/crafter/src/emit.ts:255-278`), and the wire of a
+  hydration at each call (`packages/crafter/src/snapshot.ts:49-67`): Crafter keeps no reference into them, except
+  the batch itself, which it hands to the listeners as it is, keeps as `lastBatch` with `alwaysEmit`
+  (`core.ts:1101`) and queues while a step is held (`hold.ts:59`); no write into a batch was found after it is
+  built (`core.ts:1098-1101`). The two values a wire holds by reference are closed below. What is left is the
+  other half, a listener that is given the same objects after the engine froze them: a replica freezes in place
+  the value of a `frozen` leaf it receives, which does nothing to a value already frozen
+  (`packages/crafter/src/apply.ts:385`, `leaf.ts:98-104`), and no write into a received patch was found by
+  reading; one case of `adapter.test.ts` pins it.
 - That a batch never carries a patch under a node it removes (read in `API.md`, section 6, "Emission rule", point
   5), and that a `move` out always comes before the `move` in of the same node; `FD3` and `FD5` lean on both.
 - Reading a wire without a schema (`FN2`, `SR9`): a `frozen` value that holds a key `$list`, `$map`, `$set` or
   `$added` is read as a wrapper. Same limit as the test tool `toUserSnapshot` of Crafter.
-- How Ravioli delivers the undo of a held step (D1): as a batch, or not. `FD0` covers both (a batch, or `reset()`).
 - Map sources: nothing was measured on a Map (plan, section 10).
-- The patches of an `observable()` container (the representation's) as a feed: read in `API.md` (`$added`,
-  `$nullable`, paths that start at the top-level object); no test of Crafter was run through this engine.
+- The patches of the representation's container as a feed. It is a free container, not an `observable()` one
+  (`AR2`): its wire and its patches were read in `API.md` (RC23, RC24: `$added`, no `$nullable`, paths that start
+  at the root); no test of Crafter was run through this engine. `copy-free.test.ts` and `free-feed.test.ts` are
+  written to run it.
+- That `pathOf` answers for a collection of a free container. Read in the code: the walk takes a collection by its
+  owner and its key (`packages/crafter/src/index.ts:401-404`) and keeps every segment for a free container
+  (`:410`); Crafter's replay test of the free container calls `pathOf` on its objects only
+  (`packages/crafter/test/replay/free-replay.test.ts:205`), never on a list. `free-feed.test.ts` pins it.
+- The rule of `AD2` and `AD3` on a held step: read in `API.md` (HS5, HS6, HS9, HS16) and in `hold.ts`, not run.
+  The exit of the wait is deduced.
+- The exact total (`OP-S1`, `OP-S3`): "equal bit for bit to a fresh exact sum after any history" rests on
+  Shewchuk's theorem, on the construction read in `projections-sum/sum-bench.js:90-119` and on the checks counted
+  in choice 24, not on a proof written here. The overflow rule was tried on three cases by the contradictor, not
+  explored; that a total which is not finite never becomes finite again is deduced. The cost of the exact total
+  inside a real engine is not measured (0.017 µs is the accumulator alone); the path that spills never ran on
+  prices (0 times in 10^6 updates), so the fourth sum case and the mixed draw of the rig are what wake it, and the
+  reviewer of L2b reads it line by line against `sum-bench.js:52-119`.
+
+**Closed by reading, for the delta of 2026-12-25** (each with where it was read, on `dev` at `3576d10`; none was
+run):
+- **`batch.id` equals `container.batchId` while the listeners of that batch run**, in an ordinary commit: the
+  number is set (`packages/crafter/src/core.ts:1248`) before the listeners are called (`:1271`). At a release it
+  is not so for every batch but the last (the container already stands past them, HS9 d): `AD2` and `AD3` say
+  what the adapter does then.
+- **The undo of a held step gives nothing to any listener** (`packages/crafter/src/hold.ts:193-197`: the waiting
+  batches are dropped) and gives the number back (`:323`). So nothing is fed and nothing is to undo in the engine
+  (`FD0`, `FD6`); the first revision left open whether Ravioli delivers that undo as a batch.
+- **The two values that a wire holds by reference are already deep-frozen by Crafter**: `leafWire` hands the
+  `state` of a custom and the value of a `frozen` leaf as they are stored (`packages/crafter/src/leaf.ts:177`,
+  `:179`); the first is frozen when it is built (`leaf.ts:129`; `API.md:1293-1294`), the second at its assignment
+  (`API.md:1231`). The freeze of `SR4` changes nothing for them.
+- **A `restore` and a `reset` of a Ravioli instance land as one root transaction that reconciles the model**
+  (`packages/ravioli-next/src/factory.ts:1093-1097`): an ordinary batch, the next number of the same container.
+  **Two epochs exist, and only Ravioli's moves there** (`DS3`): `instance.epoch` (`factory.ts:119-120`, `:554`;
+  "in a new epoch", `:1053`); Crafter's `container.epoch` is the one the container was born with
+  (`packages/crafter/src/core.ts:239-240`).
 - Section 21: the cost of a swap (one fold for a change in the head) and the memory of `x` held for `count` and
   `sum` behind a `shape`.
 - Section 22: Jared's connection was read, not run (`hub.ts`, the types of the vendored `mobx-jsonpatch`, the
@@ -1222,8 +1684,9 @@ a context may hold (`LC5`). `OPEN(Q13)`: who reads the context (`OP-H4`). `OPEN(
   `projection.rechain(next)` gives another chain. The engine compares it with the chain in place, position by
   position; `p` is the first position where the objects differ (an index of the head, or the terminal). Adding,
   removing and changing an operator are one case: everything from `p` on is new. Whoever builds chains keeps the
-  objects of the operators that did not change (the part "API"; `OPEN(N7)`). The same objects again: nothing
-  happens, nothing waits.
+  objects of the operators that did not change (the part "API"; `OPEN(N7)`, question 3 of those asked of Daniel on
+  2026-12-25: the operator named, or the whole chain declared again; provisional recommendation: named). The same
+  objects again: nothing happens, nothing waits.
 - **RM2. When.** `rechain` records and computes nothing, as `setContext`: the chain waits for the next flush, and a
   second `rechain` before it replaces the first. It throws at once `bad-chain` for a malformed chain (nothing is
   recorded), `lifecycle` on a disposed projection, `reentrant` inside a flush. On a projection that is `unbuilt`,
@@ -1294,7 +1757,13 @@ arbiter sees it built. It fixes no public API and no wire format for good; the l
 - **DS3. The date.** `flush(date)` hands `date` to every sink call of that flush, unread: the owner of the server's
   engine gives `(epoch, step)`, `step` being the last batch of the document the flush covers, `epoch` naming the
   line of the document (it changes when the server starts again or restores a state). It is the only thing the
-  engine does for dating.
+  engine does for dating. **The `epoch` of the date is its owner's, and on the model side it is Ravioli's, not
+  Crafter's** (delta of 2026-12-25, point 17). Two epochs exist. Ravioli's `instance.epoch` is 0 at creation and
+  one more after each `restore` or `reset` that landed (`packages/ravioli-next/src/factory.ts:119-120`; "in a new
+  epoch", `:1053`): it is the one this clause means. Crafter's `container.epoch` is the one the container was born
+  with, 0 or its hydration's, and nothing moves it (`packages/crafter/src/core.ts:239-240`): it does not change at
+  a `restore`, which is a batch of the same container (`FD6`). The engine reads neither, and the feed reads
+  neither (`FD0`). For the part "API" and for the connection (L6): the date given to `flush` takes Ravioli's epoch.
 - **DS4. What a connection layer must provide** (none of it is in the engine):
   1. **streams**: one per subscription, with its owner; a stream that is asked for by another owner is refused;
   2. **a dated snapshot** to start: the `State` of the `assign`, with `(epoch, step)` and number 0;
@@ -1342,8 +1811,9 @@ arbiter sees it built. It fixes no public API and no wire format for good; the l
   own (the plan, L6). The dependency goes one way: the connection uses `State`, `Patch`, `Sink`, `load` and `feed`
   of the projections; the projections know nothing of it. The package of the projections owes it two things only,
   `OUT5` and `DS3`.
-- **DS8. What L2 does for it now**: `OUT5` with its test, `flush(date)`, and `two-stages.test.ts` (section 19),
-  which plays a connection by hand. Nothing else of this section is in L2.
+- **DS8. What L2 does for it now**: `OUT5` with its test, `flush(date)` (pinned in `flush.test.ts`, with L2b), and
+  `two-stages.test.ts` (section 19, with L2c), which plays a connection by hand. Nothing else of this section is
+  in L2.
 - **DS9. Open** (section 20): `N8` (a selection as data, or projections declared on the server), `N9` (the context
   a client may send), `N10` (what may be subscribed). Also for L6, internal: whether subscriptions with the same
   path, chain and context share one projection; and what feeds a first stage in Jared (`DS6`).
@@ -1355,6 +1825,21 @@ To write with L3. What the revision already fixes for it: the sink receives the 
 then emits are the feed of a client's engine (`AR2`), which an end-to-end test of L3 must show (model, engine, sink,
 representation container, its batches, a bare core on the other side).
 
+**The premise changed since (delta of 2026-12-25, points 9 and 14): L3 opens with a design, not with the sink the
+plan described.** That sink wrote the patches of each projection into a list of the representation container,
+inside a nested transaction per projection. The representation container is now a free container that its owner
+writes whole (`API.md`, choice 68): the owner's only writes are `reconcile(entry)`, the whole root in one root
+transaction, and `applyBatch(batch)` (`packages/crafter/src/index.ts:241-246`), and Ravioli reconciles the whole
+result of the transformation once per chain (`packages/ravioli-next/src/factory.ts:547`). There is no nested
+transaction per projection, no write of one key by the owner (RC30, `API.md:2906-2907`), and `applyBatch` refuses a
+node wire in a `replace` (RC25, `API.md:2877-2879`). So how a projection's patches reach that container is to
+design: `owner.applyBatch` is the route to read first, since it costs with the patches and not with the
+representation; whether it asks one public addition of Crafter is not established. **The first ruling of that
+design is the form of a row's `replace`**, which `OUT2` holds as provisional until then. Nothing of this touches
+L2: the engine hands its patches to a sink, whatever the sink is. The sentences of the part "Engine" that speak of
+the sink of L3 (its nested transaction in `AT3` and in section 16, E6; an `assign` reconciled by `$id` in `FB3` and
+`RC7`) describe the former sink and are to be read with this paragraph.
+
 # Part "API" (lot L4)
 
 To write with L4, after Daniel's answers to section 8 of the plan. What the revision already fixes for it: `NM1`
@@ -1362,6 +1847,12 @@ To write with L4, after Daniel's answers to section 8 of the plan. What the revi
 `N4`); a public way to build a perception on a client, outside any container (`AD5`, `HY2`); computed and projection
 are two words, joined by the context (D3, D4, `LC5`); a projection is an object that outlives a run and whose chain
 can be changed (`N6`, `N7`, section 21); the two stages of section 22 (`N8` to `N10`).
+
+Added by the delta of 2026-12-25: the date given to `flush` takes **Ravioli's** epoch, `instance.epoch`, not
+Crafter's (`DS3`); the option of `sum` that declares a number of decimals, if Daniel wants one (`OPEN(N12)`); the
+one table of the defaults by mode that the profiler asks for (development and tests: the check and the profile at
+rate 1; production: both at 0; `RC8`, `RC11`); the model-side adapter is given `instance.container`, the read
+facade, and a test on Ravioli's side checks that its type is a `ContainerSurface` (`AD1`).
 
 # Part "Safeguards" (lot L5)
 
@@ -1407,7 +1898,7 @@ interface Report {
 | `PROJECTION_BAD_ROW` | `OP-H3` | a value / `null` or `undefined` | "This operator returned no value for this item: return one, or leave the item out with a `<where>` before it." |
 | `PROJECTION_BAD_SORT_KEY` | `OP-L3` | a text or a number / the key | "A sort key is a text or a number other than NaN: compute one in the operator before the sort." |
 | `PROJECTION_BAD_GROUP_KEY` | `OP-G1` | a text or a number, all of one kind / the key | "A group key is a text or a number, and one projection uses one kind: turn the key into a text." |
-| `PROJECTION_SUM_NOT_INTEGER` | `OP-S2` | a safe integer / the value | "A sum takes safe integers: round the value or count in a smaller unit; for decimals use a classic computed." |
+| `PROJECTION_SUM_NOT_FINITE` | `OP-S2`, `not-finite` | a finite number / the value (the contribution, with its item; or the total, with none) | "A sum takes finite numbers and this value is not one (a missing field, a division by zero): give a number, or leave the item out with a `<where>` before the sum." |
 | `PROJECTION_BAD_CONTEXT` | `LC5`, `OPEN(Q12)` | plain data / the kind of value found | "The context holds plain data: give the fields you need, not the object itself." |
 | `PROJECTION_BAD_SOURCE` | `LC2`, `AD1`, `OPEN(Q19)` | a list or a Map of a model / what was given | "A projection reads a list or a Map of a model: give the collection; for anything else use a classic computed." |
 | `PROJECTION_BAD_CHAIN` | `LC2`, `RM2` | none / the operator | "This chain is malformed at this operator: see `obtained`." |
@@ -1419,9 +1910,12 @@ interface Report {
 - **RP4. Names, given or derived.** A projection and an operator always have a name in a report. **Given**: the
   `name` of `define`, the `name` of a stage or of a terminal. **Derived when none is given**: for a projection, its
   place in the representation on the model side (the part "API" passes it as the name), else `<path of its
-  source>#<rank among the projections of that path>`; for an operator, `<its public word>[<its index>]`, as
-  `where[1]`. Nobody is forced to name anything to get a usable report; a name is needed only to change an operator
-  of a running chain (`OPEN(N7)`). Whether names become compulsory is `OPEN(N11)`.
+  source>#<rank among the projections of that path>` (the rank is the number of `define` calls the engine took for
+  that path before this one, from 0, a disposed projection counted: two projections never share a derived name;
+  the container adapter passes the `name` it is given, `AD1`; `lifecycle.test.ts` pins both forms); for an
+  operator, `<its public word>[<its index>]`, as `where[1]`. Nobody is forced to name anything to get a usable
+  report; a name is needed only to change an operator of a running chain (`OPEN(N7)`). Whether names become
+  compulsory is `OPEN(N11)`.
 - **RP5. Bounded values.** `expected` and `obtained` are plain JSON copies, cut so that a report stays small: a text
   is cut at 200 characters; an array or an object at 20 entries; the depth at 4; a value that is not JSON (a
   function, a class instance, a node) is written `{ "$type": "<its kind>" }`; the whole report stays under 4 000
