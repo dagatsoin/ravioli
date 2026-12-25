@@ -9,8 +9,8 @@
 # ROOT holds projections.bundle (the branch), run.sh and, optionally, bench-review.txt (the commit of the bench's review,
 # written in the header) and commit.txt (the commit to measure; default: the tip of feature/projections-l2).
 # Launch from the Mac, PC2 alone under a reservation, PC1 if PC2 gives no empty slot (HOLD_MACHINE=pc1):
-#   HOLD_ARG=measure1 HOLD_PROGRESS=ROOT/progress-measure1.txt node ~/dev/_perf-ravioli/r5/hold-start.mjs proj-bench ROOT ROOT/run.sh 100 alone
-# Results: ROOT/<mode>/out/summary.md, then ROOT/<mode>/DONE (first line PASS or FAIL).
+#   HOLD_ARG=<mode> HOLD_PROGRESS=ROOT/progress-<mode>.txt node ~/dev/_perf-ravioli/r5/hold-start.mjs proj-bench ROOT ROOT/run.sh 100 alone
+# Results: ROOT/<mode>/out-<commit>/summary.md, then ROOT/<mode>/DONE (first line PASS or FAIL, with the commit).
 set -u
 [ $# -ge 2 ] || { echo "usage: bash run.sh ROOT verify|measure1|smoke2|baselines|full"; exit 2; }
 [ "$(uname -s)" = Linux ] || { echo "run.sh runs on a PC, not on $(uname -s)"; exit 2; }
@@ -25,10 +25,12 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 BASE="$ROOT/$MODE"
-OUT="$BASE/out"
-mkdir -p "$OUT" || exit 2
-# hold-start.mjs reads ROOT/progress.txt, or HOLD_PROGRESS
-PROG="$ROOT/progress.txt"
+mkdir -p "$BASE" || exit 2
+# the results of a commit have a folder of their own, known once the commit is
+COMMIT=""
+OUT=""
+# hold-start.mjs reads ROOT/progress.txt, or HOLD_PROGRESS: give it this file
+PROG="$ROOT/progress-$MODE.txt"
 exec >> "$BASE/run.log" 2>&1 < /dev/null
 exec 9> "$ROOT/lock"
 flock -n 9 || { echo "another run holds $ROOT/lock"; exit 1; }
@@ -43,9 +45,9 @@ log() { echo "$(date -u +%FT%TZ) $* | $(uptime)" >> "$PROG"; }
 stop() { FAILED=1; log "STOP: $*"; exit 1; }
 finish() {
   local code=$? verdict=PASS
-  if [ -n "${BENCH:-}" ] && [ -f "$BENCH/agg.js" ]; then node "$BENCH/agg.js" "$OUT" > "$OUT/summary.md" 9>&- || FAILED=1; fi
+  if [ -n "$OUT" ] && [ -n "${BENCH:-}" ] && [ -f "$BENCH/agg.js" ]; then node "$BENCH/agg.js" "$OUT" > "$OUT/summary.md" 9>&- || FAILED=1; fi
   if [ "$code" != 0 ] || [ "$FAILED" != 0 ]; then verdict=FAIL; fi
-  printf '%s %s\n' "$verdict" "$(date -u +%FT%TZ)" > "$BASE/DONE"
+  printf '%s %s %s\n' "$verdict" "$(date -u +%FT%TZ)" "${COMMIT:-no-commit}" > "$BASE/DONE"
   log "run end $verdict"
 }
 trap finish EXIT
@@ -60,6 +62,8 @@ done
 if [ -f "$ROOT/commit.txt" ]; then REF="$(cat "$ROOT/commit.txt")"; else REF="origin/feature/projections-l2"; fi
 if [ ! -d "$ROOT/clone/.git" ]; then git clone -q -n "$ROOT/projections.bundle" "$ROOT/clone" 9>&- || stop "clone of the bundle"; fi
 COMMIT="$(git -C "$ROOT/clone" rev-parse --verify "$REF^{commit}")" || stop "no commit $REF in the bundle"
+OUT="$BASE/out-$COMMIT"
+mkdir -p "$OUT" || stop "no folder $OUT"
 TREE="$ROOT/tree-$COMMIT"
 if [ ! -d "$TREE/.git" ]; then git clone -q -n "$ROOT/projections.bundle" "$TREE" 9>&- || stop "clone of the tree"; fi
 git -C "$TREE" checkout -q --detach "$COMMIT" || stop "checkout of $COMMIT"
@@ -136,34 +140,42 @@ cfg() {
 GATED="T TS P PS W D"
 C7="T:count T:sum T:sum:decimal T:group P:count P:sum P:group"
 
+# A series whose verify fails stops before its first figure (ME1, 6).
+verified() {
+  one verify --side verify
+  [ "$(cat "$OUT/verify.exit")" = 0 ] || stop "verify failed, see verify.json and verify.err"
+}
+
 case "$MODE" in
   verify)
-    one verify --side verify
+    verified
     ;;
   measure1)
-    one verify --side verify
+    REPS=2
+    verified
     for k in 1 100 5000; do cfg M1 "copy source W P" --k "$k"; done
-    cfg F2 "copy source W" --k 100 --items nested
-    cfg F4 "copy source W" --k 100 --work churn
+    cfg F2 "copy W" --k 100 --items nested
+    cfg F4 "copy source W" --k 100 --work churn --sort none
     ;;
   smoke2)
-    one verify --side verify
+    REPS=2
+    verified
     cfg C2 "$GATED" --k 100
     cfg C5 "$GATED" --k 100 --player 1
     cfg C7 "$C7" --k 100
     cfg F1 "TS PS W" --k 100
-    cfg F4 "T TS copy source W" --k 100 --work churn
+    cfg F4 "T TS PS W" --k 100 --work churn --sort none
     cfg F5 "T P" --k 0 --player 1
     cfg C9 "T P W" --k 100
     ;;
   baselines)
-    one verify --side verify
+    verified
     for k in 1 100 250 500 1000 2500 5000; do cfg B "P PS W D" --k "$k"; done
     cfg B "P PS W D" --k 100 --player 1
     ;;
   full)
     REPS=2
-    one verify --side verify
+    verified
     for readers in 1 20; do cfg C1 "$GATED" --k 1 --readers "$readers"; done
     cfg C2 "$GATED" --k 100
     cfg C3 "$GATED" --k 5000
@@ -177,9 +189,9 @@ case "$MODE" in
     cfg C8 "T P W" --k 100 --sort dist --pick hot
     for n in 50000 200000; do cfg C9 "T P W" --n "$n" --k 100; done
     for k in 1 100 5000; do cfg F1 "TS PS W" --k "$k"; done
-    cfg F2 "copy source W" --k 100
-    cfg F2 "copy source W" --k 100 --items nested
-    cfg F4 "T TS copy source W" --k 100 --work churn
+    cfg F2 "TS PS W" --k 100
+    cfg F2 "T TS W" --k 100 --items nested
+    cfg F4 "T TS PS W" --k 100 --work churn --sort none
     cfg F5 "T P" --k 0 --player 1
     cfg S1 "T" --k 100 --work swap-head
     cfg S2 "T" --k 100 --work swap-terminal

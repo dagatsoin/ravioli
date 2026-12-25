@@ -18,6 +18,11 @@
 //
 // One step = k units move (x, y; one mover in ten also loses 1 hp), then everything that follows from it (commit,
 // recompute or propagation, readers). The figure is the time of a pass divided by its number of steps.
+//
+// The sizing of the passes differs from the prototype's (spec/VIEWS.md, ME2, ruling B3): no cap of 5 000 steps, a
+// warm-up bounded by time, a margin of 1.25 on the length of a pass. The port also adds the checks `verify` reads
+// (rowsCheck, orderCheck, viewOrderCheck) and the size of the table from Crafter ids to row ids (feedTableMB). None of
+// these changes what a step does.
 const path = require('path');
 const { IvmView } = require('./ivm');
 const { Flow } = require('./flow');
@@ -116,7 +121,28 @@ function moves(units, s, sc) {
 const playerAt = (s) => (PLAYER ? PX + ((s % 21) - 10) : PX);
 const copyRows = () => ROWS.map((r) => ({ id: r.id, x: r.x, y: r.y, hp: r.hp }));
 
-// ---- adapters: { step(s, sc), view(), wakes(), reset(), extra() }
+// ---- the checks of verify (ME1, 6): read from what a side holds
+const f64 = new Float64Array(1), u32 = new Uint32Array(f64.buffer);
+/** Every row, in any order: (id, x, y, hp), the numbers by their 64 bits. */
+function rowsCheck(rows) {
+  let acc = 0, n = 0;
+  const mix = (h, v) => { f64[0] = v; const a = Math.imul(h ^ u32[0], 0x01000193); const b = Math.imul(a ^ u32[1], 0x01000193); return b ^ (b >>> 15); };
+  for (const r of rows) {
+    let h = Math.imul(r.id ^ 0x9e3779b9, 0x85ebca6b);
+    h = mix(mix(mix(h, r.x), r.y), r.hp);
+    acc = (acc + Math.imul(h ^ (h >>> 16), 2654435761)) | 0;
+    n++;
+  }
+  return `${n}:${acc >>> 0}`;
+}
+/** The ids in the order held. */
+function orderCheck(rows) {
+  let acc = 0, n = 0;
+  for (const r of rows) { acc = (Math.imul(acc, 16777619) ^ r.id) | 0; n++; }
+  return `${n}:${acc >>> 0}`;
+}
+
+// ---- adapters: { step(s, sc), view(), wakes(), reset(), extra(), rows(), order()?, feedTableBytes? }
 function jsAdapter(withView) {
   const units = copyRows();
   let px = PX, view = [], wakes = 0;
@@ -128,6 +154,7 @@ function jsAdapter(withView) {
       for (let r = 0; r < READERS; r++) { wakes++; readView(view); }
     },
     view: () => fullView(units, px, PY), wakes: () => wakes, reset() { wakes = 0; },
+    rows: () => units, order: () => units,
   };
 }
 
@@ -167,11 +194,12 @@ function crafterAdapter(kind) {
   const base = {
     view: () => fullView(nodes, root.px, root.py), wakes: () => wakes, reset() { wakes = 0; patches = 0; viewPatches = 0; },
     extra: () => ({ patches, viewPatches }),
+    rows: () => nodes,
   };
-  if (kind === 'w0') return { ...base, step(s, sc) { c.transaction(() => write(s, sc)); } };
+  if (kind === 'w0') return { ...base, step(s, sc) { c.transaction(() => write(s, sc)); }, order: () => root.units.toArray() };
   if (kind === 'w1') {
     c.subscribe((b) => { patches += b.patches.length; });
-    return { ...base, step(s, sc) { c.transaction(() => write(s, sc)); } };
+    return { ...base, step(s, sc) { c.transaction(() => write(s, sc)); }, order: () => root.units.toArray() };
   }
   if (kind === 'a' || kind === 'b') {
     const fn = () => fullView(root.units, root.px, root.py);
@@ -181,8 +209,10 @@ function crafterAdapter(kind) {
   }
   if (kind === 'g') {
     const fw = makeFw();
+    const beforeTable = heap();
     const idByNode = new Map();
     for (let i = 0; i < nodes.length; i++) idByNode.set(C.idOf(nodes[i]), nodes[i].id);
+    const feedTableBytes = heap() - beforeTable;
     c.subscribe((b) => {
       const ps = b.patches;
       patches += ps.length;
@@ -197,6 +227,7 @@ function crafterAdapter(kind) {
     });
     return {
       ...base, step(s, sc) { c.transaction(() => write(s, sc)); }, view: () => fw.view.toArray(),
+      rows: () => fw.units.op.rows.values(), feedTableBytes,
       wakes: () => fw.view.op.viewWakes + fw.view.op.elementWakes,
       reset() { fw.view.op.viewWakes = 0; fw.view.op.elementWakes = 0; fw.view.op.patchCount = 0; fw.flow.fullFlushes = 0; patches = 0; },
       extra: () => ({ patches, viewPatches: fw.view.op.patchCount, viewWakes: fw.view.op.viewWakes, elementWakes: fw.view.op.elementWakes, fullFlushes: fw.flow.fullFlushes }),
@@ -212,8 +243,10 @@ function crafterAdapter(kind) {
     const count = kind === 'ps' ? source.count().scalarView() : null;
     flow.load(source, ROWS);
     if (count !== null) for (let r = 0; r < READERS; r++) count.onView(readPatches);
+    const beforeTable = heap();
     const idByNode = new Map();
     for (let i = 0; i < nodes.length; i++) idByNode.set(C.idOf(nodes[i]), nodes[i].id);
+    const feedTableBytes = heap() - beforeTable;
     c.subscribe((b) => {
       const ps = b.patches;
       patches += ps.length;
@@ -233,6 +266,7 @@ function crafterAdapter(kind) {
         if (count !== null && count.toArray()[0] !== N) throw new Error(`crafter-ps holds ${count.toArray()[0]}, not ${N}`);
         return fullView(Array.from(source.op.rows.values()), root.px, root.py);
       },
+      rows: () => source.op.rows.values(), feedTableBytes,
       wakes: () => (count !== null ? count.op.viewWakes : 0),
       reset() { if (count !== null) { count.op.viewWakes = 0; count.op.patchCount = 0; } patches = 0; },
       extra: () => ({ patches, viewPatches: count !== null ? count.op.patchCount : 0 }),
@@ -414,15 +448,20 @@ function build() {
 }
 
 // ---- run
+// every module is loaded before the first reading of the heap (ME3)
+if (PATH.startsWith('crafter-')) require(path.resolve(CRAFTER));
 const h0 = heap();
 const tBuild = now();
 const ad = build();
 const buildMs = now() - tBuild;
 const visible = ad.view().length;
 
-// warm-up, which also sizes the passes: a pass lasts about budget / passes seconds
+// warm-up, which also sizes the passes: a pass lasts budget / passes seconds, one second at least, with a margin of 1.25.
+// The warm-up is bounded by time (600 ms at least, the last probe 200 ms at least, on warm code; 8 probes at most); only
+// the tables of a pass stay bounded (2e6 moves).
 let steps, passes = PASSES;
-const maxSteps = Math.max(10, Math.min(5000, Math.floor(2e6 / K)));
+const TARGET_MS = Math.max(1000, (BUDGET * 1000) / PASSES);
+const maxSteps = Math.max(10, Math.floor(2e6 / K));
 if (FIXED > 0) {
   steps = FIXED; passes = 1;
   const sc = schedule(0, steps);
@@ -433,8 +472,17 @@ if (FIXED > 0) {
   const t0 = now();
   let done = 0;
   while (done < probe && (done < 5 || now() - t0 < 600)) ad.step(done++, sc);
-  const stepMs = (now() - t0) / done;
-  steps = Math.max(10, Math.min(maxSteps, Math.round((BUDGET * 1000) / PASSES / stepMs)));
+  let lastMs = now() - t0, warmMs = lastMs, stepMs = lastMs / done;
+  for (let i = 1; i < 8 && (warmMs < 600 || lastMs < 200); i++) {
+    const n = Math.min(maxSteps, Math.max(5, Math.ceil(300 / stepMs)));
+    const next = schedule(-i, n);
+    const t = now();
+    for (let s = 0; s < n; s++) ad.step(s, next);
+    lastMs = now() - t;
+    warmMs += lastMs;
+    stepMs = lastMs / n;
+  }
+  steps = Math.min(maxSteps, Math.max(10, Math.ceil((1.25 * TARGET_MS) / stepMs)));
 }
 const h1 = heap();
 ad.reset();
@@ -451,6 +499,9 @@ for (let p = 1; p <= passes; p++) {
 const wakes = ad.wakes();
 const extra = ad.extra ? ad.extra() : {};
 const check = checksum(ad.view());
+const rows = ad.rows ? rowsCheck(ad.rows()) : undefined;
+const order = ad.order ? orderCheck(ad.order()) : undefined;
+const viewOrder = ad.order && SORT === 'none' ? orderCheck(ad.view()) : undefined;
 const h2 = heap();
 const mb = (b) => Math.round((b / 1048576) * 10) / 10;
 const out = {
@@ -466,6 +517,7 @@ const out = {
   viewWakesPerStep: extra.viewWakes !== undefined ? extra.viewWakes / total : undefined,
   elementWakesPerStep: extra.elementWakes !== undefined ? extra.elementWakes / total : undefined,
   heapStartMB: mb(h0), heapWarmMB: mb(h1), heapEndMB: mb(h2), retainedMB: mb(h1 - h0),
-  check, sink: sink % 1000, node: process.version,
+  feedTableMB: ad.feedTableBytes !== undefined ? mb(ad.feedTableBytes) : undefined,
+  check, rowsCheck: rows, orderCheck: order, viewOrderCheck: viewOrder, sink: sink % 1000, node: process.version,
 };
 console.log(JSON.stringify(out));

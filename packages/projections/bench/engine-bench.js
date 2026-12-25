@@ -11,14 +11,15 @@
 // Sides:
 //   T       the engine through attachContainer, fed by subscribe, flushed after each step        (needs lot L2b)
 //   TS      the same with one `count` projection and no stage, the cheapest chain                (needs lot L2b)
-//   copy    measure 1: a bare core fed by subscribe, loaded by wireAt of the hydration, no flush (needs lot L2a)
+//   copy    a side of measure 1: a bare core fed by subscribe, loaded by wireAt of the hydration, no flush (lot L2a)
 //   P       the prototype's generic path, crafter-g of proto/fw-bench.js
 //   PS      the prototype with its Count operator and no other
 //   W       the writes alone with one subscriber, the floor
 //   D       the prototype's recompute then reconcile (crafter-d), for orientation
-//   source  the prototype's source alone: writes, then take() with the deltas dropped
+//   source  a side of measure 1: the prototype's source alone, writes, then take() with the deltas dropped
 //   js      plain objects, fully recomputed (the oracle of verify)
-//   verify  every side on 5 000 units, 30 fixed steps, five variants: one checksum per variant
+//   verify  the sides of each variant (section 18, ME1, 6) on 5 000 units, 30 fixed steps: the same checksum, rows,
+//           orders and readers woken
 //
 // P, PS, W, D, source and js on a list with plain moves are run by proto/fw-bench.js, as ported; what that driver has no
 // mode for (the other terminals, churn, nested items) is here, on the same data, the same moves and the same passes.
@@ -94,6 +95,29 @@ function checksum(arr) {
   return `${arr.length}:${acc >>> 0}`;
 }
 const readPatches = (ps) => { sink += ps.length; };
+// ---- the checks of verify (ME1, 6): read from what a side holds; the same text as proto/fw-bench.js, and the tags
+const f64 = new Float64Array(1), u32 = new Uint32Array(f64.buffer);
+/** The tags of a row: a plain array, a `$list` wire, or a Crafter list. */
+const tagsOf = (tags) => (Array.isArray(tags) ? tags : tags.$list !== undefined ? tags.$list.map((e) => e.value) : tags.toArray());
+/** Every row, in any order: (id, x, y, hp), the numbers by their 64 bits. */
+function rowsCheck(rows) {
+  let acc = 0, n = 0;
+  const mix = (h, v) => { f64[0] = v; const a = Math.imul(h ^ u32[0], 0x01000193); const b = Math.imul(a ^ u32[1], 0x01000193); return b ^ (b >>> 15); };
+  for (const r of rows) {
+    let h = Math.imul(r.id ^ 0x9e3779b9, 0x85ebca6b);
+    h = mix(mix(mix(h, r.x), r.y), r.hp);
+    if (ITEMS === 'nested') for (const t of tagsOf(r.tags)) h = mix(h, t.n);
+    acc = (acc + Math.imul(h ^ (h >>> 16), 2654435761)) | 0;
+    n++;
+  }
+  return `${n}:${acc >>> 0}`;
+}
+/** The ids in the order held. */
+function orderCheck(rows) {
+  let acc = 0, n = 0;
+  for (const r of rows) { acc = (Math.imul(acc, 16777619) ^ r.id) | 0; n++; }
+  return `${n}:${acc >>> 0}`;
+}
 function initialRows() {
   const rnd = rngOf(SEED);
   const ids = Array.from({ length: N }, (_, i) => i + 1);
@@ -133,6 +157,10 @@ const resolveFilename = Module._resolveFilename;
 Module._resolveFilename = function (request, ...rest) {
   return resolveFilename.call(this, request === '@warfog/crafter' ? crafterEntry : request, ...rest);
 };
+// every module is loaded before the first reading of the heap, on every side (ME3)
+const Crafter = require(crafterEntry);
+const { Flow } = require('./proto/flow');
+const { count, sum } = require('./proto/operators');
 
 // ---- the engine, and what it can do ------------------------------------------------------------------------------------
 function loadEngine() {
@@ -153,7 +181,7 @@ function engineLevel(core) {
 
 // ---- the Crafter model and the writes ----------------------------------------------------------------------------------
 function crafterWorld() {
-  const C = require(crafterEntry);
+  const C = Crafter;
   const fields = { id: C.num, x: C.num, y: C.num, hp: C.num };
   if (ITEMS === 'nested') fields.tags = C.list(C.model('Tag', { n: C.num }));
   const Unit = C.model('Unit', fields);
@@ -251,7 +279,8 @@ function checksumOfContent(content) {
   return checksum(content.entries.map((e) => e.row));
 }
 
-// ---- adapters: { step(s, sc), check(), visible(), reset(), counts(), loadMs? } -------------------------------------
+// ---- adapters: { step(s, sc), check(), rows(), order()?, viewOrder()?, visible(), reset(), counts(), loadMs?,
+//      feedTableBytes? } ---------------------------------------------------------------------------------------------
 function engineAdapter() {
   const { core, adapter } = loadedEngine;
   if (engineLevel(core) < 2) refuse(`the engine at ${loadedEngine.dir} does not build a projection (the inert stub, or the copy alone). T and TS need the engine of lot L2b.`);
@@ -260,10 +289,13 @@ function engineAdapter() {
   const feed = adapter.attachContainer(w.c, { check: CHECK, probation: 0, onFault: (f) => faults.push(f) });
   const out = readerSink();
   const chain = chainOf();
-  const view = feed.define(w.root.units, chain, out, { px: PX, py: PY });
+  // TS reads no context (ME1, 4): it is defined without one, and setContext is never called on it
+  const view = SIDE === 'TS' ? feed.define(w.root.units, chain, out) : feed.define(w.root.units, chain, out, { px: PX, py: PY });
   let modelPatches = 0;
   w.c.subscribe((b) => { modelPatches += b.patches.length; feed.feed(b); });
+  const tLoad = now();
   feed.flush();
+  const loadMs = now() - tLoad;
   if (view.state !== 'live' || out.assigns !== 1) refuse(`the adapter at ${loadedEngine.dir} did not build the projection (state ${view.state}). T and TS need the engine of lot L2b.`);
 
   const flush = () => {
@@ -288,10 +320,12 @@ function engineAdapter() {
   let proved = checkSeen;
   let steps = 0;
 
+  const held = () => feed.engine.sourceWire(view.path).$list.map((e) => e.value);
   return {
+    loadMs,
     step(s, sc) {
       w.c.transaction(() => w.write(s, sc));
-      if (PLAYER) view.setContext({ px: w.root.px, py: PY });
+      if (PLAYER && SIDE !== 'TS') view.setContext({ px: w.root.px, py: PY });
       if (chains !== null) view.rechain(chains[++steps & 1]);
       flush();
       if (!proved) {
@@ -304,8 +338,11 @@ function engineAdapter() {
       const content = view.content();
       if (SIDE !== 'TS') return checksumOfContent(content);
       if (content.value !== N) throw new Error(`TS holds ${content.value}, not ${N}`);
-      return checksum(fullView(w.units(), w.root.px, w.root.py));
+      return checksum(fullView(held(), w.root.px, w.root.py));
     },
+    rows: held,
+    order: held,
+    viewOrder: SORT === 'none' && SIDE === 'T' && TERMINAL === 'list' ? () => view.content().entries.map((e) => e.row) : undefined,
     visible: () => view.held,
     reset() { out.patchCount = 0; out.viewWakes = 0; out.elementWakes = 0; modelPatches = 0; },
     counts: () => ({ wakes: out.viewWakes + out.elementWakes, patches: out.patchCount, modelPatches }),
@@ -335,6 +372,8 @@ function copyAdapter() {
     loadMs, hydrationMs,
     step(s, sc) { w.c.transaction(() => w.write(s, sc)); },
     check: () => checksum(fullView(rows(), w.root.px, w.root.py)),
+    rows,
+    order: rows,
     visible: () => 0,
     reset() { modelPatches = 0; },
     counts: () => ({ wakes: 0, patches: 0, modelPatches }),
@@ -349,16 +388,62 @@ function writesAdapter() {
   return {
     step(s, sc) { w.c.transaction(() => w.write(s, sc)); },
     check: () => checksum(fullView(w.units(), w.root.px, w.root.py)),
+    rows: () => w.units(),
+    order: () => w.root.units.toArray(),
+    viewOrder: SORT === 'none' ? () => fullView(w.root.units.toArray(), w.root.px, w.root.py) : undefined,
     visible: () => 0,
     reset() { modelPatches = 0; },
     counts: () => ({ wakes: 0, patches: 0, modelPatches }),
   };
 }
 
+/** The oracle for what fw-bench has no mode for: plain rows, the same moves or the same splices, fully recomputed. */
+function jsAdapter() {
+  const units = copyRows();
+  if (ITEMS === 'nested') for (const r of units) r.tags = [{ n: 1 }, { n: 2 }, { n: 3 }];
+  let nextId = N, px = PX;
+  const churn = (s, sc) => {
+    for (let i = s * K, end = i + K; i < end; i++) {
+      const unit = { id: ++nextId, x: ((sc.dx[i] + 4) / 8) * WORLD, y: ((sc.dy[i] + 4) / 8) * WORLD, hp: 1 + 50 * sc.hit[i] };
+      if (ITEMS === 'nested') unit.tags = [{ n: 1 }, { n: 2 }, { n: 3 }];
+      units.splice((N >> 2) + (sc.idx[i] >> 1), 1, unit);
+    }
+  };
+  const visible = () => fullView(units, px, PY);
+  return {
+    step(s, sc) {
+      if (WORK === 'churn') churn(s, sc); else moves(units, s, sc);
+      px = playerAt(s);
+    },
+    check() {
+      if (TERMINAL === 'count') return `v:${visible().length}`;
+      if (TERMINAL === 'sum') {
+        let total = 0;
+        for (const u of units) if (insideXY(u.x, u.y, px, PY)) total += DECIMALS ? u.hp / 100 : u.hp;
+        return `v:${total}`;
+      }
+      if (TERMINAL === 'group') {
+        const groups = new Map();
+        for (const u of units) {
+          const key = cellOf(u);
+          const g = groups.get(key);
+          if (g === undefined) groups.set(key, [key, 1, u.hp]); else { g[1]++; g[2] += u.hp; }
+        }
+        return groupSum(Array.from(groups.values()));
+      }
+      return checksum(visible());
+    },
+    rows: () => units,
+    order: () => units,
+    viewOrder: SORT === 'none' && TERMINAL === 'list' ? visible : undefined,
+    visible: () => 0,
+    reset() {},
+    counts: () => ({ wakes: 0, patches: 0, modelPatches: 0 }),
+  };
+}
+
 /** The prototype's source alone and its operators under the same Crafter feed, for what fw-bench has no mode for. */
 function protoAdapter() {
-  const { Flow } = require('./proto/flow');
-  const { count, sum } = require('./proto/operators');
   const w = crafterWorld();
   const flow = new Flow({ fullThreshold: Infinity });
   flow.setParams({ px: PX, py: PY });
@@ -372,11 +457,16 @@ function protoAdapter() {
     else if (TERMINAL === 'group') view = source.groupBy(cellOf, { n: count(), hp: sum((r) => r.hp) }).orderedView({ cmp: null, keyOf: (r) => r.key });
     else throw new Error(`P: no terminal ${TERMINAL} here`);
   }
+  // PS: the Count operator and no other
+  if (SIDE === 'PS') view = source.count().scalarView();
   flow.load(source, ROWS);
   if (view !== null) for (let r = 0; r < READERS; r++) view.onView(readPatches);
+  const beforeTable = heap();
   const idByNode = new Map();
   for (let i = 0; i < w.nodes.length; i++) idByNode.set(w.C.idOf(w.nodes[i]), w.nodes[i].id);
+  const feedTableBytes = heap() - beforeTable;
   let modelPatches = 0;
+  const rows = () => source.op.rows.values();
   w.c.subscribe((b) => {
     const ps = b.patches;
     modelPatches += ps.length;
@@ -400,12 +490,15 @@ function protoAdapter() {
   });
   return {
     step(s, sc) { w.c.transaction(() => w.write(s, sc)); },
+    feedTableBytes,
+    rows,
     check() {
-      if (view === null) return checksum(fullView(Array.from(source.op.rows.values()), w.root.px, w.root.py));
+      if (SIDE === 'PS' && view.toArray()[0] !== N) throw new Error(`PS holds ${view.toArray()[0]}, not ${N}`);
+      if (view === null || SIDE === 'PS') return checksum(fullView(Array.from(rows()), w.root.px, w.root.py));
       if (TERMINAL === 'group') return groupSum(view.toArray().map((r) => [r.key, r.n, r.hp]));
       return `v:${view.toArray()[0]}`;
     },
-    visible: () => (view !== null && TERMINAL === 'group' ? view.toArray().length : 0),
+    visible: () => (SIDE === 'P' && TERMINAL === 'group' ? view.toArray().length : 0),
     reset() { modelPatches = 0; if (view !== null) { view.op.viewWakes = 0; view.op.patchCount = 0; } },
     counts: () => ({ wakes: view !== null ? view.op.viewWakes : 0, patches: view !== null ? view.op.patchCount : 0, modelPatches }),
   };
@@ -422,7 +515,8 @@ function measure(build) {
   const buildMs = now() - tBuild;
   const visible = ad.visible();
   let steps, passes = PASSES;
-  const maxSteps = Math.max(10, Math.min(5000, Math.floor(2e6 / K)));
+  const TARGET_MS = Math.max(1000, (BUDGET * 1000) / PASSES);
+  const maxSteps = Math.max(10, Math.floor(2e6 / K));
   if (FIXED > 0) {
     steps = FIXED; passes = 1;
     const sc = schedule(0, steps);
@@ -433,8 +527,17 @@ function measure(build) {
     const t0 = now();
     let done = 0;
     while (done < probe && (done < 5 || now() - t0 < 600)) ad.step(done++, sc);
-    const stepMs = (now() - t0) / done;
-    steps = Math.max(10, Math.min(maxSteps, Math.round((BUDGET * 1000) / PASSES / stepMs)));
+    let lastMs = now() - t0, warmMs = lastMs, stepMs = lastMs / done;
+    for (let i = 1; i < 8 && (warmMs < 600 || lastMs < 200); i++) {
+      const n = Math.min(maxSteps, Math.max(5, Math.ceil(300 / stepMs)));
+      const next = schedule(-i, n);
+      const t = now();
+      for (let s = 0; s < n; s++) ad.step(s, next);
+      lastMs = now() - t;
+      warmMs += lastMs;
+      stepMs = lastMs / n;
+    }
+    steps = Math.min(maxSteps, Math.max(10, Math.ceil((1.25 * TARGET_MS) / stepMs)));
   }
   const h1 = heap();
   ad.reset();
@@ -453,7 +556,13 @@ function measure(build) {
     visible, steps, passes, buildMs: Math.round(buildMs), loadMs: ad.loadMs, hydrationMs: ad.hydrationMs,
     msMedian: median(perStep), msMin: Math.min(...perStep), msMax: Math.max(...perStep),
     wakesPerStep: counts.wakes / total, patchesPerStep: counts.patches / total, modelPatchesPerStep: counts.modelPatches / total,
-    heapMB: mb(h1 - h0), heapWarmMB: mb(h1), checksum: ad.check(), sink: sink % 1000,
+    heapMB: mb(h1 - h0), heapWarmMB: mb(h1),
+    feedTableMB: ad.feedTableBytes !== undefined ? mb(ad.feedTableBytes) : undefined,
+    checksum: ad.check(),
+    rowsCheck: ad.rows ? rowsCheck(ad.rows()) : undefined,
+    orderCheck: ad.order ? orderCheck(ad.order()) : undefined,
+    viewOrderCheck: ad.viewOrder ? orderCheck(ad.viewOrder()) : undefined,
+    sink: sink % 1000,
   });
 }
 
@@ -500,33 +609,69 @@ function fwBench() {
     driver: `proto/fw-bench.js ${o.path}`, visible: o.visible, steps: o.steps, passes: o.passes, buildMs: o.buildMs,
     msMedian: o.msMedian, msMin: o.msMin, msMax: o.msMax, wakesPerStep: o.wakesPerStep,
     patchesPerStep: o.viewPatchesPerStep || 0, modelPatchesPerStep: o.patchesPerStep,
-    heapMB: o.retainedMB, heapWarmMB: o.heapWarmMB, checksum: o.check,
+    heapMB: o.retainedMB, heapWarmMB: o.heapWarmMB, feedTableMB: o.feedTableMB, checksum: o.check,
+    rowsCheck: o.rowsCheck, orderCheck: o.orderCheck, viewOrderCheck: o.viewOrderCheck,
   });
 }
 
-// ---- verify: one checksum for every path (run-fw.js:36) ------------------------------------------------------------------
+// ---- verify: every side a case times, on that case's work (ME1, 6; run-fw.js:36) -----------------------------------------
+const ALL = ['js', 'P', 'PS', 'W', 'D', 'source', 'copy', 'TS', 'T'];
+const VARIANTS = [
+  { sides: ALL, sort: 'id' },
+  { sides: ALL, sort: 'dist' },
+  { sides: ALL, sort: 'none' },
+  { sides: ALL, sort: 'id', player: 1 },
+  { sides: ALL, sort: 'dist', pick: 'hot' },
+  { sides: ['js', 'P', 'T'], terminal: 'count' },
+  { sides: ['js', 'P', 'T'], terminal: 'sum' },
+  { sides: ['js', 'P', 'T'], terminal: 'group' },
+  { sides: ['js', 'T'], terminal: 'sum', decimals: 1 },
+  { sides: ['js', 'W', 'source', 'PS', 'copy', 'TS', 'T'], work: 'churn', sort: 'none' },
+  { sides: ['js', 'W', 'copy', 'TS', 'T'], items: 'nested' },
+];
+// the field of a child's line, and the field of the verify line that holds it, by side
+const FIELDS = { checksum: 'checks', rowsCheck: 'rowsChecks', orderCheck: 'orderChecks', viewOrderCheck: 'viewOrderChecks' };
+
 function verify() {
-  const variants = [{ sort: 'id' }, { sort: 'dist' }, { sort: 'none' }, { sort: 'id', player: 1 }, { sort: 'dist', pick: 'hot' }];
   const refused = new Set();
   let bad = 0;
-  for (const v of variants) {
-    const o = { sort: 'id', pick: 'uniform', player: 0, ...v };
-    const checks = {};
-    for (const side of ['js', 'P', 'PS', 'W', 'D', 'source', 'copy', 'TS', 'T']) {
+  for (const v of VARIANTS) {
+    const { sides, ...flags } = v;
+    const o = { sort: 'id', pick: 'uniform', player: 0, terminal: 'list', decimals: 0, work: 'moves', items: 'leaves', ...flags };
+    const got = { checks: {}, rowsChecks: {}, orderChecks: {}, viewOrderChecks: {} };
+    const wakes = {};
+    let failed = false;
+    for (const side of sides) {
       if (refused.has(side)) continue;
       const argv = [__filename, '--side', side, '--crafter', CRAFTER, '--n', N, '--k', K, '--readers', READERS, '--fixed', FIXED,
-        '--seed', SEED, '--sort', o.sort, '--pick', o.pick, '--player', o.player].map(String);
+        '--seed', SEED, '--sort', o.sort, '--pick', o.pick, '--player', o.player, '--terminal', o.terminal, '--decimals', o.decimals,
+        '--work', o.work, '--items', o.items].map(String);
       if (ENGINE !== undefined) argv.push('--engine', ENGINE);
       const r = child(argv);
       if (r.status === REFUSED) { refused.add(side); process.stderr.write(r.stderr); continue; }
-      if (r.status !== 0) { checks[side] = `ERROR ${(r.stderr || String(r.error)).trim().split('\n').slice(-6).join(' | ')}`; continue; }
-      checks[side] = JSON.parse(r.stdout.trim().split('\n').pop()).checksum;
+      if (r.status !== 0) { got.checks[side] = `ERROR ${(r.stderr || String(r.error)).trim().split('\n').slice(-6).join(' | ')}`; failed = true; continue; }
+      const line = JSON.parse(r.stdout.trim().split('\n').pop());
+      for (const [from, to] of Object.entries(FIELDS)) if (line[from] !== undefined) got[to][side] = line[from];
+      wakes[side] = line.wakesPerStep;
     }
-    const ok = new Set(Object.values(checks)).size === 1;
+    // a sum on decimals is compared with the plain total within 1e-9, relative: its exactness is the tests' (OP-S3)
+    const near = (a, b) => { const x = Number(a.slice(2)), y = Number(b.slice(2)); return Math.abs(x - y) <= 1e-9 * Math.max(Math.abs(x), Math.abs(y)); };
+    const differ = [];
+    for (const [from, to] of Object.entries(FIELDS)) {
+      const values = Object.values(got[to]);
+      const same = from === 'checksum' && o.decimals ? values.every((x) => near(x, values[0])) : new Set(values).size <= 1;
+      if (!same) differ.push(from);
+    }
+    for (const [a, b] of [['T', 'P'], ['TS', 'PS']]) {
+      if (wakes[a] !== undefined && wakes[b] !== undefined && wakes[a] !== wakes[b]) differ.push(`wakesPerStep ${a}/${b}`);
+    }
+    const ok = !failed && differ.length === 0;
     if (!ok) bad++;
+    const label = [`sort ${o.sort}`, `pick ${o.pick}`, `player ${o.player}`, o.terminal !== 'list' ? `terminal ${o.terminal}` : '',
+      o.decimals ? 'decimals' : '', o.work !== 'moves' ? o.work : '', o.items !== 'leaves' ? `items ${o.items}` : ''].filter(Boolean).join(', ');
     console.log(JSON.stringify({
-      path: 'verify', variant: `sort ${o.sort}, pick ${o.pick}, player ${o.player}`, n: N, k: K, readers: READERS, steps: FIXED,
-      ok, checks, refused: [...refused], node: process.version,
+      path: 'verify', variant: label, n: N, k: K, readers: READERS, steps: FIXED,
+      ok, differ, ...got, wakesPerStep: wakes, refused: sides.filter((s) => refused.has(s)), node: process.version,
     }));
   }
   process.exit(bad === 0 ? 0 : 1);
@@ -537,8 +682,9 @@ if (SIDE === 'verify') verify();
 else if (FW_PATH[SIDE] !== undefined) {
   const own = TERMINAL !== 'list' || WORK === 'churn' || ITEMS === 'nested';
   if (!own) fwBench();
+  else if (SIDE === 'js') measure(jsAdapter);
   else if (SIDE === 'W') measure(writesAdapter);
-  else if (SIDE === 'source' || (SIDE === 'P' && TERMINAL !== 'list')) measure(protoAdapter);
+  else if (SIDE === 'source' || SIDE === 'PS' || (SIDE === 'P' && TERMINAL !== 'list')) measure(protoAdapter);
   else { process.stderr.write(`engine-bench: no ${SIDE} for terminal ${TERMINAL}, work ${WORK}, items ${ITEMS}\n`); process.exit(2); }
 } else if (SIDE === 'T' || SIDE === 'TS' || SIDE === 'copy') {
   loadedEngine = loadEngine();
