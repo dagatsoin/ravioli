@@ -1,0 +1,212 @@
+/**
+ * The copy of one source (spec/VIEWS.md, SR1 to SR4, SR6, SR8): its state, its slots in order and one item wire per
+ * slot, the current one. No value of before is kept.
+ */
+import { badRoute, ProjectionInternalError, unknownKey } from './errors'
+import { deepFreeze, isCollectionWire, isRecord, permute } from './wire'
+
+/** A slot, in a doubly linked list: a structural patch costs no walk of the source (FD1). */
+interface Slot {
+  readonly id: string
+  wire: unknown
+  prev: Slot | null
+  next: Slot | null
+}
+
+/** A collection wire that was read and can be installed. */
+export interface Collection {
+  readonly kind: 'list' | 'map'
+  readonly numberKeys: boolean
+  readonly ids: readonly string[]
+  readonly wires: readonly unknown[]
+}
+
+const itemId = (wire: unknown): string | undefined => (isRecord(wire) && typeof wire.$id === 'string' ? wire.$id : undefined)
+
+/** The collection a wire holds, or `undefined` when it is not the wire of a list nor of a map that can be copied. */
+export function readCollection(wire: unknown): Collection | undefined {
+  if (!isCollectionWire(wire)) return undefined
+  const w = wire as Record<string, any>
+  const kind = Array.isArray(w.$list) ? 'list' : 'map'
+  const entries: any[] = kind === 'list' ? w.$list : w.$map
+  if (w.$keys !== undefined && (kind !== 'map' || w.$keys !== 'number')) return undefined
+  const ids: string[] = []
+  const wires: unknown[] = []
+  const slots = new Set<string>()
+  const items = new Set<string>()
+  for (const entry of entries) {
+    if (!isRecord(entry)) return undefined
+    const id: unknown = kind === 'list' ? entry.$id : entry.$key
+    if (typeof id !== 'string' || slots.has(id) || entry.value === undefined) return undefined
+    slots.add(id)
+    if (kind === 'map') {
+      // SR8: the key of a row is the `$id` of the item wire, so there is one, and it names one slot
+      const item = itemId(entry.value)
+      if (item === undefined || items.has(item)) return undefined
+      items.add(item)
+    }
+    ids.push(id)
+    wires.push(entry.value)
+  }
+  return { kind, numberKeys: w.$keys === 'number', ids, wires }
+}
+
+export class Source {
+  state: 'unloaded' | 'present' | 'absent' = 'unloaded'
+  private kind: 'list' | 'map' = 'list'
+  private numberKeys = false
+  private readonly slots = new Map<string, Slot>()
+  private head: Slot | null = null
+  private tail: Slot | null = null
+  /** the `$id` of the items of a map source (SR8) */
+  private readonly items = new Set<string>()
+  /** positions, made again at the first comparison that follows a structural patch (SR6) */
+  private ranks: Map<string, number> | null = null
+  /** FD5: the node at or above the path left, in the batch being fed; `from` is where it left */
+  aside: { readonly token: unknown; readonly from: string } | null = null
+  /** SR7: the resolver answered for the whole collection in the batch being fed */
+  resolved = false
+
+  constructor(readonly path: string) {}
+
+  private drop(): void {
+    this.slots.clear()
+    this.items.clear()
+    this.head = this.tail = null
+    this.ranks = null
+    this.numberKeys = false
+  }
+
+  /** The copy is dropped and the source waits for a snapshot (LC6, IE3, SR7). */
+  unload(): void {
+    this.drop()
+    this.state = 'unloaded'
+    this.aside = null
+    this.resolved = false
+  }
+
+  absent(): void {
+    this.drop()
+    this.state = 'absent'
+    this.aside = null
+  }
+
+  /** The collection becomes the copy; its wire becomes the engine's (SR4). */
+  install(collection: Collection, wire: unknown): void {
+    deepFreeze(wire)
+    this.drop()
+    this.state = 'present'
+    this.aside = null
+    this.kind = collection.kind
+    this.numberKeys = collection.numberKeys
+    for (let i = 0; i < collection.ids.length; i++) {
+      this.link({ id: collection.ids[i], wire: collection.wires[i], prev: null, next: null }, this.tail)
+      if (collection.kind === 'map') this.items.add(itemId(collection.wires[i])!)
+    }
+  }
+
+  /** A value that arrived at or above the path (FD5): a list or a map loads, anything else makes the source absent. */
+  receive(value: unknown): void {
+    if (!isCollectionWire(value)) return this.absent()
+    const collection = readCollection(value)
+    if (collection === undefined) throw badRoute('a collection that cannot be copied')
+    this.install(collection, value)
+  }
+
+  /** The collection read back, in the form `load` takes; each value is the item wire held. */
+  wire(): unknown {
+    if (this.state !== 'present') return this.state === 'absent' ? null : undefined
+    const map = this.kind === 'map'
+    const entries: unknown[] = []
+    for (let s = this.head; s !== null; s = s.next) entries.push(map ? { $key: s.id, value: s.wire } : { $id: s.id, value: s.wire })
+    if (!map) return { $list: entries }
+    return this.numberKeys ? { $map: entries, $keys: 'number' } : { $map: entries }
+  }
+
+  /** The position of a slot in the order of the source (SR6). */
+  rank(id: string): number {
+    if (this.ranks === null) {
+      this.ranks = new Map()
+      let i = 0
+      for (let s = this.head; s !== null; s = s.next) this.ranks.set(s.id, i++)
+    }
+    const r = this.ranks.get(id)
+    if (r === undefined) throw unknownKey(`slot "${id}"`)
+    return r
+  }
+
+  private link(slot: Slot, after: Slot | null): void {
+    slot.prev = after
+    slot.next = after === null ? this.head : after.next
+    if (slot.next === null) this.tail = slot
+    else slot.next.prev = slot
+    if (after === null) this.head = slot
+    else after.next = slot
+    this.slots.set(slot.id, slot)
+    this.ranks = null
+  }
+
+  private unlink(slot: Slot): void {
+    if (slot.prev === null) this.head = slot.next
+    else slot.prev.next = slot.next
+    if (slot.next === null) this.tail = slot.prev
+    else slot.next.prev = slot.prev
+    this.slots.delete(slot.id)
+    this.ranks = null
+  }
+
+  slot(id: string): Slot {
+    const s = this.slots.get(id)
+    if (s === undefined) throw unknownKey(`slot "${id}"`)
+    return s
+  }
+
+  /** The slot an arrival would follow; throws when the copy cannot take it (IE1, IE2). */
+  checkArrival(id: string, after: string | null | undefined, keys: unknown): Slot | null {
+    if (this.slots.has(id)) throw badRoute(`slot "${id}" is already held`)
+    if (keys !== undefined && (this.kind !== 'map' || keys !== 'number')) throw badRoute('"keys" on a source that is no map')
+    if (after === undefined) throw badRoute('an insertion with no "after"')
+    return after === null ? null : this.slot(after)
+  }
+
+  private take(item: unknown): void {
+    const id = itemId(item)
+    if (id === undefined) throw badRoute('a map element without $id')
+    if (this.items.has(id)) throw badRoute(`two slots of a map with the $id "${id}"`)
+    this.items.add(id)
+  }
+
+  /** `add`, or the arriving end of a `move`, at `P/<slot>`. `wire` is already frozen. */
+  insert(id: string, wire: unknown, after: string | null | undefined, keys: unknown): void {
+    const prev = this.checkArrival(id, after, keys)
+    if (this.kind === 'map') this.take(wire)
+    if (keys !== undefined) this.numberKeys = true
+    this.link({ id, wire, prev: null, next: null }, prev)
+  }
+
+  remove(id: string): unknown {
+    const s = this.slot(id)
+    this.unlink(s)
+    if (this.kind === 'map') this.items.delete(itemId(s.wire)!)
+    return s.wire
+  }
+
+  /** The item wire of a held slot becomes `wire`, already frozen. */
+  write(id: string, wire: unknown): void {
+    const s = this.slot(id)
+    if (this.kind === 'map' && itemId(s.wire) !== itemId(wire)) {
+      this.items.delete(itemId(s.wire)!)
+      this.take(wire)
+    }
+    s.wire = wire
+  }
+
+  reorder(order: readonly string[]): void {
+    if (this.state !== 'present') throw new ProjectionInternalError('route', 'a reorder of a collection that is not there')
+    const all: Slot[] = []
+    for (let s = this.head; s !== null; s = s.next) all.push(s)
+    const ordered = permute<Slot>(all, s => s.id, order)
+    this.head = this.tail = null
+    for (const s of ordered) this.link(s, this.tail)
+  }
+}

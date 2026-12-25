@@ -1,9 +1,17 @@
 /**
- * The internal surface of the engine (spec/VIEWS.md, section 3), as an INERT STUB (section 19): every function exists,
- * changes nothing, throws nothing and answers an empty value of its type. Lots L2a, L2b and L2c replace it.
- * Nothing here imports anything outside core/ (AR1).
+ * The internal surface of the engine (spec/VIEWS.md, section 3). Nothing here imports anything outside core/ (AR1).
+ *
+ * Written by lot L2a: the equality, `wireAt`, and the copy of the sources (`define` as far as it registers a source,
+ * `load`, `feed`, `reset`, `sourceState`, `sourceWire`). The rest is still the INERT STUB of section 19: it changes
+ * nothing, throws nothing and answers an empty value of its type, until lots L2b and L2c.
  */
+import { ProjectionInternalError } from './errors'
+import { feedSources } from './feed'
+import { readCollection, Source } from './source'
+
 export { sameContent } from './same'
+export { wireAt } from './wire'
+export { ProjectionInternalError } from './errors'
 
 export type Patch =
   | { readonly op: 'add'; readonly path: string; readonly value: unknown; readonly after?: string | null; readonly keys?: 'number' }
@@ -113,18 +121,15 @@ export interface Projection {
   dispose(): void
 }
 
-export class ProjectionInternalError extends Error {
-  readonly kind: string = ''
-}
-
 const noContent = (): Content => ({ kind: 'list', entries: [] })
 
-const inertProjection = (): Projection => ({
-  name: '',
-  path: '',
+/** A projection as L2a knows it: registered on its source, `unbuilt`. The rest is inert (L2b, L2c). */
+const unbuiltProjection = (path: string, chain: Chain, name: string): Projection => ({
+  name,
+  path,
   state: 'unbuilt',
   held: 0,
-  chain: { head: [], terminal: { kind: 'count' } },
+  chain,
   setContext: () => undefined,
   rechain: () => undefined,
   probation: 0,
@@ -134,23 +139,43 @@ const inertProjection = (): Projection => ({
   dispose: () => undefined,
 })
 
-export function createEngine(_options?: EngineOptions): Engine {
+export function createEngine(options?: EngineOptions): Engine {
+  /** by path, in the order first read (FL2) */
+  const sources = new Map<string, Source>()
+
   return {
     fullThreshold: 0,
-    define: () => inertProjection(),
-    load: () => undefined,
-    feed: () => undefined,
-    reset: () => undefined,
+
+    define(path, chain, _sink, _context, name) {
+      if (typeof path !== 'string' || (path !== '' && path[0] !== '/')) {
+        throw new ProjectionInternalError('bad-source', 'the path is not a JSON Pointer')
+      }
+      if (!sources.has(path)) sources.set(path, new Source(path))
+      return unbuiltProjection(path, chain, name ?? '')
+    },
+
+    load(path, wire) {
+      // the path is judged first: there is no source to judge a wire for (SR3)
+      const source = sources.get(path)
+      if (source === undefined) throw new ProjectionInternalError('lifecycle', `no projection reads "${path}"`)
+      if (wire === null) return source.absent()
+      const collection = readCollection(wire)
+      if (collection === undefined) throw new ProjectionInternalError('bad-source', 'the wire is no collection that can be copied')
+      source.install(collection, wire)
+    },
+
+    feed: batch => feedSources(Array.from(sources.values()), batch, options?.resolve),
+
+    reset() {
+      for (const source of Array.from(sources.values())) source.unload()
+    },
+
     flush: () => ({ projections: [], faults: [], stale: [] }),
     recompute: noContent,
     verify: () => null,
-    sourceState: () => undefined,
-    sourceWire: () => undefined,
+    sourceState: path => sources.get(path)?.state,
+    sourceWire: path => sources.get(path)?.wire(),
   }
-}
-
-export function wireAt(_wire: unknown, _path: string): unknown {
-  return undefined
 }
 
 export function stateOf(_content: Content): State {
