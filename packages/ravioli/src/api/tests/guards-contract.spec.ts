@@ -2,7 +2,7 @@ import { createContainer } from "../..";
 import { asAccepted, asDiscarded, settle } from "./helpers";
 
 /**
- * The guards contract, 1.x (GUARDS-CONTRACT.md, G14 and C23): tests 18, 19, 20 and 32.
+ * The guards contract, 1.x (GUARDS-CONTRACT.md, G14, C23 and C42): tests 18, 19, 20, 32 and 52.
  */
 
 type Model = {
@@ -195,5 +195,69 @@ describe("the guards contract, 1.x", function () {
     overridden.actions.lock();
     overridden.actions.open();
     expect(counts(overridden)).toEqual([0, 1]);
+  });
+
+  it("[G14] 1.x: a guarded isAsync action called in the function of compose, of attempt and of a reaction's compose, its guard saying no: when its function returns its list at once, its mutations are rejected UNAUTHORIZED with the action name and mark is applied; when it returns a promise, nothing of it is applied, with the guard saying yes too", async function () {
+    const composer = (actions: any) => [actions.mark(), actions.open()];
+    // The three entries: a door whose `open` is the given one, locked or not,
+    // after one composition of mark and open.
+    const entries = [
+      async (action: () => unknown, locked: boolean) => {
+        const door = createDoorIn(createDoor(undefined, asyncOpen(action)));
+        if (locked) door.actions.lock();
+        door.compose(composer);
+        return door;
+      },
+      async (action: () => unknown, locked: boolean) => {
+        const door = createDoorIn(createDoor(undefined, asyncOpen(action)));
+        if (locked) door.actions.lock();
+        await door.attempt(composer);
+        return door;
+      },
+      async (action: () => unknown, locked: boolean) => {
+        const door = createDoorIn(
+          createDoor(({ compose }) => compose(composer), asyncOpen(action))
+        );
+        if (locked) door.actions.lock();
+        door.actions.ping();
+        await settle();
+        return door;
+      },
+    ];
+    function asyncOpen(action: () => unknown) {
+      return { isAsync: true, isAllowed: notWhenLocked, action };
+    }
+    const rejections = (door: any) => {
+      const attempt = asAccepted<any>(door.lastAttempt);
+      expect(attempt.accepted.map((m: any) => m.type)).toEqual(["mark"]);
+      return attempt.rejected;
+    };
+
+    for (const compose of entries) {
+      // Its list at once: the guard is asked, as of a synchronous action.
+      const listed = await compose(open, true);
+      expect(counts(listed)).toEqual([1, 0]);
+      const refused = rejections(listed);
+      expect(refused.map((r: any) => [r.mutation.type, r.reason.code])).toEqual([
+        ["open", "UNAUTHORIZED"],
+      ]);
+      expect(JSON.stringify(refused[0].reason)).toContain("open");
+
+      // A promise: no mutation, whatever the guard says, and left as it is.
+      for (const locked of [true, false]) {
+        let returned: Promise<unknown> | undefined;
+        const promised = await compose(
+          () => (returned = Promise.resolve(open())),
+          locked
+        );
+        await settle();
+        expect(counts(promised)).toEqual([1, 0]);
+        const unknown = rejections(promised);
+        expect(unknown.map((r: any) => r.reason.code)).toEqual([
+          "UNKNOWN_ACCEPTOR",
+        ]);
+        expect(unknown[0].mutation).toBe(returned);
+      }
+    }
   });
 });
