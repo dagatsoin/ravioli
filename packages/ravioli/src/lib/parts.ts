@@ -23,7 +23,8 @@ const marks = new WeakMap<object, Mark[]>();
 
 /**
  * What an action proposed, copied and marked. What it was given is not. A
- * promise is handed back as it is: it is no mutation.
+ * promise, which has a then and no type, is handed back as it is: it is no
+ * mutation.
  */
 function mark(proposed: any, by: Mark): any {
   if (Array.isArray(proposed)) {
@@ -32,7 +33,7 @@ function mark(proposed: any, by: Mark): any {
   if (
     proposed === null ||
     typeof proposed !== "object" ||
-    typeof proposed.then === "function"
+    (typeof proposed.then === "function" && typeof proposed.type !== "string")
   ) {
     return proposed;
   }
