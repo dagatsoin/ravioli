@@ -13,6 +13,7 @@ stepChanges(): StepChanges | undefined   // Container<M>, ravioli-next's ReadCon
 
 - **S1 Where.** On `Container`; `readFacade` passes it through, as `hasNetChange`. Not on observable or free containers.
 - **S2 When.** Inside a root transaction, at any depth, `hold` included: the reading of the whole root transaction so far. With none open, also after a refusal or a throw: `undefined`.
+  **Completed by section 8** (S2b): what user code reads while a root transaction is taken back, the undo of a held step included.
 - **S3 What.** Only nodes that were in the model when the root transaction began. `slots`: one entry per field written, grouped by node — nodes in order of first write, and within a node its fields in order of first write (the notebook keeps no order across nodes; review of cd21511); `before` is the very value `node[key]` read then (a leaf's object, an instance or `null`, a list itself). `lists`: one entry per list whose lines were touched, in order of first touch — a list touched then restored stays listed (no net-change test; the reader compares `linesBefore`); `owner[key]` is the list; `linesBefore`: its lines then, by identity.
 - **S4 Nested, refused.** A nested transaction refused or thrown takes its first writes out of the reading. A Ravioli mutator runs in one: it reads the writes of the mutations accepted before it, none of a refused one.
 - **S5** `transactionId`: the same at every depth, greater at each root transaction, refused and empty ones included.
@@ -124,6 +125,10 @@ into `dev`:
    - **A custom field's state of before is given**, frozen, as `stateBefore`; the object itself stays in `before`.
 5. **Ruled, not in the code yet**: `transaction` (point 1) and `kind` as a word (point 4). The code of `9e5fb50` still
    gives `transactionId` and a number; section 7.5 is the order of the commits that change it.
+6. **Inside the undo of a held step** (ruled 2026-12-25, section 8): a custom object's `hydrate` that asks
+   `stepChanges()` while `held.undo()` runs gets the reading of the held transaction, named by the object that
+   transaction had, every entry already given back. It is what the code does; nothing changes. Reversible: the other
+   reading is `undefined`, by a flag in `hold.ts` read in `index.ts`.
 
 **No version change.** The branch stays at 2.0.0-alpha.4: no alpha.5, no tag, no release notes, no merge into `dev`
 without Daniel's accord (relay, 2026-12-25).
@@ -560,3 +565,121 @@ Nothing pushed, no version change, no merge into `dev` (section 4).
 5. test: 21, red; then `build:esm` and the dist tests, a run and not a commit.
 
 Jared: the adapter's line and J2, with the vendored copy that carries commit 4, not before.
+
+## 8. Inside `held.undo()`: the reading of the held transaction (review of `22dd423`, M1; 2026-12-25)
+
+Design, before any test. **The ruling changes no code: it is what `22dd423` does**, read in the code, not run (8.4).
+What is user-visible is point 6 of section 4.
+
+### 8.1 The finding
+
+`held.undo()` takes the held step back with the kernel's own `rollback`, at `depth` 1 (`hold.ts:251-257`), and
+`rollback` calls user code: the `hydrate` of each custom object it gives its state back (`core.ts:1013`; T21, HS13 d),
+the `subscribe` and the unsubscribe function of a custom object (`:985`, `:1007`, `:939`), and `onError` for what
+they throw. `stepChanges()` called from there answers a reading (`index.ts:234`) and names it by the object of the held
+transaction, because `stepNo` has not moved (`step-changes.ts:44`; an undo is possible only then, HS12). S2 did not
+say it, and T2 and T4 read as if the object of a committed transaction were never given again. Nothing else reaches
+it: the observers the undo wakes run at depth 0. A root transaction refused at once goes through the same `rollback`
+and the same `hydrate`, and S2 did not say what is read there either.
+
+### 8.2 Ruling: the reading of the transaction that is taken back, with its own object
+
+**Taking a root transaction back is the end of that transaction: not another one, and not rest.** It is taken back
+at once (refused, thrown, a commit that fails) or later (held, then undone); it is one act, T21's, by one code. The
+undo is the refusal of the held transaction, said late: HS13 b and d already word it "as for a refused step".
+
+- **S2b. While a root transaction is taken back.** From user code Crafter calls while it takes a root transaction
+  back (the `hydrate` of a custom object, its `subscribe`, its unsubscribe function, `onError` for what they throw),
+  `stepChanges()` answers the reading of that root transaction; inside `held.undo()` it is the held one. It lists
+  what that transaction wrote, by S3 and S4 (nothing of a nested transaction that was abandoned) and, at an undo,
+  what its commit wrote too: the `null` a `nullify` reference was given is a slot there, of kind `'reference'`, whose
+  `before` is the target. It is the one reading that shows it. The entries are the same from each of those calls. In
+  `hydrate` the tree is entirely back (HS13 d): `node[key]` is `before` for every slot, and each list, map and set
+  holds its lines, pairs or values of before. Everything is listed and nothing differs, which is S3's "given back
+  what it held stays listed".
+- **Elsewhere, `undefined`, as S2 says**: while the step is held and the container is at rest, after the undo, in the
+  observers the undo wakes (HS13 f, i), in the listeners of a `release()`. None of them is inside a transaction.
+- **T5. An undo is not a root transaction** (HS12: none ran since the commit of the held step). `transaction` inside
+  it is the object the held transaction has: the one its readings gave inside the `hold` (T1); when none was asked
+  there, a new one, the same at each call inside the undo. T2 and T4 hold as written: no other root transaction gives
+  that object. Since an undo is possible only while no root transaction ran since the commit, a reader never meets an
+  older object after a newer one, which is all a test of identity needs.
+- **`activity`** answers `'transaction'` there (`index.ts:169`): the two members agree. It stays unspecified for
+  `activity`, as AC5 leaves the same window of a commit; no test of this section reads it.
+- **Not ruled here**: a write made from that user code. It is T21's matter, as in a refusal, and older than R7.
+
+**Why not the others.**
+
+- **`undefined`.** It needs a flag, set in `hold.ts` around the `rollback` and read in `index.ts` (`stepNo` cannot
+  move: the before view, `$vstep`, `cs`, `$hs` and `undoable` read it). No cost on a write, so the cost rule would
+  hold. But `activity` would say a transaction is open where `stepChanges()` says none is; the same `hydrate` would
+  get a reading at a refusal and none at an undo, and it cannot tell the two; and a reader that keeps notes per
+  `transaction` would lose the held one's at the moment that transaction is taken back.
+- **A throw.** Against S7. Thrown inside `hydrate` it goes to `onError`, and an undo is never cut (HS13 d): the
+  caller learns nothing.
+- **A new object for the undo.** The same flag, and it says a root transaction ran where HS12 says none did.
+
+**Jared.** `markStep` reads identity only: the undo has the object of the held proposal, so its `origin`, and the
+marks of that proposal stay its own. It cannot reach the case today: the adapter declares no custom field (section 4,
+point 3), so no `hydrate` runs, and `onError` is called there only for what a custom object throws.
+
+**Cost.** Nothing on a write, nothing when unread, and no object made at the undo: the entry of the `WeakMap` is the
+one the `hold` left.
+
+### 8.3 Tests
+
+Each new row is run alone first; one that does not hold is a finding to bring back, not a test to bend. 8d to 8g
+pin what the code does and are expected green on `22dd423`. 8c, 12q and 15c are the rows two mutants of the review
+must turn red: the author applies each mutant with Edit, sees the row fail, and takes it out the same way.
+
+`packages/crafter/test/named/step-changes.test.ts`:
+- 8c (M2: one cache for the module instead of one per core). Two containers of `make()`, `a` and `b`. Each in its
+  first root transaction, `b`'s opened inside `a`'s: read `a`, `b`, `a`, `b`. Then `a` in its third root transaction
+  and `b` in its second, the same four reads. In both: the two readings of `a` have the same `transaction` (`toBe`),
+  the two of `b` too, and `a`'s is not `b`'s.
+- 8d (M1). On the `Kit`, `who` holding a todo that `lead` does not hold. A `hold` writes `dial.set(2)` and `due`, takes the target of `who` out
+  of `todos`, and keeps its reading `r0`, which has no slot `who`. `held.undo()` returns `true`. From the `hydrate` it
+  calls (`Dial.onHydrate`): the reading is not `undefined`; its `transaction` is `r0.transaction` (`toBe`), and the
+  same at a second call; `slots` hold `{ root, 'dial', before: the dial, kind: 'custom' }` with `stateBefore`
+  `{ n: 1 }`, `{ root, 'due', old, kind: 'date' }` and `{ root, 'who', before: the target, kind: 'reference' }`; for
+  every slot `node[key]` is `before` (`toBe`); `lists` names `todos`, whose lines are `linesBefore`, by identity.
+  After the undo: `undefined`; the next root transaction has another `transaction`.
+- 8e. The same `hold` with no reading asked inside: at the undo `transaction` is a frozen object with no key, none of
+  those the container gave before, the same at each call inside the undo; the next root transaction has another.
+- 8f (the twin, at once). The same writes in a root transaction that returns a refusal, its reading `r0` kept: from
+  the `hydrate` of the refusal, `transaction` is `r0.transaction` (`toBe`), the slots `dial` and `due` are listed
+  and `node[key]` is `before`; there is no slot `who` (no commit ran). After it: `undefined`.
+- 8g. `undefined`: while the step is held, at rest; in an autorun the undo wakes; in a listener called by
+  `release()`.
+- 12q (L1: the words `'map'` and `'set'`). A model with `byName: nullable(map(num))` and `marks: nullable(set(str))`,
+  each holding its collection, each given `null`: two slots, `before` the map and the set, `kind` `'map'` and
+  `'set'`. If such a field cannot be declared or given `null`, that is the finding of 7.2 for the word.
+
+`packages/crafter/test/named/step-changes-internals.test.ts`:
+- 15c. At 8c's first four reads the two cores have the same `$c.stepNo`, at the next four they differ (the two forms
+  the mutant takes). At 8d and 8e, `$c.stepNo` read from the `hydrate` of the undo is the one read inside the
+  `hold`, and `$c.depth` is 1.
+
+No row for the types, the facade or the dist: no type moves, and the facade passes the reading through.
+
+### 8.4 The code
+
+- **For the ruling: none.** Read, not run: `Hold.undo` puts the journal back in `modelsTouched` and `collsTouched`
+  (`hold.ts:200-204`), and `rollback` empties them only after its `hydrate` calls (`core.ts:1029`), so `readStep`
+  finds the notebook of the held step; the before view reads the same values whether a slot is given back or not
+  (`core.ts:114-118`); the `null` of a `nullify` is written at the commit by `putSlot` (`slots.ts:109`, `:58`), so it
+  is in `$touched`; and `transactionOf` finds the entry of the `hold`, `stepNo` being the same.
+- **For L1: one type, `packages/crafter/src/step-changes.ts`, in its own commit.** `KIND` is typed
+  `{ readonly [K in StepKind]: K }` where 7.2 said `Record<string, StepKind>`, and the lookup at line 63 reads
+  `leafType(...).kind as StepKind`. A word given to another kind, a word missing and a word added are then compile
+  errors. The emitted code is the same. Gate: under `packages/crafter/src` the diff names those two lines only.
+- **M2: no code.** The cache is per core today; 8c and 15c keep it so.
+
+### 8.5 Order of commits
+
+Nothing pushed, no version change, no merge into `dev` (section 4).
+1. docs: this section (this commit).
+2. docs: `packages/crafter/spec/API.md`, "The public reading of a step": S2b after S2, T5 after T4; a line at HS13 d
+   that names S2b.
+3. test: 8c to 8g, 12q, 15c, by an agent that will not write the code.
+4. refactor: the type of `KIND` (8.4), reviewed on the uncommitted diff, then committed.
