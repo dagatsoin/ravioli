@@ -1,37 +1,126 @@
 /**
- * The stateless recomputation of a list (spec/VIEWS.md, section 14, RC1 to RC4), written as a developer would write
- * it, apart from the engine's operators: with them it shares the copy of the source and the order of the sort keys.
+ * The stateless recomputation (spec/VIEWS.md, section 14, RC1 to RC4), written as a developer would write it, apart
+ * from the engine's operators and from its accumulator (RC3): with them it shares the copy of the source, the equality
+ * and the order of the sort keys.
  */
-import type { Chain, Content, Terminal } from './index'
+import type { Chain, Content, GroupKey, Terminal } from './index'
 import { itemValue } from './item'
 import { compareKeys, isSortKey } from './order'
 import type { Source } from './source'
 
-export function recomputeList(source: Source, chain: Chain, context: unknown): Content {
-  const { sortKey, dir } = chain.terminal as Extract<Terminal, { kind: 'list' }>
-  const members: Array<{ key: string; row: unknown; k: number | string }> = []
+/**
+ * BigInt is used here at run time, by this check tool only, and is declared here rather than by a lib reference, which
+ * would widen the lib of the whole compile. No BigInt literal: the package targets ES2019.
+ */
+declare const BigInt: (value: number) => bigint
+
+interface Item {
+  readonly key: string
+  readonly x: unknown
+}
+
+/** The head stage by stage over the item values, in source order. */
+function members(source: Source, chain: Chain, context: unknown): Item[] {
+  const out: Item[] = []
   for (let s = source.first; s !== null; s = s.next) {
     let x: unknown = itemValue(s.wire)
     let kept = true
     for (const stage of chain.head) {
       const fn = stage.fn
-      const out = fn(x, context)
+      const result = fn(x, context)
       if (stage.kind === 'keep') {
-        if (!out) {
+        if (!result) {
           kept = false
           break
         }
       } else {
-        if (out === null || out === undefined) throw new TypeError('a shape gives a row, never null nor undefined')
-        x = out
+        if (result === null || result === undefined) throw new TypeError('a shape gives a row, never null nor undefined')
+        x = result
       }
     }
-    if (!kept) continue
+    if (kept) out.push({ key: source.isMap ? (s.wire as { $id: string }).$id : s.id, x })
+  }
+  return out
+}
+
+/** `x`, finite, as a whole number of 2^-1074. */
+function units(x: unknown): bigint {
+  if (!Number.isFinite(x)) throw new RangeError('a contribution is a finite number')
+  const view = new DataView(new ArrayBuffer(8))
+  view.setFloat64(0, x as number)
+  const high = view.getUint32(0)
+  const exponent = (high >>> 20) & 0x7ff
+  let m = (BigInt(high & 0xfffff) << BigInt(32)) + BigInt(view.getUint32(4))
+  if (exponent !== 0) m = (m + (BigInt(1) << BigInt(52))) << BigInt(exponent - 1)
+  return (x as number) < 0 ? -m : m
+}
+
+/** The exact sum, rounded once to the nearest double, ties to even; `0` for no term (OP-S1); finite or thrown. */
+function sum(terms: readonly unknown[]): number {
+  let total = BigInt(0)
+  for (const t of terms) total += units(t)
+  if (total === BigInt(0)) return 0
+  let abs = total < BigInt(0) ? -total : total
+  // how many bits lie below the 53 a double keeps: by 64, then one by one
+  let shift = 0
+  while (abs >> BigInt(shift + 53 + 64) !== BigInt(0)) shift += 64
+  while (abs >> BigInt(shift + 53) !== BigInt(0)) shift++
+  if (shift > 0) {
+    const half = BigInt(1) << BigInt(shift - 1)
+    const rest = abs & ((half << BigInt(1)) - BigInt(1))
+    abs >>= BigInt(shift)
+    if (rest > half || (rest === half && (abs & BigInt(1)) === BigInt(1))) abs += BigInt(1)
+  }
+  const value = Number(abs) * Math.pow(2, shift - 1074)
+  if (!Number.isFinite(value)) throw new RangeError('the total is not finite')
+  return total < BigInt(0) ? -value : value
+}
+
+function list({ sortKey, dir }: Extract<Terminal, { kind: 'list' }>, items: Item[]): Content {
+  const rows = items.map(({ key, x }) => {
     const k = sortKey === undefined ? 0 : sortKey(x)
     if (!isSortKey(k)) throw new TypeError('a sort key is a string or a number other than NaN')
-    members.push({ key: source.isMap ? (s.wire as { $id: string }).$id : s.id, row: x, k })
-  }
+    return { key, row: x, k }
+  })
   const sign = dir === -1 ? -1 : 1
-  if (sortKey !== undefined) members.sort((a, b) => sign * compareKeys(a.k, b.k))
-  return { kind: 'list', entries: members.map(({ key, row }) => ({ key, row })) }
+  if (sortKey !== undefined) rows.sort((a, b) => sign * compareKeys(a.k, b.k))
+  return { kind: 'list', entries: rows.map(({ key, row }) => ({ key, row })) }
+}
+
+function group({ by, aggs, sortKey, dir }: Extract<Terminal, { kind: 'group' }>, items: Item[]): Content {
+  const groups = new Map<GroupKey, unknown[]>()
+  for (const { x } of items) {
+    let g = by(x)
+    if (!isSortKey(g)) throw new TypeError('a group key is a string or a number other than NaN')
+    if (g === 0) g = 0
+    const xs = groups.get(g)
+    if (xs === undefined) groups.set(g, [x])
+    else xs.push(x)
+  }
+  if (new Set(Array.from(groups.keys(), g => typeof g)).size > 1) throw new TypeError('the group keys are all of one kind')
+  const rows = Array.from(groups, ([key, xs]) => {
+    // frozen as the engine's is (OP-G5): a `sortKey` that writes into it throws here too
+    const row = Object.freeze(aggs.map(agg => (agg.kind === 'count' ? xs.length : sum(xs.map(x => agg.of(x))))))
+    const k = sortKey === undefined ? key : sortKey(key, row)
+    if (!isSortKey(k)) throw new TypeError('a sort key is a string or a number other than NaN')
+    return { key, row, k }
+  })
+  const sign = dir === -1 ? -1 : 1
+  rows.sort((a, b) => sign * compareKeys(a.k, b.k) || compareKeys(a.key, b.key))
+  return { kind: 'list', entries: rows.map(({ key, row }) => ({ key, row })) }
+}
+
+export function recomputeContent(source: Source, chain: Chain, context: unknown): Content {
+  const items = members(source, chain, context)
+  const terminal = chain.terminal
+  switch (terminal.kind) {
+    case 'list':
+      return list(terminal, items)
+    case 'group':
+      return group(terminal, items)
+    case 'count':
+      return { kind: 'scalar', value: items.length }
+    default:
+      return { kind: 'scalar', value: sum(items.map(({ x }) => terminal.of(x))) }
+  }
 }

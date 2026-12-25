@@ -74,6 +74,8 @@ export class Source {
   resolved = false
   /** FD4: the slots a batch touched since the last flush, in the order first recorded; `true`: rank-dirty */
   readonly dirty = new Map<string, boolean>()
+  /** FD4, SR8: for a map, the `$id` each dirty slot held at the last flush, `null` when it was not there */
+  readonly was = new Map<string, string | null>()
   /** FD4: a `reorder` at the path since the last flush */
   reordered = false
   /** what starts every path under the source (FD2), made once */
@@ -99,12 +101,17 @@ export class Source {
   /** FL4: once every projection of the source has run. */
   clearDirty(): void {
     this.dirty.clear()
+    this.was.clear()
     this.reordered = false
   }
 
-  private mark(id: string, rankDirty: boolean): void {
+  /** `held`: the item wire the slot holds before the patch, `undefined` for an arrival. */
+  private mark(id: string, rankDirty: boolean, held: unknown): void {
+    const first = !this.dirty.has(id)
+    // the first recording since the last flush sees the slot as that flush left it
+    if (first && this.kind === 'map') this.was.set(id, itemId(held) ?? null)
     // setting a key that is there keeps its place in the map: the order of the first recordings
-    if (rankDirty || !this.dirty.has(id)) this.dirty.set(id, rankDirty)
+    if (first || rankDirty) this.dirty.set(id, rankDirty)
   }
 
   private drop(): void {
@@ -221,14 +228,14 @@ export class Source {
     if (this.kind === 'map') this.take(wire)
     if (keys !== undefined) this.numberKeys = true
     this.link({ id, wire, prev: null, next: null }, prev)
-    this.mark(id, true)
+    this.mark(id, true, undefined)
   }
 
   remove(id: string): unknown {
     const s = this.slot(id)
     this.unlink(s)
     if (this.kind === 'map') this.items.delete(itemId(s.wire)!)
-    this.mark(id, false)
+    this.mark(id, false, s.wire)
     return s.wire
   }
 
@@ -238,8 +245,8 @@ export class Source {
       this.items.delete(itemId(s.wire)!)
       this.take(wire)
     }
+    this.mark(s.id, false, s.wire)
     s.wire = wire
-    this.mark(s.id, false)
   }
 
   /** The collection is there: the feed has checked it (IE1). */

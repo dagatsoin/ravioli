@@ -1205,6 +1205,7 @@ it has one, is `OPEN(Q23)`.
   that a defect of the one is not a defect of the other. It shares with the engine the copy of the source,
   `sameContent`, the comparison of sort keys, and nothing else. **It is not a classic computed (D3, D4)**: it is a
   check and a rebuild of a projection, never offered to a developer as a way to derive a value.
+  Ruled by the session (2026-12-25): `recompute` may use BigInt at runtime; the engine must not (boundary test).
 - **RC4.** A fault is thrown to the caller, as it comes. It may be called on a projection in any state but
   `disposed`, provided its source is present; otherwise it throws `lifecycle`.
 - **RC5. Equality with the held projection.** After any flush that left a projection `live`: `projection.content()`

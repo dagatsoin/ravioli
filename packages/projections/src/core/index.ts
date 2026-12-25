@@ -1,16 +1,16 @@
 /**
  * The internal surface of the engine (spec/VIEWS.md, section 3). Nothing here imports anything outside core/ (AR1).
  *
- * Written by lot L2a: the equality, `wireAt`, and the copy of the sources. Lot L2b1: one `list` projection, built and
- * kept by deltas (`define`, `flush`, `recompute`, `stateOf`). What the later lots owe is still the INERT STUB of section
- * 19: it changes nothing, throws nothing and answers an empty value of its type.
+ * Written by lot L2a: the equality, `wireAt`, and the copy of the sources. Lots L2b1 and L2b2: the projections (`list`,
+ * `count`, `sum`, `group`), built and kept by deltas (`define`, `flush`, `recompute`, `stateOf`). What the later lots owe
+ * is still the INERT STUB of section 19: it changes nothing, throws nothing and answers an empty value of its type.
  */
 import { checkChain, copyContext } from './chain'
 import { ProjectionInternalError } from './errors'
 import { feedSources } from './feed'
 import { ProjectionImpl } from './projection'
 import type { Entry } from './projection'
-import { recomputeList } from './recompute'
+import { recomputeContent } from './recompute'
 import { readCollection, Source } from './source'
 
 export { sameContent } from './same'
@@ -189,9 +189,7 @@ export function createEngine(options?: EngineOptions): Engine {
     recompute(projection, chain) {
       const { source, context, chain: own } = projection as ProjectionImpl
       if (source.state !== 'present') throw new ProjectionInternalError('lifecycle', 'the source is not present')
-      const ran = chain ?? own
-      // the other terminals are lot L2b2's
-      return ran.terminal.kind === 'list' ? recomputeList(source, ran, context) : { kind: 'list', entries: [] }
+      return recomputeContent(source, chain ?? own, context)
     },
 
     verify: () => null,
