@@ -30,7 +30,7 @@ export interface StepSet { set: Set<unknown>; owner: object; key: string; values
 export interface StepChanges { transaction: object; slots: StepSlot[]; lists: StepList[]; maps: StepMap[]; sets: StepSet[] }
 
 /** The public word of a field, by the kind of its descriptor: written out, so that the engine cannot rename it unseen. */
-const KIND: Record<string, StepKind> = {
+const KIND: { readonly [K in StepKind]: K } = {
   str: 'str', num: 'num', bool: 'bool', frozen: 'frozen', opaque: 'opaque', custom: 'custom', reference: 'reference',
   model: 'model', date: 'date', list: 'list', map: 'map', set: 'set',
 }
@@ -60,7 +60,7 @@ export function readStep(k: Core): StepChanges {
     const tl = n.$touched
     for (let i = 0; i < n.$tn; i += 2) {
       const key: string = tl[i]
-      const kind = KIND[leafType(n.$t.props[key]).kind]
+      const kind = KIND[leafType(n.$t.props[key]).kind as StepKind]
       // the notebook holds the records of a custom object and of a reference; `node[key]` reads what they hold
       const old = tl[i + 1]
       if (old instanceof CRec) slots.push({ node: n, key, before: old.obj, kind, stateBefore: old.state })
