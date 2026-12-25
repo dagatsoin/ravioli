@@ -58,6 +58,8 @@ export const reading: crafter.StepChanges | undefined = instance.container.stepC
 export const transactionId: number | undefined = reading?.transactionId
 export const slots: crafter.StepSlot[] | undefined = reading?.slots
 export const lists: crafter.StepList[] | undefined = reading?.lists
+export const maps: crafter.StepMap[] | undefined = reading?.maps
+export const sets: crafter.StepSet[] | undefined = reading?.sets
 export const node: boolean = crafter.isNode(instance.model)
 
 // a wrong member is an error, so the declarations are typed, not `any`

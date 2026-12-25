@@ -3,16 +3,23 @@
  * to 14 of section 3). N1 to N10 are the tests of Jared's `spec-validate/test/engine2-crafter-notebook.test.mjs`, on the rig
  * of its `make()`. Public API only. Written before the code: red until the members exist. `isNode` is read through the
  * namespace, so the file compiles.
+ *
+ * Section 6 ("Lifting S7") replaces test 12 by 12a to 12l (12m too) and adds `maps` and `sets` to every reading. The new
+ * members are read through `any`, so the file compiles before the code.
  */
 import {
-  createContainer, createFreeContainer, custom, date, frozen, isAlive, keys, list, map, model, nullable, num, observable,
-  pathOf, reference, refuse, resetShared, set, str, CrafterError,
+  bool, createContainer, createFreeContainer, custom, date, DATE, EXTERN, frozen, idOf, isAlive, JSON as JSON_KIND, keys,
+  list, LOCAL, map, model, NODE, nullable, num, BOOL, NUM, observable, opaque, pathOf, REF, reference, refuse, resetShared,
+  set, str, STR, CrafterError,
 } from '../../src'
 import * as api from '../../src'
-import { boardRig, expectCode, todo, Todo } from './fixtures'
+import { boardRig, todo, Todo } from './fixtures'
 
 const isNode = (v: unknown): boolean => (api as unknown as { isNode: (x: unknown) => boolean }).isNode(v)
 const read = (c: any): any => c.stepChanges()
+
+/** The reading of a step that wrote and touched nothing. */
+const emptyReading = { transactionId: expect.any(Number), slots: [], lists: [], maps: [], sets: [] }
 
 const Line = model('Line', { tag: frozen(null) })
 const Rec = model('Rec', { x: frozen(null) })
@@ -59,15 +66,14 @@ describe('container.stepChanges()', () => {
   })
 
   // R7 design §3 test 2 (N1)
-  it('2. a transaction that wrote nothing reads two empty arrays, a read being no write, at every depth', () => {
+  it('2. a transaction that wrote nothing reads four empty arrays, a read being no write, at every depth', () => {
     const { c, root } = make()
-    const empty = { transactionId: expect.any(Number), slots: [], lists: [] }
     c.transaction(() => {
-      expect(read(c)).toEqual(empty)
+      expect(read(c)).toEqual(emptyReading)
       expect(root.leaf.a).toBe(1)
       expect(root.book.at(0).tag).toBe('a')
-      expect(read(c)).toEqual(empty)
-      c.transaction(() => { expect(read(c)).toEqual(empty) })
+      expect(read(c)).toEqual(emptyReading)
+      c.transaction(() => { expect(read(c)).toEqual(emptyReading) })
     })
   })
 
@@ -181,7 +187,7 @@ describe('container.stepChanges()', () => {
     const { c, root } = make()
     c.transaction(() => { root.leaf = { a: 2 }; root.book.pop() })
     c.transaction(() => {
-      expect(read(c)).toEqual({ transactionId: expect.any(Number), slots: [], lists: [] })
+      expect(read(c)).toEqual(emptyReading)
       const old = root.leaf
       root.leaf = { a: 3 }
       expectSlots(read(c).slots, [[root, 'leaf', old]])
@@ -384,11 +390,18 @@ describe('container.stepChanges()', () => {
     expect(runs).toEqual({ ...before, control: runs.control })
   })
 
-  // R7 design §3 test 12 (S7)
+  // R7 design §3 test 12, replaced by §6.4 tests 12a to 12m
+  const T0 = 1766102400000
+
   class Dial {
+    /** Called at each `hydrate` while set: a reading asked from inside Crafter. */
+    static onHydrate: (() => void) | undefined
     n = 0
     listeners = new Set<(s: { n: number }) => void>()
-    hydrate(s: { n: number }): void { this.n = s.n }
+    hydrate(s: { n: number }): void {
+      this.n = s.n
+      Dial.onHydrate?.()
+    }
     subscribe(listener: (s: { n: number }) => void): () => void {
       this.listeners.add(listener)
       return () => { this.listeners.delete(listener) }
@@ -398,82 +411,623 @@ describe('container.stepChanges()', () => {
       for (const l of [...this.listeners]) l({ n })
     }
   }
-  const Kit = model('Kit', {
+  afterEach(() => { Dial.onHydrate = undefined })
+
+  const kitFields = {
     dial: custom('Dial', Dial),
     due: date,
     scores: map(num),
     labels: set(str),
     todos: list(Todo),
-    who: reference(Todo, { onDelete: 'nullify' }),
-  })
-  const beyond: Array<[string, (root: any) => void]> = [
-    ['a written date field', root => { root.due = new Date(1766102400001) }],
-    ['a touched map', root => { root.scores.set('b', 2) }],
-    ['a touched set', root => { root.labels.add('blue') }],
+    who: reference(Todo, { onDelete: 'nullify' as const }),
+    byKey: map(Todo),
+    ranks: map(num, { key: 'number' }),
+    spare: nullable(custom('Dial', Dial)),
+    late: nullable(date),
+  }
+  const Kit = model('Kit', { ...kitFields, lead: reference(Todo) })
+  /** The same shape with a `lead` that may be null: it builds the hydration, ids included, that `Kit` is made from. */
+  const Seed = model('Kit', { ...kitFields, lead: nullable(reference(Todo)) })
+
+  /** `lead` holds todos[0]; `who` holds `todos[options.who]`, or null. */
+  function kit(options: { who?: number; origin?: string; alwaysEmit?: boolean } = {}): any {
+    const seed: any = createContainer(Seed, {
+      input: {
+        dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(T0), scores: { a: 1, b: 2 }, labels: ['red', 'blue'],
+        todos: [todo('t0'), todo('t1')], who: null, lead: null, byKey: { x: todo('x'), y: todo('y') },
+        ranks: { 1: 10, 2: 20 }, spare: null, late: null,
+      } as any,
+    })
+    const hydration = JSON.parse(JSON.stringify(seed.getHydration()))
+    const idAt = (i: number): string => hydration.state.todos.$list[i].value.$id
+    hydration.state.lead = { $ref: idAt(0) }
+    if (options.who !== undefined) hydration.state.who = { $ref: idAt(options.who) }
+    return createContainer(Kit, { hydration, origin: options.origin, alwaysEmit: options.alwaysEmit })
+  }
+
+  /** The one slot of this name. */
+  function slotOf(reading: any, key: string): any {
+    const found = reading.slots.filter((s: any) => s.key === key)
+    expect(found.map((s: any) => s.key)).toEqual([key])
+    return found[0]
+  }
+
+  /** The pairs of a map as `$map` takes them: the key of a cell is a text, a number map included. */
+  const asMap = (entries: any[]): any => ({ $map: entries.map(([k, value]: [any, any]) => ({ $key: String(k), value })) })
+
+  /** Pairs equal by key, the values by identity. */
+  function expectPairs(got: any[], expected: any[]): void {
+    expect(got.map(pair => pair[0])).toEqual(expected.map(pair => pair[0]))
+    expected.forEach((pair, i) => {
+      expect(got[i].length).toBe(2)
+      expect(got[i][1]).toBe(pair[1])
+    })
+  }
+
+  const oneOfEachOld: Array<[string, (root: any) => void]> = [
+    ['a written date field', root => { root.due = new Date(T0 + 1) }],
+    ['a touched map', root => { root.scores.set('c', 3) }],
+    ['a touched set', root => { root.labels.add('green') }],
     ['a written reference field', root => { root.who = root.todos.at(0) }],
     ['a written custom field', root => { const dial = new Dial(); root.dial = dial; dial.set(2) }],
   ]
-  const kit = (): any => createContainer(Kit, {
-    input: {
-      dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(1766102400000), scores: { a: 1 }, labels: ['red'],
-      todos: [todo('t0')], who: null,
-    } as any,
-  })
-  it.each(beyond)('12. %s is beyond the reading: INVALID_VALUE, and the transaction goes on', (_what, write) => {
-    const c = kit()
-    const before = JSON.stringify(c.getSnapshot())
-    c.transaction(() => {
-      // a field of such a kind that nothing wrote is no obstacle
-      expect(read(c)).toEqual({ transactionId: expect.any(Number), slots: [], lists: [] })
-      write(c.root)
-      expectCode(() => read(c), 'INVALID_VALUE')
-    })
-    // S7: the call dooms nothing
-    expect(JSON.stringify(c.getSnapshot())).not.toBe(before)
-  })
-
-  // R7 design §3 test 12, S7
-  it('12b. after a call that raised, the transaction still takes writes and commits them', () => {
+  it.each(oneOfEachOld)('12a. nothing is refused: %s is read, and the transaction commits', (_what, write) => {
     const c = kit()
     const batches: any[] = []
     c.subscribe((b: any) => batches.push(b))
     c.transaction(() => {
-      c.root.who = c.root.todos.at(0)
-      expectCode(() => read(c), 'INVALID_VALUE')
-      c.root.due = new Date(1766102400001)
+      write(c.root)
+      const reading = read(c)
+      expect(reading.slots.length + reading.lists.length + reading.maps.length + reading.sets.length).toBe(1)
     })
     expect(batches.length).toBe(1)
-    expect(c.root.who).toBe(c.root.todos.at(0))
-    expect(c.root.due.getTime()).toBe(1766102400001)
   })
 
-  // R7 design §3 test 12, S7
-  it('12c. a date written on a node born in the transaction raises nothing, and the born node is not listed', () => {
-    const Slip = model('Slip', { due: date })
-    const Diary = model('Diary', { slips: list(Slip) })
-    const c: any = createContainer(Diary, { input: { slips: [] } as any })
+  // R7 design §6.4 test 12b
+  it('12b. date: the slot holds the CrafterDate of before, with its kind and no stateBefore; the same time is no slot', () => {
+    const c = kit()
+    const { root } = c
     c.transaction(() => {
-      const born: any = c.create(Slip, { due: new Date(1766102400000) } as any)
-      born.due = new Date(1766102400001)
-      expect(read(c)).toEqual({ transactionId: expect.any(Number), slots: [], lists: [] })
-      c.root.slips.push(born)
-      born.due = new Date(1766102400002)
+      const old = root.due
+      root.due = new Date(T0 + 1)
       const reading = read(c)
-      expect(reading.slots).toEqual([])
-      expect(reading.lists.length).toBe(1)
-      expect(reading.lists[0].list).toBe(c.root.slips)
+      expectSlots(reading.slots, [[root, 'due', old]])
+      expect(reading.slots[0].kind).toBe(DATE)
+      expect('stateBefore' in reading.slots[0]).toBe(false)
+      expect([reading.lists, reading.maps, reading.sets]).toEqual([[], [], []])
+
+      root.due = new Date(T0 + 2)
+      expectSlots(read(c).slots, [[root, 'due', old]])
+
+      root.due = old
+      expect(root.due).toBe(old)
+      expect(c.hasNetChange()).toBe(false)
+      expectSlots(read(c).slots, [[root, 'due', old]])
+    })
+    c.transaction(() => {
+      root.due = new Date(T0)
+      expect(read(c)).toEqual(emptyReading)
+    })
+    c.transaction(() => {
+      root.late = new Date(T0)
+      const reading = read(c)
+      expectSlots(reading.slots, [[root, 'late', null]])
+      expect(reading.slots[0].kind).toBe(DATE)
     })
   })
 
-  // R7 design §3 test 12, S4 and S7
-  it('12d. a reference written inside a refused nested transaction raises nothing afterwards', () => {
+  // R7 design §6.4 test 12c
+  it('12c. reference: before is the target of before, not its id; idOf gives the $ref of the snapshot', () => {
+    const c = kit()
+    const { root } = c
+    const shown = c.getSnapshot()
+    c.transaction(() => {
+      const t0 = root.todos.at(0)
+      root.lead = root.todos.at(1)
+      const slot = slotOf(read(c), 'lead')
+      expect(slot.node).toBe(root)
+      expect(slot.before).toBe(t0)
+      expect(slot.kind).toBe(REF)
+      expect('stateBefore' in slot).toBe(false)
+      expect({ $ref: idOf(slot.before) }).toEqual(shown.lead)
+
+      root.lead = slot.before
+      expect(root.lead).toBe(t0)
+      expect(c.hasNetChange()).toBe(false)
+      expect(slotOf(read(c), 'lead').before).toBe(t0)
+
+      root.who = t0
+      const who = slotOf(read(c), 'who')
+      expect(who.before).toBeNull()
+      expect(who.kind).toBe(REF)
+    })
+  })
+
+  // R7 design §6.4 test 12d
+  it('12d. reference: a target that left the model is still before, alive and readable; put back, no net change', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      const lines = root.todos.toArray()
+      const [t0, t1] = lines
+      root.lead = t1
+      root.todos.shift()
+      const slot = slotOf(read(c), 'lead')
+      expect(slot.before).toBe(t0)
+      expect(isAlive(slot.before)).toBe(true)
+      expect(pathOf(slot.before)).toBeUndefined()
+      expect(slot.before.title).toBe('t0')
+
+      root.todos = lines
+      root.lead = t0
+      expect(root.lead).toBe(t0)
+      expect(c.hasNetChange()).toBe(false)
+    })
+  })
+
+  // R7 design §6.4 test 12d, `nullify`
+  it('12d. reference: removing the target of an unwritten nullify reference writes no slot of the referrer', () => {
+    const c = kit({ who: 1 })
+    const { root } = c
+    c.transaction(() => {
+      const t1 = root.todos.at(1)
+      expect(root.who).toBe(t1)
+      root.todos.pop()
+      const reading = read(c)
+      expect([reading.slots, reading.maps, reading.sets]).toEqual([[], [], []])
+      expect(reading.lists.length).toBe(1)
+      expect(root.who).toBe(t1)
+    })
+    expect(root.who).toBeNull()
+  })
+
+  // R7 design §6.4 test 12e
+  it('12e. custom, a signal: before is the object still held, stateBefore the frozen state of the root', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      const dial = root.dial
+      dial.set(2)
+      const slot = slotOf(read(c), 'dial')
+      expect(slot.node).toBe(root)
+      expect(slot.before).toBe(dial)
+      expect(root.dial).toBe(dial)
+      expect(slot.kind).toBe(EXTERN)
+      expect(slot.stateBefore).toEqual({ n: 1 })
+      expect(Object.isFrozen(slot.stateBefore)).toBe(true)
+      expect(slotOf(read(c), 'dial').stateBefore).toBe(slot.stateBefore)
+
+      dial.set(3)
+      expect(slotOf(read(c), 'dial').stateBefore).toBe(slot.stateBefore)
+      dial.set(1)
+      expect(c.hasNetChange()).toBe(false)
+      expect(slotOf(read(c), 'dial').before).toBe(dial)
+    })
+  })
+
+  // R7 design §6.4 test 12f
+  it('12f. custom, the object replaced: before is the first object; put back, it is held again; null has no stateBefore', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      const first = root.dial
+      root.dial = new Dial()
+      const slot = slotOf(read(c), 'dial')
+      expect(slot.before).toBe(first)
+      expect(slot.stateBefore).toEqual({ n: 1 })
+      root.dial = slot.before
+      expect(root.dial).toBe(first)
+
+      root.spare = new Dial()
+      const spare = slotOf(read(c), 'spare')
+      expect(spare.before).toBeNull()
+      expect(spare.kind).toBe(EXTERN)
+      expect('stateBefore' in spare).toBe(false)
+    })
+  })
+
+  // R7 design §6.4 test 12g
+  it('12g. map: one entry with the pairs of before in their order; put back as { $map }, no net change', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      const pairs = Array.from(root.scores.entries())
+      expect(pairs).toEqual([['a', 1], ['b', 2]])
+      root.scores.set('c', 3)
+      root.scores.delete('a')
+      root.scores.set('a', 5)
+      const reading = read(c)
+      expect([reading.slots, reading.lists, reading.sets]).toEqual([[], [], []])
+      expect(reading.maps.length).toBe(1)
+      const [entry] = reading.maps
+      expect(entry.map).toBe(root.scores)
+      expect(entry.owner).toBe(root)
+      expect(entry.key).toBe('scores')
+      expect(entry.entriesBefore).toEqual(pairs)
+
+      root.scores = asMap(entry.entriesBefore)
+      expect(Array.from(root.scores.entries())).toEqual(pairs)
+      expect(c.hasNetChange()).toBe(false)
+      expect(read(c).maps.length).toBe(1)
+      expect(read(c).maps[0].entriesBefore).toEqual(pairs)
+    })
+  })
+
+  // R7 design §6.4 test 12g, a value set in place, and §6.2: an order changed by an assignment
+  it.each<[string, (root: any) => void]>([
+    ['a value set in place', root => { root.scores.set('a', 9) }],
+    ['an order changed by an assignment', root => { root.scores = asMap([['b', 2], ['a', 1]]) }],
+  ])('12g. map: %s lists the map', (_what, write) => {
     const c = kit()
     c.transaction(() => {
+      write(c.root)
+      const reading = read(c)
+      expect(reading.slots).toEqual([])
+      expect(reading.maps.map((m: any) => m.key)).toEqual(['scores'])
+      expect(reading.maps[0].entriesBefore).toEqual([['a', 1], ['b', 2]])
+    })
+  })
+
+  // R7 design §6.4 test 12g, nodes and number keys
+  it('12g. map: the values of a node map by identity, one that left readable; the keys of a number map are numbers', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      const nodes = Array.from(root.byKey.entries()) as any[]
+      const numbers = Array.from(root.ranks.entries())
+      root.byKey.delete('x')
+      root.byKey.set('z', todo('z'))
+      root.ranks.set(3, 30)
+      root.ranks.delete(1)
+      const reading = read(c)
+      expect(reading.maps.map((m: any) => m.key)).toEqual(['byKey', 'ranks'])
+      const [byKey, ranks] = reading.maps
+      expect(byKey.map).toBe(root.byKey)
+      expectPairs(byKey.entriesBefore, nodes)
+      const x = byKey.entriesBefore[0][1]
+      expect(x.title).toBe('x')
+      expect(pathOf(x)).toBeUndefined()
+      expect(ranks.map).toBe(root.ranks)
+      expect(ranks.entriesBefore).toEqual(numbers)
+      expect(ranks.entriesBefore.map((pair: any) => pair[0])).toEqual([1, 2])
+
+      root.byKey = asMap(byKey.entriesBefore)
+      root.ranks = asMap(ranks.entriesBefore)
+      expectPairs(Array.from(root.byKey.entries()), nodes)
+      expect(Array.from(root.ranks.entries())).toEqual(numbers)
+      expect(c.hasNetChange()).toBe(false)
+    })
+  })
+
+  // R7 design §6.4 test 12h
+  it('12h. set: one entry with the values of before in their order; given the array back, no net change', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      root.labels.delete('red')
+      root.labels.add('green')
+      const reading = read(c)
+      expect([reading.slots, reading.lists, reading.maps]).toEqual([[], [], []])
+      expect(reading.sets.length).toBe(1)
+      const [entry] = reading.sets
+      expect(entry.set).toBe(root.labels)
+      expect(entry.owner).toBe(root)
+      expect(entry.key).toBe('labels')
+      expect(entry.valuesBefore).toEqual(['red', 'blue'])
+
+      root.labels = entry.valuesBefore
+      expect(Array.from(root.labels)).toEqual(['red', 'blue'])
+      expect(c.hasNetChange()).toBe(false)
+      expect(read(c).sets.length).toBe(1)
+    })
+  })
+
+  // R7 design §6.4 test 12i (S4, per kind): the write, then another write of the same place
+  const perKind: Array<[string, (root: any) => void, (root: any) => void]> = [
+    ['a date', root => { root.due = new Date(T0 + 1) }, root => { root.due = new Date(T0 + 2) }],
+    ['a reference', root => { root.lead = root.todos.at(1) }, root => { root.lead = root.todos.at(0) }],
+    ['a nullify reference', root => { root.who = root.todos.at(0) }, root => { root.who = root.todos.at(1) }],
+    ['a custom signal', root => { root.dial.set(2) }, root => { root.dial.set(3) }],
+    ['a custom object replaced', root => { root.dial = new Dial() }, root => { root.dial = new Dial() }],
+    ['a map', root => { root.scores.set('c', 3) }, root => { root.scores.delete('a') }],
+    ['a set', root => { root.labels.add('green') }, root => { root.labels.delete('red') }],
+  ]
+  it.each(perKind)('12i. %s written inside a nested transaction that is refused, then thrown, leaves nothing', (_what, write) => {
+    const c = kit()
+    c.transaction(() => {
+      c.transaction(() => { write(c.root); return refuse({ code: 'NO' }) })
+      expect(read(c)).toEqual(emptyReading)
+      const boom = new Error('boom')
+      try {
+        c.transaction(() => { write(c.root); throw boom })
+      } catch (e) {
+        if (e !== boom) throw e
+      }
+      expect(read(c)).toEqual(emptyReading)
+    })
+  })
+
+  it.each(perKind)('12i. %s written before a refused or thrown nested transaction, and again inside, keeps the before of the root', (_what, write, again) => {
+    const c = kit()
+    /** What a reading holds of before, flat: compared item by item, by identity. */
+    const held = (reading: any): any[] => [
+      ...reading.slots.flatMap((s: any) => [s.node, s.key, s.kind, s.before, s.stateBefore]),
+      ...reading.maps.flatMap((m: any) => [m.map, m.owner, m.key, ...m.entriesBefore.flat()]),
+      ...reading.sets.flatMap((s: any) => [s.set, s.owner, s.key, ...s.valuesBefore]),
+    ]
+    c.transaction(() => {
+      write(c.root)
+      const first = read(c)
+      expect(first.slots.length + first.maps.length + first.sets.length).toBe(1)
+      c.transaction(() => { again(c.root); return refuse({ code: 'NO' }) })
+      expectSame(held(read(c)), held(first))
+      const boom = new Error('boom')
+      try {
+        c.transaction(() => { again(c.root); throw boom })
+      } catch (e) {
+        if (e !== boom) throw e
+      }
+      expectSame(held(read(c)), held(first))
+    })
+  })
+
+  it('12i. a reading asked from the hydrate that gives a custom state back is already without the write', () => {
+    const c = kit()
+    const seen: any[] = []
+    const errors: unknown[] = []
+    c.transaction(() => {
       c.transaction(() => {
-        c.root.who = c.root.todos.at(0)
+        c.root.dial.set(2)
+        Dial.onHydrate = () => {
+          try { seen.push(read(c)) } catch (e) { errors.push(e) }
+        }
         return refuse({ code: 'NO' })
       })
-      expect(read(c)).toEqual({ transactionId: expect.any(Number), slots: [], lists: [] })
+      Dial.onHydrate = undefined
+      expect(errors).toEqual([])
+      expect(seen.length).toBe(1)
+      expect(seen[0]).toEqual(emptyReading)
+      expect(c.root.dial.n).toBe(1)
+    })
+  })
+
+  // R7 design §6.4 test 12j (S3, per kind)
+  it('12j. a node born in the transaction is named nowhere, nor its maps and sets, before and after it is attached', () => {
+    const Part = model('Part', { ...kitFields, lead: reference(Todo) })
+    const Diary = model('Diary', { todos: list(Todo), parts: list(Part) })
+    const c: any = createContainer(Diary, { input: { todos: [todo('t0'), todo('t1')], parts: [] } as any })
+    const writeAll = (born: any, n: number): void => {
+      born.lead = c.root.todos.at(n % 2)
+      born.who = c.root.todos.at(n % 2)
+      born.dial.set(n + 1)
+      born.spare = new Dial()
+      born.due = new Date(T0 + n)
+      born.late = new Date(T0 + n)
+      born.scores.set(`k${n}`, n)
+      born.labels.add(`l${n}`)
+      born.byKey.set(`k${n}`, todo(`n${n}`))
+      born.ranks.set(n, n)
+    }
+    c.transaction(() => {
+      const born: any = c.create(Part, {
+        dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(T0), scores: {}, labels: [], byKey: {}, ranks: {},
+        lead: { $ref: idOf(c.root.todos.at(0)) },
+      } as any)
+      writeAll(born, 1)
+      expect(read(c)).toEqual(emptyReading)
+      c.root.parts.push(born)
+      writeAll(born, 2)
+      const reading = read(c)
+      expect([reading.slots, reading.maps, reading.sets]).toEqual([[], [], []])
+      expect(reading.lists.length).toBe(1)
+      expect(reading.lists[0].list).toBe(c.root.parts)
+    })
+  })
+
+  /** One write of each kind the lift adds, and a list line moved. */
+  function writeEachKind(root: any): void {
+    const [t0, t1] = root.todos.toArray()
+    root.due = new Date(T0 + 1)
+    root.late = new Date(T0 + 2)
+    root.lead = t1
+    root.who = t0
+    root.dial.set(2)
+    root.spare = new Dial()
+    root.scores.set('c', 3)
+    root.scores.delete('a')
+    root.byKey.delete('x')
+    root.byKey.set('z', todo('z'))
+    root.ranks.set(3, 30)
+    root.ranks.delete(1)
+    root.labels.delete('red')
+    root.labels.add('green')
+    root.todos = [t1, t0]
+    t0.title = 'T0'
+  }
+
+  // R7 design §6.4 test 12k (S6, per kind)
+  it('12k. a kept reading ignores later writes, and emptying its arrays and pairs changes nothing at the next call', () => {
+    const c = kit()
+    const { root } = c
+    c.transaction(() => {
+      root.scores.set('c', 3)
+      root.labels.add('green')
+      const early = read(c)
+      writeEachKind(root)
+      expect(early.slots).toEqual([])
+      expect(early.maps.map((m: any) => m.key)).toEqual(['scores'])
+      expect(early.sets.map((s: any) => s.key)).toEqual(['labels'])
+
+      const middle = read(c)
+      expect(middle).not.toBe(read(c))
+      for (const map of middle.maps) {
+        for (const pair of map.entriesBefore) pair.length = 0
+        map.entriesBefore.length = 0
+      }
+      for (const set of middle.sets) set.valuesBefore.length = 0
+      middle.maps.length = 0
+      middle.sets.length = 0
+      const late = read(c)
+      expect(late.maps.map((m: any) => m.key)).toEqual(['scores', 'byKey', 'ranks'])
+      expect(late.maps[0].entriesBefore).toEqual([['a', 1], ['b', 2]])
+      expect(late.maps[2].entriesBefore).toEqual([[1, 10], [2, 20]])
+      expect(late.sets.map((s: any) => s.valuesBefore)).toEqual([['red', 'blue']])
+    })
+  })
+
+  it('12k. with one write of each kind, the batch and hasNetChange() are those of a twin container that never reads', () => {
+    const run = (reads: boolean): { batch: any; net: boolean; calls: number } => {
+      const c = kit({ origin: 'twin', alwaysEmit: true })
+      let net = false
+      let calls = 0
+      c.transaction(() => {
+        if (reads) { read(c); calls++ }
+        writeEachKind(c.root)
+        if (reads) { read(c); calls++ }
+        net = c.hasNetChange()
+        if (reads) { read(c); calls++ }
+      })
+      return { batch: c.lastBatch, net, calls }
+    }
+    const mine = run(true)
+    const twin = run(false)
+    expect(mine.calls).toBe(3)
+    expect(mine.net).toBe(twin.net)
+    expect(mine.batch).toEqual(twin.batch)
+  })
+
+  it('12k. with each kind written, no computed, autorun or tracker that only read stepChanges() runs again', () => {
+    const c = kit()
+    const { root } = c
+    const runs = { computed: 0, autorun: 0, tracker: 0, told: 0, control: 0 }
+    const seen: any[] = []
+    let comp: any
+    c.autorun(() => { runs.control++; void root.due })
+    c.transaction(() => {
+      writeEachKind(root)
+      comp = c.computed(() => { runs.computed++; return read(c) })
+      seen.push(comp.get())
+      c.autorun(() => { runs.autorun++; seen.push(read(c)) })
+      seen.push(c.tracker(() => { runs.told++ }).track(() => { runs.tracker++; return read(c) }))
+    })
+    expect(seen.map(reading => reading?.maps.length)).toEqual([3, 3, undefined])
+    const before = { ...runs }
+    c.transaction(() => {
+      root.due = new Date(T0 + 9)
+      root.lead = root.todos.at(1)
+      root.who = null
+      root.dial.set(9)
+      root.spare = null
+      root.late = null
+      root.scores.set('d', 4)
+      root.byKey.delete('z')
+      root.ranks.set(4, 40)
+      root.labels.add('pink')
+    })
+    comp.get()
+    expect(runs.control).toBeGreaterThan(before.control)
+    expect(runs).toEqual({ ...before, control: runs.control })
+  })
+
+  // R7 design §6.4 test 12l
+  it('12l. the snapshot of before is rebuilt from the snapshot of now and the reading', () => {
+    const c = kit()
+    const { root } = c
+    const shown = c.getSnapshot()
+    const order = {
+      scores: Array.from(root.scores.keys()), byKey: Array.from(root.byKey.keys()), ranks: Array.from(root.ranks.keys()),
+      labels: Array.from(root.labels),
+    }
+    c.transaction(() => {
+      writeEachKind(root)
+      expect(c.getSnapshot()).not.toEqual(shown)
+      const reading = read(c)
+
+      const wire = (s: any): any => {
+        if (s.kind === REF) return s.before === null ? null : { $ref: idOf(s.before) }
+        if (s.kind === EXTERN) return s.before === null ? null : { $custom: 'Dial', state: s.stateBefore }
+        if (s.kind === DATE) return s.before === null ? null : { $custom: 'Date', state: s.before.getTime() }
+        return s.before
+      }
+      /** The snapshot a node had, each listed place given its form of before. */
+      const rebuild = (node: any): any => {
+        const out: any = { ...api.getSnapshot(node) }
+        for (const s of reading.slots) if (s.node === node) out[s.key] = wire(s)
+        for (const l of reading.lists) if (l.owner === node) out[l.key] = l.linesBefore.map(rebuild)
+        for (const m of reading.maps) {
+          if (m.owner === node) out[m.key] = Object.fromEntries(m.entriesBefore.map(([k, v]: [any, any]) => [k, isNode(v) ? rebuild(v) : v]))
+        }
+        for (const s of reading.sets) if (s.owner === node) out[s.key] = [...s.valuesBefore]
+        return out
+      }
+      expect(rebuild(root)).toEqual(shown)
+      const entriesOf = (key: string): any => reading.maps.find((m: any) => m.key === key).entriesBefore.map((p: any) => p[0])
+      expect(entriesOf('scores')).toEqual(order.scores)
+      expect(entriesOf('byKey')).toEqual(order.byKey)
+      expect(entriesOf('ranks')).toEqual(order.ranks)
+      expect(reading.sets[0].valuesBefore).toEqual(order.labels)
+    })
+  })
+
+  // R7 design §6.4 test 12m
+  it('12m. asked while a batch is applied, before its reference is resolved, the slot holds the target of before', () => {
+    const source = kit({ alwaysEmit: true })
+    const replica: any = createContainer(Kit, { hydration: JSON.parse(JSON.stringify(source.getHydration())), origin: 'r' })
+    source.transaction(() => {
+      source.root.lead = source.root.todos.at(1)
+      source.root.dial.set(2)
+    })
+    const batch = JSON.parse(JSON.stringify(source.lastBatch))
+    // the arrangement the test needs: the reference's patch comes before the custom's
+    expect(batch.patches.map((p: any) => p.path)).toEqual(['/lead', '/dial'])
+
+    const t0 = replica.root.lead
+    const seen: any[] = []
+    const errors: unknown[] = []
+    Dial.onHydrate = () => {
+      try {
+        const reading = read(replica)
+        // unresolved: the present value reads null until the batch ends
+        seen.push({ reading, now: replica.root.lead })
+      } catch (e) {
+        errors.push(e)
+      }
+    }
+    replica.applyBatch(batch)
+    Dial.onHydrate = undefined
+    expect(errors).toEqual([])
+    expect(seen.length).toBe(1)
+    const [{ reading, now }] = seen
+    expect(now).toBeNull()
+    const slot = slotOf(reading, 'lead')
+    expect(slot.node).toBe(replica.root)
+    expect(slot.before).toBe(t0)
+    expect(slot.kind).toBe(REF)
+    expect(pathOf(t0)).not.toBeUndefined()
+    expect(replica.root.lead).toBe(replica.root.todos.at(1))
+  })
+
+  // R7 design §6.2: `kind` is on every slot, the number FieldSpec.slot declares; `nullable` is not a kind
+  it('12n. every slot carries its kind: the other kinds of field, a nullable one included', () => {
+    const Sub = model('Sub', { x: num })
+    const Plain = model('Plain', {
+      s: str, n: num, b: bool, j: frozen(null), l: opaque('Local', () => ({})), child: Sub, maybe: nullable(Sub),
+      word: nullable(str),
+    })
+    const c: any = createContainer(Plain, { input: { s: 'a', n: 1, b: true, j: 1, child: { x: 1 }, maybe: { x: 1 }, word: null } as any })
+    c.transaction(() => {
+      const { root } = c
+      root.s = 'b'
+      root.n = 2
+      root.b = false
+      root.j = 2
+      root.l = {}
+      root.child = c.create(Sub, { x: 2 } as any)
+      root.maybe = null
+      root.word = 'w'
+      expect(read(c).slots.map((s: any) => [s.key, s.kind])).toEqual([
+        ['s', STR], ['n', NUM], ['b', BOOL], ['j', JSON_KIND], ['l', LOCAL], ['child', NODE], ['maybe', NODE], ['word', STR],
+      ])
     })
   })
 })

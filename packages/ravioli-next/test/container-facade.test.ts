@@ -14,7 +14,7 @@
  *    names of the interface `ReadContainer`; the five writers exist (`in`) as own, NON enumerable properties.
  */
 import { inspect } from 'util'
-import { CrafterError, custom } from '@warfog/crafter'
+import { CrafterError, custom, STR } from '@warfog/crafter'
 import { build, createContainer, Fraktar, fraktarBase, fraktarInput, model, num, refuse, settle, str } from './queue-rig'
 import type { Run } from './queue-rig'
 import { crafterContainer, start } from './awaited-rig'
@@ -421,12 +421,15 @@ describe('the read facade (A2-F)', () => {
     is(first.slots[0].node, f.model)
     expect([first.slots[0].key, first.slots[0].before]).toEqual(['title', 'Board'])
     expect(first.lists).toEqual([])
+    expect([first.maps, first.sets]).toEqual([[], []])
+    expect(first.slots[0].kind).toBe(STR)
     expect(f.container.stepChanges()).toBeUndefined()
 
     await f.actions.look()
     expect(box.seen.length).toBe(2)
     expect(box.seen[1].slots).toEqual([])
     expect(box.seen[1].lists).toEqual([])
+    expect([box.seen[1].maps, box.seen[1].sets]).toEqual([[], []])
     expect(box.seen[1].transactionId).toBeGreaterThan(first.transactionId)
   })
 })

@@ -3,8 +3,13 @@
  * (docs/design/R7-STEP-CHANGES.md, section 3, test 15): wherever tests 2 to 10 of step-changes.test.ts read, the public
  * reading equals the internal one, kept to the nodes that were in the model when the root transaction began. This file
  * reads the internals on purpose; a change of the notebook is to be mended here.
+ *
+ * Test 15b (section 6.4): the same agreement for the kinds the lift of S7 adds, wherever tests 12b to 12i read.
  */
-import { createContainer, frozen, keys, list, model, nullable, pathOf, refuse } from '../../src'
+import {
+  bool, createContainer, custom, date, DATE, EXTERN, frozen, keys, list, map, model, nullable, num, pathOf, REF, reference,
+  refuse, set, str, STR,
+} from '../../src'
 import { Coll, ModelNode } from '../../src/core'
 
 const Line = model('Line', { tag: frozen(null) })
@@ -193,5 +198,203 @@ describe('R7 test 15: the public reading agrees with the internal one', () => {
   it.each(scenarios)('15. %s', (_what, scenario) => {
     const { c, root } = make()
     scenario(c, root)
+  })
+})
+
+// ---- test 15b: the kinds the lift of S7 adds ------------------------------------------------------------------------
+
+const T0 = 1766102400000
+
+class Dial {
+  n = 0
+  listeners = new Set<(s: { n: number }) => void>()
+  hydrate(s: { n: number }): void { this.n = s.n }
+  subscribe(listener: (s: { n: number }) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  set(n: number): void {
+    this.n = n
+    for (const l of [...this.listeners]) l({ n })
+  }
+}
+
+const Todo = model('Todo', { title: str, done: bool })
+const kitFields = {
+  dial: custom('Dial', Dial),
+  due: date,
+  scores: map(num),
+  labels: set(str),
+  todos: list(Todo),
+  who: reference(Todo, { onDelete: 'nullify' as const }),
+  byKey: map(Todo),
+  ranks: map(num, { key: 'number' }),
+  spare: nullable(custom('Dial', Dial)),
+  late: nullable(date),
+}
+const Kit = model('Kit', { ...kitFields, lead: reference(Todo) })
+const Seed = model('Kit', { ...kitFields, lead: nullable(reference(Todo)) })
+
+/** The `FieldSpec.slot` of the type of each field the scenarios write. */
+const KIND: Record<string, number> = { dial: EXTERN, due: DATE, who: REF, lead: REF, spare: EXTERN, late: DATE, title: STR }
+
+function kit(who?: number): any {
+  const seed: any = createContainer(Seed, {
+    input: {
+      dial: { $custom: 'Dial', state: { n: 1 } }, due: new Date(T0), scores: { a: 1, b: 2 }, labels: ['red', 'blue'],
+      todos: [{ title: 't0', done: false }, { title: 't1', done: false }], who: null, lead: null,
+      byKey: { x: { title: 'x', done: false } }, ranks: { 1: 10, 2: 20 }, spare: null, late: null,
+    } as any,
+  })
+  const hydration = JSON.parse(JSON.stringify(seed.getHydration()))
+  const idAt = (i: number): string => hydration.state.todos.$list[i].value.$id
+  hydration.state.lead = { $ref: idAt(0) }
+  if (who !== undefined) hydration.state.who = { $ref: idAt(who) }
+  return createContainer(Kit, { hydration })
+}
+
+function agreeKinds(c: any): void {
+  const k = c.root.$c
+  const D = k.beforeView
+  const got = c.stepChanges()
+  expect(got.transactionId).toBe(k.stepNo)
+
+  // the slots: those of the notebook on the nodes of before, grouped by node
+  const want: Array<{ node: any; key: string }> = []
+  for (const n of k.modelsTouched) {
+    if (!k.pub(D, n)) continue
+    for (let i = 0; i < n.$tn; i += 2) want.push({ node: n, key: n.$touched[i] })
+  }
+  const slots = byNode(got.slots)
+  expect(slots.map(s => s.key)).toEqual(want.map(s => s.key))
+  slots.forEach((slot, i) => {
+    expect(slot.node).toBe(want[i].node)
+    expect(k.pub(D, slot.node)).toBe(true)
+    expect(slot.kind).toBe(KIND[slot.key])
+    const leaf = D.leaf(slot.node, slot.key)
+    if (slot.kind === REF) {
+      expect(slot.before).toBe(leaf === null ? null : leaf.target)
+      if (slot.before !== null) expect(k.pub(D, slot.before)).toBe(true)
+    } else if (slot.kind === EXTERN) {
+      expect(slot.before).toBe(leaf === null ? null : leaf.obj)
+      expect('stateBefore' in slot).toBe(leaf !== null)
+      if (leaf !== null) expect(slot.stateBefore).toBe(leaf.state)
+    } else {
+      expect(slot.before).toBe(leaf)
+    }
+  })
+
+  // the collections, by kind, in the order of first touch
+  const touched = (kind: string): any[] => k.collsTouched.filter((l: any) => l.$kind === kind && k.pub(D, l))
+  const check = (entries: any[], colls: any[], member: string, held: string, cell: (t: any, coll: any) => any): void => {
+    expect(entries.length).toBe(colls.length)
+    colls.forEach((coll, i) => {
+      expect(entries[i][member]).toBe(coll)
+      expect(entries[i].owner).toBe(coll.$owner)
+      expect(entries[i].key).toBe(coll.$prop)
+      expect(k.pub(D, entries[i][member])).toBe(true)
+      expect(entries[i][held]).toEqual(D.cells(coll).map((t: any) => cell(t, coll)))
+    })
+  }
+  check(got.lists, touched('list'), 'list', 'linesBefore', t => D.val(t))
+  check(got.maps, touched('map'), 'map', 'entriesBefore', (t, coll) => [coll.$num ? Number(t.key) : t.key, D.val(t)])
+  check(got.sets, touched('set'), 'set', 'valuesBefore', t => D.val(t))
+  // the values that are nodes, by identity (`toEqual` above does not tell two equal nodes apart)
+  touched('map').forEach((coll, i) => {
+    D.cells(coll).forEach((t: any, j: number) => { expect(got.maps[i].entriesBefore[j][1]).toBe(D.val(t)) })
+  })
+}
+
+/** The reads of tests 12b to 12i: inside one root transaction each. `who` is the line `who` holds at the start. */
+const kindScenarios: Array<[string, (c: any, root: any) => void, number?]> = [
+  ['a date written, written again, given back, and a null one (12b)', (c, root) => {
+    const old = root.due
+    root.due = new Date(T0 + 1)
+    agreeKinds(c)
+    root.due = new Date(T0 + 2)
+    root.late = new Date(T0)
+    agreeKinds(c)
+    root.due = old
+    agreeKinds(c)
+  }],
+  ['a reference and a nullify reference written, given back (12c)', (c, root) => {
+    const old = root.lead
+    root.lead = root.todos.at(1)
+    agreeKinds(c)
+    root.lead = old
+    root.who = old
+    agreeKinds(c)
+  }],
+  ['the target of a reference left, put back (12d)', (c, root) => {
+    const lines = root.todos.toArray()
+    root.lead = lines[1]
+    root.todos.shift()
+    agreeKinds(c)
+    root.todos = lines
+    root.lead = lines[0]
+    agreeKinds(c)
+  }],
+  ['the target of an unwritten nullify reference removed (12d)', (c, root) => {
+    root.todos.pop()
+    agreeKinds(c)
+  }, 1],
+  ['a custom signal (12e)', (c, root) => {
+    root.dial.set(2)
+    agreeKinds(c)
+    root.dial.set(1)
+    agreeKinds(c)
+  }],
+  ['a custom object replaced, put back, and a null one given an object (12f)', (c, root) => {
+    const first = root.dial
+    root.dial = new Dial()
+    agreeKinds(c)
+    root.dial = first
+    root.spare = new Dial()
+    agreeKinds(c)
+  }],
+  ['maps: set, deleted, put back, a node map and a number map (12g)', (c, root) => {
+    root.scores.set('c', 3)
+    root.scores.delete('a')
+    root.scores.set('a', 5)
+    agreeKinds(c)
+    root.scores = { $map: [{ $key: 'a', value: 1 }, { $key: 'b', value: 2 }] }
+    root.byKey.delete('x')
+    root.byKey.set('z', { title: 'z', done: false })
+    root.ranks.set(3, 30)
+    agreeKinds(c)
+  }],
+  ['a set deleted from, added to, given back (12h)', (c, root) => {
+    root.labels.delete('red')
+    root.labels.add('green')
+    agreeKinds(c)
+    root.labels = ['red', 'blue']
+    agreeKinds(c)
+  }],
+  ['each kind in a refused nested transaction, with and without a write before it (12i)', (c, root) => {
+    const writeAll = (): void => {
+      root.due = new Date(T0 + 3)
+      root.lead = root.todos.at(1)
+      root.who = root.todos.at(0)
+      root.dial.set(4)
+      root.scores.set('n', 1)
+      root.labels.add('n')
+      root.todos.at(0).title = 'n'
+    }
+    c.transaction(() => { writeAll(); agreeKinds(c); return refuse({ code: 'NO' }) })
+    agreeKinds(c)
+    root.due = new Date(T0 + 1)
+    root.dial.set(2)
+    root.scores.set('c', 3)
+    c.transaction(() => { writeAll(); return refuse({ code: 'NO' }) })
+    agreeKinds(c)
+  }],
+]
+
+describe('R7 test 15b: the agreement on the kinds the lift adds', () => {
+  // a row always has its three cells: jest would take a missing one for `done`
+  const rows = kindScenarios.map(([what, scenario, who = null]) => [what, scenario, who] as const)
+  it.each(rows)('15b. %s', (_what, scenario, who) => {
+    const c = kit(who ?? undefined)
+    c.transaction(() => { scenario(c, c.root) })
   })
 })
