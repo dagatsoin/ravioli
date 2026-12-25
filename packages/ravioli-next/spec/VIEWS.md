@@ -242,6 +242,7 @@ anything a developer sees. The reasons are choice 55 of section 20; what the tes
 | J1 | **the adapter's number moves when the engine took the batch, and a refused batch is remembered.** A `feed` refused as `reentrant` moves nothing and is thrown to its caller. Then: the same batch given again is fed as the successor it still is; another batch is no successor and resets; **a flush that comes first starts again from the container as it stands: `reset()`, the container's number taken, and that flush loads and builds.** The adapter's own `reset()` is that act. A batch the owner never gave, with none after, the adapter cannot see: the owner's part, and `reset()` its remedy | `AD2`, `AD3`, `FL6`, `IE4` |
 | J2 | a listener subscribed while a step is held: whether the release gives it that batch is Crafter's (it does when another listener was there at the hold, not otherwise). The adapter is right both ways: the first flush after the release builds, once | `AD3` |
 | J3 | the moves of two groups that change kind and places on the delta path are not pinned beyond `OUT3`, 4: only `move`, one per group at most, and the resulting order | `OP-G4`, `OUT3` (4) |
+| J4 | (same day, on the adapter of L2b4 before its commit) **a refused batch was given: it is not "still to come".** When a batch that is not the successor resets while a refusal is remembered, the adapter takes the greater of that batch's number and the highest number refused (batches of the container's epoch only), and the fact ends. When two different batches were refused, neither is "that batch" of J1: either one given again is another batch, and resets. So two batches refused in one flush and the first given again: the reset, and the next flush finds the container where the feed stands, loads and builds; it does not wait for the second. With no refusal remembered nothing changes: a skip while the container stands further on waits | `AD2`, `AD3`, `FL6` |
 
 # Part "Engine" (lot L2)
 
@@ -1543,7 +1544,10 @@ it has one, is `OPEN(Q23)`.
     container is not in the copy. It keeps that fact until the first of these:
     1. **that batch is given again**: its number is still the successor (or still not), and it is taken as any
        batch: fed, on the delta path, or reset by the rule above;
-    2. **another batch is given**: it is not the successor, and the rule above resets;
+    2. **another batch is given**: it is not the successor, and the rule above resets; the adapter then takes
+       the greater of that batch's number and the highest number refused (ruling J4): a refused batch was given,
+       so the container standing at it is no batch still to come, and the next flush loads there (`AD3`). When
+       two different batches were refused, neither is "that batch" of 1: either one given again is another batch;
     3. **a flush comes first: the adapter starts again from the container as it stands**, before the snapshots of
        `AD3`: the engine's `reset()`, and the container's number is taken. That same flush then loads and builds
        when the container holds no step (`AD3`): one `assign` per projection, the line `build`, no fault. A
@@ -2023,6 +2027,10 @@ No test goes. Added in a test commit before the code of L2b4, each red on the ad
   "attached while a step is held", where no listener was there at the hold, stand.
 - J3, `group.test.ts`, "the order changes with the kind (9 and 10)": beside what it asserts, every patch handed
   is a `move`, there are one or two, and no path twice. The exact moves are not asserted.
+- J4, `adapter.test.ts`, "two refused batches, the first given again", which stands as written (red until the
+  adapter takes the highest number refused): no error at that feed, the source `unloaded`, then the flush has the
+  line `build`, one `assign`, no fault, the content of the container. "a skip while the container stands further
+  on" stands too, with its `wait`: nothing was refused there, and the third batch is still to come.
 
 **The mutants and the measure do not move.** The seven mutants of L2b are run once, after the review of L2b4, on
 the table below as it stands (the files a mutant names span the sub-lots); measure 2, the smoke of the engine,
@@ -2690,7 +2698,12 @@ Choice 55 comes from the rulings on the tests of L2b4 (2026-12-25, on `d3b8578`;
     Crafter and not run (`hold.ts`: the batch of a held step is built only if a listener was there when it was
     taken, and a release gives it to every listener there at the release); the adapter needs neither answer.
     **The moves**: `OUT3`, 4 bounds them and names none; a test that pinned which of two groups moves would pin
-    the order in which the terminal happens to place them.
+    the order in which the terminal happens to place them. **Two batches refused** (ruling J4): the reset of the
+    first given again took that batch's number and forgot the refusal of the second, so the adapter waited, with
+    the container ahead and no step held, for a batch it had already been given: the very `wait` refused above.
+    It takes the highest number refused, not the container's: that much it knows, while a container further on
+    still may be a release in progress. Keeping the two batches apart, to feed each on the delta path, was not
+    taken: two writes from a sink inside a flush are a misuse (`IE4`), and one build mends them.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
