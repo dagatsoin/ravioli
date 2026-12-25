@@ -31,10 +31,17 @@ function walk(node, visit) {
 test('18: the module imports nothing and never says require', () => {
   const source = parse();
   const found = [];
-  const banned = new Set(['require', '__require', 'createRequire']);
+  // and nothing of a host: the module runs in Deno with no permission
+  const banned = new Set(['require', '__require', 'createRequire', 'process', 'Deno', 'fs']);
+  const isGlobalRequire = (node) =>
+    (ts.isPropertyAccessExpression(node) && node.name.text === 'require' && node.expression.getText(source) === 'globalThis') ||
+    (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) &&
+      node.argumentExpression.text === 'require' && node.expression.getText(source) === 'globalThis');
   walk(source, (node) => {
     const at = () => `line ${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
-    if (ts.isImportDeclaration(node) || ts.isImportEqualsDeclaration(node)) found.push(`import declaration, ${at()}`);
+    if (isGlobalRequire(node)) found.push(`globalThis require, ${at()}`);
+    else if (ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword) found.push(`import.meta, ${at()}`);
+    else if (ts.isImportDeclaration(node) || ts.isImportEqualsDeclaration(node)) found.push(`import declaration, ${at()}`);
     else if (ts.isExportDeclaration(node) && node.moduleSpecifier) found.push(`export from a specifier, ${at()}`);
     else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) found.push(`import(), ${at()}`);
     else if (ts.isIdentifier(node) && banned.has(node.text)) found.push(`identifier ${node.text}, ${at()}`);
