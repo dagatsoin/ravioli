@@ -105,6 +105,19 @@ contract. None changes the design; each is a sentence where the contract was sil
 | R3 | what `resolve` may answer: at the path of an item a node or `undefined`; at the path of a source a list, a map, `null`, `undefined`, anything else read as `null` | `SR7` |
 | R4 | a seed of the differential counts only if it compares a collection; the test of the copy is a feeder and behaves as one | section 19 |
 
+**Rulings on the review of the bench** (design arbiter, 2026-12-25; after the bench commit `805c335` and its review
+by `dev-reviewer`, which escalated three points; before any figure). None changes the engine or a test; each says
+what section 18 left open. The reasons are choices 34 to 39 of section 20.
+
+| # | what | clauses |
+|---|---|---|
+| B1 | a gate fails on a ratio above its threshold when the ranges of the two configurations are disjoint: T's range against P's, not T's range against the threshold | section 18 (opening) |
+| B2 | TS and PS read no context: TS is defined without one and `setContext` is never called on it | `ME1`, 4 |
+| B3 | a pass has no cap in steps: it is sized after a warm-up bounded by time, with a margin; a figure one of whose passes lasted under a second is not cited; what the port may change in the driver is listed | `ME1`, 1; `ME2` |
+| B4 | what `verify` covers: every side a case times, on the work the case asks; every row a side keeps; the order; the readers woken; read from what the side holds | `ME1`, 6 |
+| B5 | memory: every module is loaded before the first reading, on every side; the prototype's table from Crafter ids to its keys counts in its figure, its size reported beside | `ME3` |
+| B6 | once the engine flushes, the copy is read under the cheapest chain; the sides `copy` and `source` are the first measure's; arrivals and leavers run a `list` in source order; nested items have no prototype reference | `ME5` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -1207,7 +1220,11 @@ sort key is computed in the head, so a context change folds it); Opus 5 (the cas
 ## 18. Measures: what the bench of L2 owes (corrections 5 and 6)
 
 The protocol is section 3 of the plan (one machine; ten alternated passes; baselines rerun in the session), with
-the cases, the thresholds and the rule on a failed gate of `PROJECTIONS-NEXT-STEP.md`, section 2.7. This contract
+the cases, the thresholds and the rule on a failed gate of `PROJECTIONS-NEXT-STEP.md`, section 2.7. **The "disjoint
+ranges" of that rule are those of the two configurations compared** (ruling B1): a gate fails when the ratio of the
+medians is above its threshold and the lowest pass of T is above the highest pass of P; above the threshold with
+ranges that overlap, the two are rerun at twenty passes and the arbiter rules. It is the rule of the lot judge
+(`IVM-2.0-PLAN.md`, section 3), and not "the whole range of T above the threshold". This contract
 adds what the corrections ask of the bench itself:
 
 - **ME0. The machine (D11).** **The machine of this milestone is a PC under a reservation** (PC1 or PC2), alone for
@@ -1229,6 +1246,11 @@ adds what the corrections ask of the bench itself:
      like for like before a figure is used, and it is proven before a figure of the engine exists: the `verify`
      set of the prototype's runner (a fixed number of steps on every path, `ivm-framework/run-fw.js:36`,
      `:82-83`) gives one checksum of the view for all the paths.
+     **What the port may change in the driver, and nothing else** (ruling B3): `step` to `transaction`; the two
+     sides the split needs (PS, and the source alone); the length of a pass, which `ME2` rules (the driver's cap of
+     5 000 steps per pass is defect 6 itself and goes); a checksum of the rows it keeps, for `verify` (6); the load
+     of Crafter before the first heap reading and the size of its table of ids (`ME3`). None of these changes what
+     a step does.
   2. **The check and the probation are off on every timed side**: the engine runs with `check: 0` and
      `probation: 0`. The prototype has neither, and `RC10` would add to the engine one recomputation at the build
      and three after it. The cost of the check is measured where it is the subject (rate 1; the first three
@@ -1244,12 +1266,35 @@ adds what the corrections ask of the bench itself:
      `Count` operator and no other. With T and P the totals and W the floor (the writes alone, one subscriber),
      every gated case reports: T, P, W; the copy, TS − W and PS − W; the operators, T − TS and P − PS; and the
      ratio (T − W) / (P − W) beside the gate's T / P.
+     **TS and PS read no context** (ruling B2): TS is defined without a context and `setContext` is never called on
+     it, in any case, the moving player included. PS's `Count` reads no parameter, so its flow never folds
+     (`flow.js:114`); a TS that was given the player would fold its 50 000 elements at every step (`LC5`, `FB1`).
+     The fold would then be counted in the copy (TS − W) and taken out of the operators (T − TS), and the rule on a
+     failed gate would read the wrong way round.
   5. **The feed alone is the copy under the cheapest chain, on both sides** (TS against PS): a feed that is never
      flushed is a steady state on neither side (the engine's dirty set fills, the prototype's staging is never
      cleared). It is point (1) of `ME5`.
+  6. **What `verify` covers** (ruling B4). Every side that a case times, on the work that case asks: the list in
+     its three orders, the moving player, the terminals (`count`, `sum`, `group`), the arrivals and leavers, the
+     items with a nested list. Between the sides of one variant it compares: (a) the view, or the value; (b)
+     **every row the side keeps of the source**, not only the rows of the view (which are 2 % of them); (c) the
+     order of the source between the sides that keep it, and the order of a `list` without a sort key; (d) the
+     readers woken per step, T against P and TS against PS (the patches are counted and not compared: `OUT2` is
+     not the prototype's format). The reference is plain objects, fully recomputed. **A side's checksum is read
+     from what that side holds** (the engine's copy through `sourceWire`), never from the model beside it. A `sum`
+     on decimal contributions is compared with the plain total within 10^-9, relative: its exactness is the tests'
+     (`OP-S3`). A series whose `verify` fails stops before its first figure.
 - **ME2. Passes bounded by time.** A pass lasts one measured second at least, whatever k. A figure whose range
-  passes ±15 % of its median is not cited.
-- **ME3. Memory** is read on the heap after a collection, the tables of the bench excluded.
+  passes ±15 % of its median is not cited. **No cap in steps** (ruling B3): the number of steps of a pass is sized
+  after a warm-up that is bounded by time too (600 ms at least; its last probe, run on warm code, gives the time of
+  a step), with a margin of 1.25; only the tables of a pass stay bounded (2 × 10^6 moves). **A figure one of whose
+  passes lasted under a second is not cited either**: the aggregate marks it as it marks a range, and every figure
+  derived from it.
+- **ME3. Memory** is read on the heap after a collection, the tables of the bench excluded. Every module (Crafter,
+  the engine, the prototype) is loaded before the first reading, on every side. The prototype's table from Crafter
+  ids to its own keys is no table of the bench: the prototype cannot be fed by patches without it, the engine holds
+  the same thing inside its copy, and the figures of 2026-12-20 held it; it counts in the prototype's figure, and
+  its size is reported beside (ruling B5).
 - **ME4. No constant without a measure.** A threshold, a floor or a share enters the code only with a cost
   comparison at three points at least, in the bench results committed with it.
 - **ME5. Step 0 is dropped; what is measured instead.** The rule of step 0 chose between E1 and a copy of the
@@ -1267,6 +1312,14 @@ adds what the corrections ask of the bench itself:
   flatters the engine, which records nothing yet: a pass there is not a pass of the gate, a failure is a sure sign.
   Also reported with the engine: a `sum` on decimal contributions beside a `count` at the same k, the cost of the
   exact total (`OP-S3`); a `sum` above 1.25 times the `count` is a finding.
+  **Which side carries each point** (ruling B6). The sides `copy` (a bare core, never flushed) and `source` (the
+  prototype's source, its deltas dropped) are those of the first measure only: once the engine flushes, a copy that
+  is never flushed is no steady state (`ME1`, 5), and (2) and (4) are read as (1) is, under the cheapest chain (TS,
+  PS, W). (3) is the time of `load` on the side `copy`, and the time of the first flush on TS. (4) runs T with a
+  `list` in source order, no sort key: with one, no comparison of source order is ever asked; the prototype's
+  source keeps no order, so (4) has no P beside T, and PS beside TS. For items with a nested list the prototype
+  has no reference (its rows are flat): the figure is the engine's above the writes alone, without the item values
+  (TS) and with them (T).
 
 ## 19. Tests the test author writes (`packages/projections/test/`)
 
@@ -1611,6 +1664,33 @@ Choices 30 to 33 come from the rulings on the first tests of L2a (2026-12-25, af
     The test of the copy answers its resolver and reloads as a feeder owes, so that it asserts nothing the contract
     leaves to the engine; a reload it cannot justify by an unanswered hole stays a failure, or an engine that
     unloads at every difficulty would pass.
+
+Choices 34 to 39 come from the rulings on the review of the bench (2026-12-25, after `805c335`).
+
+34. *"Disjoint ranges" are those of the two configurations* (section 18, opening). The plan's sentence goes on
+    with "the two configurations are rerun", a threshold has no range, and the rule it imports is the lot judge's
+    ("a loss is a ratio above 1.05 with disjoint ranges"), which has always compared two ranges. The other reading
+    (the whole range of T above 1.15 times the highest pass of P) would send to a rerun a T whose median is 1.3
+    times P's as soon as P has one slow pass. A failure decides no more than work on the engine's own levers, and
+    the aggregate prints the two bounds of the ratio beside its verdict, so a narrow failure is seen as one.
+35. *TS reads no context* (`ME1`, 4). TS is there to price the copy, and a context is no part of a copy. With the
+    player given to it, C5 would report the fold twice wrong: in the copy, where the prototype's side has none, and
+    missing from the operators, which is where the rule on a failed gate looks first.
+36. *`ME2` rules the driver, `ME1`, 1 does not protect its cap* (`ME1`, 1; `ME2`). "Only its driver is ported, from
+    `step` to `transaction`" was written to keep the prototype's engine files unchanged, and the port had already
+    added two sides to the driver. The cap of 5 000 steps is the defect that correction 6 names: at k = 1 a pass of
+    the prototype lasted 6 to 22 ms. A warm-up of 200 steps is, at k = 1, a millisecond or two of cold code
+    (deduced from those figures, not measured): the first pass would then carry the compilation and widen the
+    range, so the warm-up is bounded by time as the pass is.
+37. *`verify` reads each side where it keeps its rows, and all of them* (`ME1`, 6). A checksum of the view sees one
+    row in fifty of a copy, and TS's was computed on the model: neither could tell a copy that had stopped
+    following. The readers are compared by their wakes because the two engines emit different patches for the same
+    change by design (correction 4).
+38. *The prototype's table of ids counts* (`ME3`). Taking it out would compare the engine's copy, which is indexed
+    by Crafter id, with rows that nothing could feed. It is reported apart so that a memory gate won or lost by
+    less than its size is read as such.
+39. *The side that carries a point of `ME5` changes when the engine flushes* (`ME5`). The bench ran `copy` and
+    `source` in every series; on an engine that records dirty slots, a core that is never flushed keeps them all.
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
