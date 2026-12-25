@@ -2,7 +2,7 @@
  * The copy of one source (spec/VIEWS.md, SR1 to SR4, SR6, SR8): its state, its slots in order and one item wire per
  * slot, the current one. No value of before is kept.
  */
-import { badRoute, ProjectionInternalError, unknownKey } from './errors'
+import { badRoute, unknownKey } from './errors'
 import { deepFreeze, isCollectionWire, isRecord, permute } from './wire'
 
 /** A slot, in a doubly linked list: a structural patch costs no walk of the source (FD1). */
@@ -22,6 +22,12 @@ export interface Collection {
 }
 
 const itemId = (wire: unknown): string | undefined => (isRecord(wire) && typeof wire.$id === 'string' ? wire.$id : undefined)
+
+/** A node at or above the path of a source that left: what names it on its way, and where it left. */
+export interface Departure {
+  readonly token: unknown
+  readonly from: string
+}
 
 /** The collection a wire holds, or `undefined` when it is not the wire of a list nor of a map that can be copied. */
 export function readCollection(wire: unknown): Collection | undefined {
@@ -62,8 +68,8 @@ export class Source {
   private readonly items = new Set<string>()
   /** positions, made again at the first comparison that follows a structural patch (SR6) */
   private ranks: Map<string, number> | null = null
-  /** FD5: the node at or above the path left, in the batch being fed; `from` is where it left */
-  aside: { readonly token: unknown; readonly from: string } | null = null
+  /** FD5: set aside with the first node that left, in the batch being fed; `later` are those that left after it */
+  aside: (Departure & { readonly later: Departure[] }) | null = null
   /** SR7: the resolver answered for the whole collection in the batch being fed */
   resolved = false
 
@@ -201,8 +207,8 @@ export class Source {
     s.wire = wire
   }
 
+  /** The collection is there: the feed has checked it (IE1). */
   reorder(order: readonly string[]): void {
-    if (this.state !== 'present') throw new ProjectionInternalError('route', 'a reorder of a collection that is not there')
     const all: Slot[] = []
     for (let s = this.head; s !== null; s = s.next) all.push(s)
     const ordered = permute<Slot>(all, s => s.id, order)

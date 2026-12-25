@@ -2,8 +2,8 @@
  * The feed as far as it changes the copies (spec/VIEWS.md, section 9: FD0, FD2, FD3, FD5), the hole (SR7) and the
  * internal errors that leave a source `unloaded` (IE1 to IE3). Only `batch.patches` is read.
  */
-import { badRoute, ProjectionInternalError, unknownKey } from './errors'
-import type { Source } from './source'
+import { badRoute, unknownKey } from './errors'
+import type { Departure, Source } from './source'
 import type { FeedBatch, Patch } from './index'
 import { addChild, deepFreeze, editAt, isRecord, reorderNode, replaceChild, segmentsOf, takeChild, wireAt } from './wire'
 
@@ -27,12 +27,29 @@ const relation = (source: string, path: string): Relation =>
 /** The segments of a path under a source: the slot, then what is under the item. */
 const below = (s: Source, path: string): string[] => segmentsOf(path.slice(s.path.length))
 
-/** Runs one step for one source; an internal error drops its copy, and the rest of the batch is ignored for it. */
+/** What the resolver threw, on its way out of `feed` (FD0): the one error that is not the source's. */
+class ResolverThrow {
+  constructor(readonly error: unknown) {}
+}
+
+function ask(run: Run, path: string): unknown {
+  if (run.resolve === undefined) return undefined
+  try {
+    return run.resolve(path)
+  } catch (e) {
+    throw new ResolverThrow(e)
+  }
+}
+
+/**
+ * Runs one step for one source. Any error but the resolver's is an internal error of that source (IE2): its copy is
+ * dropped, and the rest of the batch is ignored for it.
+ */
 function guard<T>(s: Source, step: () => T): T | undefined {
   try {
     return step()
   } catch (e) {
-    if (!(e instanceof ProjectionInternalError)) throw e
+    if (e instanceof ResolverThrow) throw e
     s.unload()
     return undefined
   }
@@ -45,7 +62,7 @@ function checkHeld(s: Source): void {
 
 /** SR7, at the path of a source: the resolver answers the collection. */
 function hole(run: Run, s: Source): void {
-  const answer = run.resolve === undefined ? undefined : run.resolve(s.path)
+  const answer = ask(run, s.path)
   if (answer === undefined) return s.unload()
   s.receive(answer)
   s.resolved = true
@@ -53,7 +70,7 @@ function hole(run: Run, s: Source): void {
 
 /** SR7, under a source: the resolver answers the whole item. */
 function holeAtItem(run: Run, s: Source, rawSlot: string): unknown {
-  const answer = run.resolve === undefined ? undefined : run.resolve(s.path + '/' + rawSlot)
+  const answer = ask(run, s.path + '/' + rawSlot)
   if (!isRecord(answer)) {
     s.unload()
     return undefined
@@ -81,7 +98,10 @@ function apply(run: Run, s: Source, p: Exclude<Patch, { op: 'move' }>, where: Ex
     if (p.op === 'add') s.receive(p.value)
     else if (p.op === 'remove') s.absent()
     else if (p.op === 'replace') throw badRoute('a replace at the path of a source')
-    else if (!s.resolved) s.reorder(p.order)
+    else if (!s.resolved) {
+      checkHeld(s)
+      s.reorder(p.order)
+    }
     if (p.op !== 'reorder') s.resolved = false
     return
   }
@@ -113,8 +133,9 @@ function apply(run: Run, s: Source, p: Exclude<Patch, { op: 'move' }>, where: Ex
 /** The leaving end of a `move`, for one source: the node it held there, or `undefined`. */
 function leave(run: Run, s: Source, from: string, where: Exclude<Relation, null>, token: unknown): unknown {
   if (where !== 'under') {
-    // the first node that left is the one that counts: an ancestor of it that leaves and returns does not bring it back
-    if (s.aside === null) s.aside = { token, from }
+    // the collection left with the first node; one that leaves afterwards does not hold it (FD5)
+    if (s.aside === null) s.aside = { token, from, later: [] }
+    else s.aside.later.push({ token, from })
     return undefined
   }
   if (s.resolved) return undefined
@@ -140,9 +161,14 @@ function arrive(
 ): void {
   if (where !== 'under') {
     const aside = s.aside
-    // the node the source was set aside with lands where it left: nothing happened (FD5)
-    if (aside !== null && aside.token === token && aside.from === p.path) s.aside = null
-    else hole(run, s)
+    const back = (left: Departure): boolean => left.token === token && left.from === p.path
+    // the four cases of FD5, the first that applies
+    if (aside !== null && back(aside)) s.aside = null // the node it was set aside with is back: nothing happened
+    else if (aside !== null && aside.later.some(back)) return // a node that left afterwards is back: stays aside
+    else if (node !== undefined) {
+      s.receive(wireAt(node, s.path.slice(p.path.length))) // a held node is no hole (SR7)
+      s.resolved = false
+    } else hole(run, s)
     return
   }
   if (s.resolved) return
@@ -228,9 +254,10 @@ export function feedSources(sources: readonly Source[], batch: FeedBatch, resolv
   try {
     for (const p of batch.patches) step(run, sources, p)
   } catch (e) {
-    // a resolver that throws, or a defect: a copy half fed is not to be trusted, every source waits for a snapshot
+    // a resolver that throws, or no batch at all: a copy half fed is not to be trusted, every source waits for a
+    // snapshot (FD0)
     for (const s of sources) s.unload()
-    throw e
+    throw e instanceof ResolverThrow ? e.error : e
   }
   for (const s of sources) {
     if (s.aside !== null) s.absent()
