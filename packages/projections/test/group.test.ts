@@ -6,7 +6,7 @@ import { createEngine, ProjectionInternalError } from '../src/core'
 import type { Chain } from '../src/core'
 import { exactSum } from './exact-sum'
 import {
-  chain, countAgg, cutDeltas, DeltaChecker, economyErrors, expectCoherent, groupOf, keep, keysOf, recSink, rowOf, shape,
+  chain, contentDiff, countAgg, cutDeltas, DeltaChecker, economyErrors, expectCoherent, groupOf, keep, keysOf, recSink, rowOf, shape,
   sumAgg, thrown, Unit, unitInput, world,
 } from './rig'
 import type { UnitInput } from './rig'
@@ -15,6 +15,8 @@ const score = (x: any): number => x.score
 const byGroup = (x: any): string => x.group
 const countSum = groupOf(byGroup, [countAgg, sumAgg(score)])
 const rowsOf = (c: any): any[] => c.entries.map((e: any) => e.row)
+/** the group keys as `content()` gives them, in their kind */
+const keysList = (c: any): unknown[] => c.entries.map((e: any) => e.key)
 const entries = (c: any): unknown[] => c.entries.map((e: any) => [e.key, e.row])
 const mk = (groups: string[], scores?: number[]): UnitInput[] => groups.map((g, i) => unitInput(i, { group: g, score: scores ? scores[i] : (i + 1) * 10 }))
 const listWire = (items: any[]): any => ({ $list: items.map(v => ({ $id: v.$id, value: v })) })
@@ -545,6 +547,86 @@ describe('the order of the groups (OP-G6)', () => {
     expect(rep.faults[0].error).toBe(boom)
     expect(d.view.state).toBe('invalid')
     expect(d.sink.calls).toEqual([])
+  })
+})
+
+describe('one name, one member: a key that changes kind (ruling Z1, OUT3 1, OP-G4)', () => {
+  const by = (x: any): number | string => x.g
+  const countSumV = (sortKey?: (key: number | string, values: readonly number[]) => number): Chain =>
+    chain([], groupOf(by, [countAgg, sumAgg((x: any) => x.v)], sortKey))
+
+  /** Items `p<i>` with the number `g` and `v`, built; `toText` rewrites every `g` to its text in one batch. */
+  function built(items: Array<[number, number]>, ch: Chain = countSumV()) {
+    const traced: Array<{ at: string; deltas: ReadonlyArray<any> }> = []
+    const e = createEngine({ trace: t => { traced.push(t) } })
+    const sink = recSink()
+    const p = e.define('/units', ch, sink)
+    e.load('/units', listWire(items.map(([g, v], i) => ({ $id: `p${i}`, g, v }))))
+    e.flush()
+    sink.calls.length = 0
+    const held = rowsOf(p.content())
+    const toText = (more: Array<{ i: number; v: number }> = []) => {
+      e.feed({ patches: [
+        ...items.map(([g], i) => ({ op: 'replace' as const, path: `/units/p${i}/g`, value: String(g) })),
+        ...more.map(m => ({ op: 'replace' as const, path: `/units/p${m.i}/v`, value: m.v })),
+      ] })
+      return e.flush()
+    }
+    return { e, p, sink, held, traced, toText }
+  }
+
+  /** The mirror against the recomputation, and no `remove` or `add` handed out. */
+  function expectMirrored(t: ReturnType<typeof built>): void {
+    expect(t.sink.errors).toEqual([])
+    expect(t.p.state).toBe('live')
+    expect(contentDiff(t.sink.content(), t.e.recompute(t.p))).toBeNull()
+    expect(contentDiff(t.p.content(), t.e.recompute(t.p))).toBeNull()
+  }
+  const handed = (t: ReturnType<typeof built>): string[] => t.sink.calls.flatMap((c: any) => c.patches.map((x: any) => x.op))
+
+  it('Z1 nothing else changes: no sink call, no trace at group, the very row objects, the keys in their new kind', () => {
+    const t = built([[1, 10], [2, 20], [1, 30]])
+    expect(t.toText().faults).toEqual([])
+    expect(t.sink.calls).toEqual([])
+    expect(t.traced.filter(x => x.at === 'group')).toEqual([])
+    expect(keysList(t.p.content())).toEqual(['1', '2'])
+    rowsOf(t.p.content()).forEach((r, i) => expect(r).toBe(t.held[i]))
+    expectMirrored(t)
+  })
+
+  it('Z1 a row changes too: one replace for that name and nothing else, one delta keyed by the text with the old row', () => {
+    const t = built([[1, 10], [2, 20], [1, 30]])
+    t.toText([{ i: 0, v: 11 }])
+    expect(t.sink.calls.map((c: any) => c.patches)).toEqual([[{ op: 'replace', path: '/1', value: [2, 41] }]])
+    const deltas = t.traced.filter(x => x.at === 'group').flatMap(x => [...x.deltas])
+    expect(deltas).toEqual([{ key: '1', old: [2, 40], cur: [2, 41] }])
+    expect(deltas[0].old).toBe(t.held[0])
+    expect(keysList(t.p.content())).toEqual(['1', '2'])
+    expectMirrored(t)
+  })
+
+  it('Z1 the order changes with the kind (9 and 10): no remove, no add, the mirror reads 10 then 9', () => {
+    const t = built([[9, 1], [10, 2]])
+    expect(keysList(t.p.content())).toEqual([9, 10])
+    t.toText()
+    expect(handed(t)).not.toContain('remove')
+    expect(handed(t)).not.toContain('add')
+    expect(handed(t)).not.toContain('replace')
+    expect(t.sink.keys()).toEqual(['10', '9'])
+    expect(keysList(t.p.content())).toEqual(['10', '9'])
+    expect(rowsOf(t.p.content())[0]).toBe(t.held[1])
+    expectMirrored(t)
+  })
+
+  it('Z1 OP-G6 with a sortKey it is called once per group in that flush, with the text', () => {
+    const sortKey = jest.fn((_k: number | string, _v: readonly number[]) => 0)
+    const t = built([[1, 10], [2, 20]], countSumV(sortKey))
+    sortKey.mockClear()
+    t.toText()
+    expect(sortKey.mock.calls.map(c => c[0]).sort()).toEqual(['1', '2'])
+    expect(sortKey.mock.calls.map(c => c[1]).sort()).toEqual([[1, 10], [1, 20]])
+    expect(t.sink.calls).toEqual([])
+    expectMirrored(t)
   })
 })
 

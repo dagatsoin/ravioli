@@ -6,7 +6,7 @@
 import { abc, add, bare, expectBare, feed, listWire, on, reorder, reportOf, unit } from './bare'
 import {
   chain, contentDiff, countAgg, countOf, cutDeltas, DeltaChecker, economyErrors, expectCoherent, groupOf, itemsOf, keep, keysOf,
-  listOf, names, oracle, plainList, rowOf, shape, sumOf, Unit, unitInput, valueOf, world,
+  listOf, names, oracle, plainList, rowOf, shape, sumAgg, sumOf, Unit, unitInput, valueOf, world,
 } from './rig'
 import type { Defined, Patch, World } from './rig'
 
@@ -352,6 +352,46 @@ describe('FB1: the context changed, the fold', () => {
     expect(keysOf(d.view.content())).toEqual(w.ids())
     expectCoherent(w, d)
     expect(reportOf(w.flush(), d.view).path).toBe('idle')
+  })
+})
+
+describe('FB1 Z1: in a fold, a group key that changes kind with the context', () => {
+  /** `g<i>` read as the number `i + base`, or as its text */
+  const kinds = () => chain(
+    [shape((u: any, c: any) => { const n = c.base + Number(u.group.slice(1)); return { g: c.text ? String(n) : n, s: u.score } })],
+    groupOf((r: any) => r.g, [countAgg, sumAgg((r: any) => r.s)]),
+  )
+  const built = (base: number) => {
+    const w = world({ units: [0, 1, 1].map((g, i) => unitInput(i, { group: `g${g}`, score: i + 1 })) })
+    const d = w.define(kinds(), { context: { base, text: false } })
+    w.flush()
+    d.sink.calls.length = 0
+    return { w, d }
+  }
+  const keys = (d: Defined): unknown[] => (d.view.content() as any).entries.map((e: any) => e.key)
+
+  it('Z1 nothing else changes: the line is fold, the sink is not called, the very rows', () => {
+    const { w, d } = built(1)
+    const rows = (d.view.content() as any).entries.map((e: any) => e.row)
+    d.view.setContext({ base: 1, text: true })
+    const rep = w.flush()
+    expect(rep.faults).toEqual([])
+    expect(reportOf(rep, d.view).path).toBe('fold')
+    expect(d.sink.calls).toEqual([])
+    expect(keys(d)).toEqual(['1', '2'])
+    ;(d.view.content() as any).entries.forEach((e: any, i: number) => expect(e.row).toBe(rows[i]))
+    expect(contentDiff(d.sink.content(), w.engine.recompute(d.view))).toBeNull()
+  })
+
+  it('Z1 the order changes with the kind: one reorder and nothing else', () => {
+    const { w, d } = built(9)
+    expect(keys(d)).toEqual([9, 10])
+    d.view.setContext({ base: 9, text: true })
+    w.flush()
+    expect(d.sink.calls.map((c: any) => c.patches)).toEqual([[{ op: 'reorder', path: '', order: ['10', '9'] }]])
+    expect(keys(d)).toEqual(['10', '9'])
+    expect(d.sink.errors).toEqual([])
+    expect(contentDiff(d.sink.content(), w.engine.recompute(d.view))).toBeNull()
   })
 })
 
