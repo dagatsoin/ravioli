@@ -13,12 +13,15 @@ export interface Slot {
   value: unknown
   /** the wire `value` was made from; both `undefined` until the cut needs it and after a write (SR2) */
   valueWire: unknown
+  /** the position in the source (SR6), stale after a structural patch until renumbered: read only through `Source.rank` */
+  rank: number
   prev: Slot | null
   next: Slot | null
 }
 
 /** Every slot is made here, with one shape. */
-const newSlot = (id: string, wire: unknown): Slot => ({ id, wire, value: undefined, valueWire: undefined, prev: null, next: null })
+const newSlot = (id: string, wire: unknown): Slot =>
+  ({ id, wire, value: undefined, valueWire: undefined, rank: 0, prev: null, next: null })
 
 /** A collection wire that was read and can be installed. */
 export interface Collection {
@@ -73,8 +76,9 @@ export class Source {
   private tail: Slot | null = null
   /** the `$id` of the items of a map source (SR8) */
   private readonly items = new Set<string>()
-  /** positions, made again at the first comparison that follows a structural patch (SR6) */
-  private ranks: Map<string, number> | null = null
+  /** whether the `rank` of every slot is its position: they are numbered again at the first comparison that follows a
+   * structural patch (SR6) */
+  private ranked = false
   /** FD5: set aside with the first node that left, in the batch being fed; `later` are those that left after it */
   aside: (Departure & { readonly later: Departure[] }) | null = null
   /** SR7: the resolver answered for the whole collection in the batch being fed */
@@ -130,7 +134,7 @@ export class Source {
     this.slots.clear()
     this.items.clear()
     this.head = this.tail = null
-    this.ranks = null
+    this.ranked = false
     this.numberKeys = false
   }
 
@@ -193,14 +197,12 @@ export class Source {
 
   /** The position of a slot in the order of the source (SR6). */
   rank(id: string): number {
-    if (this.ranks === null) {
-      this.ranks = new Map()
+    if (!this.ranked) {
       let i = 0
-      for (let s = this.head; s !== null; s = s.next) this.ranks.set(s.id, i++)
+      for (let s = this.head; s !== null; s = s.next) s.rank = i++
+      this.ranked = true
     }
-    const r = this.ranks.get(id)
-    if (r === undefined) throw unknownKey(`slot "${id}"`)
-    return r
+    return this.slot(id).rank
   }
 
   private link(slot: Slot, after: Slot | null): void {
@@ -211,7 +213,7 @@ export class Source {
     if (after === null) this.head = slot
     else after.next = slot
     this.slots.set(slot.id, slot)
-    this.ranks = null
+    this.ranked = false
   }
 
   private unlink(slot: Slot): void {
@@ -220,7 +222,7 @@ export class Source {
     if (slot.next === null) this.tail = slot.prev
     else slot.next.prev = slot.prev
     this.slots.delete(slot.id)
-    this.ranks = null
+    this.ranked = false
   }
 
   slot(id: string): Slot {
