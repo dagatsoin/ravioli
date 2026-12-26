@@ -9,7 +9,7 @@ import { unescapeSegment } from '../core/wire'
 export type OutputErrorKind =
   | 'place' | 'unwritable' | 'no-place' | 'unanchored' | 'protocol' | 'lifecycle' | 'reentrant' | 'commit' | 'no-joint'
 /** The words of SK6. */
-export type UnwritableReason = 'not-plain' | 'not-finite' | 'item' | 'key' | 'wire' | 'cycle' | 'row'
+export type UnwritableReason = 'not-plain' | 'not-finite' | 'item' | 'key' | 'wire' | 'cycle' | 'depth' | 'row'
 
 export interface OutputErrorDetail {
   readonly place?: string | null
@@ -86,12 +86,18 @@ const admit = (kind: Kind, at: string, items: Kind | null | undefined): void => 
   if (kind === 'null' || kind === 'date' || kind === 'list' || (items !== null && kind !== items)) unwritable('item', at)
 }
 
-/** The time of a date form (ruling P6); `keys` are the keys of an object that has a member of the wire. */
-const formTime = (o: any, keys: readonly string[], at: string): number => {
+/** SK5, ruling P9: the depth of the deepest value; the value written for the row is at depth 0. */
+const MAX_DEPTH = 100
+
+/**
+ * The time of a date form (rulings P6, P12). `keys` are the keys of an object that has a member of the wire, and `marks`
+ * those of these members already read (ruling P10: a member is read once).
+ */
+const formTime = (o: any, keys: readonly string[], marks: ReadonlyMap<string, unknown>, at: string): number => {
   let custom: unknown
   let state: unknown
   for (const k of keys) {
-    const x = o[k]
+    const x = marks.has(k) ? marks.get(k) : o[k]
     if (x === undefined) continue
     if (k === '$custom') custom = x
     else if (k === 'state') state = x
@@ -101,14 +107,14 @@ const formTime = (o: any, keys: readonly string[], at: string): number => {
   return state + 0
 }
 
-const isWireMember = (o: any, keys: readonly string[]): boolean =>
-  keys.some(k => (k === '$ref' || k === '$opaque' || k === '$custom') && o[k] !== undefined)
+const isWireKey = (k: string): boolean => k === '$ref' || k === '$opaque' || k === '$custom'
 
 /**
- * Reads and judges `value`, met at `at` below the objects and arrays `above`. A value is judged for itself first, then
- * as an item, then for what it holds.
+ * Reads and judges `value`, met at `at` below the objects and arrays `above`, as many as its depth. A value is judged
+ * for its depth, then for itself, then as an item, then for what it holds. What a getter throws is not caught.
  */
 const read = (value: unknown, at: string, above: Set<object>, items?: Kind | null): Read => {
+  if (above.size > MAX_DEPTH) unwritable('depth', at)
   if (value === null) {
     admit('null', at, items)
     return null
@@ -151,8 +157,10 @@ const read = (value: unknown, at: string, above: Set<object>, items?: Kind | nul
   const proto = Object.getPrototypeOf(o)
   if (proto !== Object.prototype && proto !== null) unwritable('not-plain', at)
   const keys = Object.keys(o)
-  if (isWireMember(o, keys)) {
-    const time = formTime(o, keys, at)
+  const marks = new Map<string, unknown>()
+  for (const k of keys) if (isWireKey(k)) marks.set(k, o[k])
+  if (Array.from(marks.values()).some(x => x !== undefined)) {
+    const time = formTime(o, keys, marks, at)
     admit('date', at, items)
     return new ReadDate(time)
   }
@@ -160,8 +168,10 @@ const read = (value: unknown, at: string, above: Set<object>, items?: Kind | nul
   above.add(o)
   const object = new Map<string, Read>()
   for (const k of keys) {
+    // here a member of the wire holds undefined: it is absent
+    if (k === '$id' || marks.has(k)) continue
     const x = o[k]
-    if (x === undefined || k === '$id') continue
+    if (x === undefined) continue
     const below = at + '/' + escapeSegment(k)
     if (!validKey(k)) unwritable('key', below)
     object.set(k, read(x, below, above))
@@ -197,21 +207,23 @@ export const valueWire = (value: unknown, id: string): unknown => wireOf(readVal
 
 // ---- SK17: below a row ----------------------------------------------------------------------------------------------
 
-/** The patches from `a` to `b` at the node `path`, born `id`; `after` is where it goes if it is added again. */
-const write = (a: Read, b: Read, path: string, id: string, after: string | null, out: Patch[]): void => {
-  if (a instanceof Map && b instanceof Map) return writeKeys(a, b, path, id, out)
-  // by position: a list that held items keeps their kind, an empty one's kind is not known
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length === 0 && b.length === 0) return
-    if (a.length > 0 && (b.length === 0 || kindOf(a[0]) === kindOf(b[0]))) return writeItems(a, b, path, id, out)
-  } else if (kindOf(a) === kindOf(b)) {
-    // two leaves of one kind
-    if (b instanceof ReadDate) {
-      if ((a as ReadDate).time !== b.time) out.push({ op: 'replace', path, value: dateForm(b) })
-    } else if (a !== b) out.push({ op: 'replace', path, value: b })
-    return
-  }
-  out.push({ op: 'remove', path }, { op: 'add', path, value: wireOf(b, id), after })
+/**
+ * Can `b` be written into the node of `a`, by rules 1 to 3? A list that held items keeps their kind; the kind of an
+ * empty one is not known.
+ */
+const inPlace = (a: Read, b: Read): boolean => {
+  if (!Array.isArray(a) || !Array.isArray(b)) return kindOf(a) === kindOf(b)
+  return b.length === 0 || (a.length > 0 && kindOf(a[0]) === kindOf(b[0]))
+}
+
+/** The patches from `a` to `b` at the node `path`, born `id`, where `inPlace(a, b)`. */
+const write = (a: Read, b: Read, path: string, id: string, out: Patch[]): void => {
+  if (a instanceof Map) return writeKeys(a, b as Map<string, Read>, path, id, out)
+  if (Array.isArray(a)) return writeItems(a, b as Read[], path, id, out)
+  // two leaves of one kind
+  if (b instanceof ReadDate) {
+    if ((a as ReadDate).time !== b.time) out.push({ op: 'replace', path, value: dateForm(b) })
+  } else if (a !== b) out.push({ op: 'replace', path, value: b })
 }
 
 const writeKeys = (a: Map<string, Read>, b: Map<string, Read>, path: string, id: string, out: Patch[]): void => {
@@ -220,19 +232,24 @@ const writeKeys = (a: Map<string, Read>, b: Map<string, Read>, path: string, id:
   for (const [k, x] of b) {
     const segment = escapeSegment(k)
     const before = a.get(k)
-    if (before === undefined) out.push({ op: 'add', path: path + '/' + segment, value: wireOf(x, id + '/' + segment), after })
-    else write(before, x, path + '/' + segment, id + '/' + segment, after, out)
+    const p = path + '/' + segment
+    const i = id + '/' + segment
+    if (before !== undefined && inPlace(before, x)) write(before, x, p, i, out)
+    else {
+      if (before !== undefined) out.push({ op: 'remove', path: p })
+      out.push({ op: 'add', path: p, value: wireOf(x, i), after })
+    }
     after = k
   }
 }
 
-/** `a` is not empty, and the items of `b` are of its kind: no item is removed and added again. */
+/** By position. `b` is empty, or its items are of the kind of those of `a`: no item is removed and added again. */
 const writeItems = (a: Read[], b: Read[], path: string, id: string, out: Patch[]): void => {
   const pathOfItem = (j: string): string => path + '/' + escapeSegment(j)
   const common = Math.min(a.length, b.length)
   for (let n = 0; n < common; n++) {
     const j = positionId(id, n)
-    write(a[n], b[n], pathOfItem(j), j, null, out)
+    write(a[n], b[n], pathOfItem(j), j, out)
   }
   for (let n = a.length - 1; n >= b.length; n--) out.push({ op: 'remove', path: pathOfItem(positionId(id, n)) })
   for (let n = a.length; n < b.length; n++) {
@@ -241,10 +258,24 @@ const writeItems = (a: Read[], b: Read[], path: string, id: string, out: Patch[]
   }
 }
 
-/** `after` is what was written at `path`, `before` what was; `after` is judged first, and whole. */
+/** The value written before, read again: that it does not read is a fault of the caller, not of the row (ruling P7). */
+const readWritten = (value: unknown): Read => {
+  try {
+    return readValue(value)
+  } catch (cause) {
+    throw new ProjectionOutputError('protocol', { cause })
+  }
+}
+
+/**
+ * `before` is what was written at `path`, `after` what to write; `after` is judged first, and whole. The node at `path`
+ * is never removed (ruling P8).
+ */
 export function valuePatches(before: unknown, after: unknown, path: string, id: string): Patch[] {
   const b = readValue(after)
+  const a = readWritten(before)
+  if (!inPlace(a, b)) throw new ProjectionOutputError('protocol')
   const out: Patch[] = []
-  write(readValue(before), b, path, id, null, out)
+  write(a, b, path, id, out)
   return out
 }
