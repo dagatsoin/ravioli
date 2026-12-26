@@ -227,18 +227,38 @@ describe('what the walk of the keys reads in a frozen value', () => {
     expect(Object.isFrozen(held)).toBe(false)
   })
 
-  it('spec silent: an extra key of an array is not checked, but what it holds is frozen', () => {
+  it('spec silent: an extra key of an array is not checked and what it holds is not frozen; the array is frozen', () => {
     const { c, root } = rigOf(Cfg, { n: 1 })
     const extra = { k: [1] }
+    const instance = new Box()
     const value: any = [1]
     value.extra = extra
+    value.instance = instance
     value.bad = () => 1
     value.nan = NaN
     c.transaction(() => { root.cfg = value })
     expect(root.cfg).toBe(value)
     expect(Object.isFrozen(value)).toBe(true)
-    expect(Object.isFrozen(extra)).toBe(true)
-    expect(Object.isFrozen(extra.k)).toBe(true)
+    expect(Object.isFrozen(extra)).toBe(false)
+    expect(Object.isFrozen(extra.k)).toBe(false)
+    expect(Object.isFrozen(instance)).toBe(false)
+  })
+
+  it('a cycle reached only through an extra key of an array is accepted: the array is held as given and frozen, nothing throws', () => {
+    const { c, root } = rigOf(Cfg, { n: 1 })
+    const alone: any = []
+    alone.self = alone
+    c.transaction(() => { root.cfg = alone })
+    expect(root.cfg).toBe(alone)
+    expect(Object.isFrozen(alone)).toBe(true)
+    const list: any = []
+    list.self = list
+    const value = { list }
+    c.transaction(() => { root.cfg = value })
+    expect(root.cfg).toBe(value)
+    expect(root.cfg.list).toBe(list)
+    expect(Object.isFrozen(value)).toBe(true)
+    expect(Object.isFrozen(list)).toBe(true)
   })
 
   it('spec silent: an enumerable getter is read like a key: its result is checked, frozen, and the accessor stays', () => {
