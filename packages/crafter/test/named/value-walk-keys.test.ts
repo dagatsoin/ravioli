@@ -371,6 +371,13 @@ describe('a value the caller froze at the top only is still deep-frozen (spec/AP
     expect(unfrozen(held)).toEqual([])
   })
 
+  it.each(PATHS)('%s: an array frozen at the top with unfrozen children: its children are frozen', (_name, prepare) => {
+    const value = Object.freeze([{ a: { b: 1 } }, [[2]]])
+    const held = prepare(value)()
+    expect(held).toBe(value)
+    expect(unfrozen(held)).toEqual([])
+  })
+
   it('an object frozen at one inner level only: what it holds is frozen too', () => {
     const { c, root } = rigOf(Cfg, { n: 1 })
     const value = { a: Object.freeze({ b: { c: [1] } }) }
