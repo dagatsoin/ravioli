@@ -406,6 +406,19 @@ if (v.$owner === n) this.dropColl(v)
 if (cur instanceof Coll && kcOf(cur) === kcOf(v)) this.freeRelease(n, cur)
 ```
 
+**The ruling on the four points the tests of L3d left open (2026-12-26)** (design arbiter; on the tests of the
+projections half of L3d, read uncommitted on `4e98c76`: `out-joint.test.ts`, 21 tests, and the joint draw of
+`out-differential.test.ts`. Read with them: `representation.ts:978-1113` (`commit`, `isLanding`, the inert
+`commitWith`), `core.ts:531-544` and `:1256-1330` (the queue of a wake), `free.ts:205-215`, `FreeContainer` and
+`FreeOwner` in `index.ts`, RC13, RC14 and RC31 of `API.md`, S5c and V6 of `RAVIOLI-NEXT.md`. **Nothing run.**)
+One point corrects a line of the list of tests, two fix what `no-joint` does, and the fourth is a hole of the
+contract, closed inside the output. **Nothing of the four is seen by the developer of an app**: `commitWith` is
+called by the owner, which is Ravioli.
+
+| # | what | clauses |
+|---|---|---|
+| P33 | **(1) The refused entry of the tests is "a `Map` whose keys are of two kinds": the author's reading stands, and the list was wrong.** The list of `out-joint` said "a `Map` in it"; a free container takes a `Map` (RC14, its table), and that line was written before this was read (the last paragraph of this part had "a `Map` in its input" as not verified). RC14 refuses a `Map` whose keys are of two kinds, `INVALID_VALUE` (`free.ts:215`), when the entry is walked, after the patches and after `entry` was called: case 4 of `SK39`, as "the same `$id` twice". No test changes; the list is corrected. **(2) and (3) An owner with no `writeStep`: `no-joint` at every `commitWith`, whatever is pending, and `entry` is never called.** `commitWith` judges in this order: `reentrant` when a sink is inside a call (`SK28`), then `no-joint`, then the rest. So nothing is read, called or written before the throw. With nothing pending the entry could be reconciled without the method, and it is not: an owner that calls `commitWith` and cannot land a pair is wired wrong, and it would otherwise learn it by the data, at the first flush that changes a row. `commit()` still works on that owner. **Tests**: the case *"an owner with no writeStep"* counts the calls of its `entry` and asserts 0. One case is added, *"SK38 an owner with no writeStep and nothing pending: no-joint, entry not called, nothing reconciled"*: `two({ noJoint: true })`, no sink call, `commitWith` of a counted entry: kind `no-joint`, 0 call, `batchId` and `title` as they were, no batch, `counts.reconcile` and `counts.applyBatch` 0, the sink `anchored`. **(4) It is a hole, and it is closed in the output: a joint landing that Crafter queued lands nothing.** Called while the observers of the container wake, `writeStep` returns at once and its step waits in Crafter's queue (RC13, T26; `core.ts:538-540`; the listeners are inside the phase, `:1269-1271`). The output sees the number unmoved, resets itself and throws `reentrant` (`SK39`, 5); and after the phase the queued step still applies the patches and asks for the entry. So a caller that was told its landing failed would see it land, the transformation's part with it, from an `entry` called once `commitWith` is over, on an output that was reset. The same wait exists for `commit()` (`SK27`, 4) and is left as it is: its batch holds the rows alone, which the next build reads as the node in place (`SK31`), where the transformation's part is rebuilt by nothing. **The output cannot refuse before the call**: a free container has no read that says its observers wake (`FreeContainer`, `index.ts:251-263`), and nothing is asked of Crafter for it. **It refuses after. The function the output gives to `writeStep` (`SK38`) works only while that `commitWith` runs; called once it is over, it calls nothing of the owner and throws a `ProjectionOutputError` of kind `reentrant`.** Crafter then undoes the queued step whole, the patches with it (`SK37`, 4), and gives the error to the container's `onError` (ruling P26). When the patches themselves no longer apply, the queued step is refused before the function is called and `onError` has that `BAD_PATCH`: nothing lands either way. With nothing pending, `commitWith` from a reader is the owner's `reconcile` made there (RC13: queued, it lands after the phase); the output has nothing to reset and says nothing: not changed, no test. **Why the developer of an app does not see it**: Ravioli makes a call that a reader of the representation starts wait its turn until the chain is over (`RAVIOLI-NEXT.md`, S5c "waking", V6; read, not run), so case 5 is a defect of the layer (`PROJECTION_INTERNAL`); the contract of L4 owes the test that a call made from a reader of the representation lands in a chain of its own. **Tests**: the case of `SK39` (5) is rewritten, under the title *"SK39 (5) commitWith from a reader of the container: reentrant, the output resets itself, and the queued step lands nothing"*. Its sequence was not legal (a `reconcile` of the owner between a sink call and its commit: `SK34`, ruling P30): the sink call moves into the reader, as in the case of `SK27` of `out-flush`. The rig takes an `onError` that collects, given to `createFreeContainer`. `/open` holds t1 and t2, landed, and `title` is 'before'; a listener that, at its first call, patches t1 to `{ n: 10 }` and calls `commitWith` of a counted entry; the owner reconciles `{ title: 'woken', open: root.open }`. It asserts what it asserted (`reentrant`, the sink `unanchored`, `pending` 0) and, once that `reconcile` has returned: the entry was called 0 times; `batchId` moved by one, the reconcile's; `title` is 'woken'; t1 is `{ n: 1 }` and the same object; the rig received one batch; `counts.writeStep` is 1; `onError` received one value, a `ProjectionOutputError` of kind `reentrant`. Then the recovery: an `assign` of t1 `{ n: 10 }` and t2, and `commitWith` of a good entry: one batch more, `title` is 'after', the rows are `[{ n: 10 }, { n: 2 }]`, t1 and t2 are the same objects, the sink is `anchored`. Red on the inert `commitWith` as the others; on a `commitWith` that lets the queued step run, red on `batchId`, `title` and the row. **Mutant 25** is added: the function given to `writeStep` calls the owner's `entry` whenever it is called. No other test changes: the joint draw of `out-differential` stands as written | `SK38`, `SK39` (4, 5), `SK27`, `SK28`, `SK34`, `SK37` (4), RC13, RC14 |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -3994,13 +4007,16 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
     batch the listeners receive is Crafter's own for the step** (`SK37`, 5), which holds the change of the entry
     too; the two have the same `id`, and the one answered says what the projections wrote. **The function given
     to `writeStep` is the output's own, around the owner's `entry`: it notes that it was called** (ruling P25),
-    which is the moment the patches are applied, and what `SK39` reads to tell a refused patch.
+    which is the moment the patches are applied, and what `SK39` reads to tell a refused patch. **It works only
+    while that `commitWith` runs** (ruling P33): called once it is over (Crafter had queued the step, `SK39`, 5),
+    it calls nothing of the owner and throws kind `reentrant`, so that the queued step is undone whole.
   - **While `entry` runs, a sink that has patches in the batch being landed carries as a sink whose batch has
     landed** (`SK34`): `carried()` reads the root as the patches left it, so the `List` of a first build and the
     new number of a `count` are carried, and the reconcile writes nothing at or under a place.
   - **An owner with no `writeStep`**: a `ProjectionOutputError` of kind `no-joint`, thrown before anything is
-    written; the pending batch and the mirrors stand. **The output never lands the pair in two transactions**:
-    there is no such fallback, in this method or beside it.
+    written; the pending batch and the mirrors stand. **At every call, with nothing pending too, and before
+    `entry` is called** (ruling P33; the order is `reentrant` of `SK28`, then `no-joint`, then the rest). **The
+    output never lands the pair in two transactions**: there is no such fallback, in this method or beside it.
   - An owner with no transformation part keeps `commit()`. One owner uses one of the two for the life of its
     output but in the recovery of `SK39`.
 - **SK39. A joint landing that does not land.** After `owner.writeStep`, by the number of the container, as
@@ -4028,7 +4044,9 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
      choice and leaves V21 true of the transformation's part only;
   5. it returned, and `batchId` did not move: called while the observers of the container woke (`reentrant`), as
      `SK27`, 4; the output resets itself. (A joint step whose net change is nothing would read the same; no sink
-     stages one, `SK16`.)
+     stages one, `SK16`.) **The step that waits in Crafter's queue lands nothing** (ruling P33): when it runs,
+     after the phase, the function of `SK38` throws kind `reentrant`, Crafter undoes the step, the patches with
+     it, and the container's `onError` receives that error. The container is as the wake left it.
 - **SK40. The named test, and the rule of release.**
   - **The test**, in `out-joint.test.ts`, under this very title: ***"SK40: a reader of a projected row and of a
     field written by the transformation function wakes once per step"***. A real free container whose input
@@ -4314,7 +4332,8 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     landing, ids included;
   - *nothing pending*: the entry is reconciled alone, one batch, and `commitWith` answers `null`; an equal entry,
     no batch;
-  - *an entry that is refused* (`SK39`, 4; a `Map` in it, the same `$id` twice), and *`entry` that throws* (an
+  - *an entry that is refused* (`SK39`, 4; a `Map` whose keys are of two kinds, the same `$id` twice; ruling
+    P33: this said "a `Map` in it", which RC14 takes), and *`entry` that throws* (an
     `Error`; **a `CrafterError` of code `BAD_PATCH`, which is case 4 and not 3**, ruling P25): the
     error as it is, the container did not move, `pending` is what it was, the sinks are `anchored`; a second
     flush, then `commitWith` with a good entry: **one batch holds both flushes and the entry**, and the reader of
@@ -4324,14 +4343,17 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     reconciles its entry alone, each sink takes an `assign`, `commitWith`: the nodes are right and the rows that
     stay are the same objects;
   - *a reader that throws* (2), on a container with no `onError`: landed, thrown as it is, the sinks `anchored`;
-  - *`commitWith` from a reader of the container* (5): `reentrant`;
-  - *an owner with no `writeStep`*: `no-joint`, nothing written, `pending` kept;
+  - *`commitWith` from a reader of the container* (5): `reentrant`, the output reset; **and the queued step lands
+    nothing**: `entry` never called, the container as the wake left it, one `reentrant` to `onError`; then the
+    recovery lands (ruling P33);
+  - *an owner with no `writeStep`*: `no-joint`, nothing written, `pending` kept, `entry` not called; **and with
+    nothing pending, the same** (ruling P33);
   - *one projection faults, the others and the entry land in one step* (`SK26`): a sink call that threw staged
     nothing, and the reader of the named test ran once;
   - and the type test: Crafter's `FreeOwner<any>` has `writeStep` and is assignable to `OwnerSurface`.
 
-**Twelve mutants** (five, 18 and 19 for L3d, 20 for ruling P1, 21 and 22 for the rulings P7 and P11, 23 and 24
-for the rulings P18 and P19), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
+**Thirteen mutants** (five, 18 and 19 for L3d, 20 for ruling P1, 21 and 22 for the rulings P7 and P11, 23 and 24
+for the rulings P18 and P19, 25 for ruling P33), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
 agent that wrote neither; a mutant that turns nothing red is a finding):
 
 | # | lot | mutant | clause | expected red in |
@@ -4348,6 +4370,7 @@ agent that wrote neither; a mutant that turns nothing red is a finding):
 | 22 | L3b | a second call of a sink appends its patches to those it has pending (ruling P11) | `SK21` | `out-flush` (two flushes, one commit: a `BAD_PATCH`) |
 | 23 | L3b | `carried()` answers only once a batch of the sink has landed (ruling P18) | `SK34`, `SK3` | `out-lifecycle` (a sink that adopted carries before any batch of it lands) |
 | 24 | L3b | the patches of a detached sink stay in the batch when another sink anchors at its place (ruling P19) | `SK32`, `SK21` | `out-lifecycle` (a sink that anchors at the place of a detached sink: kind `commit`) |
+| 25 | L3d | the function given to `writeStep` calls the owner's `entry` whenever it is called, `commitWith` over or not (ruling P33) | `SK38`, `SK39` (5) | `out-joint` (`commitWith` from a reader: the queued step lands) |
 
 ## Arbiter's choices for L3
 
