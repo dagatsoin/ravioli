@@ -292,6 +292,20 @@ surface: `src/adapters/representation.ts`, `ProjectionOutputError`, `rowId`, `ro
 | P5 | **an empty array that stays empty is nothing** | `SK17` (3) |
 | P6 | **a `CrafterDate` in a row is `not-plain`** (a row is plain data; give a `Date`); **a date form whose `state` is no time** (`NaN`, an infinity, a fraction, beyond the range, a string) **is `wire`**, at the form | `SK5`, `SK6` |
 
+**The rulings on the review of L3a (2026-12-26)** (design arbiter; on the code of L3a at `929c766`,
+`packages/projections/src/adapters/representation.ts`, and the six findings of its review; nothing run). They are
+owed before L3b. P7 to P10 and P12 change the code of L3a: by a test commit of `out-values`, then a fix commit.
+P11 is for L3b, and withdraws a sentence of `SK21`.
+
+| # | what | clauses |
+|---|---|---|
+| P7 | **the value written before is read, not judged.** `valuePatches` judges `b` only, and first. When `a` no longer reads as a value that was written (the row was changed in place after it was handed out, against `IN3`), it throws kind `protocol`, never `unwritable`: nothing of `b` is at fault. The sink then **restages** from the node in place (P11) and raises no fault. The mirror keeps the row by reference: two reads per replaced row is the stated cost, and a mirror that keeps what it read is the lever of the measure | `SK17`, `SK20`, `SK35` |
+| P8 | **the top is never removed**: where rule 4 would write `remove p` then `add p` at the path given to `valuePatches`, it throws kind `protocol` | `SK17`, `SK4` |
+| P9 | **a row is 100 levels deep at most**: a value below that is `unwritable`, reason `depth` (new). A bound, not a stated limit: a value too deep must be the fault of one projection inside the flush, not a stack overflow inside Crafter at the commit | `SK5`, `SK6`, `S3` |
+| P10 | **each member of a value is read once per read of the value** (a getter runs once), and **what a getter throws is thrown as it is**, as what a `form` throws: L3a reads once and catches nothing; the sink gives it the effect of `SK25` | `SK5`, `SK25` |
+| P11 | **a batch holds one call of a sink at most.** One call names a key once (`IN1`); a second call of a sink before its first has landed cannot be appended: Crafter refuses a batch that patches under a node it added, or removes and adds one id. **The sink restages**: its patches leave the pending batch, it reads the node in place and writes the difference with its content after the call. "Two flushes before one commit are one batch" stays true and is no longer a concatenation | `SK14`, `SK21`, `SK29`, `SK31`, `SK39` |
+| P12 | a date form that carries a `$id` is `wire`: the form has `$custom`, `state` and nothing else | `SK5`, `SK10` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -2758,7 +2772,8 @@ Choice 55 comes from the rulings on the tests of L2b4 (2026-12-25, on `d3b8578`;
 **Choices 56 to 77 come from the contract of L3 (2026-12-26) and are written in the part "Output"** ("Arbiter's
 choices for L3"), after the twelve that a developer sees (`S1` to `S12`): the numbering goes on from here.
 (Choices 78 to 82 and `S13` come from the relay's rulings of the same day, M1 to M3, and choices 83 and 84 from the
-rulings P1 to P6 on the tests of L3a; they are written there too.)
+rulings P1 to P6 on the tests of L3a, and choices 85 to 88 from the rulings P7 to P12 on the review of its code;
+they are written there too.)
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
 recomputed then reconciled; section 0, `LC5`, `RC3`). Former `OPEN(N3)` (D3: two words). Question 1: the name is
@@ -3223,7 +3238,12 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 ## What a row may hold, and its ids
 
 - **SK5. What a value may be.** A *value* is a row once through its form (`SK8`), or anything inside it. The sink
-  reads a value once, when it writes it.
+  reads a value once, when it writes it. **Each member is read once in that read** (ruling P10): a getter of a
+  row runs once per `valueWire`, and once per `valuePatches` for the value to write (the value written before is
+  read again there, `SK17`); `$custom`, `$ref`, `$opaque` and `state` are members like the others. What a getter
+  throws is not caught: it is thrown as it is (`SK25`). **A value is 100 levels deep at most** (ruling P9): the
+  value written for the row is at depth 0, and what stands under a key or at a position of a value at depth `d`
+  is at depth `d + 1`.
 
 | a value | is written as | a reader of the node reads |
 |---|---|---|
@@ -3252,6 +3272,7 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 | `key` | a key that a free object cannot take: one that starts with `$` (but `$id`, `SK10`), `__proto__`, a name that `Object.prototype` defines (RC14; `packages/crafter/src/infer.ts:97`). **`at` ends with that key** (`/a/$x`) |
 | `wire` | an object that has a member `$ref`, `$opaque` or `$custom` and is not the date form of `SK5`: the forms an item value keeps as they are (`FN2`), for which a free container has no place (RC30); **a date form whose `state` is no time** (a string, `NaN`, an infinity, a fraction, beyond the range) or that has another member. `at` is the object, not its member |
 | `cycle` | a value that holds itself. **`at` is where it is met again, below itself** (`/self` for `o.self = o`). An object held at two places that is not its own ancestor is two objects, and no cycle |
+| `depth` | a value at depth 101 (`SK5`; ruling P9), whatever it is: `at` is that value. A cycle shorter than the bound is `cycle`; the one met first in the walk is named. **Why a bound**: with none, a very deep row is a raw `RangeError` in the sink, or passes the sink and overflows inside Crafter while the batch is applied, which is the failure of every projection of the flush (`SK27`) in the middle of a transaction. Crafter's `reconcile` has no such bound: one more declared difference (`SK5`) |
 | `row` | a row written as an array (a `group` with no form, `SK8`), as a date, as `null` or as `undefined` (a form that gave it); a row of another kind than the rows that stay (`SK7`) |
 
   The sink judges by its own copy of Crafter's rule (`validKey` is not public), **pinned by a differential test
@@ -3297,7 +3318,8 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   the batches of the representation (`/open/~1open~1t1`); and, on a client whose source is that list, the key of
   each item and its `$id` (`KY1`, `FN2`).
 - **SK10. A `$id` in a row names nothing** (with `OPEN(N4)`). The member `$id` of a row, and of any object inside
-  it, is not written and is not an identity: no node takes its id from the content of a row. Not refused either:
+  it, is not written and is not an identity: no node takes its id from the content of a row. (But in a date form,
+  which has `$custom`, `state` and nothing else: there a `$id` makes it `wire`, `SK6`; ruling P12.) Not refused either:
   the row of a `list` with no `shape` is the item value (`OP-H7`), which carries the `$id` of its item and of every
   model inside it under the default of `OPEN(N4)`, and two projections of one source would give the same ones. So
   this clause holds whichever way N4 is answered. A reader that needs the id of the item reads a field that the
@@ -3365,7 +3387,10 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   engine's order. A `reorder` that comes with arrivals (`FB2`, ruling V3) is written last, as it came. **What the
   mirror cannot take is refused, kind `protocol`, before anything is staged**: a patch of another form; a `remove`,
   a `replace` or a `move` of a key the mirror lacks; an `add` of a key it holds; an `after` it lacks; an `order`
-  that is not its keys, each once; a list patch on a number, and the reverse. The engine sends none of them: it is
+  that is not its keys, each once; a list patch on a number, and the reverse; **a key that two patches of the call
+  name, but the `move` and the `replace` of one member that stays** (ruling P11: `IN1` gives one delta per key, and
+  a row added then patched, or removed then added, in one batch is a batch that Crafter refuses). The engine sends
+  none of them: it is
   how the sink says that the two disagree, and the build that follows mends it (`SK25`).
 - **SK15. By terminal.** A `list`: its rows by `SK12` to `SK14`. A `count`, a `sum`: one number; `assign` then the
   `replace` at `''`. A `group`: a list as a `list` is, its rows through the form (`SK8`); a group whose key changes
@@ -3378,7 +3403,13 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 ## Below the row
 
 - **SK17. Key by key** (`valuePatches(a, b, p, i)`: `a` is the value written before, `b` the value to write, `p` the
-  path of the node, `i` its id). `b` is first read and judged whole (`SK5`, `SK6`); `a` was. Then, by the kinds of
+  path of the node, `i` its id). `b` is first read and judged whole (`SK5`, `SK6`); `a` was, when it was written.
+  **`a` is read again here, and not judged** (ruling P7): the mirror keeps the row itself, not what was read of it
+  (`SK20`). When `a` does not read as a value that was written (a `Map` put under one of its keys since, a getter
+  that now throws, anything `SK6` names), the function throws a `ProjectionOutputError` of kind **`protocol`**,
+  with no `reason` and no `at`, its `cause` what the read threw: never `unwritable`, which would name a place of
+  the old value as a fault of the row being written. A fault of `b` comes first and wins. A row changed in place
+  that still reads as a value gives a wrong difference, which nothing here can see (`SK35`). Then, by the kinds of
   the two (a string, a number, a boolean, a date, `null`, an object, a list of items of one kind):
   1. **two leaves of one kind**: nothing when they are the same (strings and booleans by `===`; numbers by
      `Object.is`, `0` and `-0` the same; dates by their time); otherwise `replace p` with the leaf, the date form
@@ -3399,8 +3430,13 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
      and the value written does not say what it held. **The two never share an id** (`SK11`, ruling P1): an object
      under the key `0` and the first item of a list are `i/0` and `i#0`.
 
-  The top of a row is never removed by this rule: there `a` and `b` are two objects, or `SK7` applies. Nothing is
-  patched at or under a node that the same batch added: an arrival is written whole (`API.md:352-354`).
+  The top of a row is never removed by this rule: there `a` and `b` are two objects, or `SK7` applies. **The
+  function holds it itself** (ruling P8): when rule 4 applies at `p`, the path it was given, it throws kind
+  `protocol` and writes nothing; it has no `after` to give there, and a `remove` then an `add` of a row is what
+  `SK4` forbids. A sink never asks for it: it writes a leaf row by `replace R` (`SK14`) and a change of kind of
+  the rows by `SK7`. Nothing is
+  patched at or under a node that the same batch added: an arrival is written whole (`API.md:352-354`); **so one
+  row takes the patches of this rule once per batch at most**, which is the sink's to hold (`SK21`, ruling P11).
   **The order of the keys of a node is not promised** (a record carries no order, RC15): the keys an object keeps
   stay where they are, a new key stands after the key before it in the row, and a test reads keys as a set.
 - **SK18. What a reader gains** (`OUT3`, at the grain of the field). Only what differs is written, and Crafter wakes
@@ -3429,6 +3465,24 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   container.batchId + 1, origin, patches }` (with `epoch` when the container's is not 0), by `land(batch)`, which is
   `owner.applyBatch` unless one is given (`SK24`), and answers that batch. It is one root transaction of the
   container (RC25). Two flushes before one commit are one batch: nothing is lost, and nothing asks for it.
+  **A batch holds the patches of one call per sink at most, and a second call restages** (ruling P11, on the
+  review of L3a; the first writing appended the second call to the first). Appended, the two make a batch that
+  Crafter refuses, and with it every projection of the flush (`SK27`): a row or a place that the first call added
+  and the second patches (`apply.ts:225`), a row or a key below it that one removed and the other adds, or the
+  reverse (`apply.ts:235`, `:248`). It is not rare by design: a refused entry leaves a batch pending (`SK39`, 4).
+  **Restaging**: when a sink that has patches in the pending batch is called, the call is taken as usual (its
+  refusals, `SK14`; the mirror after it is the content of the projection); then, in place of the patches of the
+  call, the sink reads the node at its place as an anchor does (`SK31`: the node did not move, nothing landed) and
+  stages **what an `assign` of its content would write on that node** (`SK12`, `SK13`: the difference by key, the
+  value written before read from the wire); its earlier patches leave the batch, those of the other sinks stay
+  where they are. It is all or nothing as any call (`SK20`): if it throws, the batch and the mirror are as before
+  the call. The sink stays `anchored`, and it knows the kind of the list in place, which is the kind it kept when
+  its last batch landed (`SK7`): an empty list of its own is kept, not replaced as an anchor that knows nothing
+  replaces it (`SK4`, 1). **The same remedy when the value written before cannot be read** (`SK17`,
+  ruling P7: `valuePatches` threw `protocol` for it): the sink restages, with or without earlier patches, and that
+  `protocol` is not a fault. So in one batch a sink has one translation, made against the node as it stands: no
+  node is patched twice, added and patched, nor removed and added. Cost: one hydration (shared, `SK31`) and the
+  size of the projection, paid only by a flush that finds a batch that did not land, or a row changed in place.
   **The batch is legal, not canonical**: a replica takes it (`applyBatch`: the patches in order), and so does the
   copy of a source (`FD3`); it is not the batch that the emission rule would write for the same change (its
   phases, its minimal moves), and no reader of it may lean on that.
@@ -3461,7 +3515,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 
 - **SK25. A sink call that throws** (inside the flush). It throws a `ProjectionOutputError`: `unwritable` (`SK6`,
   `SK7`: the row is the developer's); `no-place` (`SK31`); `unanchored` (`SK14`); `protocol` (`SK14`); `lifecycle`
-  (`SK32`); or what a `form` threw, as it was thrown. **The effect is `AT3`, as it stands**: one `Fault` of kind
+  (`SK32`); or what a `form` threw, or a getter of a row (`SK5`, ruling P10), as it was thrown: the sink wraps
+  neither, and such an error names no row. (The `protocol` of a value written before that cannot be read is not
+  thrown: the sink restages, `SK21`.) **The effect is `AT3`, as it stands**: one `Fault` of kind
   `sink`, with `stage: null` and `key: null` (ruling T3), its `error` the very error, **which names the row**
   (`error.key`, `error.at`, `error.reason`); the projection is `invalid` and has the line `fault`; nothing of the
   call is staged (`SK20`), so its node and the readers of its node are as they were; the other projections land.
@@ -3532,7 +3588,7 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   for some `k` is the row `k`, in the order of the list, and the value written for it is read from its wire as
   `FN2` reads an item (a date in its form; the `$id` members are no keys, `SK10`); every other entry is an item
   that is no row of this place, which `SK13` removes. A list that is not adopted is replaced. **One hydration at
-  most between two calls of `commit`**, shared by the sinks that anchor in that flush: the owner writes nothing
+  most between two calls of `commit`**, shared by the sinks that anchor or restage (`SK21`) in that flush: the owner writes nothing
   between the first sink call of a flush and its commit (`SK34`). So a sink never writes on a memory it cannot
   trust, as the copy is the judge for the feed (`IE1`), and a recovery keeps the identity of every row that stays.
   **Cost: `getHydration()` builds the wire of the whole representation** (`OPEN(N5)`, as in `AD3`): it is paid at a
@@ -3576,6 +3632,12 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   entry per member** (its key and the value written), and nothing kept per value below a row. **A row is not
   changed once handed out** (`IN3`): the mirror reads it again at its next `replace`, and a row that a developer
   wrote into afterwards gives a wrong difference (the part "Safeguards" freezes or checks it; an anchor mends it).
+  **So a replaced row costs two reads, the row written before and the row to write** (ruling P7), as the cut read
+  both to compare them (`EQ1`); when the row written before no longer reads as a value, the sink restages
+  (`SK21`). **The lever, if the measure of L3c shows the second read**: the mirror keeps what it read of a row in
+  place of the row (one read per replace, a row changed in place can no longer mislead, and a copy of every row in
+  memory). It is not taken now: the memory of the mirror is the first thing that measure reads, and `IN3` is held
+  by the part "Safeguards".
   **The end-to-end measure and its gate are the plan's** (`IVM-2.0-PLAN.md`, "L3": V against R, cases A to K), run
   on the PC of `ME0`, with the lot L3c. What this design adds to read there: the memory of the mirror per member
   (if it weighs, the lever is the row of before handed beside the patches, `OUT2`, last paragraph of its ruling);
@@ -3723,7 +3785,7 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
      threw; `SK37`, 4). Nothing landed. **The patches stay pending, the mirrors stand and the sinks stay
      `anchored`**; the error is thrown as it is (for Ravioli it is the error of V21, told as V21 says). The
      patches land with the next `commitWith` that succeeds, in one batch with what the flushes between staged
-     (`SK21`). So **the representation is whole as it was, the rows included** (`S13`), and when it moves it
+     (`SK21`: a sink that is called again in them restages, ruling P11; one that is not keeps its patches). So **the representation is whole as it was, the rows included** (`S13`), and when it moves it
      moves once. The same holds when the transformation itself failed and the owner has no entry to give: it
      does not call `commitWith`, and the pending batch waits. The pending batch then grows with the changes of
      the chains that fail; an owner that wants the rows shown without the rest calls `commit()`, which is its
@@ -3809,6 +3871,25 @@ beside L3a. The file `out-joint` is written with the tests of L3b and stays red 
     `$id`;
   - *never a `BAD_PATCH`, and the content of a `reconcile`*: on random pairs `(a, b)`, a replica born with `a` and
     given `valuePatches(a, b)` reads by `getSnapshot` as a twin reconciled with `a` then with `b`.
+  - **Added by the rulings P7 to P10 and P12, on the review of L3a** (a test commit, red on the code of `929c766`
+    but where said, then the fix):
+    - *"SK17 the value written before is read, not judged"* (P7): `a` with a `Map` under a key, with a `NaN`, with
+      a bad key, with a getter that throws, each against a `b` that is writable: kind `protocol`, `reason` and
+      `at` `null`, `cause` what the read threw; the same `a` against a `b` that is unwritable: `unwritable`, with
+      the `at` of `b`;
+    - *"SK17 the top is never removed"* (P8): at the path given, an object for a leaf and the reverse, two leaves
+      of two kinds, `null` for an object, an empty array for one that holds items: kind `protocol`, no patch; the
+      same pairs under a key are the `remove` then `add` of rule 4;
+    - *"SK5 SK6 a value is 100 levels deep at most"* (P9): a value whose deepest leaf is at depth 100, made of
+      objects, and one made of arrays of one object, is written, lands on the replica by `applyBatch` and reads
+      back as the twin; one level more is `unwritable`,
+      `reason: 'depth'`, its `at` the pointer of the value at depth 101, from `valueWire` and from `valuePatches`
+      (for `b`); a cycle is still `cycle`; an `a` too deep is `protocol` (P7);
+    - *"SK5 a member is read once"* (P10): counted getters under a plain key, under `$custom` and `state` of a
+      date form, under `$ref`: each runs once per `valueWire`, and once per `valuePatches` in `b`; *"what a
+      getter throws is thrown as it is"*: the very value, from `valueWire` and from `valuePatches` in `b` (already
+      green on `929c766` for a plain key: it pins);
+    - *"SK6 SK10 a date form that carries a `$id` is `wire`"* (P12; already green: it pins).
 - `out-sink.test.ts` (L3b) — `SK1`, `SK3`, `SK7`, `SK8`, `SK12` to `SK16`.
   - *each row of `SK12`*: a first `assign` on nothing; on a leaf, on `null`, on an object and on `[]` that the
     owner's input gave (the rank of the key is kept); a number on a number; the other family;
@@ -3816,7 +3897,16 @@ beside L3a. The file `out-joint` is written with the tests of L3b and stays red 
     object row (every patch is under the row, none at it) and of a leaf row; a `move`, by the limbo; a `reorder`;
     the `replace` of a number; a `move` and a `replace` of one row in one call; a `reorder` with arrivals in one
     call;
-  - *each refusal of `SK14`* is `protocol`, and stages nothing;
+  - *each refusal of `SK14`* is `protocol`, and stages nothing; **a key named twice in one call** (ruling P11): two
+    `replace` of one key, a `replace` of a key the call added, an `add` of a key the call removed; a `move` and a
+    `replace` of one member is taken;
+  - *a row changed in place after it was written, then replaced* (rulings P7, P11): a `Map` put under a key of the
+    row the mirror holds, then a `patch` that replaces that row: no fault, the sink restages, the batch lands, the
+    node reads the new row, every other row is the same object, one hydration; and the same row changed in place
+    into a value that still reads gives the wrong difference that `SK35` declares (not asserted);
+  - *what a getter of a row throws* (ruling P10): the sink call throws that very value, nothing is staged; a getter
+    is run once per row written;
+  - *a row too deep* (ruling P9): `unwritable`, `reason: 'depth'`, with the `place`, the `key` and `at`;
   - *the difference by key* (`SK13`): an `assign` onto rows with leavers, arrivals, changed rows and rows that are
     the same; the batch holds a patch for the first three and none for the last; a `reorder` only when the rows
     that stay changed relative order; a state that is equal makes no batch;
@@ -3844,7 +3934,13 @@ beside L3a. The file `out-joint` is written with the tests of L3b and stays red 
   - *one batch for three sinks*, its patches in the order of the calls; *one phase*: a reader of the three runs
     once; `id`, `origin`, and `epoch` on a container whose epoch is not 0;
   - *nothing staged*: `commit` answers `null`, the number does not move;
-  - *two flushes, one commit*: one batch;
+  - *two flushes, one commit*: one batch, **and Crafter takes it** (ruling P11; each case lands by `commit` with no
+    `BAD_PATCH`, the node reads the content, and the rows that stay are the same objects): a row added by the
+    first and replaced by the second; added then removed (no patch for it); removed then back; a key below a row
+    added by the first and patched by the second; a first build then a `patch`; a `count` built then replaced; an
+    empty list of the sink in place, filled by the first and changed by the second, is the same `List`. A sink
+    that the second flush does not call keeps its patches as they were staged; one hydration at most for the
+    sinks that restage; a restage that throws leaves `pending` and the mirror as before the call;
   - *the batch on a replica*: after each commit a replica fed by `subscribe` has the hydration of the container,
     ids included (RC25);
   - *a call that throws stages nothing*: an unwritable row first, in the middle and last in a call; `pending` and
@@ -3924,7 +4020,7 @@ beside L3a. The file `out-joint` is written with the tests of L3b and stays red 
     nothing, and the reader of the named test ran once;
   - and the type test: Crafter's `FreeOwner<any>` has `writeStep` and is assignable to `OwnerSurface`.
 
-**Eight mutants** (five, 18 and 19 for L3d, and 20 for ruling P1), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
+**Ten mutants** (five, 18 and 19 for L3d, 20 for ruling P1, 21 and 22 for the rulings P7 and P11), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
 agent that wrote neither; a mutant that turns nothing red is a finding):
 
 | # | lot | mutant | clause | expected red in |
@@ -3937,6 +4033,8 @@ agent that wrote neither; a mutant that turns nothing red is a finding):
 | 18 | L3d | `commitWith` lands by `owner.applyBatch` then `owner.reconcile`: two transactions | `SK38`, `SK40` | `out-joint` (the named test), `out-differential` (the joint draw: two batches) |
 | 19 | L3d | inside a landing `carried()` answers as before it: `undefined` for a first build, the old number for a `count` | `SK34`, `SK38` | `out-joint` (a first build in a joint landing) |
 | 20 | L3a | the item at position `n` is born with `i + '/' + n` (ruling P1) | `SK11`, `SK17` | `out-values` (the wire of an array; a position is no key; the random pairs, by a `BAD_PATCH`) |
+| 21 | L3a | `valuePatches` judges the value written before as it judges the value to write (ruling P7) | `SK17` | `out-values` (the value written before is read, not judged) |
+| 22 | L3b | a second call of a sink appends its patches to those it has pending (ruling P11) | `SK21` | `out-flush` (two flushes, one commit: a `BAD_PATCH`) |
 
 ## Arbiter's choices for L3
 
@@ -3961,8 +4059,10 @@ the tests and the code of this branch are written on it and wait for no answer.
   and must be writable; an identity taken from the content would collide between two projections.
 - **S3.** **A row holds what any entry of the representation holds** (`SK5`, `SK6`): text, finite numbers, booleans,
   `null`, dates, plain objects, arrays of one kind; no `Map`, no `Set`. A reference or an opaque value of the item,
-  spread into a row, is an error that names the row and the place in it. *Reason*: one rule for the
-  representation, whoever writes it; a free container has no references (RC30).
+  spread into a row, is an error that names the row and the place in it. **A row is 100 levels deep at most**
+  (ruling P9): a deeper one is the same error, with the reason `depth`. *Reason*: one rule for the
+  representation, whoever writes it; a free container has no references (RC30). The bound is the one difference:
+  Crafter has none, and a value too deep ends there in an overflow of the stack that names nothing.
 - **S4.** **The rows of one projection are of one kind** (`SK7`): all objects, or all text, numbers or booleans.
   *Reason*: a list of the representation holds one kind (RC14).
 - **S5.** **A row is the same object for as long as its item stays in the projection, and a reader of one field
@@ -4007,7 +4107,7 @@ the tests and the code of this branch are written on it and wait for no answer.
   transformation's part stays behind (as a projection that faults stays behind alone, `S8`); it moves one rule,
   `SK39`, 4, which then lands the patches by `owner.applyBatch`.
 
-**Internal (choices 56 to 84).**
+**Internal (choices 56 to 88).**
 
 56. *The route is `owner.applyBatch`; nothing is asked of Crafter for L3* (`SK2`). A batch costs what its patches
     cost; D8 keeps the milestone off Crafter's calendar.
@@ -4072,6 +4172,26 @@ the tests and the code of this branch are written on it and wait for no answer.
 84. *A `CrafterDate` is refused in a row, and a date form is judged as Crafter judges it* (`SK5`, `SK6`; ruling
     P6). A row is plain data and the adapter imports Crafter's types only (`AR5`); a form that Crafter would
     refuse in an `add` must be refused inside the flush, as the fault of one projection.
+85. *The value written before is read, not judged, and the mirror keeps the rows by reference* (`SK17`, `SK21`,
+    `SK35`; ruling P7 on the review of L3a). It was judged when it was written: judging it again gives its fault,
+    if a row was changed in place since, to the value that replaces it. A value that no longer reads is a
+    `protocol` error of the pure function, and the sink answers it by writing its content again from the node in
+    place, with no fault: the row that replaces is sound. A mirror that keeps what it read would spare the second
+    read and cost one tree more per row; it is the lever named in `SK35`, for the measure of L3c to ask for.
+86. *A value is 100 levels deep at most* (`SK5`, `SK6`; ruling P9). A recursion with no bound ends in a
+    `RangeError` that names neither the row nor the place, at a depth that the engine and the stack decide. 100 is
+    far above any row a screen shows and far below the stack of any engine; it is Crafter's wire that says whether
+    it is too high (the test of `out-values` lands such a value). A declared difference with Crafter, which has
+    no bound.
+87. *A batch holds one translation per sink; a sink called again before it lands writes its content again from
+    the node in place* (`SK14`, `SK21`; ruling P11). Crafter refuses a patch at or under a node that the same
+    batch adds, and an id removed then added or added then removed (`apply.ts:225`, `:235`, `:248`): two
+    translations put end to end fall under each of the three. Composing the two into one was not taken: it is
+    a second diff to get right, for a path that a failed transformation opens and nothing else. It withdraws the
+    concatenation that `SK21` said, which was wrong in the contract.
+88. *What a getter of a row throws is thrown as it is* (`SK5`, `SK25`; ruling P10). A member is read once, so a
+    getter cannot give two answers to one read; its throw is the developer's code failing, not a value refused,
+    and wrapping it would dress it as a fault of the output. The price: it names no row.
 
 **Open, and whose it is.** `OPEN(N13)` (Crafter, **for L3d** since ruling M3; it was "for L4"): one method of the
 owner of a free container, patches then an entry in one root transaction (`SK24`, `SK37`); the name `writeStep` is
@@ -4079,7 +4199,7 @@ provisional and Crafter's. `OPEN(Q22)` (Daniel): `SK26` is built on its default,
 `OPEN(Q8)` (the part "API"): the form of a group row (`SK8`). `OPEN(N5)` (Crafter): the wire of one node would
 spare the hydration of an anchor (`SK31`). `OPEN(Q17)` is ruled here, by S1 and S2, the working ruling (M1) unless
 Daniel overrules S1; `OPEN(N4)` stays his (`FN2`), and moves nothing of this part (`SK10`). **To show Daniel before
-any merge**: `S1`, `S7`, `S8`, `S13`.
+any merge**: `S1`, `S7`, `S8`, `S13`, and the bound of `S3` (100 levels, ruling P9: the arbiter's, his to move).
 
 **Not verified, not measured.** Nothing of this part was run. Read in Crafter, on the worktree at `8d0991c`: that
 `applyBatch` takes each form of `SK14` and of `SK17` on a free container (`apply.ts:222-410`, `free.ts:662-838`);
@@ -4106,7 +4226,14 @@ never parses, a path segment being unescaped whole (`apply.ts:81`); that `itemRT
 (`free.ts:232`) where `kcOf` and `isRec` take `null` too (`free.ts:93-94`, `leaf.ts:57-61`); that a key that holds
 `undefined` is skipped before its name is judged (`free.ts:400-406`, `:540-546`); that `dateFromForm` refuses a
 state that `new Date(state).getTime()` does not give back (`date.ts:111-115`), which makes a `BAD_PATCH` of an
-`add` (`free.ts:669-671`). **Not decided here**: the name `writeStep`, and the number
+`add` (`free.ts:669-671`). **For the rulings P7 to P12 (read at `929c766`, nothing run)**: that `valuePatches`
+judges the value written before (`representation.ts:248`), that a top that changes kind gives a `remove` and an
+`add` at the path given, that the read has no bound of depth, that a member `$ref`, `$opaque` or `$custom` is read
+twice; that Crafter refuses a patch at or under a node the batch adds and an id that goes and comes back
+(`apply.ts:225`, `:235`, `:248`). **Not verified**: that Crafter's wire takes a value 100 levels deep (the test
+of `out-values` says it; if it does not, the bound comes down to what it takes, and the test with it); that the
+batch of a sink that restaged is taken in each case of "two flushes, one commit" (`out-flush` says it); the cost
+of the two reads of a replaced row (the measure of L3c). **Not decided here**: the name `writeStep`, and the number
 of its rule and of its choice in `API.md`. **Not edited**: `API.md`, `RAVIOLI-NEXT.md` (V6, V21 stand as they
 are; `S13` reads V21 for the rows), the plan and its release checklist (`SK40` is the rule until it has the line).
 
