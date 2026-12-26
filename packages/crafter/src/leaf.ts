@@ -96,9 +96,12 @@ export function jsonScan(v: any): 0 | 1 | 2 {
 export const jsonOk = (v: any): boolean => jsonScan(v) !== 0
 
 export function deepFreeze<T>(v: T): T {
-  if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {
-    Object.freeze(v)
-    for (const k of Object.keys(v as any)) deepFreeze((v as any)[k])
+  if (v !== null && typeof v === 'object') {
+    // walked even when frozen already: the caller may have frozen the top only. Reaches what `jsonScan` reads, nothing
+    // more (an array by index, a plain object by its own enumerable keys): no cycle stop is needed for that reason
+    if (!Object.isFrozen(v)) Object.freeze(v)
+    if (Array.isArray(v)) for (let i = 0; i < v.length; i++) deepFreeze(v[i])
+    else for (const k of Object.keys(v as any)) deepFreeze((v as any)[k])
   }
   return v
 }
