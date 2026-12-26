@@ -216,7 +216,8 @@ class ContainerImpl {
     // slots the commit will write back to null: a nullify field of a carrier in the tree before and after, null before,
     // holding a node that is out of the tree at the call
     let count = 0
-    for (const n of k.modelsTouched) {
+    for (let m = 0; m < k.modelsN; m++) {
+      const n = k.modelsTouched[m]
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
         const prop: string = tl[i]

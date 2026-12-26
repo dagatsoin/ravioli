@@ -66,6 +66,12 @@ export const GAP = 1024
 export const esc = (s: string): string => (s.indexOf('/') < 0 && s.indexOf('~') < 0 ? s : s.replace(/~/g, '~0').replace(/\//g, '~1'))
 
 /**
+ * The guard of the `for...in` walks of a `frozen` value: own keys only, without the array `Object.keys` allocates. Called
+ * on the prototype (a value may have a null prototype, or an own key `hasOwnProperty`); no `Object.hasOwn` in ES2019.
+ */
+const hasOwn = Object.prototype.hasOwnProperty
+
+/**
  * Pure JSON only: plain objects, arrays, string, finite number, boolean, null. The one read walk of a `frozen` write:
  * 0 when `v` is not pure JSON, 2 when it is and holds a `-0` somewhere, 1 when it is and holds none.
  */
@@ -85,7 +91,8 @@ export function jsonScan(v: any): 0 | 1 | 2 {
   }
   const p = Object.getPrototypeOf(v)
   if (p !== Object.prototype && p !== null) return 0
-  for (const k of Object.keys(v)) {
+  for (const k in v) {
+    if (!hasOwn.call(v, k)) continue
     const s = jsonScan(v[k])
     if (s === 0) return 0
     if (s === 2) out = 2
@@ -96,9 +103,16 @@ export function jsonScan(v: any): 0 | 1 | 2 {
 export const jsonOk = (v: any): boolean => jsonScan(v) !== 0
 
 export function deepFreeze<T>(v: T): T {
-  if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {
-    Object.freeze(v)
-    for (const k of Object.keys(v as any)) deepFreeze((v as any)[k])
+  if (v !== null && typeof v === 'object') {
+    // walked even when frozen already: the caller may have frozen the top only. Reaches what `jsonScan` reads, nothing
+    // more (an array by index, a plain object by its own enumerable keys): no cycle stop is needed for that reason
+    if (!Object.isFrozen(v)) Object.freeze(v)
+    if (Array.isArray(v)) for (let i = 0; i < v.length; i++) deepFreeze(v[i])
+    else
+      for (const k in v as any) {
+        if (!hasOwn.call(v, k)) continue
+        deepFreeze((v as any)[k])
+      }
   }
   return v
 }

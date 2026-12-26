@@ -37,13 +37,23 @@ export const SlotOps = {
     const set = (t.$refs ||= new RefList())
     if (set.has(s)) return
     set.add(s)
-    if (this.depth > 0) this.refLog.push(t, s, true)
+    if (this.depth > 0) {
+      const log = this.refLog
+      log[this.refN++] = t
+      log[this.refN++] = s
+      log[this.refN++] = true
+    }
   },
 
   unlinkRef(this: Core, n: ModelNode, prop: string, t: ModelNode): void {
     const s = this.refSlot(n, prop)
     if (!t.$refs || !t.$refs.delete(s)) return
-    if (this.depth > 0) this.refLog.push(t, s, false)
+    if (this.depth > 0) {
+      const log = this.refLog
+      log[this.refN++] = t
+      log[this.refN++] = s
+      log[this.refN++] = false
+    }
   },
 
   /** Writes a reference field (target or null) as a write of the step: slot, inverse index, channel. */
@@ -277,7 +287,7 @@ export const SlotOps = {
       // the old values of the last step that wrote this node leave the notebook (nothing is retained longer than before)
       for (let i = n.$tn - 1; i > 0; i -= 2) tl[i] = undefined
       n.$tn = 0
-      this.modelsTouched.push(n)
+      this.modelsTouched[this.modelsN++] = n
     }
     let seen = false
     const tn = n.$tn
