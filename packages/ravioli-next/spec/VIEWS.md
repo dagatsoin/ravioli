@@ -451,6 +451,17 @@ sees, `DC1` to `DC16`, apart from the internal choices 103 to 112.
 | I6 | one form of error; thrown at the declaration and at creation, an error of the chain afterwards; a source that is gone keeps its last rows | `DV27` to `DV31`, `RP3` |
 | I7 | **L4 is in 2.0, beside the alpha**; no version ships a declaration without the check of development; the check, the running chain, the client side and the decimals of a sum are not in this part | `DV32`, `DV33` |
 
+**The ruling on the review of `DV25` (2026-12-26)** (design arbiter; on the reading by Opus of the finding of
+`DV25`, 2: confirmed, and one case more of the same kind. Read for it: `core.ts:531-544`, `:856-870`, `:915-921`,
+`:1033`, `:1040-1059`, `:1226-1349`; `index.ts:160-163`, `:241-338`; `observe.ts:246-262`, `:528-543`;
+`factory.ts:440-549`, `:657-790`; `representation.ts:677-683`, `:1075-1082`, `:1138-1190`. **Nothing run.**)
+**Not seen by the developer of an app**: the new case is ruled as what he sees today, and nothing he writes
+changes.
+
+| # | what | clauses |
+|---|---|---|
+| I8 | **a reader woken by a landing that waited is not made to wait by Ravioli either**: that landing is made from Crafter's queue, Ravioli at rest, and its commit opens a wake phase of its own. **Ruled as the first run of an `autorun`: the step at once, its landing after that phase; Ravioli does not hold the instance busy around it. One rule under every case: Ravioli reads the `activity` of the representation's container before every landing.** The read stays the one asked of Crafter; a facade of Ravioli's that counts the callbacks is refused; the probe stays the fallback, and its price is said right: paid at every landing, and every computed of the representation checks again | `DV25` (1, 2, 4); `DC14`; choice 108; `projection-reader-call`; mutant 31 |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -4707,8 +4718,8 @@ are; `S13` reads V21 for the rows), the plan and its release checklist (`SK40` i
 # Part "Declaration" (lot L4)
 
 **Written 2026-12-26 by the design arbiter, on the relay's order of 03:39, before any test and any line of L4:
-clauses `DV1` to `DV33`. Design only: nothing run, no test, no code.** Read for it: this document (the parts
-"Engine" and "Output", the rulings P33 and P34, the stub of the part "API"); `RAVIOLI-NEXT.md` ("Declaration: the
+clauses `DV1` to `DV33`. Design only: nothing run, no test, no code. `DV25` was amended the same day, on its
+review (ruling I8).** Read for the part: this document (the parts "Engine" and "Output", the rulings P33 and P34, the stub of the part "API"); `RAVIOLI-NEXT.md` ("Declaration: the
 builder", F1 to F7; S1, S5c, S7, S8, S15, S16; V1 to V23; RS11); `packages/ravioli-next/src/factory.ts` at
 `cc487a3` (`setRepresentation`, `:230-246`; the creation, `:479-492`; `transform`, `:518-528`; `present`,
 `:540-549`; the head of a call, `:658-664`; `submit`, `:721-728`; `finish`, `:975-1000`), `read-container.ts` and
@@ -4983,12 +4994,15 @@ Groups, and a sum:
   batch of the model (`FD6`): the projections follow by their changes, they land with the transformation's part
   when the chain of the arrival is over (RS11), and a row whose item is in both states is the same object.
 - **DV25. A call started by a reader of the representation never meets a landing** (ruling P33 owes its test to
-  this part; V23). Three cases, and **a finding in the second**.
-  1. *A reader that a landing woke* (an `autorun`, a listener of `subscribe`): the chain is not over, the
-     instance is busy, the call waits its turn (S7) and is a chain of its own, with its own landing. Read, not
-     run: `present` runs inside `finish`, before the instance goes back to rest (`factory.ts:722`, `:976`,
-     `:787`); T40 of `representation-errors.test.ts` pins it for a transformation, and L4 pins it with a
-     projection.
+  this part; V23). Four cases, **a finding in the second, and one more in the fourth** (ruling I8). **One rule
+  under them all: Ravioli asks for a landing only while the representation's container does not wake, and it
+  reads that before every landing** (the read of case 2).
+  1. *A reader that a landing woke, the landing made inside its chain* (an `autorun`, a listener of
+     `subscribe`): the chain is not over, the instance is busy, the call waits its turn (S7) and is a chain of
+     its own, with its own landing. Read, not run: `present` runs inside `finish`, before the instance goes back
+     to rest (`factory.ts:722`, `:976`, `:787`); T40 of `representation-errors.test.ts` pins it for a
+     transformation, and L4 pins it with a projection. **A landing that waited (case 2) is not made inside a
+     chain: case 4.**
   2. *The first run of an `autorun` of the representation's container* (and a `restore` or a `reset` called
      there). **Ruling P33 took this as covered ("read, not run"); it is not.** `activity` answers for one
      container (`API.md`, AC4), and Ravioli reads the model's (`factory.ts:658`, `:1042`): the instance is at
@@ -5002,14 +5016,41 @@ Groups, and a sum:
      `console.error`: the promise of the call has settled). For it Ravioli must know that the representation's
      container wakes: **one read is asked of Crafter, `activity` on `FreeContainer`**, as `Container` has it
      (choice 70; three fields the kernel keeps, `index.ts:160-163`), under a lot of Crafter's with its rule and
-     its tests (D8: one more reviewed public entry point). The signal of the end of the phase is a queued write
-     of the owner (T26), as on the model's side (`factory.ts:345`): the coder's. *If Crafter's lane refuses the
-     read*: an empty `writeStep` whose entry throws a token says the same (thrown at once when nothing wakes,
-     queued otherwise), at the price of one aborted transaction per landing.
+     its tests (D8: one more reviewed public entry point). **Ravioli reads it before every landing; `waking`
+     makes that landing wait.** *Why the read*: it is the field by which `transaction` itself queues
+     (`core.ts:538`, `index.ts:162`), so it answers for every wake, case 4 and any that no list names, and it
+     costs a getter. *Refused: a facade of Ravioli's over `representationContainer`* (today the raw container,
+     `factory.ts:487`) *that counts the callbacks of `autorun`, `subscribe` and `tracker` in progress.* It asks
+     nothing of Crafter, but it is a second account of what the kernel already knows, kept in step by hand: a
+     wake it does not count is silent until it is a `PROJECTION_INTERNAL`, and the list of cases has now missed
+     one twice (ruling P33, then this clause); it wraps every run of every reader of an instance that declares
+     a projection; and its count is back to 0 between two readers of one phase (`core.ts:1282-1288`), so it
+     does not tell the end of a phase, and the queued write below is owed all the same. The signal of the end
+     of the phase is a queued write of the owner (T26), as on the model's side (`factory.ts:345`): the coder's;
+     **`repError` takes its token, makes the landing and tells nobody** (`factory.ts:531-534`), as the model's
+     side does with `PARK` and `JUMP_CANCELLED` (`:457-458`). *If Crafter's lane refuses the read*: an empty
+     `writeStep` whose entry throws a token says the same (thrown at once when nothing wakes, queued
+     otherwise). **Its price is paid at every landing, wake or not**: one root transaction opened and undone,
+     which moves the step number and the validation tick of the container (`core.ts:857`, `:921`), so every
+     computed of the representation checks its sources again at its next read (`observe.ts:246-260`); and
+     whether `applyPatches([])` leaves a free kernel at rest as it was is not read.
   3. *The function of a computed of the representation's container*: not changed by this lot. The write of the
      representation throws `TRANSACTION_IN_COMPUTED` there, today as an error of the chain, with L4 as case 4
      of `SK39` (the rows wait and land with the next chain). That the call itself throws ("Transactions" of
      `RAVIOLI-NEXT.md`) becomes possible with the read of 2, and is Ravioli's lane's.
+  4. *A reader that a landing which waited woke* (an `autorun`, a listener of `subscribe`, the `onInvalidate`
+     of a tracker). **Case 1 does not cover it** (found by the review of this clause, ruling I8). The landing
+     of case 2 is made from Crafter's queue (`core.ts:1315-1330`), when Ravioli is back to rest
+     (`factory.ts:787`), and its commit opens a wake phase of its own (`core.ts:1269`). A reader woken there
+     that calls an action is not made to wait: its step is taken at once, and its landing is asked for while
+     the container wakes: case 5 of `SK39` again. Today it is harmless, as in case 2: the queued `reconcile`
+     wakes its readers the same way, and the `reconcile` of the new chain is queued in its turn. **Ruled as
+     case 2, by the same read: the step is taken at once; its landing waits for the end of that phase, and is
+     made before the outermost call returns** (Crafter empties its queue before it does, `core.ts:1319`). What
+     that chain flushes meanwhile stages for that landing: a reader that a landing woke may stage (ruling
+     P34). **Ravioli does not hold the instance busy around a landing that waited.** *Reason*: held busy, the
+     call would wait its turn where today its step is taken: a change of what a developer sees, for a program
+     that did nothing new, and a second mechanism where the one read already answers.
 - **DV26. When the landing does not land.**
   - **The transformation fails** (it throws; `DV19`): nothing is flushed and nothing lands; the representation
     is whole as it was, **the rows included** (`S13`, V21). The engine keeps what the batches changed, and the
@@ -5157,6 +5198,12 @@ and Crafter's read (`DV25`, 2).
   - *"DV25 P33 an action called from the first run of an autorun of the representation: the step is taken, its
     landing is made when that run is over and before autorun returns; one batch, never reentrant"*; the same
     for two actions called there (one landing), and for a `restore`;
+  - *"DV25 P33 an action called by a reader that a landing which waited woke: the step is taken at once, its
+    landing is made when that phase is over and before the outermost call returns; a batch of its own, never
+    reentrant, nothing to onError"* (`DV25`, 4), for an `autorun`, a listener of `subscribe` and the
+    `onInvalidate` of a tracker. The first run of an `autorun` calls a first action; a second reader, set
+    before it, calls a second action once, when the landing of the first wakes it, and reads right after its
+    call: the model shows the second step, the representation does not yet;
   - *"DV25 an action called from a computed of the representation: TRANSACTION_IN_COMPUTED is an error of the
     chain, and the next chain lands the rows"*: a pin of what is, not a rule (`DV25`, 3); its author first
     asserts, on a factory with no projection, that the step is taken there today, and the case moves if
@@ -5192,7 +5239,7 @@ and Crafter's read (`DV25`, 2).
 | 28 | L4b | Ravioli's `entry` is the transformation's result alone, with no `carried()` | `DV21` | `projection-joint` (only the transformation's part changes) |
 | 29 | L4b | the transformation is called inside `entry` | `DV20` | `projection-joint` (the transformation runs before the landing) |
 | 30 | L4b | the flush runs at each step, not when the chain is over | `DV20`, `DV24` | `projection-joint` (three steps; a held step) |
-| 31 | L4b | the landing does not wait when the representation's container wakes | `DV25` | `projection-reader-call` (the first run of an autorun) |
+| 31 | L4b | the landing does not wait when the representation's container wakes | `DV25` | `projection-reader-call` (the first run of an autorun; a reader woken by a landing that waited) |
 | 32 | L4a | a method of the chain changes the chain it was called on and answers it | `DV5` | `api-chain` |
 
 ## Arbiter's choices for L4
@@ -5223,9 +5270,9 @@ and Crafter's read (`DV25`, 2).
 - **DC12.** One form of error; thrown at the declaration and at creation, an error of the chain afterwards; a
   projection that still faults is told at each chain (`DV27` to `DV29`). *Reason*: D10, V21, V22.
 - **DC13.** A source that is gone keeps its last rows and is told once (`DV30`). Daniel's to overrule.
-- **DC14.** An action called from the first run of an autorun of the representation does what it does today
-  (`DV25`). *Reason*: a lot must not change what a program that declares no projection sees, nor make an
-  ordinary program an internal error.
+- **DC14.** An action called from the first run of an autorun of the representation, or by a reader that a
+  landing which waited woke, does what it does today (`DV25`, 2 and 4). *Reason*: a lot must not change what a
+  program that declares no projection sees, nor make an ordinary program an internal error.
 - **DC15.** `rowId` and `rowKey` are public (`DV16`). *Reason*: `S1` makes the id of a row a composed text; a
   developer must not have to know how it is escaped.
 - **DC16.** No version ships a declaration without the check of development (`DV33`). *Reason*: the one
@@ -5246,8 +5293,10 @@ and Crafter's read (`DV25`, 2).
 107. *A context that cannot be made is raised as a fault of kind `sink`, by a sink of Ravioli's around the
      place's* (`DV29`). The engine has no way to leave one projection out of a flush; a sink that throws is the
      one it has (`AT3`), and it gives exactly `S8`.
-108. *One read is asked of Crafter, and the probe is the fallback* (`DV25`). Choice 70 exists so that no layer
-     opens a transaction to learn where a container is.
+108. *One read is asked of Crafter, made before every landing; the probe is the fallback; a facade that counts
+     callbacks is refused* (`DV25`, 2 and 4; ruling I8). Choice 70 exists so that no layer opens a transaction
+     to learn where a container is; the read is the kernel's own field, a facade is a copy of it kept by hand,
+     and the probe costs every landing.
 109. *At creation the rows land by one `commitWith` in `create`* (`DV23`). The container is made from the first
      result, as today; `batchId` of the representation is then not 0 when `create` returns, which nobody could
      have observed.
@@ -5282,8 +5331,14 @@ the `activity` of the model's container only (`:658`, `:1042`) and that `activit
 that `FreeContainer` has no `activity` (`index.ts:251-263`) and that the kernel keeps its three fields
 (`:160-163`). **Not verified**: that the first run of an `autorun` of a free container counts as a wake for a
 transaction asked there (read on `core.ts:538`, `:1336-1337`, not run: the test of `DV25`, 2, says it, and if
-it does not the case does not exist); that a queued write of the owner can serve as the signal of the end of
-that phase from inside Crafter's queue, as the parked step does on the model's side; that `pathOf` answers for
+it does not the case does not exist; read a second time by the review, ruling I8, still not run); that the
+commit of a landing made from Crafter's queue wakes its readers while Ravioli is at rest (`DV25`, 4: read on
+`core.ts:1269`, `:1315-1330` and `factory.ts:787`, not run: its test says it); that a chain may flush and stage
+inside the wake of a landing (ruling P34 says so; `representation.ts:679`, `:1081`; never run through Ravioli);
+what `applyPatches([])` does on a free kernel at rest (the probe of `DV25`, 2, only); that a queued write of the
+owner can serve as the signal of the end of that phase from inside Crafter's queue, and that a landing asked
+from `repError` there is a root step taken at once, as the parked step is on the model's side (`core.ts:1033`,
+`:1321-1325`; `factory.ts:457`, `:734-740`); that `pathOf` answers for
 a collection reached through `instance.model` in `create`, before any step; that the types of `DV13` hold on
 the TypeScript of the repository (the builder by layers, a `Rep` that is a union of bound transformations);
 what `test 16b` and "Transactions" ask of a computed of the representation (`DV25`, 3, was not read to the
