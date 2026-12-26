@@ -7,7 +7,7 @@
  * with a listener and `inverse: true`; `Doc` of hold-undo-rig.ts where a field of a given kind is needed (frozen,
  * custom, a `nullify` reference).
  */
-import { CrafterError, idOf, isAlive, list, model, nullable, opaque, refuse, str } from '../../src'
+import { CrafterError, idOf, isAlive, list, model, nullable, opaque, reference, refuse, str } from '../../src'
 import {
   Board, boardRig, copyOf, expectBatchReplays, expectCode, idsOf, Pair, replicaOf, rigOf, Todo, todo, wireOf,
 } from './fixtures'
@@ -527,5 +527,50 @@ describe('applyPatches: a write of the open transaction', () => {
     expect(wireOf(r.c)).toEqual(saved)
     expect(r.batches).toHaveLength(2)
     expect(r.c.batchId).toBe(2)
+  })
+
+  /**
+   * A list of patches that writes a reference and then an opaque field, whose `create` (user code, run in the middle of
+   * the list) makes a call of its own that fails. The reference of the outer list is still to be resolved at that moment.
+   */
+  const reentrant = (): { r: Rig; write: (ref: string) => void; inner: () => any } => {
+    let hook: (() => void) | null = null
+    const Pick = model('Pick', {
+      todos: list(Todo),
+      fav: reference(Todo, { onDelete: 'nullify' }),
+      sock: opaque('Sock', () => { hook?.(); return new Socket() }),
+    })
+    const r = rigOf(Pick, { todos: [todo('t0'), todo('t1')] } as any)
+    let caught: any
+    return {
+      r,
+      inner: () => caught,
+      write: (ref: string) => {
+        hook = () => {
+          hook = null
+          caught = thrownBy(() => r.c.applyPatches([{ op: 'replace', path: '/nope', value: 1 }]))
+        }
+        write(r.c, [
+          { op: 'replace', path: '/fav', value: { $ref: ref } },
+          { op: 'replace', path: '/sock', value: { $opaque: 'Sock' } },
+        ])
+      },
+    }
+  }
+
+  it('22 [AP4] a call that fails inside another call (from the `create` of an opaque field) leaves the references of the outer list to be resolved: the reference has its target', () => {
+    const t = reentrant()
+    const target = t.r.root.todos.at(1)
+    t.write(idOf(target))
+    expect(t.inner().code).toBe('BAD_PATCH')
+    expect(t.r.root.fav === target).toBe(true)
+  })
+
+  it('23 [AP4] the same, the outer reference having no target: the outer call still throws BAD_PATCH and writes nothing', () => {
+    const t = reentrant()
+    expectCode(() => t.write('ghost'), 'BAD_PATCH')
+    expect(t.inner().code).toBe('BAD_PATCH')
+    expect(t.r.root.fav).toBeNull()
+    expect(t.r.batches).toHaveLength(0)
   })
 })
