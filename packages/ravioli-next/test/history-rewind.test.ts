@@ -4,7 +4,8 @@
  */
 import { code, counts, hist, sorted, unmoved } from './history-rig'
 import {
-  batchesOf, boardBase, boardInput, counting, getSnapshot, idOf, is, isAlive, isnt, onModel, quiet,
+  batchesOf, boardBase, boardInput, build, collecting, counting, crafterContainer, createContainer, deferred, getSnapshot, idOf,
+  is, isAlive, isnt, model, num, onModel, quiet, repOf, settle, shown,
 } from './r5-rig'
 
 beforeEach(quiet)
@@ -285,5 +286,155 @@ describe('a navigation step', () => {
     expect(steps.slice(seen)).toEqual([1, 2])
     expect(f.detached).toBe(false)
     expect(shown.calls.n).toBe(ran + 1)
+  })
+})
+
+// The faults are injected as TL10 names them: the buffer holds each batch by reference (TL6), so a test writes into the batch
+// that a subscriber received.
+
+/** A patch that Crafter refuses in the call (`BAD_PATCH`): the board has no such field. */
+const nope = (): any => ({ op: 'replace', path: '/nope', value: 1 })
+
+/** The base of H51, three steps (`removeFirst`, `putBack` of the removed id, `setCount(3)`); the walk to 0 is cut at step 1. */
+async function removedAndPutBack(): Promise<any> {
+  const transformation = counting()
+  const c = collecting()
+  const base = boardBase()
+    .addAcceptor('putBack', { mutator: (m: any, entry: any) => { m.todos.push(entry) } })
+    .addActions({ putBack: (entry: any) => [{ type: 'putBack', payload: entry }] })
+    .setRepresentation(transformation.fn)
+  const { f, journal } = hist(true, base, boardInput(), c.options)
+  const kept = batchesOf(f.container)
+  const idA = f.idOf(f.model.todos.at(0))
+  const s: any[] = [getSnapshot(f.model)]
+  const r: any[] = [repOf(f)]
+  const acts: Array<() => Promise<void>> = [
+    () => f.actions.removeFirst(),
+    () => f.actions.putBack({ $id: idA, label: 'a', done: false }),
+    () => f.actions.setCount(3),
+  ]
+  for (const act of acts) {
+    await act()
+    s.push(getSnapshot(f.model))
+    r.push(repOf(f))
+  }
+  expect(f.idOf(f.model.todos.at(2))).toBe(idA)
+  return { f, journal, errors: c.errors, calls: transformation.calls, kept, s, r }
+}
+
+describe('a navigation that fails', () => {
+  it('T-a [TL10, TL11] the first entry is refused: the call throws BAD_PATCH and nothing changes, back and forward', async () => {
+    const c = collecting()
+    const { run, f, calls } = shown({ history: true, ...c.options })
+    const kept = batchesOf(f.container)
+    const s = await counts(f, 3)
+    expect(kept[2].id).toBe(f.history.lastStepBatch)
+
+    kept[2].inverse.push(nope())
+    const r = onModel(f, () => [f.stepId, f.detached, f.model.count])
+    const batches = kept.length
+    const runs = r.runs()
+    const transformed = calls.n
+    const last = f.lastProposal
+    const lines = run.journal.length
+    unmoved(f, () => expect(code(() => f.rewindTo(1))).toBe('BAD_PATCH'))
+    expect(kept).toHaveLength(batches)
+    expect(r.runs()).toBe(runs)
+    expect(calls.n).toBe(transformed)
+    expect(c.errors).toEqual([])
+    is(f.lastProposal, last)
+    expect(run.journal).toHaveLength(lines)
+
+    kept[2].inverse.pop()
+    f.rewindTo(0)
+    expect(getSnapshot(f.model)).toEqual(s[0])
+
+    kept[0].patches.push(nope())
+    unmoved(f, () => expect(code(() => f.fastForward(2))).toBe('BAD_PATCH'))
+    expect(f.stepId).toBe(0)
+    expect(f.detached).toBe(true)
+  })
+
+  it('T-b [TL10; AP8] refused after a cut: the container is put back on the step it left, then the call throws', async () => {
+    const { f, journal, errors, calls, kept, s } = await removedAndPutBack()
+    kept[0].inverse.push(nope())
+    const batch = f.container.batchId
+    const last = f.history.lastStepBatch
+    const steps: number[] = []
+    onModel(f, () => { steps.push(f.stepId) })
+    const seen = steps.length
+    const transformed = calls.n
+    const proposal = f.lastProposal
+    const lines = journal.length
+
+    expect(code(() => f.rewindTo(0))).toBe('BAD_PATCH')
+    expect(getSnapshot(f.model)).toEqual(s[3])
+    expect(f.stepId).toBe(3)
+    expect(f.detached).toBe(false)
+    expect(f.history.length).toBe(3)
+    expect(f.history.oldest).toBe(0)
+    expect(f.history.tip).toBe(3)
+    expect(f.container.batchId).toBe(batch + 2)
+    expect(f.history.lastStepBatch).toBe(last)
+    expect(steps.slice(seen)).toEqual([1, 3])
+    expect(calls.n).toBe(transformed)
+    expect(errors).toEqual([])
+    is(f.lastProposal, proposal)
+    expect(journal).toHaveLength(lines)
+
+    kept[0].inverse.pop()
+    f.rewindTo(0)
+    expect(getSnapshot(f.model)).toEqual(s[0])
+  })
+
+  it('T-c [TL10, RS14] a commit that refuses a navigation step: nothing changes, and a cancelable call in flight is not stale', async () => {
+    const Meta = model('Meta', { v: num })
+    const Doc = model('Doc', { count: num, meta: Meta })
+    const input = { count: 0, meta: { v: 1 } }
+    const gate = deferred()
+    const base = createContainer(Doc)
+      .addAcceptor('setCount', { mutator: (m: any, count: number) => { m.count = count } })
+      .addActions({
+        setCount: (n: number) => [{ type: 'setCount', payload: n }],
+        slow: { isAsync: true, isCancelable: true, action: async () => { await gate.promise; return [{ type: 'setCount', payload: 9 }] } },
+      })
+    const { f, journal } = build(base, input, { history: true })
+    const kept = batchesOf(f.container)
+    await f.actions.setCount(1)
+    await f.actions.setCount(2)
+    const call = f.actions.slow()
+
+    // the patch is taken by the call, and refused by the commit only: checked on a plain Crafter container
+    const vacate: any = { op: 'remove', path: '/meta' }
+    const twin: any = (crafterContainer as any)(Doc, { input })
+    let applied = false
+    expect(code(() => twin.transaction(() => { twin.applyPatches([vacate]); applied = true }))).toBe('REQUIRED_SLOT_VACATED')
+    expect(applied).toBe(true)
+
+    kept[1].inverse.push(vacate)
+    const states = f.controlStates
+    unmoved(f, () => expect(code(() => f.rewindTo(0))).toBe('REQUIRED_SLOT_VACATED'))
+    is(f.controlStates, states)
+
+    gate.resolve()
+    await call
+    await settle()
+    expect(f.stepId).toBe(3)
+    expect(journal[journal.length - 1].status).toBe('stepped')
+  })
+
+  it('T-d [TL10, V6, V7] the walk back fails too: the error of the walk back is told, and the representation lands where the model stands', async () => {
+    const { f, errors, calls, kept, s, r } = await removedAndPutBack()
+    kept[0].inverse.push(nope())
+    kept[1].patches.push(nope())
+    const transformed = calls.n
+
+    expect(code(() => f.rewindTo(0))).toBe('BAD_PATCH')
+    expect(errors.map((e: any) => e.code)).toEqual(['BAD_PATCH'])
+    expect(f.stepId).toBe(1)
+    expect(f.detached).toBe(true)
+    expect(getSnapshot(f.model)).toEqual(s[1])
+    expect(calls.n).toBe(transformed + 1)
+    expect(repOf(f)).toEqual(r[1])
   })
 })
