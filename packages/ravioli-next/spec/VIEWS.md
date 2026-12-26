@@ -14,6 +14,10 @@ L3b, L3c); the table "The contract of L3" below names its rulings. **The same da
 three working rulings (M1 to M3, provisional, to show Daniel before any merge)** add `SK37` to `SK40` and a
 fourth lot, L3d: the joint write of the projections and of the part the transformation writes, with one method
 asked of Crafter, and a named test that no version ships red.
+**The part "Declaration" (L4) was written the same day, on the relay's order, before any test of L4**: what the
+developer of an app writes to declare a projection, and what he gets, clauses `DV1` to `DV33`, in three lots (L4a
+to L4c) and two announced (L4d, L4e); the table "The contract of L4" below names its rulings. Every choice and
+every name of it is provisional, and Daniel sees it before any test.
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
 exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
@@ -430,6 +434,23 @@ misuse, `reentrant`.** Not seen by the developer of an app: `entry` is the owner
 |---|---|---|
 | P34 | **While `commitWith` runs the owner's `entry`, a call that writes or lands is `reentrant`: `assign` and `patch` of every sink of the output, `commit`, `commitWith` and `reset`.** Thrown at once to its caller, before anything is read or changed, as the misuses of `SK28`; on both paths of `commitWith`, the one with patches pending (the function given to `writeStep`) and the one with nothing pending (`entry` asked for before the `reconcile`). **What stays allowed inside `entry`**: every read (`carried()`, `state`, `family`, `place`, `pending`), and `detach()` and `output.sink()`, as from a `form` (`SK28`: they stage nothing and read nothing of the container). **What was wrong** (`329cb33`, read). `SinkImpl.call` refused a call inside a call of the same sink only (`:679`), and `idle` looked at the sink calls alone (`:1078`). Inside `entry` the pending patches are already taken (`take`, `:1090`), so a sink that writes there does not restage: its mirror takes the call and its patches go to a new set. When the entry is then at fault (`SK39`, 4), `commitWith` puts back the patches it took (`:1165`) and the new ones are lost while the mirror keeps them: the mirror is ahead of what is pending, a row reads wrong, or a later patch is a `BAD_PATCH` that resets every projection (`SK27`). An `assign` there anchors on the content in the middle of the transaction, the patches applied and not landed. A `reset` there leaves the sinks `unanchored` under patches that case 4 puts back; a `commitWith` there is a `reconcile` inside the step, which Crafter does not specify (ruling P32). **What the refusal gives.** The call changed nothing. If `entry` lets the error out, it is `entry` that throws: case 4 of `SK39` with patches pending (thrown as it is, a `ProjectionOutputError` of kind `reentrant`; the patches pending, the mirrors standing, the sinks `anchored`), and with nothing pending nothing is reconciled. If `entry` catches it and answers, the landing goes on as if the call had not been made. **Readers are not concerned**: a reader that the landing wakes runs after `entry` returned, and its sink calls stage for the next batch as before (`SK21`). **Code** (`representation.ts` alone, about ten lines; the coder edits no test): the output notes that an `entry` runs, around the call of `entry` on both paths and lifted in a `finally`; `idle()` refuses when a sink is inside a call or an `entry` runs; `SinkImpl.call()` refuses, after its `lifecycle` check, when the sink is inside its own call or an `entry` of its output runs. The function of ruling P33 refuses a late call before it raises the note. **Tests first, in `out-joint`, all red on `329cb33`** (each on its first new assertion: no call is refused there). **(1)** *"SK38 SK28 a patch from inside entry is reentrant; the entry then throws (case 4): the patches pending and the mirror are as before"*: `/open` with t1 and t2, a `patch` of t1 to `{ n: 10 }` pending; an `entry` that patches t2 to `{ n: 20 }`, keeps what that threw, then throws an `Error`. The call threw kind `reentrant`; `commitWith` throws that `Error`; `batchId` did not move, `pending` is what it was, the sink is `anchored`. Then `commitWith` of a good entry: one batch, the rows are `[{ n: 10 }, { n: 2 }]`, `pending` is 0; then a `patch` of t2 to `{ n: 21 }` and a `commitWith` land, the rows `[{ n: 10 }, { n: 21 }]`, t1 and t2 the same objects. **(2)** *"SK38 SK28 a patch from inside entry is reentrant; the entry answers (case 1): the landing is as without it"*: the same, the `entry` answering a good entry: the call threw kind `reentrant`; one batch, `batchId` moved by one, the rows `[{ n: 10 }, { n: 2 }]`, `pending` is 0 (on `329cb33` the patch of t2 waits there), the sink `anchored`. **(3)** *"SK38 SK28 the reentrant error that entry lets out is the entry's fault (case 4), thrown as it is"*: the `entry` does not catch: `commitWith` throws a `ProjectionOutputError` of kind `reentrant`, nothing landed, `pending` kept, the sink `anchored`; the next `commitWith` lands. **(4)** *"SK38 SK28 %s from inside entry is reentrant and changes nothing"*, one row each: an `assign` of another sink that is `unanchored` (it stays `unanchored`, and nothing of it is pending after the landing); `commit`; `reset`; `commitWith`. The `entry` keeps what the call threw and answers a good entry: kind `reentrant`; the landing lands in one batch; the sink of the batch is `anchored`. **(5)** *"SK38 SK28 nothing pending: a patch from inside entry is reentrant, nothing staged and nothing reconciled"*: no sink call before; an `entry` that patches t1 and does not catch: `commitWith` throws kind `reentrant`, `batchId` did not move, `title` is what it was, `pending` is 0; then the same `patch` and a `commitWith` land. **Green before and after**: the cases that read `carried()` inside `entry`. **Mutant 26** is added: a sink call is not refused while an `entry` runs. **For L4**: where the transformation function of an app runs, before `commitWith` or inside `entry`, is the part "API"'s to say (`SK39`, 4, allows both). No public name of Ravioli reaches a sink or the output, and a call made during a chain waits its turn (`RAVIOLI-NEXT.md`, S7; read, not run): so no code of an app should meet this refusal, and if the function runs inside `entry`, L4 owes the test of it | `SK28`, `SK38`, `SK39` (1, 4), `SK21`, `SK37` (8), `SK27` |
 
+**The contract of L4 (2026-12-26)** (design arbiter, on the relay's order of 03:39; `factory.ts`,
+`read-container.ts` and Crafter's `index.ts` read at `cc487a3`; nothing run, no test, no code). It writes the part
+"Declaration", `DV1` to `DV33`, and edits no clause of the parts "Engine" and "Output"; it adds rows to the tables
+of `NM1` and of `RP3`. **Every ruling below is provisional, with every name, and is shown to Daniel before any
+test of L4**: all of it is seen by the developer of an app. The reasons are in the part itself: what a developer
+sees, `DC1` to `DC16`, apart from the internal choices 103 to 112.
+
+| # | what | clauses |
+|---|---|---|
+| I1 | **a projection is declared once, on the factory** (`addProjection(place, declare)`), built in `create` and kept for the life of the instance; `declare` runs once and names a collection of the model, which is there at creation and is known by its path. `OPEN(N6)` is built on its recommendation | `DV1` to `DV4` |
+| I2 | the chain is the scope of E8 in the words of `NM1`; the open spots a developer sees are built on the engine's defaults; the context is a function of the model, run at the end of each chain; the form of a group is the one recommended by question 8 | `DV5` to `DV13` |
+| I3 | a place is one key of the root of the representation, the projection's alone; a projection is shown whichever transformation runs, and alone when there is none; the id of a row is `S1`, with two public helpers | `DV14` to `DV19` |
+| I4 | **the point ruling P34 left open: every function of the app runs before `commitWith`** (the transformation, the contexts, then the flush); `entry` is Ravioli's own and calls nothing of the app; one landing per chain; the twin of `SK40` is the first test | `DV20` to `DV24`, `DV26` |
+| I5 | **the test ruling P33 owes, and a finding: an action called from the first run of an `autorun` of the representation's container is not made to wait by Ravioli** (`activity` is of one container, AC4). The landing waits for the end of that wake phase; **one read is asked of Crafter, `activity` on `FreeContainer`** | `DV25`; `SK39` (5); ruling P33 |
+| I6 | one form of error; thrown at the declaration and at creation, an error of the chain afterwards; a source that is gone keeps its last rows | `DV27` to `DV31`, `RP3` |
+| I7 | **L4 is in 2.0, beside the alpha**; no version ships a declaration without the check of development; the check, the running chain, the client side and the decimals of a sum are not in this part | `DV32`, `DV33` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -471,9 +492,13 @@ misuse, `reentrant`.** Not seen by the developer of an app: `entry` is the owner
 | terminal `list`, with or without `sortKey` | `orderBy` | `OPEN(Q4)`, `OPEN(Q5)` |
 | terminals `count`, `sum` | `count()`, `sum(fn)`; an option of `sum` that declares the number of decimals, no name yet | `OPEN(Q6)`, `OPEN(N12)` (`Q7` is closed: D12) |
 | terminal `group` | `groupBy` | `OPEN(Q8)`, `OPEN(Q9)` |
-| *context* | `with({...})` | `OPEN(Q10)`, `OPEN(Q12)`, `OPEN(Q13)` |
+| *context* | `with({...})`; in the part "Declaration", `with(fn)`, a function of the model (`DV12`) | `OPEN(Q10)`, `OPEN(Q12)`, `OPEN(Q13)` |
 | fault kinds of section 3 | the codes of question 23 | `OPEN(Q23)` |
-| `rowId(place, key)`, `rowKey(place, id)` (`SK9`, part "Output") | none yet | the part "API" |
+| `rowId(place, key)`, `rowKey(place, id)` (`SK9`, part "Output") | `rowId(place, id)`, `rowKey(place, id)`, the place given by its declared name (`DV16`) | Daniel (the part "Declaration") |
+| the declaration of a projection on Ravioli's factory (part "Declaration") | `addProjection(place, declare)` (`DV1`) | `OPEN(Q1)`, `OPEN(N6)` |
+| the aggregates of a `group` | `g.count()`, `g.sum(fn)`, in the record given to `groupBy` (`DV11`) | `OPEN(Q8)` |
+| the entry of the package that an owner uses (the engine, the adapters) | `@warfog/projections/owner` (choice 104) | internal: not written by the developer of an app |
+| the codes the part "Declaration" adds (`RP3`) | `PROJECTION_BAD_PLACE`, `PROJECTION_DECLARATION_THREW`, `PROJECTION_PLACE_WRITTEN` | `OPEN(Q23)` |
 
 **Scope (E8).** One linear chain per projection: a head of `keep` and `shape` stages, then one terminal among `list`
 (in source order, or by a sort key with ties in source order), `count`, `sum` on finite numbers, decimals included
@@ -4679,10 +4704,598 @@ moment to read instead, and it is the code of L3d.
 of its rule and of its choice in `API.md`. **Not edited**: `API.md`, `RAVIOLI-NEXT.md` (V6, V21 stand as they
 are; `S13` reads V21 for the rows), the plan and its release checklist (`SK40` is the rule until it has the line).
 
+# Part "Declaration" (lot L4)
+
+**Written 2026-12-26 by the design arbiter, on the relay's order of 03:39, before any test and any line of L4:
+clauses `DV1` to `DV33`. Design only: nothing run, no test, no code.** Read for it: this document (the parts
+"Engine" and "Output", the rulings P33 and P34, the stub of the part "API"); `RAVIOLI-NEXT.md` ("Declaration: the
+builder", F1 to F7; S1, S5c, S7, S8, S15, S16; V1 to V23; RS11); `packages/ravioli-next/src/factory.ts` at
+`cc487a3` (`setRepresentation`, `:230-246`; the creation, `:479-492`; `transform`, `:518-528`; `present`,
+`:540-549`; the head of a call, `:658-664`; `submit`, `:721-728`; `finish`, `:975-1000`), `read-container.ts` and
+`index.ts`; the entry of `packages/projections` (it exports nothing) and its two adapters; Crafter's
+`FreeContainer` and `activity` (`packages/crafter/src/index.ts:160-163`, `:251-263`; `API.md`, AC1 to AC5); the
+plan (`IVM-2.0-PLAN.md`: its revision, "L4", section 8); the five questions of 2026-12-25
+(`PROJECTIONS-NEXT-STEP.md`, 4a).
+
+**Every choice of this part is provisional, and every name with it.** It is what the developer of an app will
+write, so Daniel sees it before any test of L4 is written. Each choice is settled here with its reason, so that
+nothing waits; the ones that only he can answer are listed at the end with a recommendation, and the text is built
+on that recommendation. The names are those of `NM1`, to which this part adds its own: it spells them, in its
+examples and its clauses, because a declaration cannot be shown without them; the table of `NM1` stays the one
+place that decides them, and the naming is still set aside (Daniel, 2026-12-21).
+
+**What this part settles.** Where a projection is declared (`OPEN(N6)`, on its recommendation: once); the public
+form of each operator, on the defaults of the part "Engine" (`OPEN(N1)`, `N2`, `Q4`, `Q5`, `Q8`, `Q9`, `Q10`,
+`Q12`, `Q13`, `Q18`, `Q19`); how a projection stands in the representation beside what the transformation
+function writes, and how the two land together (`SK34`, `SK38`); **the point ruling P34 left open: every function
+of the app runs before `commitWith`, none inside `entry`** (`DV20`); **the test ruling P33 owes, with a finding:
+one case that P33 took as covered is not** (`DV25`); what is refused, when and under which code; the tests and
+the lots. **What it does not settle** (`DV33`): the check of development and its defaults (it waits for L2c),
+modifying a running chain (`OPEN(N7)`, `N11`), the client side (`OPEN(N8)` to `N10`), the decimals of a sum
+(`OPEN(N12)`).
+
+**In 2.0, or after: in 2.0, beside the alpha.** Three decisions of Daniel, all of 2026-12-20, in order. In the
+morning: 2.0 ships with the representation by reconciliation only, and the incremental operators come after 2.0.
+About 18:35: the incremental framework is integrated into 2.0, **and that replaces the morning's decision**
+(`IVM-2.0-PLAN.md`, "Decision it follows"; `ROADMAP.md:365`). In the evening: the projections are a milestone of
+their own, run beside the milestone "Alpha 2.0" (D8; `ROADMAP.md:361`). So L4 belongs to 2.0, and to no alpha
+released so far: `2.0.0-alpha.0` to `alpha.4` hold nothing of it, and the entry of `packages/projections` exports
+nothing. Two texts still carry the morning's sentence and are aligned in the commit that lands this part, not
+here: `RAVIOLI-NEXT.md`, "Representation", first bullet ("come after 2.0"), and the heading under which
+`ROADMAP.md` keeps both entries ("After 2.0"). **Which version first carries a declaration is written nowhere: it
+is Daniel's** (question 7, below). The rules of release are `SK40` and `DV33`.
+
+## What a developer writes
+
+A list and a number, beside what the transformation function shows:
+
+```ts
+import { createContainer, project } from '@warfog/ravioli-next'
+
+// the model: { title, todos: a list of { text, done, due } }
+const todoApp = createContainer(Todos)
+  .addActions({ /* as today */ })
+  .addProjection('open', ({ data }) =>
+    project(data.todos)
+      .where(t => !t.done)
+      .map(t => ({ id: t.$id, text: t.text, due: t.due }))
+      .orderBy('due'))
+  .addProjection('openCount', ({ data }) => project(data.todos).where(t => !t.done).count())
+  .setRepresentation(({ data }) => ({ title: data.title }))
+
+const app = todoApp.create(input)
+app.representation.title              // from the transformation function
+app.representation.open.length        // a List of rows { id, text, due }, ordered by `due`
+app.representation.open.at(0).text
+app.representation.openCount          // a number
+```
+
+Rows that depend on something else than their item: the context, made again at the end of each chain:
+
+```ts
+.addProjection('near', ({ data }) =>
+  project(data.units)
+    .with(({ data }) => ({ px: data.player.x, py: data.player.y }))
+    .where((u, c) => Math.abs(u.x - c.px) < 50 && Math.abs(u.y - c.py) < 50)
+    .map((u, c) => ({ name: u.name, dx: u.x - c.px, dy: u.y - c.py })))
+```
+
+Groups, and a sum:
+
+```ts
+.addProjection('byTeam', ({ data }) =>
+  project(data.units)
+    .groupBy(u => u.team, g => ({ units: g.count(), hp: g.sum(u => u.hp) }))
+    .orderBy('hp', 'desc'))                 // rows { key: 'red', units: 12, hp: 340 }
+.addProjection('total', ({ data }) => project(data.cart).sum(l => l.price * l.qty))   // a number
+```
+
+## The declaration
+
+- **DV1. A projection is declared once, on the factory, beside the representation** (`OPEN(N6)`; question 1 of
+  2026-12-25, not answered: built on its recommendation). `factory.addProjection(place, declare)` is a builder
+  call, as `setRepresentation` is. The projection lives as long as the instance: it is built in `create`, kept
+  right at the end of each chain (`DV20`), and neither declared again nor disposed. It is not written inside the
+  transformation function. *Reason*: a function made again at each run cannot be told changed from unchanged
+  (`LC2`, E4), and a chain that is changed while it runs (D6) or kept per client (D7) is an object that outlives
+  a run. *The other answer* (inside the function of `setRepresentation`, as the plan first had it) moves this
+  whole part.
+- **DV2. The builder call.** F1 to F7 of `RAVIOLI-NEXT.md` hold for it: a new factory, the one it was called on
+  unchanged, both frozen, the types built by layers (`DV13`). `place` names one key of the representation
+  (`DV14`); `declare` is a function. Judged at the call, and thrown by it: a place that is not a string, that is
+  empty, that a free object cannot take as a key (`SK6`, `key`), or that this factory already declares
+  (`PROJECTION_BAD_PLACE`); a `declare` that is not a function (`PROJECTION_BAD_CHAIN`). Declaring a place twice
+  is an error, not a replacement: a place is a name, as an acceptor's is.
+- **DV3. The declaration function runs once per instance, in `create`.** `declare({ data })`: `data` is the model
+  itself (V2), as created; it answers a chain (`DV5`). It runs after the control states are computed and before
+  the first run of the transformation; nothing it reads is tracked; a write throws `WRITE_OUTSIDE_STEP`, as in a
+  transformation. **What it reads of the model is read once**: it is there to name the collection, and nothing
+  else. A value that changes from step to step is given by `with` (`DV12`), and a function of the chain that
+  reads `data`, or any variable that is not its item or its context, breaks the rule of `FN1`: it is the
+  commonest mistake, it is silent, and the check of development is what finds it (`DV33`). It receives no
+  `controlStates`: read once, they would be that very mistake. What it throws makes `create` throw
+  (`PROJECTION_DECLARATION_THREW`, `DV28`).
+- **DV4. The source is a collection of the model, known by its path.** `project(collection)` takes a `List` or a
+  `Map` of the model of this instance, whose items are models (`OPEN(Q19)`, `SR8`). Ravioli reads its path once,
+  at `create` (`pathOf`, `AD1`), and the source is whatever collection stands at that path from then on (`SR1`):
+  the object that holds it may be replaced, the projection follows. **The collection is in the model when the
+  instance is created.** A collection that is absent then (under an object that is `null`) cannot be named, and
+  `create` throws; a collection that leaves later is `DV30`; one that moves to another path is one that left.
+  Refused at `create`, `PROJECTION_BAD_SOURCE`: what is not a collection of this instance's model (a plain array,
+  `undefined`, a collection of another instance or of the representation), a `Set`, a `Map` whose items carry no
+  id. A list of leaves is refused by the types only. *Reason*: the path is all the engine keeps (`AR1`), and the
+  function that names it needs the objects above the collection to exist. *The other answer* (a source that may
+  be absent at creation, or that is found again where it moved) asks that the source be named apart from the
+  chain, by a function Ravioli can call again; it moves `DV3` and `DV4` and no other clause.
+
+## The chain
+
+- **DV5. One chain, read from left to right, never changed in place.**
+
+  ```
+  project(collection) [.with(fn)] { .where(fn) | .map(fn) }*
+      [ .orderBy(key, dir?) | .count() | .sum(fn) | .groupBy(by, aggregates?) [.orderBy(key, dir?)] ]
+  ```
+
+  It is the scope of E8, word for word: a head of `where` and `map` in any number and order, then one end. With
+  no end the projection is the list of its rows in the order of the source. Each call answers a new chain and
+  changes none (as F1); a chain does nothing until `declare` answers it. What the grammar excludes does not
+  compile (a stage after an end, two ends, a `with` that is not first), and at run time the method is not there.
+  **The functions kept are those of the declaration, for the life of the instance** (`LC2`).
+- **DV6. What a function receives** (D5, `FN1` to `FN3`; `OPEN(N4)` on its default). Its item as plain data,
+  deep-frozen: what `getSnapshot(item)` gives, **with `$id`** on the item and on each model inside it; a list
+  inside it is an array, a map a record, a reference `{ $ref: id }`, a date `{ $custom: 'Date', state: <ms> }`.
+  Never the object of the model: no method of Crafter, no reference to follow. And the context, when the chain
+  has one (`DV12`), for `where` and `map` only. It reads nothing else and writes nothing: a write throws (the
+  value is frozen) and is a fault of the projection (`DV29`).
+- **DV7. `where(fn)`.** `fn(item, context)`; the item passes when the result is truthy, as `Array.prototype.filter`
+  (`OPEN(N1)` on its default). After a `map` it receives the row of that `map` (`OP-H1`).
+- **DV8. `map(fn)`.** `fn(item, context)` answers the row. **A list needs none** (`OPEN(Q18)`: not required): the
+  row is then the item as `DV6` gives it, its `$id` not written (`SK10`). A result that is `null` or `undefined`
+  is an error, not an item left out (`OPEN(N2)` on its default; a `where` leaves an item out). A row holds what
+  the representation holds (`S3`), and the rows of one projection are of one kind (`S4`); a reference or an
+  opaque value of the item, spread into a row, is `PROJECTION_ROW_NOT_WRITABLE`, which names the row and the
+  place in it.
+- **DV9. `orderBy(key, dir?)`** (`OPEN(Q4)`, `Q5`). `key` is a function of the row, or the name of one of its
+  fields; it gives a text or a number other than `NaN` (`OP-L3`); never a comparator. `dir` is `'asc'`, the
+  default, or `'desc'`. Rows with equal keys read in the order of the source, whatever `dir`; with no `orderBy`
+  the list is in the order of the source. It does not receive the context (`OPEN(Q13)`: compute with `map`
+  first).
+- **DV10. `count()` and `sum(fn)`** end a chain with a number (`OPEN(Q6)`). `fn(row)` gives a finite number,
+  decimals included (D12); the total is the exact sum, rounded once (`OP-S1`): `0.1 + 0.2` reads
+  `0.30000000000000004`, as anywhere in the language. A value that is missing, `NaN` or infinite is an error
+  that names its item (`PROJECTION_SUM_NOT_FINITE`). No option declares a number of decimals in this part
+  (`DV33`).
+- **DV11. `groupBy(by, aggregates?)`** (`OPEN(Q8)`, `Q9`). `by(row)` gives the key of the group: a text or a
+  number, one kind per projection (`OP-G1`). `aggregates` is a function called **once, when the chain is
+  declared**, with an object that has the two words of `DV10`: `g => ({ units: g.count(), hp: g.sum(u => u.hp)
+  })`. It answers a flat record whose values are what `g.count()` and `g.sum(fn)` answered, and nothing else: it
+  names the aggregates, it is not run per group. **The row of a group is `{ key, ...aggregates }`**; an aggregate
+  may not be named `key`. With no `aggregates` the row is `{ key }`. The groups read by key, ascending, or by the
+  `orderBy` that follows (a field of the group row, or a function of it), groups with equal keys by group key; a
+  group with no member has no row. *Reason*: the form recommended to Daniel by question 8 of the plan; no name
+  is exported for it, and it leaves room for the members of a group later.
+- **DV12. `with(fn)`: the context** (`OPEN(Q10)`, `Q12`, `Q13`; `LC5`). Once, right after `project(...)`.
+  `fn({ data, controlStates })` receives what a transformation receives (V2) and answers plain data: text,
+  numbers, booleans, `null`, plain objects and arrays of them. **Ravioli runs it at the end of each chain in
+  which a step stands, before the flush** (`DV20`), and at `create`; nothing it reads is tracked. The result is
+  compared by content with the context in place (`EQ1`): equal, nothing happens; different, the projection is
+  computed again over its whole source, once, for that chain (`FB1`). **It is where a computed meets a
+  projection** (D4): `with(({ data }) => ({ rate: data.rate }))`, `rate` a computed of the model. A value given
+  where a function is asked does not compile and is `PROJECTION_BAD_CHAIN`: read once at `create`, it would be
+  the mistake of `DV3`. A result that is not plain data (an object of the model, a class instance, a function, a
+  `Date`: give its time) is `PROJECTION_BAD_CONTEXT`; that fault, and a context function that throws, are faults
+  of its projection (`DV29`).
+- **DV13. Types, by layers.** The type of an item is that of its snapshot, with `$id`, read-only (`FN2`); `with`
+  types the context, `map` the row, `groupBy` the group row. The factory that `addProjection` answers knows one
+  key more of the representation: a `List` of the rows (as `Free<Row[]>`, V13), or `number`. A name that no
+  layer declares does not compile, on the chain as on `instance.representation`. Type tests, positive and
+  negative, are owed with L4a and L4b.
+
+## In the representation, and to a client
+
+- **DV14. A place is one key of the root of the representation.** `addProjection('open', …)` shows the
+  projection at `representation.open`: the place `/open` of `SK1`. Not a path: a projection under an object of
+  the representation is not in this part. *Reason*: the root always exists, so no place can lack its parent
+  (`no-place` cannot arise), the entry of `DV21` is one level, and the types of `DV13` are an intersection.
+  *The other answer* (a pointer, `SK1` takes one) moves this clause and the types.
+- **DV15. With a transformation, without one, with a static one.** With one or several transformations (V18 to
+  V20): the representation holds what the chosen transformation gives, and each projection at its place,
+  **whichever transformation runs**: a projection is not bound to a control state. With none: the factory still
+  has a representation container of its own (V5 holds, V3 does not), and the representation is the projections
+  alone. With a static representation (V4) and a projection: `create` throws `INVALID_DECLARATION`; the static
+  value is not a container.
+- **DV16. What stands at the place, and how it is read.** For a list and for groups, a `List` of the rows; for
+  `count` and `sum`, the number. It is read as any Crafter tree (V13: `at`, `length`, iteration, `getById`) and
+  observed with the functions of `instance.representationContainer` (V5). Nobody writes it but Ravioli. **The
+  id of a row is its place and the id of its item** (`S1`, a working ruling to show Daniel): `idOf(row)` is
+  `/open/<id of the item>`, and the row of a group is `/byTeam/<key>`. Two helpers are public, under
+  provisional names: `rowId(place, id)` gives the id of a row, so that `representation.open.getById(rowId('open',
+  todoId))` finds it; `rowKey(place, idOf(row))` gives the id of the item back. A row that must name its item to
+  an action carries the id in a field of its own (`map(t => ({ id: t.$id, … }))`).
+- **DV17. Identity, and who wakes** (`S5`, `SK18`: unchanged, said for the developer). A row is the same object
+  for as long as its item stays in the projection; a reader of one field of a row wakes for that field only, a
+  reader of a row not for another row, a reader of the order not for a change of fields; a row that leaves is
+  dead. A reader of a position (`at(0)`) wakes whenever its occupant changes, which an ordered projection does
+  often.
+- **DV18. To a client.** The representation's container emits one batch per chain (`DV21`), which holds the
+  change of the rows and of the rest. A replica made from `getHydration()` and fed by `subscribe` follows it
+  with neither the model, the transformation nor the engine (V5); nothing in the wire says that a list is a
+  projection. The paths name a row by its id (`/open/~1open~1t1`). A client that takes a projected list as the
+  source of a projection of its own knows each item by the id of its row (`S11`); the public way to build one
+  there is not in this part (`DV33`).
+
+## With the transformation function: the landing
+
+- **DV19. The place is the projection's alone.** A result of the transformation that gives a key which is a
+  place is a failure of the transformation (V21), `PROJECTION_PLACE_WRITTEN`, judged by Ravioli before anything
+  is flushed. When the transformation is declared after the projection, it does not compile either. *Reason*:
+  `SK34`: an entry that gives anything at a place writes behind the sink; a silent winner, either way, would
+  hide a mistake.
+- **DV20. When, and in which order** (V6, V7; **it settles the point ruling P34 left to this part**). Nothing of
+  a projection runs during a step: the batches of the model are fed to the engine as they leave (`AD2`), which
+  computes nothing (`FL1`). **When a chain is over and a step stands in it** (V6, V7: every batch has left, every
+  record is journaled), Ravioli does this, once, in this order:
+  1. **the transformation** that V19 chooses runs, as today. If it fails (it throws, or `DV19`), the landing of
+     that chain stops here (`DV26`);
+  2. **the context functions** run, in the order of their declarations (`DV12`);
+  3. **the flush**: the functions of the chains run, each once per changed item at most (`OP-H6`), and the sinks
+     stage (`SK20`). The date given is `(instance.epoch, instance.stepId)` (`DS3`); nothing reads it in this lot;
+  4. **the landing** (`DV21`).
+
+  Then the errors of the chain are told and the promise of the call settles (S15), then the queue has its turn.
+  A chain in which no step stands runs none of the four (V7). **Every function of the app has run before the
+  landing starts: none runs inside `entry`.** *Why before* (`SK39`, 4, allowed both): (a) inside `entry` the
+  function would run in the open transaction of the representation, after the patches: a read of
+  `instance.representation` there would show the rows of the new step beside the fields of the step before, the
+  sight that `S7` forbids, where today it reads the state of before the chain, as a reaction does (V9); (b) no
+  code of an app can then meet the `reentrant` of ruling P34, and no test is owed for it; (c) a transformation
+  that throws is known
+  before anything is staged, so nothing waits pending: only an invalid result, which Crafter alone judges, takes
+  the path of `SK39`, 4; (d) it is what Ravioli does today (`factory.ts:547`). *Its price*: the result is held
+  from the return of the transformation to the landing, while the functions of the chains run; one of them that
+  wrote into it would change what is shown, and would already break `FN1`.
+- **DV21. One landing per chain: `output.commitWith(entry)`, and nothing else** (`SK38`). `entry` is a function
+  of Ravioli's own: it answers an object with the keys of the transformation's result and, at each place,
+  `carried()` (`SK34`); with no transformation, the places alone. It reads and answers, and calls nothing of the
+  app. So a chain is one transaction of the representation's container, one batch, **one wake phase for the
+  readers of the rows of every projection and of the part the transformation writes** (V6, `S7`). A chain that
+  changes only that part writes nothing at or under a place, at a cost that does not follow the size of the
+  projections (`SK34`); a chain that changes only rows wakes no reader of that part; a chain that changes
+  nothing gives no batch. A factory that declares no projection keeps `owner.reconcile` as it is (`DV32`).
+- **DV22. The twin of `SK40`, and the rule of release.** The first test of L4 is, in
+  `projection-joint.test.ts` and under this very title: ***"SK40 through Ravioli: a reader of a projected row
+  and of a field written by the transformation function wakes once per step"***. A model with a `title` and a
+  list; a projection declared by `addProjection`; a transformation that gives `title`; an `autorun` of
+  `instance.representationContainer` that reads `representation.title` and a field of a projected row, counted;
+  one action whose step changes both. The reader ran once more, exactly; in that run it read the two new
+  values; `representationContainer.batchId` moved by one; a listener received one batch. The rules of `SK40`
+  hold for it: never skipped, never rewritten to expect two runs, and **no version ships while it is red,
+  skipped or absent**.
+- **DV23. At creation.** In `create`, after the control states: the declarations (`DV3`), the first run of the
+  transformation (V8), the context functions, the first build of every projection, and their landing. **The
+  representation that the reactions of creation receive, and that `create` returns, shows the rows.** Whatever
+  fails there makes `create` throw (`DV28`, as V22). The run at the end of the chain of the creation (V8) is an
+  ordinary landing.
+- **DV24. A held step, an undo, a jump.** While a step is held the representation shows the rows of before the
+  chain (V7): its batch is withheld (`AD3`), and nothing is flushed before the chain is over. Undone, its batch
+  is never given (`FD0`): no function ran for it, no reader woke. A `restore` and a `reset` are an ordinary
+  batch of the model (`FD6`): the projections follow by their changes, they land with the transformation's part
+  when the chain of the arrival is over (RS11), and a row whose item is in both states is the same object.
+- **DV25. A call started by a reader of the representation never meets a landing** (ruling P33 owes its test to
+  this part; V23). Three cases, and **a finding in the second**.
+  1. *A reader that a landing woke* (an `autorun`, a listener of `subscribe`): the chain is not over, the
+     instance is busy, the call waits its turn (S7) and is a chain of its own, with its own landing. Read, not
+     run: `present` runs inside `finish`, before the instance goes back to rest (`factory.ts:722`, `:976`,
+     `:787`); T40 of `representation-errors.test.ts` pins it for a transformation, and L4 pins it with a
+     projection.
+  2. *The first run of an `autorun` of the representation's container* (and a `restore` or a `reset` called
+     there). **Ruling P33 took this as covered ("read, not run"); it is not.** `activity` answers for one
+     container (`API.md`, AC4), and Ravioli reads the model's (`factory.ts:658`, `:1042`): the instance is at
+     rest, so the step is taken at once, and its landing is asked for while the representation's container
+     wakes. Today that is harmless: Crafter queues `owner.reconcile` and runs it when that first run is over
+     (RC13). With `commitWith` it is case 5 of `SK39`: `reentrant`, the output reset, a `PROJECTION_INTERNAL`
+     for an ordinary program (an effect that loads when its list is empty). **Ruled: the developer sees what he
+     sees today.** The step is taken at once; **the landing waits for the end of that wake phase and is made
+     then, once for all the chains that ended during it, before the call that started the phase returns**; what
+     it throws goes where the errors of a queued reconcile go today (the `onError` of the instance, else
+     `console.error`: the promise of the call has settled). For it Ravioli must know that the representation's
+     container wakes: **one read is asked of Crafter, `activity` on `FreeContainer`**, as `Container` has it
+     (choice 70; three fields the kernel keeps, `index.ts:160-163`), under a lot of Crafter's with its rule and
+     its tests (D8: one more reviewed public entry point). The signal of the end of the phase is a queued write
+     of the owner (T26), as on the model's side (`factory.ts:345`): the coder's. *If Crafter's lane refuses the
+     read*: an empty `writeStep` whose entry throws a token says the same (thrown at once when nothing wakes,
+     queued otherwise), at the price of one aborted transaction per landing.
+  3. *The function of a computed of the representation's container*: not changed by this lot. The write of the
+     representation throws `TRANSACTION_IN_COMPUTED` there, today as an error of the chain, with L4 as case 4
+     of `SK39` (the rows wait and land with the next chain). That the call itself throws ("Transactions" of
+     `RAVIOLI-NEXT.md`) becomes possible with the read of 2, and is Ravioli's lane's.
+- **DV26. When the landing does not land.**
+  - **The transformation fails** (it throws; `DV19`): nothing is flushed and nothing lands; the representation
+    is whole as it was, **the rows included** (`S13`, V21). The engine keeps what the batches changed, and the
+    rows land with the next chain whose transformation succeeds, in that one step.
+  - **Its result is invalid** (V10, V17: found by Crafter, inside the landing): case 4 of `SK39`. The same
+    sight; the patches wait pending.
+  - **A patch does not apply** (case 3 of `SK39`: a defect of the layer, never the developer's): Ravioli lands
+    the transformation's part alone, resets the engine, flushes and lands again, at once; a reader of both may
+    run twice in that chain, the one case; `PROJECTION_INTERNAL` is told.
+  - **A reader throws when it is woken**: V23, unchanged; the landing has landed.
+
+## Errors
+
+- **DV27. One form** (D10; "General form" of `RAVIOLI-NEXT.md`: one error type). Every error of a projection is
+  a `CrafterError` whose `code` is one of `RP3`, whose `report` is the object of `RP2` (the name of the
+  projection is its place, `RP4`; an operator that has no name is its word and its rank, `where[1]`), and whose
+  `cause` is the value a function threw, when one did. The message ends with the remedy of its code.
+- **DV28. At the declaration and at creation: thrown.**
+
+| when | what | code |
+|---|---|---|
+| the builder call | a place that is not a string, is empty, is no key of a free object, or is declared twice | `PROJECTION_BAD_PLACE` (new) |
+| the builder call | `declare` is not a function | `PROJECTION_BAD_CHAIN` |
+| `create` | a static representation and a projection in one factory | `INVALID_DECLARATION` (Ravioli's) |
+| `create` | `declare` threw anything that is not an error of this table | `PROJECTION_DECLARATION_THREW` (new), with its `cause` |
+| `create`, inside `declare` | an operator given what is not a function (for `orderBy`, nor a field name); a `dir` that is neither `'asc'` nor `'desc'`; a `with` given a value; aggregates that are not the record of `DV11` | `PROJECTION_BAD_CHAIN`, thrown by the method |
+| `create` | `declare` answered what is not a chain | `PROJECTION_BAD_CHAIN` |
+| `create` | the source (`DV4`) | `PROJECTION_BAD_SOURCE` |
+| `create` | the first transformation gives a key that is a place | `PROJECTION_PLACE_WRITTEN` (new) |
+| `create` | the first build faults | the code of the fault (`DV29`) |
+
+- **DV29. In a chain: the projection alone stays behind, and the error is told** (`S8`, a working ruling; the
+  second half of `OPEN(Q22)`). A fault of a projection (a function that throws, `PROJECTION_FUNCTION_THREW`; a
+  `map` that gives no row, `PROJECTION_BAD_ROW`; `PROJECTION_BAD_SORT_KEY`; `PROJECTION_BAD_GROUP_KEY`;
+  `PROJECTION_SUM_NOT_FINITE`; a row that cannot be written, `PROJECTION_ROW_NOT_WRITABLE`; a context that
+  cannot be made, `PROJECTION_BAD_CONTEXT` or `PROJECTION_FUNCTION_THREW` on `with`): that projection keeps the
+  content of before, the others and the transformation's part land, and it is rebuilt at the end of the next
+  chain. **The error is an error of the chain** (S15), as a transformation that fails is (V21): told once per
+  projection and per chain, to `onError` when the option is given, and the promise of the call resolves;
+  otherwise it rejects the promise of the call that started the chain. The steps stand. **A projection that
+  still faults is rebuilt, and told, at the end of each chain** (`AT5`: no spacing): a fault is a defect to
+  mend, and each report names it.
+- **DV30. A source that is gone** (`SK30`, `S9`). When the model holds no collection at the path any more, the
+  projection **keeps showing its last rows** (a number, its last value), `PROJECTION_SOURCE_GONE` is told once,
+  as an error of the chain in which it left, and the projection is built again when a collection stands at the
+  path. *Reason*: a collection that leaves under a declared projection is far more often a mistake than an
+  intent, and an empty list would hide it. *The other answer* (the list is emptied and nothing is told) is one
+  `assign` of an empty state by Ravioli (`SK30`): it moves this clause alone. Daniel's (question 4).
+- **DV31. Never the developer's**: a landing that does not land for a patch (`DV26`), and every internal error
+  of the engine (section 13): `PROJECTION_INTERNAL`, always told, the projections rebuilt, no row that stays
+  killed (`SK27`).
+
+## Cost, and what does not change
+
+- **DV32.** A factory that declares no projection is what it is today, to the line: no engine, no output, no
+  listener on the model, `owner.reconcile` at the end of a chain; the suites of `ravioli-next` do not change.
+  With a projection: the model's container has one listener more, so it builds a batch at each step (the cost
+  that lot L1 of the plan meant to spare; out of this round); the transformation still runs in full once per
+  chain (it is smaller: what a projection shows is no longer computed there); the flush costs with what
+  changed, and a changed context costs one pass over the source of its projection. The measure is the plan's
+  (the cases A to K through the public declaration, against the same representation written with plain
+  arrays), run with L4b on the PC of `ME0`; by the rule of the alpha it is a record, not a gate.
+
+## Not in this part
+
+- **DV33.** Written with their own lots, each with its contract:
+  - **the check of development, and its defaults by mode** (D9, `RC7` to `RC11`; the table the profiler asks
+    for): it waits for L2c, whose `verify`, `setCheck` and `setProbe` are inert stubs today. **No version ships
+    a declaration without it, on by default in development and in tests** (lot L4d): a function that reads a
+    variable outside its item and its context is silent without it (`DV3`);
+  - **modifying a running chain** (D6, `OPEN(N7)`, `N11`), and with it the handle of a projection on the
+    instance and the names of the operators: L4d, after L2c. Nothing here closes it: an operator has no name in
+    this part, and the reports use the derived ones (`RP4`);
+  - **the client side** (a perception built outside any container, `AD5`, `HY2`; the two stages, `OPEN(N8)` to
+    `N10`): L4e, with L6;
+  - **the decimals of a sum** (`OPEN(N12)`, Daniel's): it cannot be an option of the builder alone. Cents are
+    exact only as integers divided once, when the total is written, and the output has a form for a row, not
+    for a number (`SK8`). If Daniel wants it: a small lot, one sentence of the part "Output" and the option;
+  - a projection under an object of the representation (`DV14`), bound to a control state (`DV15`), on a source
+    that may be absent at creation (`DV4`); and what E8 excludes.
+
+## Tests of L4, and its lots
+
+The rules of section 19 hold: the contract, then the tests (red, by a test author, on an inert stub of the names
+below), then the code by a coder who edits no test, then the blocking review of the uncommitted diff; each test
+names its clause in its title; one file at a time, on the PC of `ME0`.
+
+**Three lots here, and two announced.** L4a depends on nothing of Ravioli and may start at once. L4b needs L4a
+and Crafter's read (`DV25`, 2).
+
+| lot | what it owes | test files, green when it lands | size (lines of `src`, a judgement) |
+|---|---|---|---|
+| **L4a**, the chain (in `packages/projections`) | the names in one module (`NM1`); `project` and the methods of `DV5` to `DV12`, which make a `Chain` of section 3, the form of a group row and the context function; the refusals of the methods; the types of `DV13`; `rowId` and `rowKey` by place name; the second entry of the package (choice 104) | `api-chain`, `api-names`, `types/api.types` | 220 to 300; 1 to 1.5 days |
+| **Crafter's read** (a lot of Crafter, beside L4a) | `activity` on `FreeContainer`, with AC1 to AC5 said for it | Crafter's own | about 5, and three tests |
+| **L4b**, the declaration and the landing (in `packages/ravioli-next`) | `addProjection` (`DV1` to `DV4`); the place and the types (`DV14` to `DV16`); the feed, the four acts of `DV20`, `commitWith` and Ravioli's `entry` (`DV21`); creation, the held step, the jumps (`DV23`, `DV24`); the landing that waits (`DV25`); what does not land (`DV26`) | `projection-joint` (the twin of `SK40` first), `projection-declaration`, `projection-context`, `projection-reader-call`, `projection-equivalence`, `types/projection.types` | 200 to 280; 2 to 2.5 days |
+| **L4c**, the errors | the codes of `DV28` to `DV31` with their reports (`src/report.ts` of the projections for these codes; L5 completes it: the bounds of `RP5`, the codes of the check and of the tracked reads); how each is told | `projection-errors` | 120 to 180; 1 to 1.5 days |
+| *L4d*, the check and the running chain | `DV33`; after L2c; its own contract | | not sized here |
+| *L4e*, the client side | `DV33`; with L6; its own contract | | not sized here |
+
+**The files, and the cases each one names.**
+
+- `packages/projections/test/api-chain.test.ts` (L4a) — `DV5` to `DV12`. Each case declares a chain and reads
+  the `Chain` it makes, then runs it on a bare core against the plain function a developer would write.
+  - *"DV5 each call answers a new chain and changes none"*; *"DV5 a chain with no end is the list in source
+    order"*; *"DV5 what the grammar excludes is not a method"* (a stage after an end, two ends, a second `with`,
+    a `with` after a stage);
+  - *"DV7 where passes on a truthy result"*; *"DV8 a list with no map hands the item"*; *"DV8 where after map
+    receives the row"*;
+  - *"DV9 orderBy by a function, by a field name, asc and desc; equal keys in source order whatever dir"*;
+  - *"DV10 count and sum make a number"*;
+  - *"DV11 the aggregates function is called once, at the declaration"*; *"DV11 the row of a group is { key,
+    ...aggregates }, and { key } with none"*; *"DV11 the groups read by key, or by the orderBy that follows"*;
+    *"DV11 an aggregate named key, a value that g did not make: PROJECTION_BAD_CHAIN"*;
+  - *"DV12 with takes a function, once, first; a value is PROJECTION_BAD_CHAIN"*; *"DV12 only where and map
+    receive the context"*;
+  - *"DV28 each method refuses what is not a function"*, one row per method.
+- `packages/projections/test/api-names.test.ts` (L4a) — `NM1`: *"the entry exports the names of names.ts and
+  nothing else"*; *"no other file of src spells a public name"*; *"DV16 rowId and rowKey, there and back, for a
+  key that holds / and ~"*.
+- `packages/projections/test/types/api.types.ts` (L4a) — `DV13`: the item is its snapshot with `$id`, read-only;
+  `with` types the context; negative: a `where` with a third parameter, an `orderBy` that reads the context, a
+  field name the row has not, `sum` of a text, a list of leaves as a source, a stage after `count()`.
+- `packages/ravioli-next/test/projection-joint.test.ts` (L4b) — `DV20` to `DV24`, `DV26`.
+  - ***the twin of `SK40`***, under its title, word for word (`DV22`), first in the file;
+  - *"DV20 P34 the transformation and the context functions run before the landing: read from them, the
+    representation shows the rows of before the chain"* (it is the test of the point P34 left open);
+  - *"DV20 V6 a step and the two steps its reactions propose: one landing, one batch, each function once per
+    changed item"*; *"DV20 V7 a proposal rejected, one with no net change, a discarded call: no function of a
+    projection runs, no batch"*;
+  - *"DV21 SK34 a chain that changes only the transformation's part writes nothing at or under a place, and the
+    rows are the same objects"* (the test `SK34` owes: the entry Ravioli builds); *"DV21 a chain that changes
+    only rows wakes no reader of the transformation's part"*; *"DV15 no transformation: the representation is
+    the projections alone"*; *"DV15 the projection is shown whichever bound transformation runs"*;
+  - *"DV23 V8 at creation the rows are there for the reactions of creation and when create returns"*;
+  - *"DV24 V7 while a step is held the representation shows the rows of before; undone, no function ran and no
+    reader woke; released, one landing"*; *"DV24 RS11 after a restore and after a reset: one landing, and a row
+    whose item is in both states is the same object"*;
+  - *"DV26 S13 the transformation throws: nothing of the chain is shown, the rows included; the next chain
+    shows both in one batch"*; *"DV26 an invalid result: the same"*; *"DV19 a result that gives a key which is
+    a place: PROJECTION_PLACE_WRITTEN, and the same sight"*.
+- `packages/ravioli-next/test/projection-reader-call.test.ts` (L4b) — `DV25`: **the test ruling P33 owes.**
+  - *"DV25 V23 P33 an action called by a reader of the representation that a landing woke waits its turn: a
+    chain of its own, a second batch, never reentrant, nothing to onError"*, for an `autorun` and for a listener
+    of `subscribe`;
+  - *"DV25 P33 an action called from the first run of an autorun of the representation: the step is taken, its
+    landing is made when that run is over and before autorun returns; one batch, never reentrant"*; the same
+    for two actions called there (one landing), and for a `restore`;
+  - *"DV25 an action called from a computed of the representation: TRANSACTION_IN_COMPUTED is an error of the
+    chain, and the next chain lands the rows"*: a pin of what is, not a rule (`DV25`, 3); its author first
+    asserts, on a factory with no projection, that the step is taken there today, and the case moves if
+    Ravioli's lane rules that the call itself throws.
+- `packages/ravioli-next/test/projection-declaration.test.ts` (L4b) — `DV1` to `DV4`, `DV14` to `DV16`: F1 to F7
+  for `addProjection` (a new factory; two extensions of one piece do not see each other; frozen); *"DV3 declare
+  runs once per instance, with the model as created"*; *"DV4 the source is a path: the object above the
+  collection is replaced, the projection follows"*; *"DV16 idOf(row) is the place and the id of the item;
+  getById(rowId(place, id)) finds it; two projections of one collection are two rows"*; and the type test that
+  `ReadContainer` is a `ContainerSurface` (`AD1`).
+- `packages/ravioli-next/test/projection-context.test.ts` (L4b) — `DV12`: *"the context function runs once per
+  chain in which a step stands, before the flush"*; *"an equal context runs no function of the chain"*; *"a
+  changed context computes the projection again, in one batch"*; *"the value of a computed reaches a projection
+  by its context"* (D4); *"a context that depends on the control states"*.
+- `packages/ravioli-next/test/projection-equivalence.test.ts` (L4b) — for each model of the rig, on random
+  steps: the snapshot of the representation equals that of a twin instance whose transformation writes the same
+  lists with `filter`, `map`, `sort` and `reduce` (the ids apart); one batch per chain at most.
+- `packages/ravioli-next/test/projection-errors.test.ts` (L4c) — one case per row of `DV28`, with its code and
+  the place in its report; *"DV29 a function that throws: that projection keeps its rows, the others and the
+  transformation's part land, the error is told once, to onError, and rejects the call without it"*; *"DV29 it
+  is rebuilt at the next chain, only what differs is written"*; *"DV29 a context function that throws is a fault
+  of its projection alone"*; *"DV30 a source that leaves: the last rows stay, PROJECTION_SOURCE_GONE once; it
+  comes back: built again"*; *"DV26 SK39 (3) a patch that does not apply: PROJECTION_INTERNAL, the
+  transformation's part is shown, the rows are right when the chain is over"*.
+- `packages/ravioli-next/test/boundary.test.ts` gains: `@warfog/projections` is imported by its entry and by
+  its owner's entry, and by nothing deeper.
+
+**Six mutants** (the rule of section 19; the numbers go on from 26):
+
+| # | lot | mutant | clause | expected red in |
+|---|---|---|---|---|
+| 27 | L4b | the chain lands by `output.commit()` then `owner.reconcile` | `DV21`, `DV22` | `projection-joint` (the twin) |
+| 28 | L4b | Ravioli's `entry` is the transformation's result alone, with no `carried()` | `DV21` | `projection-joint` (only the transformation's part changes) |
+| 29 | L4b | the transformation is called inside `entry` | `DV20` | `projection-joint` (the transformation runs before the landing) |
+| 30 | L4b | the flush runs at each step, not when the chain is over | `DV20`, `DV24` | `projection-joint` (three steps; a held step) |
+| 31 | L4b | the landing does not wait when the representation's container wakes | `DV25` | `projection-reader-call` (the first run of an autorun) |
+| 32 | L4a | a method of the chain changes the chain it was called on and answers it | `DV5` | `api-chain` |
+
+## Arbiter's choices for L4
+
+**Seen by a developer (`DC1` to `DC16`).** Each is ruled, provisional, and shown to Daniel before any test.
+
+- **DC1.** A projection is declared once, on the factory (`DV1`). *Reason*: `LC2`, D6, D7.
+- **DC2.** The declaration function runs once, and receives the model alone (`DV3`). *Reason*: it names a
+  collection; anything else it read would be read once.
+- **DC3.** The collection is in the model at creation, and is known by its path (`DV4`). *Reason*: the path is
+  all the engine keeps. A limit, with its lever written.
+- **DC4.** A place is one key of the root, named once, and the transformation may not write it (`DV14`, `DV19`).
+  *Reason*: no parent to lack, and no silent winner.
+- **DC5.** A projection is shown whichever transformation runs (`DV15`). *Reason*: it lives as long as the
+  instance; a place that came and went with a control state would be built and dropped with it.
+- **DC6.** A list needs no `map`; `where` passes on a truthy result; a `map` that gives nothing is an error
+  (`DV7`, `DV8`). *Reason*: the defaults of the engine; less to write, and a plain array behaves so.
+- **DC7.** A sort key is a function of the row or the name of a field, never a comparator; `'asc'` or `'desc'`
+  (`DV9`). *Reason*: a key gives a total order; a comparator may be inconsistent and break a list in silence.
+- **DC8.** Groups: `groupBy(by, g => ({ … }))`, rows `{ key, … }` (`DV11`). *Reason*: the form recommended by
+  question 8 of the plan. Its trap is said: the function names the aggregates, once.
+- **DC9.** The context is a function of the model and of the control states, run at the end of each chain;
+  plain data; read by `where` and `map` (`DV12`). *Reason*: declared once, a context cannot be a value.
+- **DC10.** A function receives a frozen plain copy of its item, `$id` kept (`DV6`). *Reason*: D2, D5; with
+  `$id` a row can name its item to an action.
+- **DC11.** Every function of the app runs before the landing, the transformation first (`DV20`). *Reason*:
+  the four of `DV20`.
+- **DC12.** One form of error; thrown at the declaration and at creation, an error of the chain afterwards; a
+  projection that still faults is told at each chain (`DV27` to `DV29`). *Reason*: D10, V21, V22.
+- **DC13.** A source that is gone keeps its last rows and is told once (`DV30`). Daniel's to overrule.
+- **DC14.** An action called from the first run of an autorun of the representation does what it does today
+  (`DV25`). *Reason*: a lot must not change what a program that declares no projection sees, nor make an
+  ordinary program an internal error.
+- **DC15.** `rowId` and `rowKey` are public (`DV16`). *Reason*: `S1` makes the id of a row a composed text; a
+  developer must not have to know how it is escaped.
+- **DC16.** No version ships a declaration without the check of development (`DV33`). *Reason*: the one
+  mistake the declaration invites is silent without it.
+
+**Internal (choices 103 to 112).**
+
+103. *The chain is built in `packages/projections`, outside the core, and Ravioli re-exports the entry of that
+     package.* A client builds chains with the same words and no Ravioli (`AD5`); an app has one import; no
+     public name of the projections is spelt in Ravioli but `addProjection`, which is Ravioli's.
+104. *The package gains a second entry, for an owner* (`@warfog/projections/owner`: `attachContainer`,
+     `attachRepresentation`, their types). Its first entry exports the public names only (`NM1`), and Ravioli
+     needs the adapters; the boundary test of `ravioli-next` allows these two entries and nothing deeper.
+105. *`entry` is a closure of Ravioli's over a result it already holds* (`DV21`). It closes the open point of
+     ruling P34 with no test owed for a call from inside `entry`.
+106. *A chain whose transformation failed is not flushed* (`DV26`). The engine holds the changes at no cost;
+     flushed, each such chain would stage patches that the next must restage with a hydration (ruling P11).
+107. *A context that cannot be made is raised as a fault of kind `sink`, by a sink of Ravioli's around the
+     place's* (`DV29`). The engine has no way to leave one projection out of a flush; a sink that throws is the
+     one it has (`AT3`), and it gives exactly `S8`.
+108. *One read is asked of Crafter, and the probe is the fallback* (`DV25`). Choice 70 exists so that no layer
+     opens a transaction to learn where a container is.
+109. *At creation the rows land by one `commitWith` in `create`* (`DV23`). The container is made from the first
+     result, as today; `batchId` of the representation is then not 0 when `create` returns, which nobody could
+     have observed.
+110. *The recovery of `SK39`, 3, is made at once, in the same chain* (`DV26`). A projection one chain behind
+     with nothing to show for it is worse than a reader that runs twice, once, on a defect that is told.
+111. *The chain first, with no Ravioli in its tests* (the lots). The words and the types are what Daniel may
+     change; they are the cheapest part to redo, and L4b does not spell one of them.
+112. *The name of a projection, for the engine and the reports, is its place* (`RP4`, `DV27`).
+
+**Open, and whose it is.** Daniel's, each built on its recommendation: `OPEN(N6)` (`DV1`), `OPEN(N4)` (`DV6`),
+`OPEN(Q8)` (`DV11`), `OPEN(N12)` (`DV33`), what a source that is gone shows (`DV30`), the limits of `DV4` and
+`DV14`, the version (`DV33`); and from L3, still to show him: `S1`, `S8`, `S13`. Crafter's: `activity` on
+`FreeContainer` (`DV25`). The later lots': `OPEN(N7)`, `N11` (L4d); `OPEN(N8)` to `N10` (L4e, L6). The words
+themselves stay set aside (`NM1`).
+
+**Questions for Daniel** (the same, in plain words and in French, in `_perf-ravioli/L4-FOR-DANIEL.md`):
+1. A projection is declared once, on the factory, and not inside the function of the representation.
+   Recommended: yes (`DV1`).
+2. In this first version the collection must exist when the instance is created, and a projection is shown at a
+   key of the first level of the representation. Recommended: yes, both (`DV4`, `DV14`).
+3. The copy of the item that a function receives keeps `$id`. Recommended: yes (`DV6`).
+4. A projection whose collection has left the model keeps its last rows and the error is told, rather than
+   showing an empty list in silence. Recommended: yes (`DV30`).
+5. Groups are written `groupBy(by, g => ({ … }))` and read `{ key, … }`. Recommended: yes (`DV11`).
+6. An option that declares the decimals of a sum. Recommended: yes, later, as a small lot (`DV33`).
+7. Which version first carries a declaration. Recommended: an alpha of 2.0, once L4a to L4c, the check (L2c,
+   L4d) and the safeguards (L5) have landed; none before.
+
+**Not verified.** Nothing of this part was run. Read, at `cc487a3`: that `present` runs inside `finish` while
+the instance is busy, and that a call made then is queued (`factory.ts:722`, `:976`, `:787`); that Ravioli reads
+the `activity` of the model's container only (`:658`, `:1042`) and that `activity` is of one container (AC4);
+that `FreeContainer` has no `activity` (`index.ts:251-263`) and that the kernel keeps its three fields
+(`:160-163`). **Not verified**: that the first run of an `autorun` of a free container counts as a wake for a
+transaction asked there (read on `core.ts:538`, `:1336-1337`, not run: the test of `DV25`, 2, says it, and if
+it does not the case does not exist); that a queued write of the owner can serve as the signal of the end of
+that phase from inside Crafter's queue, as the parked step does on the model's side; that `pathOf` answers for
+a collection reached through `instance.model` in `create`, before any step; that the types of `DV13` hold on
+the TypeScript of the repository (the builder by layers, a `Rep` that is a union of bound transformations);
+what `test 16b` and "Transactions" ask of a computed of the representation (`DV25`, 3, was not read to the
+end); every size and every day of the table.
+
 # Part "API" (lot L4)
 
-To write with L4, after Daniel's answers to section 8 of the plan. What the revision already fixes for it: `NM1`
-(one module for the public names); the type of an item is the type of its snapshot, not of its instance (`FN2`,
+**The part "Declaration", above, is the contract of the lots L4a to L4c: what a developer writes on the model
+side. This part keeps what is not written yet** (`DV33`: the lots L4d and L4e), and the notes left for it.
+
+Written at first as "to write with L4, after Daniel's answers to section 8 of the plan". What the revision
+already fixes for it: `NM1` (one module for the public names); the type of an item is the type of its snapshot, not of its instance (`FN2`,
 `N4`); a public way to build a perception on a client, outside any container (`AD5`, `HY2`); computed and projection
 are two words, joined by the context (D3, D4, `LC5`); a projection is an object that outlives a run and whose chain
 can be changed (`N6`, `N7`, section 21); the two stages of section 22 (`N8` to `N10`).
@@ -4698,6 +5311,12 @@ condition of L4, it is the lot L3d. What L4 owes of it**: Ravioli's chain lands 
 by nothing else (`SK38`; today `owner.reconcile(this.transform())`, `factory.ts:547`), with the recovery of
 `SK39`; **its first test is the twin of the named test of `SK40`**, the same sentence through a Ravioli instance,
 and no version ships while either is red; what a developer sees when the transformation fails is `S13`.
+**Written since, in the part "Declaration"**: the landing (`DV20`, `DV21`), the twin (`DV22`), what does not
+land (`DV26`).
+
+**What is left for this part** (`DV33`): the check of development and the table of its defaults by mode, and
+modifying a running chain with the handle of a projection (lot L4d, after L2c); the client side (lot L4e, with
+L6); the decimals of a sum, if Daniel wants them.
 
 # Part "Safeguards" (lot L5)
 
@@ -4750,6 +5369,11 @@ interface Report {
 | `PROJECTION_SOURCE_GONE` | `LC1`, `lost` | none / the path | "No collection is at this path any more: define the projection on the collection where it is now." |
 | `PROJECTION_ROW_NOT_WRITABLE` | `SK6`, `SK7`: a fault of kind `sink` whose error is `unwritable` (`SK25`) | what a row of the representation may hold (`SK5`) / the value at `at`, with the key of the row and the `reason` | "A row written into the representation holds text, finite numbers, booleans, null, dates, plain objects and lists of one kind: change what this projection gives at `<at>`." |
 | `PROJECTION_INTERNAL` | section 13, a sink that throws anything else; a batch that does not land (`SK27`) | none / the kind | "This is not an error of your code: the projection was rebuilt; send this report to the maintainers." |
+| `PROJECTION_BAD_PLACE` | `DV2` (part "Declaration"), at the builder call | a name that is a key of the representation and that no other projection has / what was given | "A projection is shown at one key of the representation, a name that no other projection has: give another name." |
+| `PROJECTION_DECLARATION_THREW` | `DV3`, at `create` | none / none; `cause` has what was thrown | "The declaration of this projection threw when the instance was created: it runs once, on the model as created; the collection it reads must exist then." |
+| `PROJECTION_PLACE_WRITTEN` | `DV19`: at `create`, thrown; in a chain, a failure of the transformation (V21) | none / the key | "The transformation function gives the key `<place>`, which a projection holds: remove the key from what the function returns, or give the projection another name." |
+
+  The three last rows are added by the part "Declaration" (`DV28`); as every code, their names are provisional.
 
   A fault raised while a new chain was tried carries `during: 'swap'` and `kept: true`, and its remedy ends with "The
   chain in place was kept."
