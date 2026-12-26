@@ -93,10 +93,17 @@ export function handedOf(table: Registrations): Readonly<Record<string, (...args
   return makers
 }
 
+const refusals = new WeakSet<object>()
+
 /** An item of a proposal that is refused before the step is built: the step records it with its reason. */
 export class Refused {
-  constructor(readonly mutation: unknown, readonly reason: Reason) {}
+  constructor(readonly mutation: unknown, readonly reason: Reason) {
+    refusals.add(this)
+  }
 }
+
+/** A2-P9: asked by identity. `instanceof` would read the prototype of the item, which is the developer's mutation object. */
+export const isRefused = (item: unknown): item is Refused => refusals.has(item as object)
 
 /** What the judgement of a proposal asks of the instance. */
 export interface Judge {

@@ -21,7 +21,7 @@ import {
 import { ReasonCode } from './reason-code'
 import { plainFault } from './plain-data'
 import {
-  Handed, handedOf, judgeProposal, PartMakers, Refused, register, Registration, Registrations,
+  Handed, handedOf, isRefused, judgeProposal, PartMakers, register, Registration, Registrations,
 } from './parts'
 import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
@@ -1498,17 +1498,17 @@ class Engine {
           if (!(i in items)) continue // a hole is skipped, as `forEach` did
           const item = items[i]
           if (!isGroup(item)) {
-            if (item instanceof Refused) record([i], item.mutation, { kind: 'rejected', reason: item.reason })
+            if (isRefused(item)) record([i], item.mutation, { kind: 'rejected', reason: item.reason })
             else record([i], item, this.examine(item))
             continue
           }
           const members = flatten(item.all)
           if (members.length === 0) continue
           // G6, C3: a refused member undoes the group; none of it runs
-          const first = members.findIndex(m => m instanceof Refused)
+          const first = members.findIndex(isRefused)
           if (first >= 0) {
             members.forEach((m, k) => {
-              if (m instanceof Refused) record([i, k], m.mutation, { kind: 'rejected', reason: m.reason })
+              if (isRefused(m)) record([i, k], m.mutation, { kind: 'rejected', reason: m.reason })
               else record([i, k], m, { kind: 'rejected', reason: { code: ReasonCode.transactionRefused, meta: { cause: [i, first] } } })
             })
             continue
