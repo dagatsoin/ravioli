@@ -318,6 +318,19 @@ nothing run). They are owed before the test commit of L3b. P16 is seen by a deve
 | P16 | **identity is judged at the commits that land.** A key that leaves and comes back between two commits never left: its node is the same object, not dead, written with what differs. `SK21` holds; `SK4`, 3 said "a later flush" and means a later commit | `SK4`, `SK21`, `S5` |
 | P17 | **the inert stub of the output is owed before the test commit of L3b**, as a commit of `src` of its own; and **`out-joint` holds the named test of `SK40` alone until the test commit of L3d**: the other cases (`SK38`, `SK39`) are written then, on the code of L3b, once Crafter's lot has settled the name of the joint write and its codes | "Tests of L3", `SK40` |
 
+**The rulings on the review of L3b (2026-12-26)** (design arbiter; on the six findings of the review of the code
+of L3b, read uncommitted on `ffb2740`; nothing run). The review failed the code on P18 and P19, **and both come
+from the text of this contract, not from the coder**. Each goes by a test commit, then the fix.
+
+| # | what | clauses |
+|---|---|---|
+| P18 | **a place is the sink's from the moment the sink knows the node there as its own, and `carried()` answers from then: a batch of the sink landed, or an `assign` that did not throw anchored on a node it keeps** (a list it adopted; a number, for a number). The first writing said "once a batch landed": a sink that adopts rows that are already right stages nothing, carried nothing, and the owner's next entry let the `List` go | `SK3`, `SK34`, `SK31`, `SK32` |
+| P19 | **a place has one translation in a batch, whoever the sink.** What a detached sink staged still lands with the batch, **unless a sink anchors, before it lands, at a place equal to, under or above its own: those patches then leave the batch**, as part of that call, and the new sink writes from the node in place, which is what its hydration shows | `SK32`, `SK21`, `SK1` |
+| P20 | **`detach()`, `assign` and `patch` of a sink called from inside a call of that very sink are `reentrant`**: the sink is not detached, and the call goes on if the `form` catches it | `SK28`, `SK32` |
+| P21 | **allowed: a place written whole from the mirror reads `root`, by keys, to see that the key at its left is still a key of its parent**; when it is not, `after` is `null`. One read of the depth of the place, on that path only; no hydration | `SK2`, `SK12`, `SK35` |
+| P22 | **a state that has not the form of `OUT1` is `protocol`**, before anything is read of the container or staged: never a bare `TypeError` | `SK12`, `SK25` |
+| P23 | **two places added under one parent by one batch land in the reverse order of their calls**, and that stands: the rank of a place among the keys of its parent is not promised | `SK12`, `S12` |
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -2784,8 +2797,8 @@ Choice 55 comes from the rulings on the tests of L2b4 (2026-12-25, on `d3b8578`;
 **Choices 56 to 77 come from the contract of L3 (2026-12-26) and are written in the part "Output"** ("Arbiter's
 choices for L3"), after the twelve that a developer sees (`S1` to `S12`): the numbering goes on from here.
 (Choices 78 to 82 and `S13` come from the relay's rulings of the same day, M1 to M3, and choices 83 and 84 from the
-rulings P1 to P6 on the tests of L3a, choices 85 to 88 from the rulings P7 to P12 on the review of its code, and choices 89 to 93 from the rulings P13
-to P17 on the tests of L3b;
+rulings P1 to P6 on the tests of L3a, choices 85 to 88 from the rulings P7 to P12 on the review of its code, choices 89 to 93 from the rulings P13
+to P17 on the tests of L3b, and choices 94 to 98 from the rulings P18 to P23 on the review of its code;
 they are written there too.)
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
@@ -3228,8 +3241,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   The lot L3d asks one method of the owner, `SK37`, and `commitWith` uses it and `owner.reconcile`, `SK38`: the
   only two other members of the owner the output calls; the list of `AR6` gains them with L3d.) All the output writes is
   one batch per commit, given to `owner.applyBatch` (`SK21`). All it reads of the container: `batchId` and `epoch`
-  at a commit; `getHydration()` at an anchor (`SK31`), never on the path of a `patch`; `root`, by keys, for
-  `carried()` (`SK34`). Every read is made inside `container.untracked` (`AD4`). No other member, no `$` member. A
+  at a commit; `getHydration()` at an anchor (`SK31`) and at a restage (`SK21`), never on the path of a `patch`
+  that does not restage; `root`, by keys, for `carried()` (`SK34`) **and for the key at the left of a place that
+  is written whole from the mirror** (`SK12`, ruling P21). Every read is made inside `container.untracked` (`AD4`). No other member, no `$` member. A
   type test checks that Crafter's `FreeOwner<any>` is assignable to `OwnerSurface`; the list of what the package
   uses of Crafter (`AR6`) gains `FreeOwner.applyBatch` and the types `Batch` and `Hydration`.
   **Why not `owner.reconcile`**: it writes the whole root, so the owner would give, at each flush, an array of the
@@ -3239,10 +3253,13 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 - **SK3. What stands at a place**, by the last `assign` the sink took (`sink.family`): for a `$list` state, **a
   `List`** whose items are the rows of the projection, in its order (a `list`; the groups of a `group`); for a
   number, **that number**, a leaf at the key (`count`, `sum`). A state of the other family changes what stands
-  there (`SK12`). Until the first batch of the sink lands, the place is the owner's: absent, or whatever its entry
-  gave.
-- **SK4. Identity is kept** (what this part exists for; `OUT3`, ruling G). From the first batch of a sink to its
-  detach:
+  there (`SK12`). **Until the place is the sink's, it is the owner's**: absent, or whatever its entry gave. **It
+  is the sink's from the first of two moments** (ruling P18; the first writing knew the first only): a batch of
+  the sink lands; or an `assign` of the sink that does not throw anchors on a node that it keeps, a list it adopts
+  (`SK31`) or a number for a number state, whether that call stages a difference or nothing. It stays the sink's
+  until the detach, through `output.reset()` too (`SK34`).
+- **SK4. Identity is kept** (what this part exists for; `OUT3`, ruling G). From the moment the place is the
+  sink's (`SK3`: its first batch, or the anchor that adopts) to its detach:
   1. **the `List` at the place is one object**, whatever is assigned or patched, an empty projection included. Two
      exceptions, each a `remove` then an `add` of the key: the family changes (`SK12`); the rows change kind and no
      row of the old kind stays (`SK7`);
@@ -3397,6 +3414,25 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
 
   The number of a `count` or a `sum` is always finite and never `-0` (`OP-S2`, `OUT4`). A swap of another family
   (`RM6`) is the last row.
+  **A state that has not the form of `OUT1` is refused, kind `protocol`** (ruling P22), before anything is read
+  of the container or staged: what is neither a number nor `{ $list: [...] }`; an entry of the list that is not
+  an object (`null`, a leaf, an array); an `$id` that is not a string, or that two entries give. The engine sends
+  none; it is never a bare `TypeError`, and the effect is that of any sink call that throws (`SK25`). A number
+  that is not finite is `unwritable`, `not-finite`; an entry whose `value` is `undefined` is a row written as
+  `undefined` (`SK6`, `row`).
+  **The key at the left, when the place is written whole from the mirror** (the last row on an anchored sink: the
+  other family, or rows of another kind with none staying, `SK7`; ruling P21). The sink keeps the key that was at
+  the left of its place at its last anchor, and Crafter refuses an `add` whose `after` is not a key of the parent
+  (`free.ts:779-782`): the owner may have let that key go since. So the sink **reads `root`, by keys, down to
+  that key**: if the parent still holds it, it is the `after`; if not, `after` is `null` and the place goes to
+  the head. It is one read of the depth of the place, made inside `untracked`, on this path alone; no hydration,
+  and nothing on the path of an ordinary `patch` (`SK35`). The rank is kept when the neighbour is; it is not
+  promised (below).
+  **Two places added under one parent by one batch land in the reverse order of their calls** (ruling P23):
+  each `add` names the last key that the one hydration of the flush showed, and the second goes between that key
+  and the first. Crafter takes it, and it stands: **the rank of a place among the keys of its parent is not
+  promised** (a record carries no order, RC15; `S12`), a test reads the keys of a parent as a set, and making
+  the sinks of one flush know each other for a rank was not taken.
 - **SK13. The difference by key** (an `assign` onto rows: the build after a fault, a load, `reset()`, a divergence,
   a source that is back). It is the rule of `RM6` and of `OUT3`, 5, written for the node, in this order:
   1. one `remove R` for each item of the list that the state does not hold: a row that left, and an item that is no
@@ -3522,7 +3558,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   ruling P7: `valuePatches` threw `protocol` for it): the sink restages, with or without earlier patches, and that
   `protocol` is not a fault. So in one batch a sink has one translation, made against the node as it stands: no
   node is patched twice, added and patched, nor removed and added. **A row that an earlier call removed and this
-  one brings back is found in the node, and keeps it** (`SK4`, 3; ruling P16): identity is judged at the commits. Cost: one hydration (shared, `SK31`) and the
+  one brings back is found in the node, and keeps it** (`SK4`, 3; ruling P16): identity is judged at the commits.
+  **The same holds across sinks**: the patches of a detached sink leave the batch when another sink anchors at
+  its place (`SK32`, ruling P19). Cost: one hydration (shared, `SK31`) and the
   size of the projection, paid only by a flush that finds a batch that did not land, or a row changed in place.
   **The batch is legal, not canonical**: a replica takes it (`applyBatch`: the patches in order), and so does the
   copy of a source (`FD3`); it is not the batch that the emission rule would write for the same change (its
@@ -3593,7 +3631,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   (`PROJECTION_INTERNAL`), it is always thrown, and no call is added to the engine for it.
 - **SK28. Misuse**, thrown at once to the caller: `place` (`SK1`); `lifecycle`, for an `assign` or a `patch` on a
   detached sink (`SK32`; ruling P13: not for `detach()`, nor for a read); `reentrant`, for `commit` or `reset` called while a sink of this output is inside a call (from a
-  `form`).
+  `form`), **and for `assign`, `patch` or `detach()` of a sink called from inside a call of that very sink**
+  (ruling P20: a call that finds its sink detached half way would anchor and stage for a detached sink, against
+  P13). A `form` may detach another sink, or make one.
 
 ## Lifecycle
 
@@ -3649,6 +3689,20 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   `carried()` does not throw*: an owner builds its entry by asking each sink it holds, and a throw there would
   read as an entry that failed (`SK39`, 4) when the answer is plain: the place is the owner's again. The place may
   be given to another sink, which anchors on what stands there.
+  **A place has one translation in a batch, whoever the sink** (ruling P19, on the review of L3b). What a
+  detached sink staged lands with the batch, as said, **unless a sink anchors, before that batch lands, at a
+  place equal to, under or above its own: the patches of the detached sink then leave the batch**, with the call
+  that anchors and all or nothing with it (`SK20`: if that call throws they stay, and land). The new sink reads
+  the node in place, on which nothing of the old patches is written, and stages the difference with its own
+  content: for the node, the old sink's last flush never was. *Why*: the two translations are made against the
+  same node, and put end to end they add a row twice, or remove what the first added (`free.ts:775`,
+  `apply.ts:235`, `:248`): a `BAD_PATCH` at the commit, which is the flush of every projection (`SK27`). *Why not
+  refuse the place until the commit*: a batch may wait for several chains (`SK39`, 4), and a projection disposed
+  and defined again in between must not be an error. The sink that takes the place knows nothing of the list in
+  place but what it reads: an empty list is replaced, as at any first anchor (`SK31`).
+  **`detach()` called from inside a call of that very sink (from its `form`) is `reentrant`** (`SK28`, ruling
+  P20): the sink is not detached, and the call goes on if the `form` catches the error; if it does not, the call
+  throws it and has staged nothing.
 - **SK33. `output.reset()`.** The pending batch is dropped; every sink that is not detached is `unanchored`; nothing
   is written. It is what a commit that does not land does by itself (`SK27`), and the owner's call when it wrote a
   place itself (`SK34`). It is half of a recovery: the other half is the engine's `reset()`, which makes every
@@ -3664,8 +3718,19 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   holds it is nothing to write, `packages/crafter/src/free.ts:626-628`); for a number, that number. And the entry
   keeps an object at every key down to the parent of the place (an object with no `$id` is the object in place,
   RC19). With that a reconcile writes nothing at or under a place, at a cost that does not depend on the size of
-  the projection. `carried()` is `undefined` until a batch of the sink has landed, and once the sink is detached:
-  the entry gives what it likes there, and the first `assign` replaces it (`SK12`). (**Inside a joint landing a
+  the projection. `carried()` is `undefined` **until the place is the sink's** (`SK3`), and once the sink is
+  detached: the entry gives what it likes there, and the first `assign` replaces it (`SK12`). **The place is the
+  sink's once a batch of it has landed, or once it has anchored on a node that it keeps** (ruling P18, on the
+  review of L3b): a sink made at a place that already holds its rows (a new sink after a detach, `SK32`; a new
+  output on a container that was written before) adopts them, stages nothing when they are right, and no batch of
+  it ever lands for that; with "once a batch has landed" alone it carried nothing, the owner's next entry left
+  the key out, Crafter let the `List` go (RC15), the readers saw the rows vanish, and the next `patch` of the sink
+  was a `BAD_PATCH` that failed the flush of every projection (`SK27`). The same for a number that is found
+  equal. Where the anchor finds what it does not keep (nothing; a leaf, an object, a list that is not adopted,
+  the other family), the place is the owner's until the batch lands, as before. An adoption whose difference is
+  staged and has not landed carries the node in place: it is the node the pending patches are written for.
+  **Before its first `assign` a sink carries nothing**: an owner that reconciles before the first flush of a new
+  sink and wants the rows in place kept gives them itself. (**Inside a joint landing a
   batch that is landing counts as landed**, `SK38`: the entry is asked for after the patches, and carries what
   they left.) A sink that is `unanchored`
   after batches of it landed still carries what stands there: a recovery lets go of no row.
@@ -3678,7 +3743,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   `SK39`.
 - **SK35. Cost, and what the measure reads.** Per `patch` call: its patches; one walk of each row that arrives or
   is replaced (`SK17`: of the order of what the cut paid to compare it, `EQ1`); for a `reorder`, the size of the
-  projection, as the engine paid. No walk of the list, no read of the container. Per `assign`: the size of the
+  projection, as the engine paid. No walk of the list, no read of the container (**but one read of `root` by
+  keys when the call writes the place whole**, ruling P21: a path that already costs the size of the
+  projection). Per `assign`: the size of the
   projection, and one hydration when the sink anchors. Per commit: one `applyBatch`. **Memory: the mirror, one
   entry per member** (its key and the value written), and nothing kept per value below a row. **A row is not
   changed once handed out** (`IN3`): the mirror reads it again at its next `replace`, and a row that a developer
@@ -3968,6 +4035,17 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
 - `out-sink.test.ts` (L3b) — `SK1`, `SK3`, `SK7`, `SK8`, `SK12` to `SK16`.
   - *each row of `SK12`*: a first `assign` on nothing; on a leaf, on `null`, on an object and on `[]` that the
     owner's input gave (the rank of the key is kept); a number on a number; the other family;
+  - *"SK12 a state that has not the form of OUT1 is protocol, and stages nothing"* (ruling P22): `null`, a
+    string, `{}`, `{ $list: {} }`, `{ $list: [null] }`, `{ $list: [5] }`, an entry with no `$id`, an `$id` that
+    is a number, the same `$id` twice: each is a `ProjectionOutputError` of kind `protocol` with the place, on a
+    new sink (no hydration, the sink stays `unanchored`) and on an anchored one (`pending` and the mirror as
+    before);
+  - *"SK12 SK7 a place written whole from the mirror names a key that its parent still holds"* (ruling P21): a
+    parent with a key `a` before the place; rows that are strings, landed; the owner reconciles an entry that
+    carries the place and gives no `a`; a `patch` that leaves objects only: the `add` of the place has `after:
+    null`, the commit lands; with `a` still there, `after` is `a`; no hydration in either;
+  - *"SK12 two places added under one parent in one flush both land"* (ruling P23): the snapshot holds both and
+    what the parent held, the keys read as a set; a replica fed by the batch has the hydration of the container;
   - *each patch of `SK14`*: an `add` at the head, in the middle and at the end; a `remove`; a `replace` of an
     object row (every patch is under the row, none at it) and of a leaf row; a `move`, by the limbo; a `reorder`;
     the `replace` of a number; a `move` and a `replace` of one row in one call; a `reorder` with arrivals in one
@@ -4035,6 +4113,10 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
   - *a reader that throws* (2), on a container with no `onError`: the batch landed, `commit` throws that very
     value, the sinks are `anchored`;
   - *`commit` from a reader of the container* (4): `reentrant`, the sinks are `unanchored`;
+  - *"SK28 SK32 detach, assign and patch of a sink from its own form, inside its call, are reentrant"* (ruling
+    P20): the `form` catches what each throws, kind `reentrant`; the call ends as any other, the sink is
+    `anchored` and its rows are staged; a `form` that lets the error out: the call throws it, nothing is staged
+    and the sink is as before; a `form` that detaches another sink is not refused;
   - *`land` given*: it receives the batch; the number judges.
 - `out-lifecycle.test.ts` (L3b) — `SK29` to `SK34`.
   - *the states*: made `unanchored`; `anchored` after an `assign`; a `patch` before any `assign` is `unanchored`
@@ -4051,6 +4133,19 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     and `family` as they were); another sink at the same place adopts the rows;
   - *`output.reset()`*: `pending` is 0, the sinks are `unanchored`, nothing is written;
   - *`carried()`*: `undefined` before the first commit and after `detach`; the `List` itself; the number;
+  - *"SK34 SK31 a sink that adopted what stands at its place carries it before any batch of it lands"* (ruling
+    P18): on an input that holds the rows `/open/t1` and `/open/t2` and a number, a sink at each place takes an
+    `assign` of the same content: `pending` is 0, `carried()` is the `List` in place, and the number; the owner
+    reconciles an entry that carries both: no batch; then a `patch` of the sink and a commit land, and the rows
+    are the objects they were. The same for a new sink after a `detach` (`SK32`); for an adoption that stages a
+    difference, before its commit (the `List` in place); after `output.reset()`. And the place that held `'mine'`
+    still carries `undefined` until its batch lands;
+  - *"SK32 SK21 a sink that anchors at the place of a detached sink takes its pending patches out of the batch"*
+    (ruling P19): a sink that staged the `add` of a row, detached; a new sink at the place takes an `assign` that
+    holds that row: the commit lands with no throw, the batch holds one `add` of the row, the rows that stay are
+    the same objects; the old sink staged a `remove` and the new state holds the row: nothing is pending and the
+    row is the object it was; a new sink above the place (`/p` after `/p/a`); **a new sink whose `assign` throws
+    leaves the old patches pending, and they land**; a new sink that is never called, the same;
   - **a reconcile whose entry carries writes nothing under a place**: its batch holds no patch at or under the
     place, the rows are the same objects, and the next `patch` of the sink lands;
   - *`lost`*: with no call the node keeps its rows; an `assign({ $list: [] })` made by hand empties it, and the
@@ -4110,7 +4205,8 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     nothing, and the reader of the named test ran once;
   - and the type test: Crafter's `FreeOwner<any>` has `writeStep` and is assignable to `OwnerSurface`.
 
-**Ten mutants** (five, 18 and 19 for L3d, 20 for ruling P1, 21 and 22 for the rulings P7 and P11), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
+**Twelve mutants** (five, 18 and 19 for L3d, 20 for ruling P1, 21 and 22 for the rulings P7 and P11, 23 and 24
+for the rulings P18 and P19), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
 agent that wrote neither; a mutant that turns nothing red is a finding):
 
 | # | lot | mutant | clause | expected red in |
@@ -4125,6 +4221,8 @@ agent that wrote neither; a mutant that turns nothing red is a finding):
 | 20 | L3a | the item at position `n` is born with `i + '/' + n` (ruling P1) | `SK11`, `SK17` | `out-values` (the wire of an array; a position is no key; the random pairs, by a `BAD_PATCH`) |
 | 21 | L3a | `valuePatches` judges the value written before as it judges the value to write (ruling P7) | `SK17` | `out-values` (the value written before is read, not judged) |
 | 22 | L3b | a second call of a sink appends its patches to those it has pending (ruling P11) | `SK21` | `out-flush` (two flushes, one commit: a `BAD_PATCH`) |
+| 23 | L3b | `carried()` answers only once a batch of the sink has landed (ruling P18) | `SK34`, `SK3` | `out-lifecycle` (a sink that adopted carries before any batch of it lands) |
+| 24 | L3b | the patches of a detached sink stay in the batch when another sink anchors at its place (ruling P19) | `SK32`, `SK21` | `out-lifecycle` (a sink that anchors at the place of a detached sink: kind `commit`) |
 
 ## Arbiter's choices for L3
 
@@ -4189,8 +4287,10 @@ the tests and the code of this branch are written on it and wait for no answer.
   must not read as an error of the code.
 - **S11.** **On a client, the key of an item of a projected list is the id of its row** (`/open/t1`), and so is its
   `$id` (`SK9`). *Reason*: `KY1` as it stands: a client knows an item by its slot.
-- **S12.** **The order of the keys of a row's node is not promised** (`SK17`). *Reason*: a record carries no order
-  (RC15), and promising one would make the sink keep it.
+- **S12.** **The order of the keys of a row's node is not promised** (`SK17`), **nor the rank of a projection
+  among the keys of the object that holds it** (`SK12`, ruling P23: two projections first shown in one step stand
+  in the reverse order of their writing). *Reason*: a record carries no order (RC15), and promising one would
+  make the sink keep it.
 - **S13** *(new with ruling M3; the arbiter's, Daniel's to overrule; provisional, to show him before any merge)*.
   **When the transformation function fails in a chain, the projected rows of that chain are not shown either:
   the representation stays whole as it was, and the rows land with the next chain whose transformation succeeds,
@@ -4200,7 +4300,7 @@ the tests and the code of this branch are written on it and wait for no answer.
   transformation's part stays behind (as a projection that faults stays behind alone, `S8`); it moves one rule,
   `SK39`, 4, which then lands the patches by `owner.applyBatch`.
 
-**Internal (choices 56 to 93).**
+**Internal (choices 56 to 98).**
 
 56. *The route is `owner.applyBatch`; nothing is asked of Crafter for L3* (`SK2`). A batch costs what its patches
     cost; D8 keeps the milestone off Crafter's calendar.
@@ -4302,6 +4402,24 @@ the tests and the code of this branch are written on it and wait for no answer.
     P17). The first is section 19, which the tests of L3b had no stub to be run on; the second keeps the one red
     allowed through L3b and L3c countable, and leaves Crafter's lot to name its method before a dozen tests
     write it down.
+94. *A place is the sink's when the sink knows the node there as its own, by a batch or by an adoption*
+    (`SK3`, `SK34`; ruling P18 on the review of L3b). "Once a batch landed" confused two things: that the node
+    is the sink's, and that the sink wrote it. A sink that finds its rows right writes nothing and must still
+    say "carry this". Carrying whatever stands at the place from the first `assign` on was not taken: what the
+    anchor does not keep is replaced by the batch, and until it lands the owner's entry still says what is there.
+95. *One translation per place in a batch, whoever the sink: the patches of a detached sink leave when another
+    anchors there* (`SK32`, `SK21`; ruling P19). It is P11 across two sinks. Refusing the place until the commit
+    was not taken: a batch may wait several chains (`S13`), and a projection defined again must not fail for it.
+    Dropping the patches at `detach()` was not taken either: a sink disposed after its last flush shows that
+    flush.
+96. *A sink is not detached, assigned or patched from inside its own call* (`SK28`; ruling P20). Deferring the
+    detach to the end of the call was not taken: one more state for a call that nothing needs.
+97. *The key at the left of a place is checked in `root` when the place is written whole from the mirror*
+    (`SK2`, `SK12`, `SK35`; ruling P21). Without the check a key that the owner let go is a `BAD_PATCH` for the
+    whole flush; a restage would find the true neighbour at the price of a hydration of the whole
+    representation, for a rank that is not promised.
+98. *The rank of a place among the keys of its parent is not promised* (`SK12`, `S12`; ruling P23), and a
+    state that is malformed is `protocol` like a patch that is (`SK12`; ruling P22).
 
 **Open, and whose it is.** `OPEN(N13)` (Crafter, **for L3d** since ruling M3; it was "for L4"): one method of the
 owner of a free container, patches then an entry in one root transaction (`SK24`, `SK37`); the name `writeStep` is
@@ -4310,7 +4428,8 @@ provisional and Crafter's. `OPEN(Q22)` (Daniel): `SK26` is built on its default,
 spare the hydration of an anchor (`SK31`). `OPEN(Q17)` is ruled here, by S1 and S2, the working ruling (M1) unless
 Daniel overrules S1; `OPEN(N4)` stays his (`FN2`), and moves nothing of this part (`SK10`). **To show Daniel before
 any merge**: `S1`, `S7`, `S8`, `S13`, and the bound of `S3` (100 levels, ruling P9: the arbiter's, his to move), and the sentence added to `S5` (rulings
-P14 and P16: when a row is the same object).
+P14 and P16: when a row is the same object), and the half sentence added to `S12` (ruling P23: the rank of a
+projection among the keys of its parent).
 
 **Not verified, not measured.** Nothing of this part was run. Read in Crafter, on the worktree at `8d0991c`: that
 `applyBatch` takes each form of `SK14` and of `SK17` on a free container (`apply.ts:222-410`, `free.ts:662-838`);
@@ -4352,6 +4471,13 @@ list of objects with the same keys is taken (`apply.ts:58-65`, `:234-250`). **No
 wire of a free object in a hydration, by which the anchor tells it from a collection and a date (the tests of
 `out-lifecycle` say it); that a free container takes the key `''` at its root through a batch, and a `Map` in its
 input; that the named test of `SK40` is red on the stub by a read and not by its `expect` (read, not run).
+**For the rulings P18 to P23 (read, nothing run; the code of L3b read uncommitted on `ffb2740`)**: that
+`carried()` answers on `landed` or a landing only (`representation.ts:632-635`); that `detach` leaves the chunk
+of the sink in the batch and `sink()` looks at the sinks that are not detached only (`:637-642`, `:971-981`);
+that Crafter refuses an `add` at a key the object holds and an `after` that is no key of it (`free.ts:762`,
+`:775`, `:779-782`). **Not verified**: that no other path than the two of `SK3` makes a node the sink's; that
+the patches of a detached sink under or above the new place are told by segments as `SK1` tells places (the
+test of `out-lifecycle` has one case above, none under a list).
 **Not decided here**: the name `writeStep`, and the number
 of its rule and of its choice in `API.md`. **Not edited**: `API.md`, `RAVIOLI-NEXT.md` (V6, V21 stand as they
 are; `S13` reads V21 for the rows), the plan and its release checklist (`SK40` is the rule until it has the line).
