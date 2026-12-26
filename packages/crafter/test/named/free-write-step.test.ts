@@ -140,6 +140,19 @@ function rig(input?: any, extra: any = {}): Rig {
 }
 
 /**
+ * A wire form without `$keys` on a `$map` that is empty (P31): a kind of keys that the patches fix and the entry empties in
+ * the same step is not fixed, and an inverse does not unfix one.
+ */
+function noEmptyKeys(w: any): any {
+  if (Array.isArray(w)) return w.map(noEmptyKeys)
+  if (w === null || typeof w !== 'object') return w
+  const empty = Array.isArray(w.$map) && w.$map.length === 0
+  const out: any = {}
+  for (const k of Object.keys(w)) if (!(empty && k === '$keys')) out[k] = noEmptyKeys(w[k])
+  return out
+}
+
+/**
  * One joint step and all that holds after it: at most one batch, one number; the replica has the hydration of the source, ids
  * included; the reference applier replays the batch and its inverse; content, order and ids are those of the twin; the
  * snapshot is the entry. Returns the batch.
@@ -164,13 +177,13 @@ function jointStep(r: Rig, patches: Patch[], entry: any, label: string): any {
     const b: any = r.got[0]
     expect([at('the batch does not replay'), fingerprint(applyPatches(copyOf(before), copyOf(b.patches)))])
       .toEqual([at('the batch does not replay'), fingerprint(after)])
-    expect([at('the inverse does not replay'), fingerprint(applyPatches(copyOf(after), copyOf(b.inverse)))])
-      .toEqual([at('the inverse does not replay'), fingerprint(before)])
+    expect([at('the inverse does not replay'), fingerprint(noEmptyKeys(applyPatches(copyOf(after), copyOf(b.inverse))))])
+      .toEqual([at('the inverse does not replay'), fingerprint(noEmptyKeys(before))])
   }
   expect([at('the replica differs'), JSON.stringify(cont(r.rep).getHydration())])
     .toEqual([at('the replica differs'), JSON.stringify(cont(r.src).getHydration())])
-  expect([at('content, order or ids differ from the twin'), JSON.stringify(cont(r.src).getHydration().state)])
-    .toEqual([at('content, order or ids differ from the twin'), twin.state])
+  expect([at('content, order or ids differ from the twin'), JSON.stringify(noEmptyKeys(cont(r.src).getHydration().state))])
+    .toEqual([at('content, order or ids differ from the twin'), JSON.stringify(noEmptyKeys(JSON.parse(twin.state)))])
   expect([at('the snapshot is not the entry'), cont(r.src).getSnapshot()]).toEqual([at('the snapshot is not the entry'), expectedSnapshot(entry)])
   return r.got[0]
 }
@@ -680,6 +693,93 @@ describe('SK37: the differential of the emission, each form of RC24', () => {
     const patches = patchesTo(r.src, mid)
     expect(patches.length).toBeGreaterThan(0)
     jointStep(r, patches, without(final, touchedIds(r.src, patches)), name)
+  })
+})
+
+// ---- what the patches make and the entry lets go (P31) ------------------------------------------------------------------
+
+/** The wire form at a key of the root. */
+const atKey = (owner: JointOwner, key: string): any => wireOf(owner).$added.find((c: any) => c.$key === key).value
+
+describe('SK37: what the patches make and the entry lets go in the same step (P31)', () => {
+  const object = (): any => new Map([['k1', { $id: 'u', a: 1, b: 2 }]])
+  const DEAD = 'SK37 (5, 7) a collection the patches add and the entry lets go in the same step is dead at the commit, with its objects; their `$id` given later is a new object'
+  const rows: Array<[string, any, any]> = [
+    ['the key leaves', object(), { a: 1 }],
+    ['the key takes a leaf', object(), { a: 1, d: 5 }],
+    ['the key takes a collection of another kind', object(), { a: 1, d: [] }],
+    ['the key takes a map of items of another kind', object(), { a: 1, d: new Map([['k1', 5]]) }],
+    ['a list of primitives, the key leaves', [1, 2], { a: 1 }],
+  ]
+
+  it.each(rows)(`${DEAD}: %s`, (name, added, entry) => {
+    const r = rig({ a: 1 })
+    const patches = patchesTo(r.src, { a: 1, d: added })
+    let collection: any
+    let held: any
+
+    writeStep(r.src, patches, () => {
+      collection = cont(r.src).root.d
+      held = added instanceof Map ? collection.get('k1') : undefined
+      return entry
+    })
+
+    expect([name, 'the collection', isAlive(collection)]).toEqual([name, 'the collection', false])
+    if (held === undefined) return
+    expect([name, 'its object', isAlive(held)]).toEqual([name, 'its object', false])
+    r.got.length = 0
+
+    r.src.reconcile({ ...entry, c: { $id: 'u', b: [true] } })
+
+    expect(r.got).toHaveLength(1)
+    expect(r.got[0].patches).toEqual([{ op: 'add', path: '/c', value: atKey(r.src, 'c'), after: Object.keys(entry).pop() }])
+    expect(idOf(cont(r.src).root.c)).toBe('u')
+    expect(cont(r.src).root.c).not.toBe(held)
+    expect(cont(r.rep).getHydration()).toEqual(cont(r.src).getHydration())
+  })
+
+  const emptyMap = (): any => ({ m: new Map(), bump: 1 })
+  const numberKeys = (): any => ({ m: new Map([[1, 'a'], [2.5, 'b']]), bump: 1 })
+
+  it('SK37 (5) number keys that the patches fix and the entry empties in the same step are not kept; string keys are then taken by the same Map', () => {
+    const r = rig(emptyMap())
+    const patches = patchesTo(r.src, numberKeys())
+    const twin = patched(r.src, patches)
+    twin.reconcile({ m: new Map(), bump: 2 })
+    const map = cont(r.src).root.m
+
+    writeStep(r.src, patches, () => ({ m: new Map(), bump: 2 }))
+
+    expect(r.got).toHaveLength(1)
+    expect(r.got[0].patches).toEqual([{ op: 'replace', path: '/bump', value: 2 }])
+    expect(atKey(r.src, 'm')).toStrictEqual({ $map: [] })
+    expect(atKey(r.rep, 'm')).toStrictEqual({ $map: [] })
+    expect(atKey(twin, 'm')).toStrictEqual({ $map: [], $keys: 'number' })
+
+    r.src.reconcile({ m: new Map([['s', 'x']]), bump: 2 })
+
+    expect(cont(r.src).root.m).toBe(map)
+    expect(cont(r.src).root.m.get('s')).toBe('x')
+    expect(cont(r.rep).getHydration()).toEqual(cont(r.src).getHydration())
+  })
+
+  const writes: Array<[string, (r: Rig) => void]> = [
+    ['reconcile', r => r.src.reconcile(numberKeys())],
+    ['writeStep', r => { writeStep(r.src, patchesTo(r.src, numberKeys()), () => numberKeys()) }],
+  ]
+
+  it.each(writes)('SK37 (5) the inverse of the step that fixed number keys empties the map and keeps `$keys`, by reconcile and by writeStep alike: %s', (_name, write) => {
+    const r = rig(emptyMap())
+
+    write(r)
+
+    const b: any = r.got[0]
+    expect(b.inverse.map((p: any) => [p.op, p.path]).sort()).toEqual([['remove', '/m/1'], ['remove', '/m/2.5']])
+    const replayed: any = applyPatches(wireOf(r.src), copyOf(b.inverse))
+    expect(replayed.$added.find((c: any) => c.$key === 'm').value).toStrictEqual({ $map: [], $keys: 'number' })
+    const back = make({ hydration: copyOf(cont(r.src).getHydration()), origin: 'x' })
+    back.applyBatch({ id: cont(back).batchId + 1, origin: 'o', patches: copyOf(b.inverse) } as Batch)
+    expect(atKey(back, 'm')).toStrictEqual({ $map: [], $keys: 'number' })
   })
 })
 
