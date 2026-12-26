@@ -259,6 +259,45 @@ describe('createFreeContainer: creation and the owner', () => {
     expect(r.root.l2).toBe(inPlace)
   })
 
+  // 30b (ruling P32 of packages/ravioli-next/spec/VIEWS.md). The source alone: nothing of the batch is asserted, which is
+  // emitted wrong for a live collection given at another key (there since C68b, not ruled).
+  const inPlaceRows: Array<[string, 'writeStep' | 'reconcile', any]> = [
+    ['by writeStep, the collection in place added by the patches, of the same kind', 'writeStep', [{ $id: 'y', v: 2 }]],
+    ['by writeStep, the collection in place added by the patches, of another kind', 'writeStep', new Map([['k1', { $id: 'y', v: 2 }]])],
+    ['by reconcile, the collection in place there before, of the same kind', 'reconcile', [{ $id: 'y', v: 2 }]],
+    ['by reconcile, the collection in place there before, of another kind', 'reconcile', new Map([['k1', { $id: 'y', v: 2 }]])],
+  ]
+
+  it.each(inPlaceRows)('30b. a live list of numbers given at a key that holds another collection: the collection in place is dead, with its objects: %s [SPEC-SILENT]', (name, by, inPlace) => {
+    const filled = { a: 1, j: [1, 2], k: inPlace }
+    const owner = makeFree({ origin: 'o', input: by === 'reconcile' ? filled : { a: 1, j: [1, 2] } })
+    const c = owner.container
+    let patches: any[] = []
+    if (by === 'writeStep') {
+      // the patches a sink would give: the batch of a helper built from the hydration of the source
+      const helper = makeFree({ hydration: copyOf(c.getHydration()), origin: 'p' })
+      helper.container.subscribe((b: any) => { patches = copyOf(b.patches) })
+      helper.reconcile(filled)
+    }
+    let collection: any
+    let item: any
+    let given: any
+    const entry = (): any => {
+      collection = c.root.k
+      item = collection.at ? collection.at(0) : collection.get('k1')
+      given = c.root.j
+      return { a: 1, k: given }
+    }
+
+    if (by === 'writeStep') owner.writeStep(patches, entry)
+    else owner.reconcile(entry())
+
+    expect([name, 'the collection', isAlive(collection)]).toEqual([name, 'the collection', false])
+    expect([name, 'its object', isAlive(item)]).toEqual([name, 'its object', false])
+    expect(c.root.k).toBe(given)
+    expect(c.getSnapshot().k).toEqual([1, 2])
+  })
+
   // 31
   it('31. the entry is not kept: a getter is read as a plain key, its result is the value the key holds, and it is called at least once; the entry changed afterwards changes nothing, and nothing in it is frozen (RC13, amended on pass 1 of G6, question 8)', () => {
     const r = fr('listener')

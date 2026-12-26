@@ -411,6 +411,28 @@ describe('SK37: all or nothing', () => {
     stillWorks(w.r)
   })
 
+  const notArrays: Array<[string, unknown]> = [
+    ['undefined', undefined],
+    ['null', null],
+    ['a number', 5],
+    ['an object', {}],
+    ['an array-like object', { length: 1, 0: { op: 'replace', path: '/a', value: 2 } }],
+    ['a text', 'ab'],
+  ]
+
+  it.each(notArrays)('SK37 (2, 4): a refused patch (`patches` that is not an array: %s), throws BAD_PATCH, leaves nothing and entry is not called', (_name, patches) => {
+    const w = watched()
+    let calls = 0
+
+    const e = thrownBy(() => writeStep(w.r.src, patches as Patch[], () => { calls++; return { a: 9 } }))
+
+    expect([e.message, e.code]).toEqual([e.message, 'BAD_PATCH'])
+    expect(e).toBeInstanceOf(CrafterError)
+    expect(calls).toBe(0)
+    w.untouched()
+    stillWorks(w.r)
+  })
+
   const refused: Array<[string, (root: any) => any]> = [
     ['a function', () => ({ a: 9, f: () => 1 })],
     ['the same $id twice', () => ({ a: 9, p: { $id: 'dup' }, q: { $id: 'dup' } })],
@@ -780,6 +802,38 @@ describe('SK37: what the patches make and the entry lets go in the same step (P3
     const back = make({ hydration: copyOf(cont(r.src).getHydration()), origin: 'x' })
     back.applyBatch({ id: cont(back).batchId + 1, origin: 'o', patches: copyOf(b.inverse) } as Batch)
     expect(atKey(back, 'm')).toStrictEqual({ $map: [], $keys: 'number' })
+  })
+})
+
+// ---- a collection that leaves its key is released once (P32) ------------------------------------------------------------
+
+describe('a collection that leaves its key (P32)', () => {
+  const row = (id: string, v: number): any => ({ $id: id, v })
+  // by `reconcile`: the object `p` of the collection at `k` is named by the entry at a key read before `k`
+  const rows: Array<[string, any, any]> = [
+    ['a list becomes a Map', { k: [row('p', 1), row('q', 2)], z: 1 }, { x: row('p', 1), k: new Map([['m', 1]]), z: 1 }],
+    ['a Map becomes a list', { k: new Map([['a', row('p', 1)]]), z: 1 }, { x: row('p', 1), k: [1], z: 1 }],
+    ['a list becomes a Set, the object named in another list', { k: [row('p', 1)], l: [], z: 1 }, { l: [row('p', 1)], k: new Set([1]), z: 1 }],
+    ['a list of objects becomes a list of numbers, a new key before it', { k: [row('p', 1), row('q', 2)], z: 1 }, { x: row('p', 1), k: [1], z: 1 }],
+    ['a list of objects becomes a list of numbers, no change of keys', { x: row('o', 0), k: [row('p', 1), row('q', 2)], z: 1 }, { x: row('p', 1), k: [1], z: 1 }],
+    ['a Map of objects becomes a Map of numbers', { x: row('o', 0), k: new Map([['a', row('p', 1)]]), z: 1 }, { x: row('p', 1), k: new Map([['a', 1]]), z: 1 }],
+    ['a list of objects becomes a list of numbers, the object named in another list', { l: [], k: [row('p', 1)], z: 1 }, { l: [row('p', 1)], k: [1], z: 1 }],
+  ]
+
+  it.each(rows)('a collection that leaves its key is released once: an object of it that the entry names at a key read before is alive at its new place: %s', (name, input, entry) => {
+    const r = rig(input)
+    const held = cont(r.src).root.k
+    const p = held.at ? held.at(0) : held.get('a')
+
+    r.src.reconcile(entry)
+
+    const root = cont(r.src).root
+    const there = entry.x !== undefined ? root.x : root.l.at(0)
+    expect([name, 'the object', isAlive(p)]).toEqual([name, 'the object', true])
+    expect(there).toBe(p)
+    expect(idOf(p)).toBe('p')
+    expect([name, 'the old collection', isAlive(held)]).toEqual([name, 'the old collection', false])
+    expect(cont(r.rep).getHydration()).toEqual(cont(r.src).getHydration())
   })
 })
 
