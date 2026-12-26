@@ -3,7 +3,7 @@
  * FL7), pinned before the closures of a flush are made once: the dirty keys are derived in the order first recorded,
  * and nothing of one pass, whole or cut short, is found in the next one.
  */
-import type { Chain, Engine, Key, Terminal, Trace } from '../src/core'
+import type { Chain, Engine, Terminal, Trace } from '../src/core'
 import { abc, add, bare, expectBare, feed, listWire, move, on, remove, reorder, replace, reportOf, unit } from './bare'
 import type { BareDefined } from './bare'
 import { chain, countAgg, groupOf, listOf, plainList, shape, sumAgg, sumOf, thrown } from './rig'
@@ -40,13 +40,13 @@ const sum = sumOf((row: any) => row.score)
 
 /** The traces since the last take, as `[at, keys]` per projection; the keys are copied when the trace is called. */
 function tracer(onTrace: (t: Trace) => void = () => undefined) {
-  let seen: Array<{ view: unknown; at: string; keys: Key[] }> = []
+  let seen: Array<{ view: unknown; at: string; keys: Array<string | number> }> = []
   return {
     trace: (t: Trace) => {
       seen.push({ view: t.projection, at: t.at, keys: t.deltas.map(d => d.key) })
       onTrace(t)
     },
-    of: (d: BareDefined, at = 'cut'): Key[] => seen.filter(t => t.view === d.view && t.at === at).flatMap(t => t.keys).sort(),
+    of: (d: BareDefined, at = 'cut'): Array<string | number> =>seen.filter(t => t.view === d.view && t.at === at).flatMap(t => t.keys).sort(),
     clear: () => { seen = [] },
   }
 }
