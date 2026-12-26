@@ -217,9 +217,10 @@ describe('SK37: one step', () => {
 
     const batch = jointStep(r, patches, { a: 3, q: 'from the entry' }, 'net change')
 
+    // the emission rule (API.md section 6): what arrives (phase 2) before the values (phase 4)
     expect(batch.patches).toEqual([
-      { op: 'replace', path: '/a', value: 3 },
       { op: 'add', path: '/q', value: 'from the entry', after: 'a' },
+      { op: 'replace', path: '/a', value: 3 },
     ])
     expect(batch.inverse).toHaveLength(2)
   })
@@ -330,7 +331,7 @@ describe('SK37: entry is called once, after the patches', () => {
     // the net change is that of the patches alone
     const only = patched(rig({ count: 1 }).src, patches)
     expect(cont(r.src).getHydration().state).toEqual(cont(only).getHydration().state)
-    expect(r.got[0].patches.map((p: any) => [p.op, p.path])).toEqual([['replace', '/count'], ['add', '/L'], ['add', '/prim']])
+    expect(r.got[0].patches.map((p: any) => [p.op, p.path])).toEqual([['add', '/L'], ['add', '/prim'], ['replace', '/count']])
     expect(cont(r.rep).getHydration()).toEqual(cont(r.src).getHydration())
   })
 })
@@ -342,7 +343,7 @@ function watched(): { r: Rig; untouched: () => void; runs: () => number } {
   const r = rig({ a: 1, o: { $id: 'o1', k: 1 }, l: [{ $id: 'x', v: 1 }], done: [] })
   let runs = 0
   const root = cont(r.src).root
-  cont(r.src).autorun(() => { runs++; void root.a; void root.o.k; void root.l.length; void root.done.length; void keys(root) })
+  cont(r.src).autorun(() => { runs++; void root.a; void root.o?.k; void root.l.length; void root.done.length; void keys(root) })
   const before = JSON.stringify(cont(r.src).getHydration())
   const o = root.o
   const x = root.l.at(0)
@@ -535,17 +536,19 @@ describe('SK37: a net change of nothing', () => {
   const initial = (): any => ({
     a: 1, rows: [{ $id: 'a', v: 1 }, { $id: 'b', v: 2 }, { $id: 'c', v: 3 }, { $id: 'd', v: 4 }], o: { $id: 'o1', k: 1 }, last: 'x',
   })
-  const cases: Array<[string, any, string[]]> = [
+  // a key that leaves and comes back goes to the end (RC15): the key of the moved object must be the last one
+  const movedLast = (): any => ({ a: 1, rows: initial().rows, last: 'x', o: { $id: 'o1', k: 1 } })
+  const cases: Array<[string, any, string[], (() => any)?]> = [
     ['no patch and an entry equal to the content', initial(), []],
     ['a leaf patched and written back', { ...initial(), a: 2 }, ['replace']],
     ['a key added by a patch that the entry lacks', { ...initial(), q: 1 }, ['add']],
     ['the last key removed by a patch and given again', (() => { const s = initial(); delete s.last; return s })(), ['remove']],
     ['a list reordered by a patch and put back', { ...initial(), rows: initial().rows.slice().reverse() }, ['reorder']],
-    ['an object moved by a patch and moved back', { a: 1, rows: initial().rows, last: 'x', elsewhere: { $id: 'o1', k: 1 } }, ['move']],
+    ['an object moved by a patch and moved back', { a: 1, rows: initial().rows, last: 'x', elsewhere: { $id: 'o1', k: 1 } }, ['move'], movedLast],
   ]
 
-  it.each(cases)('SK37 (5): %s: no batch, no number, no listener, no reader woken', (_name, mid, ops) => {
-    const r = rig(initial())
+  it.each(cases)('SK37 (5): %s: no batch, no number, no listener, no reader woken', (_name, mid, ops, start = initial) => {
+    const r = rig(start())
     const root = cont(r.src).root
     let runs = 0
     cont(r.src).autorun(() => { runs++; void root.a; void keys(root); void root.o.k; void root.last; root.rows.toArray() })
@@ -553,7 +556,7 @@ describe('SK37: a net change of nothing', () => {
     expect(patches.map(p => p.op)).toEqual(ops.length === 0 ? [] : expect.arrayContaining(ops))
     const before = JSON.stringify(cont(r.src).getHydration())
 
-    jointStep(r, patches, initial(), 'nothing')
+    jointStep(r, patches, start(), 'nothing')
 
     expect(JSON.stringify(cont(r.src).getHydration())).toBe(before)
     expect(cont(r.src).batchId).toBe(0)

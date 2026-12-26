@@ -17,6 +17,16 @@ const landed = (input: any = {}) => {
 }
 const at = (p: any, place: string): boolean => p.path === place || p.path.startsWith(place + '/')
 
+/** The owner reconciles an entry: one batch, which holds nothing at or under the place. */
+const entryCase = (r: Rig, place: string, entry: () => unknown): void => {
+  const number = r.c.batchId
+  const received = r.batches.length
+  r.owner.reconcile(entry())
+  expect(r.c.batchId).toBe(number + 1)
+  const patches = r.batches.slice(received).flatMap(b => b.patches)
+  expect(patches.filter(p => at(p, place))).toEqual([])
+}
+
 describe('SK29: the states of a sink', () => {
   it('SK29 made unanchored, anchored after an assign that does not throw', () => {
     const r = setup()
@@ -270,15 +280,6 @@ describe('SK34: carried, what the owner\'s entry gives at the place', () => {
     expect(sink.carried()).toBe(nodeAt(r, L))
   })
 
-  const entryCase = (r: Rig, place: string, entry: () => unknown): void => {
-    const number = r.c.batchId
-    const received = r.batches.length
-    r.owner.reconcile(entry())
-    expect(r.c.batchId).toBe(number + 1)
-    const patches = r.batches.slice(received).flatMap(b => b.patches)
-    expect(patches.filter(p => at(p, place))).toEqual([])
-  }
-
   it('SK34 a reconcile whose entry carries writes nothing under the place, and the next patch lands', () => {
     const { r, sink } = landed({ title: 'a' })
     const n = r.output.sink('/n')
@@ -356,6 +357,29 @@ describe('SK34: a place is the sink\'s once it anchored on a node that it keeps 
     expect(sink.carried()).toBe(nodeAt(r, L))
     sink.assign(rows())
     expect(sink.carried()).toBe(nodeAt(r, L))
+  })
+
+  it(`${NAME}: a patch that restages on a list its assign did not keep, and keeps it`, () => {
+    const r = setup({ title: 'a', open: [{ $id: rid(L, 't1'), n: 1 }] })
+    const list = nodeAt(r, L)
+    const one = rowNode(r, L, 't1')
+    const sink = r.output.sink(L)
+    // rows of another kind than the list holds: it is not adopted
+    sink.assign(st(['t1', 'text']))
+    expect(r.output.pending).toBe(2)
+    expect(sink.carried()).toBeUndefined()
+    sink.patch([rep('t1', { n: 1 })])
+    expect(r.output.pending).toBe(0)
+    expect(sink.carried()).toBe(list)
+    expect(r.output.commit()).toBeNull()
+    entryCase(r, L, () => ({ title: 'b', open: sink.carried() }))
+    expect(nodeAt(r, L)).toBe(list)
+    expect(rowNode(r, L, 't1')).toBe(one)
+    sink.patch([rep('t1', { n: 10 })])
+    r.output.commit()
+    expect(nodeAt(r, L)).toBe(list)
+    expect(rowNode(r, L, 't1')).toBe(one)
+    expect(snapAt(r, L)).toEqual([{ n: 10 }])
   })
 
   it(`${NAME}: a place that holds what it does not keep is carried only once the batch lands`, () => {

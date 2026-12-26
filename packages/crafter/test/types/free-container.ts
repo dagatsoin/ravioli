@@ -83,8 +83,8 @@ const loose = createFreeContainer()
 export type DefaultOwner = Expect<Equal<typeof loose, FreeOwner<Record<string, unknown>>>>
 loose.reconcile({ anything: 1, goes: [1, 2] })
 
-// the owner: container, reconcile, applyBatch, and nothing else
-export type OwnerKeys = Expect<Equal<keyof FreeOwner<Doc>, 'container' | 'reconcile' | 'applyBatch'>>
+// the owner: container, reconcile, applyBatch, writeStep, and nothing else
+export type OwnerKeys = Expect<Equal<keyof FreeOwner<Doc>, 'container' | 'reconcile' | 'applyBatch' | 'writeStep'>>
 export const applied: void = owner.applyBatch({ id: 1, origin: 'o', patches: [] } as Batch)
 // @ts-expect-error the container of an owner is read-only
 owner.container = owner.container
