@@ -364,7 +364,10 @@ interface StepReport {
  * is over: Crafter undoes that empty transaction and hands the token to the container's `onError`, which resumes the queue.
  */
 const PARK: object = Object.freeze({ parked: true })
-/** What the landing of a jump throws when Crafter queued it (it was waking observers) and runs it after the jump was refused: `onError` swallows it. */
+/**
+ * What the landing of a jump, or a navigation step, throws when Crafter queued it (it was waking observers) and runs it after the
+ * jump or the step was refused: `onError` swallows it.
+ */
 const JUMP_CANCELLED: object = Object.freeze({ jumpCancelled: true })
 /** What `discardCall` answers when its record was queued by Crafter: the entry waits like a proposal (S8). */
 const PARKED: unique symbol = Symbol('parked')
@@ -477,7 +480,7 @@ class Engine {
     // It also receives the token of a parked step (S8), which resumes the queue.
     const onError = (e: unknown): void => {
       if (e === PARK) this.resume()
-      else if (e === JUMP_CANCELLED) return // a refused jump that Crafter had queued (RS3): nothing to resume, nothing to report
+      else if (e === JUMP_CANCELLED) return // a refused jump or navigation step that Crafter had queued (RS3): nothing to resume, nothing to report
       else if (this.collected !== null) this.collected.push(e)
       else this.report(e)
     }
@@ -1265,9 +1268,12 @@ class Engine {
     let saved: Saved<ProposalOutcome<any>> | undefined
     let ticked = false
     let entered = false
+    let cancelled = false
     this.phase = 'locked'
     try {
       this.raw.transaction(() => {
+        // Crafter queued this function: the step failed below, it must not write anything when the queue is drained
+        if (cancelled) throw JUMP_CANCELLED
         entered = true
         let at = from
         while (at !== target) {
@@ -1293,7 +1299,10 @@ class Engine {
       throw error
     }
     // Crafter queued the function instead of running it: `moveTo` refuses that case, and without this `walk` would never end
-    if (!entered) throw new Error('[RAVIOLI] internal error: a navigation step did not run')
+    if (!entered) {
+      cancelled = true
+      throw new Error('[RAVIOLI] internal error: a navigation step did not run')
+    }
   }
 
   /**

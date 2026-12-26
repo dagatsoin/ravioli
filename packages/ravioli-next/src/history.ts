@@ -24,7 +24,7 @@ export interface History {
 
 export interface Entry {
   readonly states: ReadonlyArray<string>
-  /** attached when the batch of the step leaves: at its commit, or at the release of a held step */
+  /** attached when the batch of the step leaves: at its commit, or at the release of a held step; released once the entry is dead */
   batch: Batch | undefined
 }
 
@@ -37,7 +37,10 @@ export class Timeline {
   readonly view: History
   /** True while Ravioli writes a navigation step: its batch is not one of the timeline. */
   navigating = false
-  /** The path is `entries` from `start` on; what is before `start` left it, and is kept until a later `push` compacts. */
+  /**
+   * The path is `entries` from `start` on; what is before `start` left it, and is kept until a later `push` compacts. The batch of a
+   * dead entry is released as soon as the step that pushed it out can not be taken back (`received`).
+   */
   private entries: Entry[] = []
   private start = 0
   /** The step number of the base. */
@@ -87,7 +90,7 @@ export class Timeline {
 
   /** The batch of the step `step` of the path, `oldest < step <= tip`: it leads from `step - 1` to `step`, and its inverse back. */
   batchAt(step: number): Batch {
-    const batch = this.entries[this.start + step - this.base - 1].batch
+    const batch = this.entries[this.start + step - this.base - 1]?.batch
     if (batch === undefined) throw new Error(`[RAVIOLI] internal error: the step ${step} of the history has no batch`)
     return batch
   }
