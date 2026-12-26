@@ -163,17 +163,31 @@ describe.each(SUBJECTS)('activity of a %s', (_name, make) => {
     expect(act(s)).toBe('rest')
   })
 
-  it("'rest' in the onError that a queued step refused reaches, while Crafter empties its queue", () => {
+  it("'rest' in the onError of a queued step refused while another is still queued: a step asked there runs at once", () => {
     const boom = new Error('refused')
-    const seen: Array<[unknown, Activity]> = []
-    const s: Subject = make({ onError: e => { seen.push([e, act(s)]) } })
+    const seen: unknown[] = []
+    let secondRan = false
+    const s: Subject = make({
+      onError: e => {
+        seen.push(['onError', e, act(s), secondRan])
+        s.write(3, () => { seen.push(['asked from onError', act(s)]) })
+        seen.push(['after', act(s), s.view.root.a, secondRan])
+      },
+    })
     let done = false
     s.view.autorun(() => {
       if (done) return
       done = true
       s.write(1, () => { throw boom })
+      s.write(2, () => { secondRan = true })
     })
-    expect(seen).toEqual([[boom, 'rest']])
+    expect(seen).toEqual([
+      ['onError', boom, 'rest', false],
+      ['asked from onError', 'transaction'],
+      ['after', 'rest', 3, false],
+    ])
+    expect(secondRan).toBe(true)
+    expect(s.view.root.a).toBe(2)
     expect(act(s)).toBe('rest')
   })
 
