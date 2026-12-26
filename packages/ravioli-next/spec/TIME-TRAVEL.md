@@ -584,7 +584,8 @@ No other. The return of `stepId` to the step of the timeline is not one: it is D
     option is the developer's, read once.*
 17. `trajectory` is an option of `create`. *One landing per chain for the whole instance (DV21).*
 18. With `confirmed` `undefined`, no local fork below the tip. *An instance that follows nobody is its own
-    authority: each of its steps is definitive.*
+    authority: each of its steps is definitive.* **Validated by Daniel (2026-12-26, "Ok pour fork")**: writing
+    from a step of the past on a stand-alone instance is the explicit `fork()`.
 19. `applyPatches` is a refused name of the facade. *Every write name of the Crafter container answers
     `CONTAINER_READ_ONLY` with the way to do it.*
 20. The control states of a node made from a hydration are given, or computed as at creation. *The rule of
@@ -827,7 +828,13 @@ with a literal** (TL3): states are compared by `getSnapshot`, and a hydration wi
 
 Points he never decided. Each is decided above so that the work goes on; each is his to change.
 
-1. **Undo, then act, on a stand-alone instance, is a fork.** An instance that follows nobody is its own
+**State on 2026-12-26 (relay):**
+- Point 1 is **validated by Daniel** ("Ok pour fork"), so it is no longer provisional.
+- Points 2 (fingerprint), 3 (the provisional mark) and 5 (`opener`) are **held until the lot that needs them**:
+  point 5 at lot 2, points 2 and 3 at lot 4. They are not shown to Daniel before that lot opens.
+- Point 4 is unchanged. It applies from lot 1.
+
+1. **Undo, then act, on a stand-alone instance, is a fork** (validated by Daniel, 2026-12-26). An instance that follows nobody is its own
    authority: each of its steps is definitive, so writing from a step of the past is `fork()`, which opens an
    epoch (TL11, TL16; Choice 18), and replays the arrival as a `restore` does (Finding 5). The other reading:
    a stand-alone instance may write from the past in the same epoch, and a step number then takes a second
