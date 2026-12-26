@@ -1037,3 +1037,70 @@ describe('guards contract: instance.compose', () => {
     expect(shape(journal[3])).toEqual(shape(journal[2]))
   })
 })
+
+// ---- C44: what a handed part is made of --------------------------------------------------------------------------------
+
+describe('guards contract: what a handed part is made of', () => {
+  it('[G5][A2-P9] a handed part is made of type and payload alone: a Proxy around the mutation an action returns, handed in a function-form action and in the function of compose, alone and inside an all group, sees no ownKeys, no getPrototypeOf, no has and no getOwnPropertyDescriptor, and its get sees type and payload only; the part is a plain object with that type and the same payload object; an instance of a class whose type is a getter of its prototype is handed as a plain object and applied; a getter that changes its answer after the handing does not change the part', async () => {
+    const traps: string[] = []
+    const gets: string[] = []
+    const payload = { n: 1 }
+    const proxied = (): any => new Proxy({ type: 'open', payload, other: 1 }, {
+      ownKeys: t => { traps.push('ownKeys'); return Reflect.ownKeys(t) },
+      getPrototypeOf: t => { traps.push('getPrototypeOf'); return Reflect.getPrototypeOf(t) },
+      has: (t, k) => { traps.push('has'); return Reflect.has(t, k) },
+      getOwnPropertyDescriptor: (t, k) => { traps.push('getOwnPropertyDescriptor'); return Reflect.getOwnPropertyDescriptor(t, k) },
+      get: (t, k, r) => { gets.push(String(k)); return Reflect.get(t, k, r) },
+    })
+
+    // the part of `open` when its function returns `returned`, in a function-form action and in the function of compose
+    const handedBoth = async (returned: () => unknown): Promise<Array<{ part: any; opens: number }>> => {
+      const seen: any[] = []
+      const factory = door(notWhenOpen, returned).addActions(({ actions }: any) => ({
+        handed: () => { seen.push(actions.open()); return seen[seen.length - 1] },
+      }))
+      const inAction = make(factory)
+      await inAction.f.actions.handed()
+      const inCompose = make(factory)
+      await inCompose.f.compose(({ open: openPart }: any) => { seen.push(openPart()); return seen[seen.length - 1] })
+      return [{ part: seen[0], opens: inAction.f.model.opens }, { part: seen[1], opens: inCompose.f.model.opens }]
+    }
+
+    const alone = await handedBoth(() => [proxied()])
+    const grouped = await handedBoth(() => [{ all: [proxied()] }])
+    // the traps are read before any assertion that prints or compares a part
+    const seenTraps = [...new Set(traps)]
+    const seenGets = [...new Set(gets)].sort()
+    expect(seenTraps).toEqual([])
+    expect(seenGets).toEqual(['payload', 'type'])
+    for (const { part, opens } of [...alone, ...grouped]) {
+      const member = part[0].all ? part[0].all[0] : part[0]
+      expect(Object.getPrototypeOf(member)).toBe(Object.prototype)
+      expect(Reflect.ownKeys(member)).toEqual(['type', 'payload'])
+      expect(member.type).toBe('open')
+      expect(member.payload).toBe(payload)
+      expect(opens).toBe(1)
+    }
+
+    class OpenMutation {
+      readonly other = 1
+      get type(): string { return 'open' }
+    }
+    for (const { part, opens } of await handedBoth(() => [new OpenMutation()])) {
+      expect(Object.getPrototypeOf(part[0])).toBe(Object.prototype)
+      expect(Reflect.ownKeys(part[0])).toEqual(['type'])
+      expect(opens).toBe(1)
+    }
+
+    let answer = 'open'
+    let changing: any
+    const factory = door(notWhenOpen, () => [{ get type() { return answer } }]).addActions(({ actions }: any) => ({
+      handed: () => { changing = actions.open(); answer = 'mark'; return changing },
+    }))
+    const { f, journal } = make(factory)
+    await f.actions.handed()
+    expect(changing[0].type).toBe('open')
+    expect(counts(f)).toEqual([0, 1])
+    expect(acceptedTypes(last(journal))).toEqual(['open'])
+  })
+})
