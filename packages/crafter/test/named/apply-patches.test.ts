@@ -404,7 +404,7 @@ describe('applyPatches: a write of the open transaction', () => {
     }
   })
 
-  it('18 [AP4] the commit checks: a removal whose `nullify` reference stays is nullified where `applyBatch` of the same patches answers BAD_PATCH; a node added with an empty required node field: the call returns, the root transaction is refused with REQUIRED_SLOT_VACATED and nothing stays', () => {
+  it('18 [AP4] the checks of a received batch: a removal whose `nullify` reference stays is nullified where `applyBatch` of the same patches answers BAD_PATCH; a node added with an empty required node field: the call throws BAD_PATCH, nothing of it stays, and the enclosing transaction is not doomed', () => {
     const r = docRig('both')
     const target = r.root.todos.at(1)
     expect(r.root.fav).toBe(target)
@@ -419,12 +419,16 @@ describe('applyPatches: a write of the open transaction', () => {
     const Holder = model('Holder', { pairs: list(Pair) })
     const h = rigOf(Holder, { pairs: [] } as any, { inverse: true })
     const value = { $id: 'n1', a: null, b: { $id: 'n2', title: 'b', done: false } }
-    let returned = false
-    expectCode(() => h.c.transaction(() => {
-      h.c.applyPatches([{ op: 'add', path: '/pairs/n1', value, after: null }])
-      returned = true
-    }), 'REQUIRED_SLOT_VACATED')
-    expect(returned).toBe(true)
+    let caught: any
+    h.c.transaction(() => {
+      try {
+        h.c.applyPatches([{ op: 'add', path: '/pairs/n1', value, after: null }])
+      } catch (e) {
+        caught = e
+      }
+    })
+    expect(caught).toBeInstanceOf(CrafterError)
+    expect(caught.code).toBe('BAD_PATCH')
     expect(h.root.pairs.length).toBe(0)
     expect(h.batches).toHaveLength(0)
     expect(h.c.batchId).toBe(0)
@@ -455,7 +459,7 @@ describe('applyPatches: a write of the open transaction', () => {
     expect(next.n).toBe(1)
   })
 
-  it('20 [AP8] two steps, the first removes the todo X, the second adds a todo under the id of X: taken back in one transaction by two calls, the state is the one before the two steps, X is there under its id as a new instance, one batch left; the same two inverses given as one list: BAD_PATCH', () => {
+  it('20 [AP8] two steps, the first removes the todo X, the second adds a todo under the id of X: the two inverses given as one list: BAD_PATCH; taken back by two calls in one transaction, the second call throws BAD_PATCH and writes nothing, the first is committed; the second inverse, first in a new transaction, applies: the state before the two steps, X under its id as a new instance', () => {
     const r = board()
     const x0 = r.root.todos.at(0)
     const idX = idOf(x0)
@@ -463,6 +467,7 @@ describe('applyPatches: a write of the open transaction', () => {
     const first = step(r, r.batches, root => { root.todos.shift() })
     const addX = first.inverse.find((p: any) => p.op === 'add')
     expect(addX.value.$id).toBe(idX)
+    const afterFirst = wireOf(r.c)
     const second = step(r, r.batches, () => { r.c.applyPatches([copyOf(addX)]) })
     const x1 = r.root.todos.at(0)
     expect(idOf(x1)).toBe(idX)
@@ -473,19 +478,30 @@ describe('applyPatches: a write of the open transaction', () => {
     expect(r.root.todos.at(0)).toBe(x1)
     expect(r.batches).toHaveLength(2)
 
+    let caught: any
     r.c.transaction(() => {
       r.c.applyPatches(copyOf(second.inverse))
-      r.c.applyPatches(copyOf(first.inverse))
+      try {
+        r.c.applyPatches(copyOf(first.inverse))
+      } catch (e) {
+        caught = e
+      }
     })
+    expect(caught).toBeInstanceOf(CrafterError)
+    expect(caught.code).toBe('BAD_PATCH')
+    expect(wireOf(r.c)).toEqual(afterFirst)
+    expect(isAlive(x1)).toBe(false)
+    expect(r.batches).toHaveLength(3)
+
+    write(r.c, copyOf(first.inverse))
     expect(wireOf(r.c)).toEqual(saved)
     const x2 = r.root.todos.at(0)
     expect(idOf(x2)).toBe(idX)
     expect(x2).not.toBe(x0)
     expect(x2).not.toBe(x1)
     expect(isAlive(x2)).toBe(true)
-    expect(isAlive(x1)).toBe(false)
-    expect(r.batches).toHaveLength(3)
-    expect(r.c.batchId).toBe(3)
+    expect(r.batches).toHaveLength(4)
+    expect(r.c.batchId).toBe(4)
   })
 
   it('21 [AP8] two steps, the first adds the todo Y, the second removes it: taken back in one transaction by two calls, the state is the one before the two steps and no batch leaves; forward again by two calls: the same', () => {

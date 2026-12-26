@@ -2,8 +2,8 @@
  * Random replay of `applyPatches` (spec/API.md, choice 72, test 15; lot C72). The cases of the generator are run
  * unchanged; the primary container of the executor is given one more listener, which keeps every batch with its inverse
  * and the hydration state after it. Then, at random points of the run, a twin made from the hydration of that point goes
- * back k steps (one call per step, the newest first, in one transaction) and forward again by the patches (the oldest
- * first). Oracles: at each stop the twin's hydration state equals the state the source had at that step; its batch
+ * back k steps (one call per step, the newest first, in one transaction, cut where AP8 asks) and forward again by the
+ * patches (the oldest first). Oracles: at each stop the twin's hydration state equals the state the source had at that step; its batch
  * number never goes down, and goes up when the state changed. The run fails when no stop went back over a removal.
  * Written before the code: red until the member exists.
  *
@@ -78,7 +78,22 @@ describe('random replay of applyPatches', () => {
         const walk = (lists: any[][], expected: string, way: string): void => {
           const before = fingerprint(twin.getHydration().state)
           try {
-            twin.transaction(() => { for (const l of lists) twin.applyPatches(copy(l)) })
+            // AP8: a call that throws BAD_PATCH when it is not the first of its transaction ends that transaction, which
+            // commits, and its list is given again as the first call of a new one; a first call that throws fails the run
+            let next = 0
+            while (next < lists.length) {
+              const first = next
+              twin.transaction(() => {
+                for (; next < lists.length; next++) {
+                  try {
+                    twin.applyPatches(copy(lists[next]))
+                  } catch (e: any) {
+                    if (next > first && e && e.code === 'BAD_PATCH') return
+                    throw e
+                  }
+                }
+              })
+            }
           } catch (e: any) {
             throw new Error(`${where}, ${way}: ${e && e.message}\n${JSON.stringify(lists)}`)
           }
