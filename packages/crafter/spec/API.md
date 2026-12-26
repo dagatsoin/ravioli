@@ -490,8 +490,11 @@ interface Container<M> { readonly activity: 'rest' | 'computed' | 'waking' | 'tr
 - **AC4. Of this container only.** A transaction, a wake phase or a computed of another container does not show.
 - **AC5. Not specified**: the answer between the return of the root function and the wake phase (the commit: the
   release of a `custom` object, `hydrate`), where it is `'transaction'` or `'rest'`. Not in this lot: the member on
-  an `observable()` container; on the container of `createFreeContainer` it comes with C68b or after it, and is a
-  condition of neither.
+  an `observable()` container. **On the container of `createFreeContainer`** (since 2.0, provisional; asked by DV25
+  of `packages/ravioli-next/spec/VIEWS.md`, ruling I8): the same member, read-only, of the same type, answered from
+  the free container's own kernel by AC1 to AC4. A free container has no `transaction` of its own: the call AC1
+  judges is `reconcile` or `writeStep` of its owner (RC13, RC31: `'computed'` it throws, `'waking'` it is queued,
+  else it runs at once).
 - **Cost: none on a write.** The member is a getter of the facade (`index.ts`) that reads three fields the kernel
   already keeps (the count of computed functions running, the wake flag, the depth). No field is added and no line
   changes in a write, in `rootStep`, in `nested` or in `wake`: the diff of the lot is the getter and its type, the
@@ -2655,6 +2658,9 @@ interface FreeContainer<T> {   // what the creator may hand out: no member write
   readonly root: Free<T>
   readonly batchId: number
   readonly lastBatch: Batch | undefined
+  readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'   // as on `Container` (AC1 to AC4), of this container:
+                                                                      // what a write of the owner called now would do.
+                                                                      // Since 2.0, provisional
   getSnapshot(): unknown
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
