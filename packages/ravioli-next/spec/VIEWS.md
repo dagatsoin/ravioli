@@ -346,7 +346,15 @@ Crafter writes in `API.md`.
 | P26 | **a queued call that is refused goes to the container's `onError`** (default `console.error`), as any queued transaction that throws (RC13; T26 of `API.md`; `core.ts:1315-1326`). Its caller got `undefined` when it called and is thrown nothing; the step is undone whole (point 4); the caller reads the outcome at `batchId` after the phase. What reaches `onError` is what a direct call would have thrown: a `BAD_PATCH` for a patch (the wrap is inside the transaction, P25), the very value for what `entry` threw. Nothing is built for it. The output never meets it: a `commitWith` that was queued is `reentrant` (`SK39`, 5). **Tests**: `free-write-step` gains one, in "the root transaction of RC13": on a rig made with an `onError` that collects, a reader that wakes calls `writeStep` with a refused patch, then with an `entry` that throws; both calls answer `undefined`; after the phase `onError` holds a `CrafterError` of code `BAD_PATCH` and the very value thrown, the `entry` of the first was not called, and the content, `batchId`, the batches received and the replica are those of the step that woke the reader | `SK37` (1, 4) |
 | P27 | **a refused patch: `entry` is not called.** The patches are judged whole before it is asked for, the limbo empty at the end included (the end of `applyPatches`); what a commit judges of a received batch after its function (`core.ts:1073-1083`) is not run as received for a joint step, and has nothing to judge on a free container (no schema, no reference: RC30). So once `entry` is called, nothing that is thrown is a patch's, which P25 leans on. **Tests**: the author's assertion (`calls` is 0) is right; none changes | `SK37` (2, 3, 4) |
 | P28 | **an empty list of patches is allowed**: the step is then the entry alone, with the batch, the number and the ids of `reconcile(entry())`, `entry` being asked for inside the transaction; a net change of nothing gives no batch and no number, as any. Refusing it would be a check and a code for a call that harms nothing. The output never gives one (`SK38`: nothing pending is `owner.reconcile`). **Tests**: the case "no patch and an entry equal to the content" stands; `free-write-step` gains one in "one step": `jointStep(r, [], entry, …)` with an entry that changes something (one batch, `batchId + 1`; its twin is `reconcile` alone, which `twinOf` already is for an empty list) | `SK37` (2, 5) |
-| P29 | **P18 reads "a call of the sink that anchored", not "an `assign`"**: the place is the sink's once a call of it that did not throw anchored on a node it keeps, an `assign` or a `patch` that restages (`SK21`, P11). The code is right (`representation.ts:744`, `:815`, `:966`) and the text was short: a `patch` that restages reads the node in place and writes the pending patches for that node, which is the moment P18 names; not carried, the owner's next entry lets the `List` go and those patches are a `BAD_PATCH`. P18 and `SK3` are reworded. **Tests**: the named test of P18 in `out-lifecycle` gains a case (expected green on `6479b6b`: read, not run): nothing at `/open`; an `assign` of the row `t1` (`carried()` is `undefined`); the owner reconciles an entry that gives the row itself at `open`, an object with `$id: '/open/t1'`; a `patch` that replaces `t1`: `carried()` is the `List` in place; the owner reconciles an entry that carries it and its batch holds nothing at or under the place; the commit lands, and the row is the object the owner's entry made | `SK3`, `SK34`, `SK21` |
+| P29 | **P18 reads "a call of the sink that anchored", not "an `assign`"**: the place is the sink's once a call of it that did not throw anchored on a node it keeps, an `assign` or a `patch` that restages (`SK21`, P11). The code is right (`representation.ts:744`, `:815`, `:966`) and the text was short: a `patch` that restages reads the node in place and writes the pending patches for that node, which is the moment P18 names; not carried, the owner's next entry lets the `List` go and those patches are a `BAD_PATCH`. P18 and `SK3` are reworded. **Tests**: the named test of P18 in `out-lifecycle` gains a case, **the one of P30** (the case first written here had the owner reconcile between a sink call and the commit, which `SK31` and `SK34` exclude: withdrawn) | `SK3`, `SK34`, `SK21` |
+
+**The ruling on the case of P29 (2026-12-26)** (design arbiter; on the finding of the author of `out-lifecycle`,
+whose case, read uncommitted on `09be1e0`, is red on the code of `6479b6b`; `representation.ts` read; nothing
+run). The fault is the arbiter's: the case of P29 was not a legal sequence. Not seen by a developer.
+
+| # | what | clauses |
+|---|---|---|
+| P30 | **the case of P29 is illegal, the code is right, and a restage does not read the state again.** The owner writes nothing between the first sink call of a flush and its commit (`SK31`; `SK34`, "Order in a chain"): on that, one hydration serves every anchor and every restage between two commits, and a restage reads it (`representation.ts:1035-1039`, cleared at `:1066`, `:1092`, `:1110`). A second read at each restage was not taken: it is a hydration of the whole representation per call (`OPEN(N5)`), paid to serve a sequence the contract excludes. **A legal sequence does reach the line P29 is about** (`:966`): the kind of the rows decides the adoption (`SK31`), so an `assign` may find a list it does not keep, and a `patch` of the same sink before the commit may bring rows that this very list holds. **Tests**: the uncommitted case of `out-lifecycle` is rewritten, under the named test of P18, as *"a patch that restages on a list its assign did not keep, and keeps it"*: an input that holds at `/open` the row `t1`, an object with `$id: '/open/t1'` and `n: 1`; an `assign` whose row `t1` is a text: the list is not adopted, a `remove` and an `add` are pending, `carried()` is `undefined`; a `patch` that replaces `t1` by `{ n: 1 }`: `pending` is 0 and `carried()` is the `List` of the input; `commit()` answers `null`; **then** the owner reconciles an entry that carries it (another `title`): one batch, nothing at or under the place; the `List` and the row are the objects of the input; a `patch` that replaces `t1` by `{ n: 10 }` and a commit land, on that same row. No owner write stands between a sink call and a commit. Expected green on `6479b6b` (read, not run), and red if `:966` goes: no batch of the sink ever lands, so nothing else would make the place its own. No change of `src`, no other test | `SK31`, `SK34`, `SK21`, `SK3` |
 
 # Part "Engine" (lot L2)
 
@@ -2816,7 +2824,8 @@ choices for L3"), after the twelve that a developer sees (`S1` to `S12`): the nu
 (Choices 78 to 82 and `S13` come from the relay's rulings of the same day, M1 to M3, and choices 83 and 84 from the
 rulings P1 to P6 on the tests of L3a, choices 85 to 88 from the rulings P7 to P12 on the review of its code, choices 89 to 93 from the rulings P13
 to P17 on the tests of L3b, choices 94 to 98 from the rulings P18 to P23 on the review of its code, and choices
-99 to 102 from the rulings P24 to P29 on the tests of Crafter's half of L3d;
+99 to 102 from the rulings P24 to P29 on the tests of Crafter's half of L3d (P30 corrects the case of P29 and
+adds no choice);
 they are written there too.)
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
@@ -4178,11 +4187,13 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     reconciles an entry that carries both: no batch; then a `patch` of the sink and a commit land, and the rows
     are the objects they were. The same for a new sink after a `detach` (`SK32`); for an adoption that stages a
     difference, before its commit (the `List` in place); after `output.reset()`. And the place that held `'mine'`
-    still carries `undefined` until its batch lands. **And a `patch` that restages on a node it keeps** (ruling
-    P29): nothing at `/open`; an `assign` of the row `t1` (`carried()` is `undefined`); the owner reconciles an
-    entry that gives the row itself at `open` (`$id: '/open/t1'`); a `patch` that replaces `t1`: `carried()` is
-    the `List` in place; an entry that carries it writes nothing at or under the place; the commit lands, and the
-    row is the object the owner's entry made;
+    still carries `undefined` until its batch lands. **And a `patch` that restages on a list its `assign` did
+    not keep, and keeps it** (rulings P29, P30): the input holds at `/open` the row `t1`, an object; an `assign`
+    whose row `t1` is a text (not adopted: a `remove` and an `add` pending, `carried()` is `undefined`); a `patch`
+    that replaces `t1` by the object of the input: `pending` is 0, `carried()` is the `List` of the input, and
+    `commit()` answers `null`; then an entry that carries it writes nothing at or under the place, the `List` and
+    the row are the objects of the input, and a `patch` of the row and a commit land. The owner writes nothing
+    between a sink call and a commit, in this case as in every other of this file (`SK31`, `SK34`);
   - *"SK32 SK21 a sink that anchors at the place of a detached sink takes its pending patches out of the batch"*
     (ruling P19): a sink that staged the `add` of a row, detached; a new sink at the place takes an `assign` that
     holds that row: the commit lands with no throw, the batch holds one `add` of the row, the rows that stay are
@@ -4545,7 +4556,10 @@ limbo is judged at the end of `applyPatches`, and that the checks of `prepare` o
 `if (received)` (`core.ts:1073-1082`); that a sink marks the place its own after `assign`, a number `patch` and a
 row `patch` alike (`representation.ts:744`, `:815`, `:966`). **Not verified**: that the first node an entry
 mints after applied patches has rank 0 (the twin of `free-write-step` says it); that the case added to
-`out-lifecycle` for P29 is green on `6479b6b`; that `isLanding` (`representation.ts:1056-1058`), which reads
+`out-lifecycle` for P29 is green on `6479b6b` (**it was red: the sequence was illegal, ruling P30; the case of
+P30 is read the same way, on `translate` and `anchor`, `representation.ts:501-566`, `:768-798`, `:820-967`, and
+not run: that a row equal to the one in the node writes nothing is taken from the first case of the same test**);
+that `isLanding` (`representation.ts:1056-1058`), which reads
 `batchId`, answers inside `entry` of a joint step, where the number has not moved yet: the note of `SK38` is the
 moment to read instead, and it is the code of L3d.
 **Not decided here**: the name `writeStep`, and the number
