@@ -356,6 +356,29 @@ run). The fault is the arbiter's: the case of P29 was not a legal sequence. Not 
 |---|---|---|
 | P30 | **the case of P29 is illegal, the code is right, and a restage does not read the state again.** The owner writes nothing between the first sink call of a flush and its commit (`SK31`; `SK34`, "Order in a chain"): on that, one hydration serves every anchor and every restage between two commits, and a restage reads it (`representation.ts:1035-1039`, cleared at `:1066`, `:1092`, `:1110`). A second read at each restage was not taken: it is a hydration of the whole representation per call (`OPEN(N5)`), paid to serve a sequence the contract excludes. **A legal sequence does reach the line P29 is about** (`:966`): the kind of the rows decides the adoption (`SK31`), so an `assign` may find a list it does not keep, and a `patch` of the same sink before the commit may bring rows that this very list holds. **Tests**: the uncommitted case of `out-lifecycle` is rewritten, under the named test of P18, as *"a patch that restages on a list its assign did not keep, and keeps it"*: an input that holds at `/open` the row `t1`, an object with `$id: '/open/t1'` and `n: 1`; an `assign` whose row `t1` is a text: the list is not adopted, a `remove` and an `add` are pending, `carried()` is `undefined`; a `patch` that replaces `t1` by `{ n: 1 }`: `pending` is 0 and `carried()` is the `List` of the input; `commit()` answers `null`; **then** the owner reconciles an entry that carries it (another `title`): one batch, nothing at or under the place; the `List` and the row are the objects of the input; a `patch` that replaces `t1` by `{ n: 10 }` and a commit land, on that same row. No owner write stands between a sink call and a commit. Expected green on `6479b6b` (read, not run), and red if `:966` goes: no batch of the sink ever lands, so nothing else would make the place its own. No change of `src`, no other test | `SK31`, `SK34`, `SK21`, `SK3` |
 
+**The ruling on what the differential of L3d found (2026-12-26)** (design arbiter; on the diagnosis of the four
+tests of `free-write-step` left red once `writeStep` was coded: `index.ts` uncommitted on `0991656`, 4 red of
+103; Crafter read at that commit: `index.ts`, `core.ts`, `apply.ts`, `free.ts`, `emit.ts`, `open.ts`, `build.ts`,
+and RC12 to RC31 and "Map keys" of `API.md`. **Run**, by probes that are not committed: the minimal forms of the
+four, a sweep of 100 seeds of 20 joint steps, and the mend below played without touching `src`, the method
+replaced on the prototype of the kernel in a test). One of the four is a fault of Crafter's free writes, on the
+path `SK37` names as the risk of the lot; three are the rule of pending types, which the tests and `SK37` had not
+written. **The fault is seen by the developer of an app while it is not mended** (a listener of the projections
+refuses a later batch, and an object that left reads alive): L3d does not land without the mend. Mended, nothing
+of it is seen. **The three others are seen by a caller of Crafter's `FreeOwner` only**, and go into the rule
+Crafter writes in `API.md` (RC31).
+
+| # | what | clauses |
+|---|---|---|
+| P31 | **(a) A collection that the patches of a joint step make and that its entry lets go is never dropped: a fault of `freeRelease`, mended in Crafter's free writes, under a core review.** `free.ts:560` drops a collection only when its `$bs` is not the step; `$bs` is the step in which a collection was **made or dropped** (`nodes.ts:309`, `build.ts:168`, `open.ts:370`), and the test was written to mean "not dropped already in this step" (a key whose collection changes kind is released by the relayout, `:536`, then again at `:638`). A reconcile never lets go a collection its own walk made; a joint step does, the patches having made it (`freeCollFromWire`, `:705`). Not dropped, its objects keep their link to it and it keeps its owner, so the deaths of the commit (`core.ts:1109-1111`), which go up the links, find them in the tree: **they stay alive and in the index of the ids, and the collection stays alive** (RC27 broken, and the hydration is right, so no comparison of the rig sees it). It shows later: an entry that names such a `$id` gets the old object "moved", and the batch moves it out of a place no replica has (`BAD_PATCH`; seed 1, step 9); or in the step itself, when the object was in the tree before, was moved by the patches into the collection they add, and the key then holds something else. **Measured**: 461 of 1799 joint steps leave such objects, each held by a collection made in the step, and 4 of them emit a batch the replica refuses; `applyBatch` then `reconcile` leaves none. Not in `writeStep`, not in the emission. **The mend is the line below the table: the test becomes "not dropped already in this step"**, read in `droppedColls`. **Taken over the other mend** (release once: `freeCollKey` skips its release when the relayout made it, and the test of `$bs` goes), which costs nothing per release, for three reasons: it is the one that was run (seed 1 green; the 100 seeds without one such object, one refusal or one difference from the twin, the inverse or the replica; `free-keys`, `free-batches`, `free-container` and `free-ids` 118 of 118; `free-write-step` from 4 red to 3); it leaves every release of a collection that was neither made nor dropped in the step on the branch it takes today; and the other removes the only guard against a second drop and puts what the relayout did into two call sites (`:629`, `:638`), read and not run. Its cost is a scan of the collections dropped so far in the step, paid only by a collection made or dropped in that step: in a reconcile alone, the second release of a key whose collection changes kind. **The core review may ask for the other if that scan is measured above the bound of G6.** **(b) A kind of keys that the patches fix and the entry empties in the same step is not fixed, and the inverse does not unfix one: the rule of pending types, not a fault.** A kind is fixed by what a commit keeps (`API.md`, "Map keys"; `open.ts:866`, `:888-897`): the twin commits between its two writes and keeps `$keys: 'number'` on the map it then empties, the joint step commits once and keeps nothing. Source, batch and replica agree, and the state of the twin cannot be reached by one batch (`keys: 'number'` travels on the patch that brings the first key, and on no other). And the inverse of the step that fixed number keys empties the map and leaves `$keys` (`API.md`, "Batches": "it does not unfix a type"): a `reconcile` alone does the same, so that one was there before the joint write; `free-batches` asserts the replay of the inverse and never met it (its number map comes as a new key). **So the twin and the replay of the inverse are compared without `$keys` on a `$map` that is empty**; `SK37` (tests) is reworded. **The sentence owed to RC31** (Crafter's to place): *"A kind of keys that the patches fix and that the entry empties in the same step is not fixed ("Pending types": fixed by what the commit keeps): the map carries no `$keys`, where `applyBatch` then `reconcile` would leave it; and the inverse of a joint step, as of any step, does not unfix a kind."* **(c) `SK37`, "Code: `index.ts` only", reads "plus one line of `free.ts`".** **Tests** (a test author writes them from this ruling; none of `src`): in `free-write-step`, `jointStep` compares the replay of the inverse (`:167-168`) and the twin (`:172-173`) with `$keys` taken off every `$map` that is empty, on both sides, and nothing else is loosened (the replica is still compared whole). Three named tests are added. **Red today, green with the mend**: *"a collection the patches add and the entry lets go in the same step is dead at the commit, with its objects; their `$id` given later is a new object"*: a map of one object with a `$id`, added by the patches and read inside `entry`; one row for each way of letting it go (the key leaves; it takes a leaf; it takes a collection of another kind; it takes a map of items of another kind), and a list of primitives; after the step `isAlive` is `false` for the collection and for the object; a later `reconcile` that names the `$id` at another key emits one `add` with its wire, the object there is not the one the patch added, and the replica has the hydration of the source. It reads the liveness and names the `$id` again because nothing else shows the fault. **Green today**: *"number keys that the patches fix and the entry empties in the same step are not kept; string keys are then taken by the same Map"* (an empty `Map` at `m`; the patches bring the keys `1` and `2.5`; the entry gives `m` empty and writes another key: the batch holds that other write alone, `m` is `{ $map: [] }` on the source and on the replica, where the twin has `$keys: 'number'`; a `reconcile` that gives `m` a text key keeps the `Map` instance); and *"the inverse of the step that fixed number keys empties the map and keeps `$keys`, by reconcile and by writeStep alike"* (the inverse is the two `remove`; replayed by the reference applier and applied as a batch by a free replica, `m` is `{ $map: [], $keys: 'number' }`) | `SK37` (3, 5, tests), RC17, RC24, RC27, RC31 |
+
+The line of the mend (`packages/crafter/src/free.ts:560`; it stands under the table because it holds the
+character that ends a cell):
+
+```ts
+if (v.$owner === n && (v.$bs !== this.stepNo || !this.droppedColls.includes(v))) this.dropColl(v)
+```
+
 # Part "Engine" (lot L2)
 
 ## 0. What this part is, and how to read it
@@ -3872,10 +3895,13 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
   that lets that key go in the same step makes the patch a `BAD_PATCH`.
 
   **What it touches in Crafter** (read at `9adfb4b`, not run):
-  - **Code: `packages/crafter/src/index.ts` only**, of the order of 20 lines: the member of `FreeOwner`
+  - **Code: `packages/crafter/src/index.ts`, plus one line of `free.ts`** (ruling P31; this said "`index.ts`
+    only"). In `index.ts`, of the order of 20 lines: the member of `FreeOwner`
     (`:241-246`) and its body beside `reconcile` (`:315-321`), which is `core.transaction` around
     `core.applyPatches(patches)` then `core.freeReconcile(entry())`, with the wrap of point 4 around
-    `applyPatches` alone, inside the function of the transaction (rulings P25, P26).
+    `applyPatches` alone, inside the function of the transaction (rulings P25, P26). In `free.ts`, the test of
+    `freeRelease` (`:560`): a collection that the patches of the step made and that the entry lets go is dropped,
+    as any collection that leaves its key (the differential found it; under a core review).
   - **The step is not changed.** No line of `transaction`, `rootStep`, `prepare`, `seal` or `wake`
     (`core.ts:531`, `:1040`, `:1062`, `:1226`, `:1256`) moves: the joint write is a root transaction like a
     reconcile, which builds its batch and wakes once.
@@ -3899,7 +3925,11 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
   entry minted** (the twin's reconcile is its second step: `batchId + 2` there, `batchId + 1` here, the ranks
   equal; ruling P24); **after each joint step a replica fed by
   `subscribe` has the hydration of the source, ids included, and the inverse replays, on each form of RC24 and
-  on random draws** (the differential of the emission); `entry` reads what the patches left, and a list that a
+  on random draws** (the differential of the emission); **the twin and the replay of the inverse are compared
+  without `$keys` on a `$map` that is empty** (ruling P31: a kind of keys that the patches fix and the entry
+  empties in the same step is not fixed, where the twin, which commits between the two, keeps it; and an inverse
+  does not unfix a kind; the replica is compared whole); **a collection that the patches add and the entry lets
+  go in the same step is dead at the commit, with its objects** (ruling P31); `entry` reads what the patches left, and a list that a
   patch of the call added, given back at its key, is nothing to write; a refused patch leaves nothing, of the
   entry either, and `entry` was not called (P27); a refused entry leaves nothing, of the patches either, and its
   code is not `BAD_PATCH`; `entry` that throws, the same, what it threw being the very value, a `CrafterError` of
@@ -3911,7 +3941,8 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
   **Size and risk.** Crafter: about 20 lines of `src`, a dozen tests, one rule of `API.md`. The risk is low in
   what the method does and **medium in the emission after applied patches**: if the differential finds it wrong,
   the mend is in Crafter's emission or in its free writes (`emit.ts`, `free.ts`), a change of its core with its
-  own review, and L3d waits for it with `SK40` red. No hot path of Crafter gains a line.
+  own review, and L3d waits for it with `SK40` red. No hot path of Crafter gains a line. **The differential
+  found it wrong in the free writes, not in the emission: one line of `free.ts`, ruling P31.**
 - **SK38. `output.commitWith(entry)`: the one write of a chain.** For an owner whose representation has a part
   written by the transformation. It calls it when the flush is over, as `commit` (`SK21`): outside any wake, and
   never while a sink is inside a call (`reentrant`, `SK28`). `entry` is a function that answers the owner's entry,
