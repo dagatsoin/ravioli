@@ -263,10 +263,7 @@ export class Source {
     return s.wire
   }
 
-  /**
-   * The item wire of a held slot becomes `wire`, frozen or made by the edits of this batch, which the feed seals before
-   * it returns; `wire` may be the object the slot holds, written in place.
-   */
+  /** The item wire of a held slot becomes `wire`, already frozen. */
   write(s: Slot, wire: unknown): void {
     if (this.kind === 'map' && itemId(s.wire) !== itemId(wire)) {
       this.items.delete(itemId(s.wire)!)

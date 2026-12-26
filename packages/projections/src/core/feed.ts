@@ -6,8 +6,7 @@ import { badRoute, unknownKey } from './errors'
 import type { Departure, Slot, Source } from './source'
 import type { FeedBatch, Patch } from './index'
 import {
-  addChild, deepFreeze, editAt, editTarget, isRecord, openMark, reorderNode, replaceChild, seal, segmentsOf, takeChild,
-  unescapeSegment, wireAt,
+  addChild, deepFreeze, editAt, editTarget, isRecord, reorderNode, replaceChild, segmentsOf, takeChild, unescapeSegment, wireAt,
 } from './wire'
 import type { Edit } from './wire'
 
@@ -19,8 +18,6 @@ type Write = Exclude<Patch, { op: 'move' }>
 /** What lives for one batch; the two collections are made at first use. */
 interface Run {
   readonly resolve: Resolve
-  /** where what this batch's edits make starts: what is below belongs to a feed around this one */
-  readonly mark: number
   /** the nodes that left and wait for the other end of their `move`, by limbo path */
   limbo: Map<string, unknown> | null
   /** item wires the resolver answered: final, the patches under them are not applied (SR7) */
@@ -78,8 +75,6 @@ class ResolverThrow {
 
 function ask(run: Run, path: string): unknown {
   if (run.resolve === undefined) return undefined
-  // the resolver reads the copy (SR4)
-  seal(run.mark)
   try {
     return run.resolve(path)
   } catch (e) {
@@ -233,8 +228,6 @@ function move(run: Run, sources: readonly Source[], p: Move): void {
   // what names the node from one end of its way to the other: its limbo path
   const token: unknown = toLimbo ? p.path : fromLimbo ? p.from : p
   let node: unknown
-  // what leaves may arrive in several sources, and open it would be written through one into the others
-  seal(run.mark)
   if (fromLimbo) {
     if (run.limbo !== null) {
       node = run.limbo.get(p.from)
@@ -308,7 +301,7 @@ function step(run: Run, sources: readonly Source[], p: Patch): void {
 
 /** `sources` is walked several times: it must be an array. */
 export function feedSources(sources: readonly Source[], batch: FeedBatch, resolve: Resolve): void {
-  const run: Run = { resolve, mark: openMark(), limbo: null, final: null, node: undefined }
+  const run: Run = { resolve, limbo: null, final: null, node: undefined }
   for (const s of sources) s.resolved = false
   try {
     if (!Array.isArray(batch.patches)) throw new TypeError('feed: batch.patches is not an array')
@@ -318,9 +311,6 @@ export function feedSources(sources: readonly Source[], batch: FeedBatch, resolv
     // snapshot (FD0)
     for (const s of sources) s.unload()
     throw e instanceof ResolverThrow ? e.error : e
-  } finally {
-    // every object the copy holds is frozen when `feed` returns (SR4)
-    seal(run.mark)
   }
   for (const s of sources) {
     if (s.aside !== null) s.absent()

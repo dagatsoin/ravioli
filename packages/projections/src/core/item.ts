@@ -1,8 +1,8 @@
 /**
  * The item value of an item wire (spec/VIEWS.md, FN2), derived at the first need and, when it is another object than the
  * wire, kept by the wire it comes from (SR5): a wire that no patch touched, the whole item or a part of it, gives the
- * very same value. A wire that is its own value is not recorded. A wire held by the engine is, once `feed` has returned,
- * frozen and never rewritten (SR4), which is what makes the wire a key.
+ * very same value. A wire that is its own value is not recorded. A wire held by the engine is frozen and never rewritten
+ * (SR4), which is what makes the wire a key.
  */
 
 /** A member of a record, `__proto__` included: a key of a map is any text. */
