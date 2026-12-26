@@ -277,7 +277,8 @@ corrected text of 21 to 23 December; each is read once more against the code of 
   - a proposal that reaches its turn while the instance is detached (the return of an `isAsync` action called
     before the detachment; the places where G4 reads the tag again) is not presented: the promise of the call
     rejects with `DETACHED_READONLY`, and no record is made;
-  - `restore` and `reset` throw `DETACHED_READONLY` and change nothing.
+  - `restore` and `reset` throw `DETACHED_READONLY` and change nothing. This refusal is judged before
+    `INSTANCE_BUSY` (RS3): a detached instance on which something also runs answers `DETACHED_READONLY`.
 
   The message names the position and the ways out that the shipped lots give: in lot 1, "this instance is
   detached at (epoch e, step k) and read-only: fastForward() goes back to the head"; lot 2 adds "fork() makes

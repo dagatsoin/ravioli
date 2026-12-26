@@ -1236,7 +1236,8 @@ class Engine {
         this.collected = null
       }
       for (const e of this.flushDeferred()) errors.push(e)
-      if (failure === undefined) {
+      // V6, V7: the representation lands where the model stands, also when the walk back failed and left it elsewhere
+      if (failure === undefined || this.state.peekStep() !== left) {
         this.standing = 1
         errors = this.present(errors)
       }
@@ -1263,9 +1264,11 @@ class Engine {
     const way = target > from ? 1 : -1
     let saved: Saved<ProposalOutcome<any>> | undefined
     let ticked = false
+    let entered = false
     this.phase = 'locked'
     try {
       this.raw.transaction(() => {
+        entered = true
         let at = from
         while (at !== target) {
           const batch = timeline.batchAt(way > 0 ? at + 1 : at)
@@ -1289,6 +1292,8 @@ class Engine {
       this.phase = 'busy'
       throw error
     }
+    // Crafter queued the function instead of running it: `moveTo` refuses that case, and without this `walk` would never end
+    if (!entered) throw new Error('[RAVIOLI] internal error: a navigation step did not run')
   }
 
   /**

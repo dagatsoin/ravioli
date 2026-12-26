@@ -185,6 +185,9 @@ class ContainerImpl {
     k.assertStep()
     if (!Array.isArray(patches)) throw new CrafterError('INVALID_VALUE', 'applyPatches takes a list of patches')
     if (patches.length === 0) return
+    // the references the open transaction has still to resolve: a list that fails takes back its own only
+    const unresolved = k.unresolved
+    const pending = unresolved.length
     try {
       k.nested(() => {
         const from = k.born.length
@@ -201,7 +204,8 @@ class ContainerImpl {
         }
       })
     } catch (e) {
-      k.unresolved = []
+      unresolved.length = pending
+      k.unresolved = unresolved
       if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
       throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
     }

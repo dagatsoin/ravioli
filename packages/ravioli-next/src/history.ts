@@ -87,7 +87,9 @@ export class Timeline {
 
   /** The batch of the step `step` of the path, `oldest < step <= tip`: it leads from `step - 1` to `step`, and its inverse back. */
   batchAt(step: number): Batch {
-    return this.entries[this.start + step - this.base - 1].batch!
+    const batch = this.entries[this.start + step - this.base - 1].batch
+    if (batch === undefined) throw new Error(`[RAVIOLI] internal error: the step ${step} of the history has no batch`)
+    return batch
   }
 
   /** A step that stands: one entry more, the oldest one leaving when the path is full. */
@@ -163,7 +165,10 @@ export class Timeline {
     this.lastStepBatch = batch.id
     if (this.length === 0) return // the landing of a jump: the path was cut before its batch left
     const last = this.entries[this.entries.length - 1]
-    if (last.batch === undefined) last.batch = batch
+    if (last.batch !== undefined) return
+    last.batch = batch
+    // this step can not be taken back any more: the entry it pushed out is dead until `push` compacts, its batch goes now
+    if (this.start > 0) this.entries[this.start - 1].batch = undefined
   }
 }
 
