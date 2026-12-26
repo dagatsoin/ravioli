@@ -78,7 +78,12 @@ function memberOf(terminal: Terminal, key: Key, slot: string, x: unknown): Membe
 /** The head on the item of a slot, then the terminal's functions on its result: a member, or "no row". */
 function derive(chain: Chain, context: unknown, key: Key, slot: Slot): Member | null {
   const head = chain.head
-  let x = itemValue(slot.wire)
+  // the value of a whole item is found on its slot while the slot holds the wire it was made from
+  if (slot.valueWire !== slot.wire) {
+    slot.value = itemValue(slot.wire)
+    slot.valueWire = slot.wire
+  }
+  let x = slot.value
   for (let i = 0; i < head.length; i++) {
     const { kind, fn } = head[i]
     let out: unknown

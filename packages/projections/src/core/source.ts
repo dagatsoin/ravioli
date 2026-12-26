@@ -9,9 +9,16 @@ import { deepFreeze, isCollectionWire, isRecord, permute } from './wire'
 export interface Slot {
   readonly id: string
   wire: unknown
+  /** the item value of `valueWire`, a shortcut for the cut and never a second identity (SR5) */
+  value: unknown
+  /** the wire `value` was made from; both `undefined` until the cut needs it and after a write (SR2) */
+  valueWire: unknown
   prev: Slot | null
   next: Slot | null
 }
+
+/** Every slot is made here, with one shape. */
+const newSlot = (id: string, wire: unknown): Slot => ({ id, wire, value: undefined, valueWire: undefined, prev: null, next: null })
 
 /** A collection wire that was read and can be installed. */
 export interface Collection {
@@ -161,7 +168,7 @@ export class Source {
     this.kind = collection.kind
     this.numberKeys = collection.numberKeys
     for (let i = 0; i < collection.ids.length; i++) {
-      this.link({ id: collection.ids[i], wire: collection.wires[i], prev: null, next: null }, this.tail)
+      this.link(newSlot(collection.ids[i], collection.wires[i]), this.tail)
       if (collection.kind === 'map') this.items.add(itemId(collection.wires[i])!)
     }
   }
@@ -242,7 +249,7 @@ export class Source {
     const prev = this.checkArrival(id, after, keys)
     if (this.kind === 'map') this.take(wire)
     if (keys !== undefined) this.numberKeys = true
-    this.link({ id, wire, prev: null, next: null }, prev)
+    this.link(newSlot(id, wire), prev)
     this.mark(id, true, undefined)
   }
 
@@ -262,6 +269,8 @@ export class Source {
     }
     this.mark(s.id, false, s.wire)
     s.wire = wire
+    // nothing of the wire before is kept (SR2)
+    s.value = s.valueWire = undefined
   }
 
   /** The collection is there: the feed has checked it (IE1). */
