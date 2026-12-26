@@ -676,7 +676,7 @@ class SinkImpl implements PlaceSink {
   /** A call that writes: refused on a detached sink (SK32), and inside itself. */
   private call(run: () => void): void {
     if (this.state === 'detached') this.fail('lifecycle')
-    if (this.busy) this.fail('reentrant')
+    if (this.busy || this.output.entering) this.fail('reentrant')
     this.busy = true
     this.output.calls++
     try {
@@ -999,6 +999,8 @@ class OutputImpl implements Output {
   private state: unknown
   private landing: Landing | null = null
   private moves = 0
+  /** The `entry` of a `commitWith` runs: a call that writes or lands is refused (SK28, ruling P34). */
+  entering = false
 
   constructor(private readonly owner: OwnerSurface, private readonly origin: string) {}
 
@@ -1076,7 +1078,16 @@ class OutputImpl implements Output {
   }
 
   private idle(): void {
-    if (this.calls > 0) throw new ProjectionOutputError('reentrant')
+    if (this.calls > 0 || this.entering) throw new ProjectionOutputError('reentrant')
+  }
+
+  private ask(entry: () => unknown): unknown {
+    this.entering = true
+    try {
+      return entry()
+    } finally {
+      this.entering = false
+    }
   }
 
   /** The pending patches, taken as the batch of one landing (SK21). */
@@ -1131,7 +1142,7 @@ class OutputImpl implements Output {
     this.state = undefined
     if (this.chunks.size === 0) {
       try {
-        this.owner.reconcile(entry())
+        this.owner.reconcile(this.ask(entry))
       } finally {
         this.state = undefined
       }
@@ -1146,7 +1157,7 @@ class OutputImpl implements Output {
       // ruling P33: a step Crafter had queued is refused, and so undone whole, the patches with it
       if (!open) throw new ProjectionOutputError('reentrant')
       landing.called = true
-      return entry()
+      return this.ask(entry)
     }
     try {
       this.owner.writeStep(batch.patches, handed)
