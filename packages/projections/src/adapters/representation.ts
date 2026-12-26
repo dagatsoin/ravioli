@@ -2,7 +2,7 @@
  * The output of the representation (spec/VIEWS.md, part "Output"). Its values (SK5, SK6, SK9 to SK11, SK17; lot L3a)
  * are pure functions: a value is read once into a `Read`, judged on the way, and the wire and the patches are written
  * from what was read. The output and its sinks, at the end (SK1 to SK34; lot L3b), stage what each call writes and
- * land it in one batch per commit. The joint write (`commitWith`, SK38) is lot L3d.
+ * land it in one batch per commit, alone or with the owner's entry in one write (`commitWith`, SK38, SK39; lot L3d).
  */
 import type { Batch } from '@warfog/crafter'
 import type { Patch, Sink } from '../core'
@@ -975,6 +975,20 @@ class SinkImpl implements PlaceSink {
 /** The node as the sink left it: what a restage adopts. */
 const ownOf = (mirror: Mirror): OwnList => ({ kind: mirror.family === 'list' ? mirror.kind : null })
 
+/** A landing that runs. `called`: the `entry` of a joint step was asked for, so its patches are applied (SK38). */
+interface Landing {
+  readonly id: number
+  readonly sinks: ReadonlySet<SinkImpl>
+  called: boolean
+}
+
+interface Taken {
+  readonly id: number
+  readonly batch: Batch
+  readonly chunks: Map<SinkImpl, Chunk>
+  readonly sinks: ReadonlySet<SinkImpl>
+}
+
 class OutputImpl implements Output {
   /** The calls of its sinks that are running (SK28). */
   calls = 0
@@ -983,7 +997,7 @@ class OutputImpl implements Output {
   private chunks = new Map<SinkImpl, Chunk>()
   /** The state of one hydration, shared until the next commit (SK31). */
   private state: unknown
-  private landing: { id: number; sinks: ReadonlySet<SinkImpl> } | null = null
+  private landing: Landing | null = null
   private moves = 0
 
   constructor(private readonly owner: OwnerSurface, private readonly origin: string) {}
@@ -1052,29 +1066,39 @@ class OutputImpl implements Output {
     return container.untracked(() => container.batchId)
   }
 
-  /** Is a batch that holds this sink landing, its patches applied? (SK34) */
+  /**
+   * Is a batch that holds this sink landing, its patches applied? (SK34) Inside the `entry` of a joint landing the
+   * number of the container has not moved yet (SK38): the note that it was called says so.
+   */
   isLanding(sink: SinkImpl): boolean {
-    return this.landing !== null && this.landing.sinks.has(sink) && this.batchId() >= this.landing.id
+    const landing = this.landing
+    return landing !== null && landing.sinks.has(sink) && (landing.called || this.batchId() >= landing.id)
   }
 
   private idle(): void {
     if (this.calls > 0) throw new ProjectionOutputError('reentrant')
   }
 
+  /** The pending patches, taken as the batch of one landing (SK21). */
+  private take(): Taken {
+    const container = this.owner.container
+    const { id, epoch } = container.untracked(() => ({ id: container.batchId + 1, epoch: container.epoch }))
+    const chunks = this.chunks
+    const patches: Patch[] = []
+    for (const chunk of chunks.values()) for (const p of chunk.patches) patches.push(p)
+    // taken before the landing: a reader that calls a sink while it wakes stages for the next one
+    this.chunks = new Map()
+    const batch = { id, origin: this.origin, patches: patches as Batch['patches'], ...(epoch === 0 ? {} : { epoch }) } as Batch
+    return { id, batch, chunks, sinks: new Set(chunks.keys()) }
+  }
+
   commit(land?: (batch: Batch) => void): Batch | null {
     this.idle()
     this.state = undefined
     if (this.chunks.size === 0) return null
-    const container = this.owner.container
-    const { id, epoch } = container.untracked(() => ({ id: container.batchId + 1, epoch: container.epoch }))
-    const patches: Patch[] = []
-    for (const chunk of this.chunks.values()) for (const p of chunk.patches) patches.push(p)
-    const sinks = new Set(this.chunks.keys())
-    // taken before the landing: a reader that calls a sink while it wakes stages for the next one
-    this.chunks = new Map()
-    const batch = { id, origin: this.origin, patches: patches as Batch['patches'], ...(epoch === 0 ? {} : { epoch }) } as Batch
+    const { id, batch, sinks } = this.take()
     const outer = this.landing
-    this.landing = { id, sinks }
+    this.landing = { id, sinks, called: false }
     try {
       if (land === undefined) this.owner.applyBatch(batch)
       else land(batch)
@@ -1099,9 +1123,59 @@ class OutputImpl implements Output {
     return batch
   }
 
-  /** SK38, lot L3d. Until then as the stub had it (ruling P17): nothing is called and the patches stay pending. */
-  commitWith(_entry: () => unknown): Batch | null {
-    return null
+  /** SK38, SK39: the pending patches and the owner's entry, in one write of the owner. */
+  commitWith(entry: () => unknown): Batch | null {
+    this.idle()
+    // ruling P33: whatever is pending, and before `entry` is called; the pair is never landed in two writes
+    if (typeof this.owner.writeStep !== 'function') throw new ProjectionOutputError('no-joint')
+    this.state = undefined
+    if (this.chunks.size === 0) {
+      try {
+        this.owner.reconcile(entry())
+      } finally {
+        this.state = undefined
+      }
+      return null
+    }
+    const { id, batch, chunks, sinks } = this.take()
+    const outer = this.landing
+    const landing: Landing = { id, sinks, called: false }
+    this.landing = landing
+    let open = true
+    const handed = (): unknown => {
+      // ruling P33: a step Crafter had queued is refused, and so undone whole, the patches with it
+      if (!open) throw new ProjectionOutputError('reentrant')
+      landing.called = true
+      return entry()
+    }
+    try {
+      this.owner.writeStep(batch.patches, handed)
+    } catch (cause) {
+      // SK39, 2: landed, and what was thrown is a reader's
+      if (this.batchId() >= id) {
+        for (const sink of sinks) sink.owns = true
+        throw cause
+      }
+      // SK39, 3: a patch did not apply; ruling P25: never by the code alone, `entry` may throw the same
+      if (!landing.called && (cause as { code?: unknown } | null | undefined)?.code === 'BAD_PATCH') {
+        this.reset()
+        throw new ProjectionOutputError('commit', { cause })
+      }
+      // SK39, 4: the entry is at fault; the patches wait for the next landing
+      this.chunks = chunks
+      throw cause
+    } finally {
+      open = false
+      this.landing = outer
+      this.state = undefined
+    }
+    // SK39, 5
+    if (this.batchId() < id) {
+      this.reset()
+      throw new ProjectionOutputError('reentrant')
+    }
+    for (const sink of sinks) sink.owns = true
+    return batch
   }
 
   reset(): void {
