@@ -4,7 +4,7 @@
  * groups are handed out as those of a list, ordered by key.
  */
 import { buildCut, cutAll, cutDirty, Raised, refused } from './cut'
-import type { Count, Member, Pass } from './cut'
+import type { Count, Member, Pass, Visit } from './cut'
 import { orderPatches } from './diff'
 import type { Chain, Content, Delta, GroupKey, Key, Patch, SortKey, Terminal } from './index'
 import { compareKeys, isSortKey, place, rowPath } from './order'
@@ -35,6 +35,7 @@ interface Regroup extends Moves<Group> {
 
 const textOf = (g: Group): string => String(g.key)
 const rowOf = (g: Group): unknown => g.row
+const emptied = (g: Group): boolean => g.members === 0
 
 /** The row of a group as its accumulators give it (OP-G5), frozen; a total that is not finite faults (OP-S2). */
 function rowNow(terminal: GroupTerminal, group: Group): readonly number[] {
@@ -128,8 +129,18 @@ export class GroupState implements Held {
       after.push(g)
     }
     this.order = after.sort(byKey(terminal))
-    orderPatches(before, after, g => g.members === 0, g => arrived.has(g), textOf, rowOf, patches)
+    orderPatches(before, after, emptied, g => arrived.has(g), textOf, rowOf, patches)
     return { cut, groups, patches }
+  }
+
+  /** A member that changed leaves its group and joins one; made once for every state and every pass. */
+  private static readonly regroup: Visit<{ state: GroupState; terminal: GroupTerminal; touched: Set<Group> }> = (
+    into, held, next, changed,
+  ) => {
+    if (!changed) return
+    // OP-G3: the old side first, from what the cut holds
+    if (held !== undefined) into.state.lose(held, into.touched)
+    if (next !== null) into.state.gain(into.terminal, next, into.touched)
   }
 
   /** The cut and the accumulators brought up to date by `pass`; the order is left to the caller. */
@@ -140,12 +151,7 @@ export class GroupState implements Held {
     const groups: Delta<unknown>[] = []
     const patches: Patch[] = []
     const touched = new Set<Group>()
-    pass(source, chain, context, this.members, count, cut, (held, next, changed) => {
-      if (!changed) return
-      // OP-G3: the old side first, from what the cut holds
-      if (held !== undefined) this.lose(held, touched)
-      if (next !== null) this.gain(terminal, next, touched)
-    })
+    pass(source, chain, context, this.members, count, cut, GroupState.regroup, { state: this, terminal, touched })
     const moves = this.settle(terminal, touched, groups, patches)
     return { cut, groups, patches, moves }
   }

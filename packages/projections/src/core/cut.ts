@@ -85,7 +85,10 @@ function derive(chain: Chain, context: unknown, key: Key, slot: Slot): Member | 
   }
   let x = slot.value
   for (let i = 0; i < head.length; i++) {
-    const { kind, fn } = head[i]
+    const stage = head[i]
+    const kind = stage.kind
+    // called on its own: a function of the head is given no `this`
+    const fn = stage.fn
     let out: unknown
     try {
       out = fn(x, context)
@@ -128,18 +131,18 @@ export function buildCut(source: Source, chain: Chain, context: unknown, count: 
   return members
 }
 
-type Dirty = (key: Key, slot: Slot | undefined, moved: boolean) => void
+interface DirtyKey {
+  readonly slot: Slot | undefined
+  readonly moved: boolean
+}
 
 /**
- * The dirty keys, in the order first recorded (OP-H6). In a list the key is the slot. In a Map a dirty slot gives up to
- * two keys, the one it held at the last flush and the one it holds now, consolidated (FD4, IN1).
+ * The dirty keys of a Map source, in the order first recorded (OP-H6): a dirty slot gives up to two keys, the one it
+ * held at the last flush and the one it holds now, consolidated (FD4, IN1). In a list the key is the slot, and the
+ * passes read the dirty set itself.
  */
-function eachDirty(source: Source, visit: Dirty): void {
-  if (!source.isMap) {
-    source.dirty.forEach((moved, id) => visit(id, source.find(id), moved))
-    return
-  }
-  const keys = new Map<Key, { readonly slot: Slot | undefined; readonly moved: boolean }>()
+function mapDirty(source: Source): Map<Key, DirtyKey> {
+  const keys = new Map<Key, DirtyKey>()
   source.dirty.forEach((moved, id) => {
     const was = source.was.get(id)!
     const slot = source.find(id)
@@ -149,35 +152,37 @@ function eachDirty(source: Source, visit: Dirty): void {
     const now = idOf(slot)
     keys.set(now, { slot, moved: moved || now !== was })
   })
-  keys.forEach(({ slot, moved }, key) => visit(key, slot, moved))
+  return keys
 }
 
 /**
  * What a terminal does with one dirty key that is or was a member: `held` is absent for an arrival, `next` is `null`
  * for a leaver. `held` is read as it was before the flush, and takes what `next` brings once the call is over.
+ * `into` is what the pass under way fills: a visit is made once and keeps nothing of its own.
  */
-export type Visit = (held: Member | undefined, next: Member | null, changed: boolean, moved: boolean) => void
+export type Visit<A> = (into: A, held: Member | undefined, next: Member | null, changed: boolean, moved: boolean) => void
 
 /** What one derived key, `next` being `null` for "no row", makes of the member held (OP-H5). */
-function settle(
-  members: Map<Key, Member>, key: Key, next: Member | null, moved: boolean, deltas: Delta<unknown>[], visit: Visit,
+function settle<A>(
+  members: Map<Key, Member>, key: Key, next: Member | null, moved: boolean, deltas: Delta<unknown>[], visit: Visit<A>,
+  into: A,
 ): void {
   const held = members.get(key)
   if (held === undefined) {
     if (next === null) return
     members.set(key, next)
     deltas.push({ key, old: null, cur: next.x })
-    visit(undefined, next, true, moved)
+    visit(into, undefined, next, true, moved)
   } else if (next === null) {
     members.delete(key)
     deltas.push({ key, old: held.x, cur: null })
-    visit(held, null, true, moved)
+    visit(into, held, null, true, moved)
   } else {
     held.slot = next.slot
     // EQ2: an equal row leaves the held object where it is
     const changed = !sameContent(held.x, next.x)
     if (changed) deltas.push({ key, old: held.x, cur: next.x })
-    visit(held, next, changed, moved)
+    visit(into, held, next, changed, moved)
     if (changed) {
       held.x = next.x
       held.k = next.k
@@ -187,34 +192,52 @@ function settle(
 }
 
 /** A pass that brings `members` up to date in place: a fault drops them (AT3). */
-export type Pass = (
-  source: Source, chain: Chain, context: unknown, members: Map<Key, Member>, count: Count, deltas: Delta<unknown>[], visit: Visit,
+export type Pass = <A>(
+  source: Source, chain: Chain, context: unknown, members: Map<Key, Member>, count: Count, deltas: Delta<unknown>[],
+  visit: Visit<A>, into: A,
 ) => void
 
+/** A dirty key derived again, "no row" when no slot holds it. */
+function rederive(chain: Chain, context: unknown, key: Key, slot: Slot | undefined, count: Count): Member | null {
+  if (slot === undefined) return null
+  count.derived++
+  return derive(chain, context, key, slot)
+}
+
 /** The delta path over the dirty keys (OP-H5). */
-export const cutDirty: Pass = (source, chain, context, members, count, deltas, visit) => {
-  eachDirty(source, (key, slot, moved) => {
-    let next: Member | null = null
-    if (slot !== undefined) {
-      count.derived++
-      next = derive(chain, context, key, slot)
+export const cutDirty: Pass = (source, chain, context, members, count, deltas, visit, into) => {
+  if (source.isMap) {
+    for (const [key, { slot, moved }] of mapDirty(source)) {
+      settle(members, key, rederive(chain, context, key, slot, count), moved, deltas, visit, into)
     }
-    settle(members, key, next, moved, deltas, visit)
-  })
+    return
+  }
+  for (const id of source.dirty.keys()) {
+    // read before any function of the head runs
+    const moved = source.dirty.get(id)!
+    const next = rederive(chain, context, id, source.find(id), count)
+    settle(members, id, next, moved, deltas, visit, into)
+  }
 }
 
 /**
  * The fold (FB1): one pass over the copy, in source order, which visits the members it keeps in that order. A member
  * that the pass did not meet leaves: its key is dirty and no slot holds it now (FD1, FD4), so the dirty set names it.
  */
-export const cutAll: Pass = (source, chain, context, members, count, deltas, visit) => {
+export const cutAll: Pass = (source, chain, context, members, count, deltas, visit, into) => {
   const map = source.isMap
   for (let s = source.first; s !== null; s = s.next) {
     const key = map ? idOf(s) : s.id
     count.derived++
-    settle(members, key, derive(chain, context, key, s), false, deltas, visit)
+    settle(members, key, derive(chain, context, key, s), false, deltas, visit, into)
   }
-  eachDirty(source, (key, slot) => {
-    if (slot === undefined) settle(members, key, null, false, deltas, visit)
-  })
+  if (map) {
+    for (const [key, { slot }] of mapDirty(source)) {
+      if (slot === undefined) settle(members, key, null, false, deltas, visit, into)
+    }
+    return
+  }
+  for (const id of source.dirty.keys()) {
+    if (source.find(id) === undefined) settle(members, id, null, false, deltas, visit, into)
+  }
 }

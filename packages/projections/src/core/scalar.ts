@@ -3,7 +3,7 @@
  * by a `replace` at `''` when a flush changes it (OUT2).
  */
 import { buildCut, cutAll, cutDirty, refused } from './cut'
-import type { Count, Member, Pass } from './cut'
+import type { Count, Member, Pass, Visit } from './cut'
 import type { Chain, Content, Delta, Key, Patch } from './index'
 import type { Source } from './source'
 import type { Changes, Held } from './state'
@@ -15,6 +15,14 @@ function total(members: Map<Key, Member>, sum: ExactSum | null): number {
   const value = sum.value()
   if (!Number.isFinite(value)) throw refused('not-finite', 'terminal', null, 'the total is not finite')
   return value
+}
+
+/** A sum follows its members; a `count` has no accumulator. */
+const resum: Visit<ExactSum | null> = (sum, held, next, changed) => {
+  if (sum === null || !changed) return
+  // the old side from what the cut holds: no function runs on it (IN4)
+  if (held !== undefined) sum.add(-(held.k as number))
+  if (next !== null) sum.add(next.k as number)
 }
 
 export class ScalarState implements Held {
@@ -50,14 +58,8 @@ export class ScalarState implements Held {
   private change(pass: Pass, source: Source, chain: Chain, context: unknown, count: Count): Changes {
     const cut: Delta<unknown>[] = []
     const patches: Patch[] = []
-    const sum = this.sum
-    pass(source, chain, context, this.members, count, cut, (held, next, changed) => {
-      if (sum === null || !changed) return
-      // the old side from what the cut holds: no function runs on it (IN4)
-      if (held !== undefined) sum.add(-(held.k as number))
-      if (next !== null) sum.add(next.k as number)
-    })
-    const value = total(this.members, sum)
+    pass(source, chain, context, this.members, count, cut, resum, this.sum)
+    const value = total(this.members, this.sum)
     if (!Object.is(value, this.value)) {
       this.value = value
       patches.push({ op: 'replace', path: '', value })
