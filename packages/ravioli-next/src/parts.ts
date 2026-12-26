@@ -60,17 +60,21 @@ interface Mark {
 
 const marks = new WeakMap<object, Mark>()
 
-/** G5: what `reg` proposed, as a part: each mutation copied and marked with `reg`. The given objects are never marked. */
+/**
+ * G5: what `reg` proposed, as a part: each mutation made again and marked with `reg`. The given objects are never marked.
+ * C44, A2-P9: a part is `{ type, payload }` from one read of each; no prototype is read and no key is listed.
+ */
 function partOf(reg: Registration, out: unknown): unknown {
   if (Array.isArray(out)) return out.map(x => partOf(reg, x))
   // a part turned into a group stays one refused item in a composition; a record-form action has it as its own group
   if (isGroup(out)) return reg.strict && marks.has(out) ? out : Object.freeze({ all: Object.freeze(out.all.map(x => partOf(reg, x))) })
   if (!isMutation(out)) return out
-  const copy = Object.create(Object.getPrototypeOf(out), Object.getOwnPropertyDescriptors(out))
+  const { type, payload } = out
+  const copy = payload === undefined ? { type } : { type, payload }
   let inner = marks.get(out)
   // a rewritten part is a record-form action's own, as a copy is; through a composition it stays rewritten
-  if (inner !== undefined && inner.type !== out.type && !reg.strict) inner = undefined
-  marks.set(copy, inner === undefined ? { chain: [reg], type: out.type } : { chain: [...inner.chain, reg], type: inner.type })
+  if (inner !== undefined && inner.type !== type && !reg.strict) inner = undefined
+  marks.set(copy, inner === undefined ? { chain: [reg], type } : { chain: [...inner.chain, reg], type: inner.type })
   return copy
 }
 
