@@ -11,6 +11,8 @@ where each step changes a small share of it.
 
 > **Draft.** Every figure below is from engines that are not the one that ships. Before this section is published, its
 > figures are replaced by the full grid timed on the engine that ships (VIEWS-COST-ARBITRATION §8.2 and §9.5).
+> **Condition of publication:** that grid is run once, on the engine as it will really ship (it may change if the
+> views are wired under `setRepresentation`), and before any publication; not before (relay, 2026-12-27).
 
 ### What was timed
 
