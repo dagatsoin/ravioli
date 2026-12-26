@@ -8841,7 +8841,12 @@ this file; they are Daniel's and are not a numbered choice.
     |---|---|---|
     | AP1: "inside a transaction (root or nested, in `hold`, in `fork`)" | `fork` is removed | Crafter has no `fork` |
     | AP6: the free container keeps `applyBatch` only | Unchanged for this member; the free owner gains `writeStep` on the views branch (`feature/projections-l3`, RC31), which applies patches then lands an entry: another member, the same kernel code | The views' shared write |
-    | Nothing on several calls in one transaction | AP8 is added, with tests 20 and 21 | The checks of one list are per call (`apply.ts:72-73`, `:235`, `:248`, `:309`, `:314`): a rewind over several steps is one call per step, never one merged list |
+    | Nothing on several calls in one transaction | AP8 is added, with tests 20 and 21 | The checks of one list are per call (`apply.ts:72-73`, `:235`, `:248`, `:309`, `:314`): a rewind over several steps is one call per step, never one merged list; and an id removed in a transaction is held until its commit (`build.ts:252`, `core.ts:1109-1111`) |
+    | AP4: "the required node fields of the nodes born in it" are left to the commit, which answers `REQUIRED_SLOT_VACATED` | The call judges the nodes born in it and answers `BAD_PATCH` | The commit makes that check for a received batch only (`core.ts:1073-1081`): a local transaction would let the node live |
+
+    **Arbitrated on 2026-12-26, after the tests were committed (`2a04297`), on the reading of an Opus
+    contradictor and of the test author.** AP8 is rewritten on what the kernel does (no change of the kernel),
+    AP4 on the nodes born in the call. **Tests 15, 18 and 20 change**; the other eighteen stand.
     | AP7: "choice 71, a fork of Crafter is the authority's" | Removed | Choice 71 is not brought |
     | Line references of `core.ts` | `transaction` and its guard of a computed: `core.ts:531-532`; a write outside a step: `core.ts:359`; `Core.applyPatches`: `apply.ts:67`, with one caller, `apply.ts:49` | The files moved |
     | Test 11: "inside `hold` and inside `fork`" | "inside `hold`" | Crafter has no `fork` |
@@ -8873,10 +8878,16 @@ this file; they are Daniel's and are not a numbered choice.
       enclosing transaction is not doomed: its caller decides. **Every error raised inside the call comes out
       as `BAD_PATCH`**, with the message of the inner error, as `applyBatch` does (`apply.ts:50-55`). An
       argument that is not an array is `INVALID_VALUE`. An empty array writes nothing.
-      **The checks `applyBatch` makes at the commit of a received batch are not made by the call** (the required
-      node fields of the nodes born in it; the references refused rather than nullified): a removal under
-      `applyPatches` nullifies as a local step does, and what the commit refuses (`REQUIRED_SLOT_VACATED`,
-      `DANGLING_REFERENCE`) refuses the whole root transaction, under its own code.
+      **The nodes born in the call are judged by the call, at its end**: a node that the list added and whose
+      required node field is empty when the list is over makes the call throw `BAD_PATCH` ("required field …
+      is empty at the end of the list"), and nothing of the call stays. It is the check that the commit makes
+      for a received batch, and for it alone (`core.ts:1073-1081`): in a local transaction nothing else would
+      stop that node, and no write of Crafter can make one. The check is the member's own code, on the nodes
+      the call built; the commit is not changed.
+      **The other check of a received batch is not made**: a reference is nullified as in a local step, never
+      refused (`core.ts:1083`). What the commit refuses for any transaction (`REQUIRED_SLOT_VACATED` for a
+      required field of a living node that the list emptied, `DANGLING_REFERENCE`) refuses the whole root
+      transaction, under its own code.
     - **AP5. Identities are those of `applyBatch`.** A node a patch names by an id that lives is that object; a
       node that a patch adds is built from the wire value of the patch, under the `$id` it carries, and nothing
       is minted for it. **So an inverse patch gives the content back, not the object**: a node that a step
@@ -8896,11 +8907,21 @@ this file; they are Daniel's and are not a numbered choice.
     - **AP8. Several calls in one transaction compose as the steps they came from.** Each call judges its own
       list: the rules "an id is not removed and added again in one batch" and "an id is not added and removed
       in one batch" are rules of one list (`apply.ts:235`, `:248`, `:309`, `:314`), and their record starts
-      empty at each call (`apply.ts:72-73`). So, in one transaction, an id that one call removed may be added
-      again by a later call, and an id that one call added may be removed by a later one; the batch that leaves
-      is the net change of the transaction, and a node removed then put back under its id is a new instance
-      (AP5). This is how an owner goes back over several steps in one transaction: one call per step, the
-      newest first, never one merged list.
+      empty at each call (`apply.ts:72-73`). So, in one transaction, an id that one call added may be removed
+      by a later call; the batch that leaves is the net change of the transaction. This is how an owner goes
+      back over several steps in one transaction: one call per step, the newest first, never one merged list.
+      **An id that the open transaction removed cannot be added again in it**, by the same call or by a later
+      one: a removed node keeps its id until the commit, where it dies (`core.ts:1109-1111`, `:1161-1165`),
+      and a node is not built under an id that is held (`build.ts:252`). The call that adds it throws
+      `BAD_PATCH` and writes nothing (AP4); the enclosing transaction is not doomed. **The owner then commits
+      what it wrote and gives that list as the first write of a new transaction**: the id is free there, and
+      the node put back is a new instance (AP5). Two steps of a history that remove a node and add one again
+      under the same id are thus crossed in two transactions, in either direction. It needs an id that the
+      application gives twice: an id that Crafter mints is never given again.
+      **The kernel is not changed.** Taking the id back inside the transaction would change the index of ids
+      on the path of every removal, and what one net change may hold (the emitter never writes an id "removed
+      and added again": `apply.ts:235`). It can come later: it changes a number of batches, and an identity
+      that AP5 does not promise.
 
     **Errors.** No new code. `WRITE_OUTSIDE_STEP` and `TRANSACTION_IN_COMPUTED` (AP2), `BAD_PATCH` for all that
     the call refuses (AP4), `INVALID_VALUE` (AP4): all reused.
@@ -8908,9 +8929,9 @@ this file; they are Daniel's and are not a numbered choice.
     **Wire format.** Nothing changes: no field is added to a batch nor to a hydration.
 
     **Cost.**
-    - **AP-G1. Not used, not paid.** One method on the facade (`index.ts`) over code that exists. Byte-identical
-      to the parent's: every engine file, `apply.js` included, unless AP8 asks a change (finding below). No
-      field on the kernel, on a node, on a batch. Checked by the reviewer on the diff and on the two build
+    - **AP-G1. Not used, not paid.** One method on the facade (`index.ts`) over code that exists; the check of
+      the nodes born in the call (AP4) is in that method. Byte-identical to the parent's: every engine file,
+      `apply.js` and `core.js` included. No field on the kernel, on a node, on a batch. Checked by the reviewer on the diff and on the two build
       folders; it is the condition of the lot.
     - **AP-G2. Used: what `applyBatch` costs for the same patches**, less the pair check, plus one nested
       transaction. One case in the permanent bench, `applyPatches root field`, read beside `applyBatch root
@@ -8945,15 +8966,26 @@ this file; they are Daniel's and are not a numbered choice.
       17. "an inner error that is not BAD_PATCH (a value the schema refuses, a `custom` state its class
           refuses): BAD_PATCH with the inner message, the nested transaction abandoned, the enclosing one not
           doomed" (AP4).
-      18. "the commit checks: a removal whose `nullify` reference stays is nullified where `applyBatch` of the
-          same patches answers BAD_PATCH; a node added with an empty required node field: the call returns,
-          the root transaction is refused with REQUIRED_SLOT_VACATED and nothing stays" (AP4).
+      18. (rewritten on 2026-12-26) "the checks of a received batch: a removal whose `nullify` reference stays
+          is nullified where `applyBatch` of the same patches answers BAD_PATCH; a node added with an empty
+          required node field: the call throws BAD_PATCH, nothing of it stays, and the enclosing transaction
+          is not doomed" (AP4). The first half stands as committed. The second half, on the `Holder` of the
+          committed test: inside the transaction the call is made in a `try`; its error has the code
+          `BAD_PATCH`; the transaction then returns normally (no `REQUIRED_SLOT_VACATED`); the list is empty,
+          no batch left, `batchId` is 0.
       19. "a frozen value under an inverse patch: the same object while the batch is in memory, an equal copy
           after JSON; a custom field: the same object, hydrated with the old state" (AP5).
-      20. "two steps, the first removes the todo X, the second adds a todo under the id of X (the wire value
-          of X): taken back in one transaction by two calls (the inverse of the second, then of the first),
-          the state is the one before the two steps, X is there under its id as a new instance, one batch
-          left; the same two inverses given as one list: BAD_PATCH" (AP8).
+      20. (rewritten on 2026-12-26) "two steps, the first removes the todo X, the second adds a todo under the
+          id of X: the two inverses given as one list: BAD_PATCH; taken back by two calls in one transaction,
+          the second call throws BAD_PATCH and writes nothing, the transaction commits the first call (the
+          state after the first step, one batch); the second inverse, first in a new transaction, applies: the
+          state before the two steps, X under its id as a new instance, one batch more" (AP8). The part on one
+          list stands as committed. Then: in one transaction, `applyPatches(second.inverse)`, and
+          `applyPatches(first.inverse)` inside a `try` whose error has the code `BAD_PATCH`; after the commit
+          the wire state equals the one saved after the first step, the node put back by the second step is
+          dead, three batches left in all. Then a transaction with `applyPatches(first.inverse)` alone: the
+          wire state equals the one saved before the two steps; the todo at the head has the id of X, lives,
+          and is neither the first X nor the second; four batches, `batchId` 4.
       21. "two steps, the first adds the todo Y, the second removes it: taken back in one transaction by two
           calls, the state is the one before the two steps and no batch leaves (no net change); forward again
           by two calls (the patches of the first, then of the second): the same" (AP8).
@@ -8963,15 +8995,19 @@ this file; they are Daniel's and are not a numbered choice.
       inverse; at random points a twin made from the hydration goes back k steps, one call per step in one
       transaction, and forward again by the patches. Oracles: at each stop its hydration state equals the state
       the source had at that step; its batch number only grows. The run fails when no stop went back over a
-      removal.
+      removal. (Amended on 2026-12-26, AP8: the walk cuts where the kernel asks. A call that throws
+      `BAD_PATCH` when it is not the first of its transaction ends that transaction, which commits, and its
+      list is given again as the first call of a new one; a call that throws as the first of its transaction
+      fails the run. The oracles are judged when the whole walk is over. In the committed file this is the
+      helper `walk`, lines 78 to 91.)
 
       That is 21 tests: 19 named (1 to 13, 16 to 21), 1 of types (14), 1 of replay (15).
 
-    **Finding, not settled by reading the code.** Whether a root transaction takes an id that an earlier write
-    of the same transaction removed (test 20: a removal, then a node built under the same `$id`,
-    `build.ts:67`) is not known without running it. AP8 is the contract: if test 20 or 21 is red on the member
-    written as one method over `Core.applyPatches`, making it green is part of this lot, and AP-G1 is then
-    judged on the files that the fix touches.
+    **Settled by reading the code (2026-12-26).** A root transaction does not take an id that an earlier write
+    of the same transaction removed: the node keeps its id until the commit (`core.ts:1109-1111`,
+    `:1161-1165`) and `fromWire` refuses an id that is held (`build.ts:252`). AP8 states it as the contract;
+    test 20 pins it; the owner cuts its transaction there (`TIME-TRAVEL.md`, TL10). Test 21 (added, then
+    removed) is expected green on the member written as one method over `Core.applyPatches`.
 
     **Choices made, open to challenge.**
     1. **One member, named `applyPatches`.** Daniel said "applyPatch"; the plural is the name the kernel
@@ -8991,11 +9027,21 @@ this file; they are Daniel's and are not a numbered choice.
        keeps its own code: it is the root transaction's, not the call's.
     7. **A call from a computed is `TRANSACTION_IN_COMPUTED`** (AP2). The member opens a nested transaction, so
        the rule of `transaction` is its rule.
-    8. **The commit checks of a received batch are not replayed by the call** (AP4). They belong to a batch and
-       its pair, which the member does not take (AP3).
+    8. **Of the two checks of a received batch, the call makes one** (AP4; 2026-12-26). The nodes born in the
+       list are judged by the call, `BAD_PATCH`: *a list is one whole as a batch is, the member will write
+       lists that come from another node, and a node with an empty required field is a state no write of
+       Crafter makes.* Set aside: leaving it to the commit under `REQUIRED_SLOT_VACATED` (the first text: the
+       commit does not make that check for a local transaction, and making it there changes `core.js` for
+       every transaction). References stay nullified: that is the rule of a local write, and the member is one.
     9. **The rules of one list stay rules of one call** (AP8). *Why: a batch is one net change, where an id
        added and removed is a fault of its author; several calls are several steps, where it is the history
        itself.*
+    10. **No change of the kernel for an id removed and added again in one transaction** (AP8; 2026-12-26).
+        *Why: Crafter stays atomic and this lot pays nothing in the kernel (AP-G1); the owner has a way that
+        costs one batch more; the case needs an id given twice by the application.* Set aside: giving the id
+        back at the removal (the index of ids on the path of every removal, and a net change that would hold
+        an id removed and added again, which no batch of Crafter may); reviving the removed node under its id
+        (an identity rule of its own, to study with the emitter).
 
     **Not in this lot.** `applyPatches` on the containers without schema; an origin of ids per transaction; a
     declared read-only container; `fork` and the fork batch (choice 71 of the branch `feature/crafter-epoques`).

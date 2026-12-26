@@ -1779,9 +1779,16 @@ package has no example and no README to change.
 - **A2-B12. RS5 and RS5b stand, provisional as they were.** `instance.epoch` is Ravioli's count of the jumps that
   landed, and `instance.stepId` its step number; `instance.container.epoch` and `batchId` are the pair of the
   batches. They are one pair until the first `restore` or `reset`, and two after it: `instance.epoch` is 1 where
-  `container.epoch` stays 0, as `stepId` is 90 where `batchId` is 101. A record carries no epoch (RS8). Making
-  them one pair again is the fork of Crafter (the other track: `API.md` choice 71, RV1 to RV3). *Why left so:
-  the only thing that can open an epoch on a container is a fork, and the fork is not in this lot.*
+  `container.epoch` stays 0, as `stepId` is 90 where `batchId` is 101. A record carries no epoch (RS8).
+  **They stay two (rewritten on 2026-12-26 with the time-travel contract, `TIME-TRAVEL.md`, TL16 and
+  ENTORSE 1; the first text said "making them one pair again is the fork of Crafter", choice 71, which is not
+  built).** The pair of the timeline is Ravioli's: (`instance.epoch`, `instance.stepId`), the tick of the
+  logical clock; on an instance whose history is on it goes back while the instance looks at a step of the
+  past, so the sentence of RS5 "the clock that never goes back" holds between two steps that stand, not during
+  a navigation. The pair of the batches is the count of one container: it only goes up, names no state, and is
+  what a mirror checks. The epoch of the timeline reaches the wire in Ravioli's stamp, when the history is on
+  (`TIME-TRAVEL.md`, TL3, lot 3). *Why: Daniel, 2026-12-22 and 2026-12-25: the step is the tick of the logical
+  clock, and a number that checks the application of patches is a local counter.*
 
 ### Identified proposals (A2-P)
 
