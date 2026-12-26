@@ -3,6 +3,8 @@
 //   node abc.js --pkg <build folder of ravioli-next> --nodes 2000 --json out.json [--steps 200] [--warm 20] [--windows 5]
 // Model: counter, note, items = list of nodes/4 items { id, name, done }. Representation (B): count + the list mirrored with $id.
 // Figures: us per step (or per jump), median of the windows, written as ms in the json (the unit of gate-agg: results in ms).
+// --only: many case names hold commas. A SINGLE name is passed as "<case>|" (a list with a "|" is split on "|" only). The bench
+// fails when --only matches no case.
 //
 // Time travel, lot 1 (TT-LOT1-GOFF 3.2, B2):
 //   --history <true|N>  every instance is created with `history`; without the flag no option is given
@@ -12,6 +14,7 @@
 // Each step case checks, once after its warm-up, the status of `lastProposal`: the bench fails when it is not the expected one.
 const path = require("path");
 const fs = require("fs");
+const v8 = require("v8");
 const args = process.argv.slice(2);
 const opt = (n, f) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : f; };
 const PKG = path.resolve(opt("--pkg"));
@@ -42,6 +45,10 @@ const med = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length 
 const results = {};
 const creations = {};
 const stepsUsed = {};
+const gcTainted = {}; // per case, the bytes windows run again because a GC ran inside them
+if (BYTES && typeof v8.GCProfiler !== "function") throw new Error("--bytes needs v8.GCProfiler (node 18.15 or later)");
+// cases that --only selected (the two creations always run)
+let ran = ONLY && ["B creation, no transformation", "B creation, with transformation"].some((n) => ONLY.includes(n)) ? 1 : 0;
 // the creation of an instance, with the history of the flag, and the check that the arm is the one asked for
 function create(f, options) {
   const given = HISTORY === undefined ? options : { ...options, history: HISTORY };
@@ -107,17 +114,30 @@ function expectStatus(name, hero, status) {
   const got = hero.lastProposal && hero.lastProposal.status;
   if (got !== status) throw new Error(`case "${name}": the last proposal is ${got}, expected ${status}`);
 }
-// --bytes, one window: `run(n)` runs n operations. A difference that is negative or above 96 MB is thrown away and the window is
-// run again with half the operations, down to one.
+// --bytes, one window: `run(n)` runs n operations. A window whose difference is negative or above 96 MB, or inside which a GC ran
+// (v8.GCProfiler), is thrown away and run again with half the operations, down to one.
+function startProfiler() {
+  const profiler = new v8.GCProfiler();
+  profiler.start(); // after the forced gc: only what runs inside the window is counted
+  return profiler;
+}
+// true when the window is kept; a GC inside it is counted in `gcTainted`
+function kept(name, profiler, delta, n) {
+  const tainted = profiler.stop().statistics.length > 0;
+  if (tainted) gcTainted[name] = (gcTainted[name] || 0) + 1;
+  if (!tainted && delta >= 0 && delta <= MAX_WINDOW_BYTES) return true;
+  if (n === 1) throw new Error(`case "${name}": a window of one operation gives ${delta} bytes${tainted ? " with a GC inside" : ""}, no figure`);
+  return false;
+}
 async function bytesWindow(name, run, count) {
   let n = count;
   for (;;) {
     global.gc();
+    const profiler = startProfiler();
     const h0 = process.memoryUsage().heapUsed;
     await run(n);
     const delta = process.memoryUsage().heapUsed - h0;
-    if (delta >= 0 && delta <= MAX_WINDOW_BYTES) return { bytes: delta / n, n };
-    if (n === 1) throw new Error(`case "${name}": a window of one operation allocates ${delta} bytes, no figure`);
+    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n };
     n = Math.floor(n / 2);
   }
 }
@@ -126,11 +146,11 @@ function bytesWindowSync(name, run, count) {
   let n = count;
   for (;;) {
     global.gc();
+    const profiler = startProfiler();
     const h0 = process.memoryUsage().heapUsed;
     run(n);
     const delta = process.memoryUsage().heapUsed - h0;
-    if (delta >= 0 && delta <= MAX_WINDOW_BYTES) return { bytes: delta / n, n };
-    if (n === 1) throw new Error(`case "${name}": a window of one operation allocates ${delta} bytes, no figure`);
+    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n };
     n = Math.floor(n / 2);
   }
 }
@@ -145,6 +165,7 @@ function saySlots(name, patches, moved) {
 }
 async function step(name, hero, act, steps = STEPS, status = "stepped") {
   if (!selected(name)) return;
+  ran++;
   for (let i = 0; i < WARM; i++) await hero.actions[act](i);
   expectStatus(name, hero, status);
   if (SLOTS) {
@@ -180,6 +201,7 @@ async function step(name, hero, act, steps = STEPS, status = "stepped") {
 }
 function jump(name, hero, fn, reps) {
   if (!selected(name)) return;
+  ran++;
   for (let i = 0; i < 3; i++) fn(i);
   if (SLOTS) {
     let patches = 0;
@@ -251,7 +273,11 @@ function jump(name, hero, fn, reps) {
     fs.writeFileSync(JSON_OUT, JSON.stringify({
       pkg: PKG, node: process.version, nodes: NODES, steps: STEPS,
       history: HISTORY === undefined ? null : HISTORY, bytes: BYTES, slots: SLOTS,
-      stepsUsed: BYTES ? stepsUsed : undefined, creationMs: BYTES || SLOTS ? creations : undefined, results,
+      stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs: BYTES || SLOTS ? creations : undefined, results,
     }, null, 2));
+  }
+  if (ONLY && ran === 0) {
+    process.stderr.write(`--only matches no case: ${JSON.stringify(ONLY)} (a single name is passed as "<case>|")\n`);
+    process.exitCode = 1;
   }
 })().catch((e) => { console.log("FAILED", e); process.exit(1); });

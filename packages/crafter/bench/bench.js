@@ -70,6 +70,7 @@
 // see every model type of the process, so the "types x16" cases leave the process megamorphic for all that follows.
 const fs = require("fs");
 const path = require("path");
+const v8 = require("v8");
 
 const args = process.argv.slice(2);
 const has = (name) => args.includes(name);
@@ -105,6 +106,8 @@ const GC = typeof global.gc === "function" ? () => global.gc() : () => {};
 // that allocates more than the semi-space gives a negative figure: lower --steps). The wake counts and the keys are unchanged;
 // the console prints the figure with a time unit (an "ms" is a byte), the JSON holds the plain number.
 const BYTES = has("--bytes");
+// a bytes window inside which a GC ran is run again with half the steps (down to one); the JSON counts these reruns in `gcTainted`
+if (BYTES && typeof v8.GCProfiler !== "function") throw new Error("--bytes needs v8.GCProfiler (node 18.15 or later)");
 const SEMI_MB = Number(opt("--semi-mb", 256)); // size of the young generation the bytes windows are guarded against
 const TYPE_COUNTS = [1, 4, 8, 16];
 const WRITES = 200; // distinct nodes written by the case "writes x200"
@@ -633,7 +636,8 @@ for (const [label, mode] of [["identical", "same"], ["one field changed", "one"]
 // applyBatch: one case per case above that writes (reverse and sort keep their own step count).
 for (const [name, steps, op, needs] of BASE_CASES) {
   if (name === "step without change") continue; // emits no batch
-  const total = WARMUP + WINDOWS * steps;
+  // --bytes: a window run again after a GC takes further batches, less than as many again (steps/2 + steps/4 + ...)
+  const total = WARMUP + WINDOWS * steps * (BYTES ? 2 : 1);
   EXT_ALL.push(w(`applyBatch ${name}`, steps, (h, s) => h.apply(s),
     (a) => (a.world.apply && (!needs || a.create(Math.min(NODES, 200)).can[needs]) ? a.world.apply(op, total) : undefined)));
   // AP-G2 (API.md): the same batches of "root field", their patches alone written by applyPatches in a transaction
@@ -675,14 +679,22 @@ function window_(rig, op, steps) {
   GC();
   rig.wakes.n = 0;
   if (BYTES) {
-    const h0 = process.memoryUsage().heapUsed;
-    const end0 = rig.step + steps;
-    for (; rig.step < end0; rig.step++) op(rig.h, rig.step);
-    const delta = process.memoryUsage().heapUsed - h0;
-    // guard (NESTED-ARBITRATION-2, M1): a window that allocates more than half the young generation may have run a scavenge inside it:
-    // refuse the figure rather than print it (run node with --min-semi-space-size=256 --max-semi-space-size=256; --semi-mb says the size)
-    if (delta > (SEMI_MB * 1048576) / 2) throw new Error(`bytes window of ${(delta / 1048576).toFixed(0)} MB is above half the ${SEMI_MB} MB young generation: lower --steps`);
-    return { ms: delta / steps, wakes: rig.wakes.n };
+    for (let n = steps, tainted = 0; ; n = Math.floor(n / 2)) {
+      if (tainted) { GC(); rig.wakes.n = 0; }
+      const profiler = new v8.GCProfiler();
+      profiler.start(); // after the forced gc: only what runs inside the window is counted
+      const h0 = process.memoryUsage().heapUsed;
+      const end0 = rig.step + n;
+      for (; rig.step < end0; rig.step++) op(rig.h, rig.step);
+      const delta = process.memoryUsage().heapUsed - h0;
+      const ran = profiler.stop().statistics.length > 0;
+      // guard (NESTED-ARBITRATION-2, M1): a window that allocates more than half the young generation may have run a scavenge inside it:
+      // refuse the figure rather than print it (run node with --min-semi-space-size=256 --max-semi-space-size=256; --semi-mb says the size)
+      if (delta > (SEMI_MB * 1048576) / 2) throw new Error(`bytes window of ${(delta / 1048576).toFixed(0)} MB is above half the ${SEMI_MB} MB young generation: lower --steps`);
+      if (!ran) return { ms: delta / n, wakes: rig.wakes.n, tainted };
+      tainted++;
+      if (n === 1) throw new Error("a bytes window of one step has a GC inside: no figure");
+    }
   }
   const start = now();
   const end = rig.step + steps;
@@ -694,7 +706,7 @@ const medianOf = (xs) => { xs = [...xs].sort((a, b) => a - b); return xs[Math.fl
 
 // All variants of one case: windows in turn, the variants inside a window in a fixed or rotated order.
 function runCase(rigs, op, steps, caseIndex, key, out) {
-  const res = new Map(rigs.map((r) => [r, { ms: [], wakes: undefined, error: undefined }]));
+  const res = new Map(rigs.map((r) => [r, { ms: [], wakes: undefined, error: undefined, tainted: 0 }]));
   for (let w = 0; w < WINDOWS; w++) {
     const shift = ROTATE ? (caseIndex + w) % rigs.length : 0;
     for (let i = 0; i < rigs.length; i++) {
@@ -705,6 +717,7 @@ function runCase(rigs, op, steps, caseIndex, key, out) {
         if (w === 0) warmUp(rig, op);
         const m = window_(rig, op, steps);
         r.ms.push(m.ms);
+        r.tainted += m.tainted || 0;
         if (w === 0) r.wakes = m.wakes;
       } catch (e) {
         r.error = String(e.message).split("\n")[0];
@@ -713,6 +726,7 @@ function runCase(rigs, op, steps, caseIndex, key, out) {
   }
   for (const rig of rigs) {
     const r = res.get(rig);
+    if (r.tainted) ((out.gcTainted ||= {})[key] ||= {})[rig.a.name] = r.tainted;
     out.cases[key][rig.a.name] = r.error ? null : medianOf(r.ms);
     out.wakes[key][rig.a.name] = r.error ? `error: ${r.error}` : r.wakes;
     if (!r.error && r.ms.length > 1) (out.windows[key] ||= {})[rig.a.name] = r.ms;
