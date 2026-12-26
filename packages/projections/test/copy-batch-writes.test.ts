@@ -34,6 +34,8 @@ function sources(wires: Record<string, unknown>, options?: EngineOptions): Engin
 }
 const item = (e: Engine, id: string, path = '/units'): any =>
   (e.sourceWire(path) as any).$list.find((c: any) => c.$id === id)?.value
+/** The item wires the copy holds (`sourceWire` makes the collection around them anew at each call). */
+const wiresOf = (e: Engine, path = '/units'): unknown[] => (e.sourceWire(path) as any).$list.map((c: any) => c.value)
 
 const deepFrozen = (v: any): boolean =>
   v === null || typeof v !== 'object' || (Object.isFrozen(v) && Object.values(v).every(deepFrozen))
@@ -194,8 +196,7 @@ describe('SR4: what a resolver reads in the middle of a batch', () => {
       resolve: () => {
         const a = item(e, 'a')
         read.push(a)
-        expect(deepFrozen(e.sourceWire('/units'))).toBe(true)
-        unchanged = held(a, e.sourceWire('/units'))
+        unchanged = held(a, ...wiresOf(e))
         return deep('z')
       },
     })
@@ -409,7 +410,7 @@ describe('a feed that fails midway', () => {
   it('SR4 FD0 a resolver that throws: the rows handed out and the wires held before are unchanged and frozen', () => {
     const boom = new Error('boom')
     const { e, d, o } = start({ resolve: () => { throw boom } })
-    const unchanged = held(...d.sink.rows(), ...o.sink.rows(), e.sourceWire('/units'), e.sourceWire('/others'))
+    const unchanged = held(...d.sink.rows(), ...o.sink.rows(), ...wiresOf(e), ...wiresOf(e, '/others'))
     expect(thrown(() => feed(e, ...writes(), replace('/others/o/score', 7),
       move('/elsewhere/z', '/$limbo/z'), move('/$limbo/z', '/units/z', null)))).toBe(boom)
     unchanged()
@@ -424,7 +425,7 @@ describe('a feed that fails midway', () => {
 
   it('SR4 IE3 an internal error: the rows handed out are unchanged and frozen, the other source takes its patches', () => {
     const { e, d, o } = start()
-    const unchanged = held(...d.sink.rows(), ...o.sink.rows(), e.sourceWire('/units'), e.sourceWire('/others'))
+    const unchanged = held(...d.sink.rows(), ...o.sink.rows(), ...wiresOf(e), ...wiresOf(e, '/others'))
     feed(e, ...writes(), replace('/others/o/score', 7), remove('/units/ghost'), replace('/others/o/name', 'w'))
     unchanged()
     expect([e.sourceState('/units'), e.sourceState('/others')]).toEqual(['unloaded', 'present'])
@@ -499,7 +500,7 @@ describe('the differential of the copy on batches that write several members of 
       document = applyPatches(document, copyWire(patches) as any)
       feed(e, ...copyWire(patches))
       expect(e.sourceWire('/units')).toEqual(document.units)
-      expect(deepFrozen(e.sourceWire('/units'))).toBe(true)
+      expect(wiresOf(e).every(deepFrozen)).toBe(true)
       for (const id of IDS) if (!touched.has(id)) expect(item(e, id)).toBe(before.get(id))
       if (rng.bool(0.6)) {
         kept.push(held(...list.sink.rows()))
