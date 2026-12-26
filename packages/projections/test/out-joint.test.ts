@@ -268,6 +268,109 @@ describe('SK38: commitWith, the one write of a chain', () => {
   })
 })
 
+// ---- SK28 inside entry (ruling P34) -----------------------------------------------------------------------------------
+
+/** A call that writes or lands, made while `commitWith` runs `entry`, and caught there. */
+const insideEntry: Array<[string, (r: Joint, open: PlaceSink, other: PlaceSink) => unknown]> = [
+  ['an assign of another unanchored sink', (_r, _open, other) => other.assign(st(['u1', { n: 1 }]))],
+  ['commit', r => r.output.commit()],
+  ['reset', r => r.output.reset()],
+  ['commitWith', (r, open) => r.output.commitWith(entryOf('inner', { open }))],
+]
+
+const isReentrant = (e: any): void => {
+  expect(e).toBeInstanceOf(ProjectionOutputError)
+  expect(e.kind).toBe('reentrant')
+}
+
+describe('SK38 SK28: while commitWith runs entry, a call that writes or lands is reentrant (ruling P34)', () => {
+  it('SK38 SK28 a patch from inside entry is reentrant; the entry then throws (case 4): the patches pending and the mirror are as before', () => {
+    const { r, open } = two()
+    const t1 = rowNode(r, '/open', 't1')
+    const t2 = rowNode(r, '/open', 't2')
+    open.patch([rep('t1', { n: 10 })])
+    const pending = r.output.pending
+    const number = r.c.batchId
+    const boom = new Error('transformation')
+    let inner: unknown
+    const e = thrownBy(() => r.output.commitWith(() => {
+      inner = thrownBy(() => open.patch([rep('t2', { n: 20 })]))
+      throw boom
+    }))
+    isReentrant(inner)
+    expect(e).toBe(boom)
+    expect([r.c.batchId, r.output.pending, open.state]).toEqual([number, pending, 'anchored'])
+
+    r.output.commitWith(entryOf('after', { open }))
+    expect([r.batches.length, r.output.pending]).toEqual([1, 0])
+    expect(snapAt(r, '/open')).toEqual([{ n: 10 }, { n: 2 }])
+    open.patch([rep('t2', { n: 21 })])
+    r.output.commitWith(entryOf('next', { open }))
+    expect(snapAt(r, '/open')).toEqual([{ n: 10 }, { n: 21 }])
+    expect(rowNode(r, '/open', 't1')).toBe(t1)
+    expect(rowNode(r, '/open', 't2')).toBe(t2)
+  })
+
+  it('SK38 SK28 a patch from inside entry is reentrant; the entry answers (case 1): the landing is as without it', () => {
+    const { r, open } = two()
+    open.patch([rep('t1', { n: 10 })])
+    const number = r.c.batchId
+    let inner: unknown
+    r.output.commitWith(() => {
+      inner = thrownBy(() => open.patch([rep('t2', { n: 20 })]))
+      return entryOf('after', { open })()
+    })
+    isReentrant(inner)
+    expect([r.batches.length, r.c.batchId, r.output.pending, open.state]).toEqual([1, number + 1, 0, 'anchored'])
+    expect(snapAt(r, '/open')).toEqual([{ n: 10 }, { n: 2 }])
+  })
+
+  it('SK38 SK28 the reentrant error that entry lets out is the entry\'s fault (case 4), thrown as it is', () => {
+    const { r, open } = two()
+    open.patch([rep('t1', { n: 10 })])
+    const pending = r.output.pending
+    const number = r.c.batchId
+    isReentrant(thrownBy(() => r.output.commitWith(() => {
+      open.patch([rep('t2', { n: 20 })])
+      return entryOf('after', { open })()
+    })))
+    expect([r.c.batchId, r.batches.length, r.c.root.title]).toEqual([number, 0, 'before'])
+    expect([r.output.pending, open.state]).toEqual([pending, 'anchored'])
+    r.output.commitWith(entryOf('after', { open }))
+    expect([r.batches.length, r.output.pending]).toEqual([1, 0])
+    expect(snapAt(r, '/open')).toEqual([{ n: 10 }, { n: 2 }])
+  })
+
+  it.each(insideEntry)('SK38 SK28 %s from inside entry is reentrant and changes nothing', (_name, act) => {
+    const { r, open } = two()
+    const other = r.output.sink('/other')
+    open.patch([rep('t1', { n: 10 })])
+    const number = r.c.batchId
+    let inner: unknown
+    r.output.commitWith(() => {
+      inner = thrownBy(() => act(r, open, other))
+      return entryOf('after', { open })()
+    })
+    isReentrant(inner)
+    expect([r.batches.length, r.c.batchId, r.output.pending]).toEqual([1, number + 1, 0])
+    expect([open.state, other.state]).toEqual(['anchored', 'unanchored'])
+    expect(r.c.getSnapshot()).toEqual({ title: 'after', open: [{ n: 10 }, { n: 2 }] })
+  })
+
+  it('SK38 SK28 nothing pending: a patch from inside entry is reentrant, nothing staged and nothing reconciled', () => {
+    const { r, open } = two()
+    const number = r.c.batchId
+    isReentrant(thrownBy(() => r.output.commitWith(() => {
+      open.patch([rep('t1', { n: 10 })])
+      return entryOf('after', { open })()
+    })))
+    expect([r.c.batchId, r.c.root.title, r.output.pending]).toEqual([number, 'before', 0])
+    open.patch([rep('t1', { n: 10 })])
+    r.output.commitWith(entryOf('after', { open }))
+    expect(r.c.getSnapshot()).toEqual({ title: 'after', open: [{ n: 10 }, { n: 2 }] })
+  })
+})
+
 // ---- SK39 ------------------------------------------------------------------------------------------------------------
 
 /** An entry at fault (SK39, 4): refused by Crafter for its content, or throwing by itself. */
