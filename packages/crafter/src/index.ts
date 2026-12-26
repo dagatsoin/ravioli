@@ -255,8 +255,8 @@ export interface FreeContainer<T> {
   readonly epoch: number
   readonly lastBatch: Batch | undefined
   /**
-   * Where the container is, as on `Container` (AC1 to AC4): what a write of the owner called now would do. A read without
-   * effect. Since 2.0, provisional.
+   * Where the container is, as on `Container` (AC1 to AC4): what `reconcile` or `writeStep` of the owner called now would
+   * do (`'waking'`: queued, as `applyBatch` is too). A read without effect. Since 2.0, provisional.
    * @implements choice 70
    */
   readonly activity: Container<any>['activity']

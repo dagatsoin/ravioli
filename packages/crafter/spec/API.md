@@ -2659,8 +2659,9 @@ interface FreeContainer<T> {   // what the creator may hand out: no member write
   readonly batchId: number
   readonly lastBatch: Batch | undefined
   readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'   // as on `Container` (AC1 to AC4), of this container:
-                                                                      // what a write of the owner called now would do.
-                                                                      // Since 2.0, provisional
+                                                                      // what `reconcile` or `writeStep` of the owner
+                                                                      // called now would do (`'waking'`: queued, as
+                                                                      // `applyBatch` is too). Since 2.0, provisional
   getSnapshot(): unknown
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
