@@ -62,6 +62,8 @@
 //                                                recorded (JSON round trip) and applied one per operation on a twin
 //                                                made from the source's hydration; figure = us per batch. The twin
 //                                                of crafterSub and crafterInv has a batch subscriber.
+//   applyPatches root field                      Crafter only: the batches of "root field", their `patches` written by
+//                                                container.applyPatches, one transaction per batch (API.md, AP-G2).
 // A case that has no MobX equivalent is n/a in the mobx column; the table says so.
 //
 // Group the extended cases by process (--only) when the megamorphic effect must be isolated: the kernel functions
@@ -334,7 +336,10 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
         const twin = createContainer(Root, inverse ? { hydration, inverse: true } : { hydration });
         const box = { sink: 0 };
         if (subscribed) twin.subscribe((b) => { box.sink += b.patches.length; });
-        return { apply: (s) => twin.applyBatch(batches[s]) };
+        return {
+          apply: (s) => twin.applyBatch(batches[s]),
+          applyPatches: (s) => twin.transaction(() => twin.applyPatches(batches[s].patches)),
+        };
       },
     };
   }
@@ -631,6 +636,10 @@ for (const [name, steps, op, needs] of BASE_CASES) {
   const total = WARMUP + WINDOWS * steps;
   EXT_ALL.push(w(`applyBatch ${name}`, steps, (h, s) => h.apply(s),
     (a) => (a.world.apply && (!needs || a.create(Math.min(NODES, 200)).can[needs]) ? a.world.apply(op, total) : undefined)));
+  // AP-G2 (API.md): the same batches of "root field", their patches alone written by applyPatches in a transaction
+  if (name === "root field") {
+    EXT_ALL.push(w(`applyPatches ${name}`, steps, (h, s) => h.applyPatches(s), (a) => (a.world.apply ? a.world.apply(op, total) : undefined)));
+  }
 }
 const EXT = EXT_ALL.filter(([name]) => !ONLY || ONLY.includes(name));
 
