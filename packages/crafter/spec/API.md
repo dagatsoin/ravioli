@@ -8815,3 +8815,187 @@ this file; they are Daniel's and are not a numbered choice.
     `reconcile`). A read of the state of an object, by which a `hydrate` could be checked. A signal that
     another object emits during a `hydrate` (ignored, as in every `hydrate` Crafter calls). The commit and the
     rollback (AC5).
+
+### Part of the time-travel contract (`packages/ravioli-next/spec/TIME-TRAVEL.md`), 2026-12-26: `applyPatches`, the one member Crafter gives to the history kept by Ravioli (a contract, no code yet; tests to write: `test/named/apply-patches.test.ts`, `test/types/apply-patches.ts`, `test/replay/apply-patches-replay.test.ts`)
+
+72. **Contract by the design arbiter (Fable), written on 2026-12-21 on Daniel's vision of the triplet (branch
+    `feature/crafter-epoques`, never merged), read again on 2026-12-26 against the code of `dev` at
+    `2.0.0-alpha.5` and brought here.** The number is the one it was given then; **choice 71 of that branch
+    (`fork`, the fork batch, `opener`) is not brought**: nothing of the time-travel contract needs it (the epoch
+    of Ravioli's timeline travels in Ravioli's stamp; `opener` is replaced by `owned`, choice 74, and by
+    Ravioli's read facade).
+    **Status: a contract, no code yet.** No question is put to Daniel (his standing rule). The lot is **C72**:
+    one member. It is the Crafter half of lot 1 of the time-travel contract, coded and reviewed before the
+    Ravioli half.
+
+    **Why one member.** Daniel's vision: Crafter is atomic (it knows no action, no history, no branch), and
+    everything that can live in Ravioli lives there. A history is built above Crafter with what Crafter has
+    (batches with their inverse, the hydration, transactions) and one member more: a way to write a list of
+    patches inside a transaction. `applyBatch` cannot serve: it opens its own root step and judges the pair of
+    the batch (`apply.ts:34-56`), where Ravioli must write the patches, its control states and its step number
+    in one transaction, on a container whose count of batches is its own.
+
+    **What changed since 2026-12-23.**
+
+    | The text of 21 to 23 December | Now | Reason |
+    |---|---|---|
+    | AP1: "inside a transaction (root or nested, in `hold`, in `fork`)" | `fork` is removed | Crafter has no `fork` |
+    | AP6: the free container keeps `applyBatch` only | Unchanged for this member; the free owner gains `writeStep` on the views branch (`feature/projections-l3`, RC31), which applies patches then lands an entry: another member, the same kernel code | The views' shared write |
+    | Nothing on several calls in one transaction | AP8 is added, with tests 20 and 21 | The checks of one list are per call (`apply.ts:72-73`, `:235`, `:248`, `:309`, `:314`): a rewind over several steps is one call per step, never one merged list |
+    | AP7: "choice 71, a fork of Crafter is the authority's" | Removed | Choice 71 is not brought |
+    | Line references of `core.ts` | `transaction` and its guard of a computed: `core.ts:531-532`; a write outside a step: `core.ts:359`; `Core.applyPatches`: `apply.ts:67`, with one caller, `apply.ts:49` | The files moved |
+    | Test 11: "inside `hold` and inside `fork`" | "inside `hold`" | Crafter has no `fork` |
+
+    **Signature.**
+
+    ```ts
+    interface Container<M> {
+      applyPatches(patches: readonly Patch[]): void   // a write of the open transaction (AP1)
+    }
+    ```
+
+    - **AP1. `applyPatches(patches)` is a write of the open transaction, and nothing else.** Called inside a
+      transaction of the container (root or nested, or in `hold`), it applies the patches in their order, as
+      `applyBatch` applies those of a batch (the same code: `Core.applyPatches`, `apply.ts:67`). It opens no
+      step, has no number, builds no batch of its own: what it wrote leaves with the net change of the root
+      transaction, by the emission rule, with the inverse when the option is set. The observers wake once, at
+      the commit of that root transaction.
+    - **AP2. Outside a transaction it throws `WRITE_OUTSIDE_STEP`**, as any write does, also while observers
+      wake (a write is never queued). **In the function of a computed it throws `TRANSACTION_IN_COMPUTED`**,
+      judged first: the call opens a nested transaction (AP4) and takes the guard of `transaction`
+      (`core.ts:532`).
+    - **AP3. It checks no pair.** It takes patches, not a batch: no `id`, `epoch` nor `origin` is read, and the
+      pair of the container moves by the root transaction only (one step, T24). The caller answers for the state
+      the patches apply on. It takes the `patches` of a batch to go forward and its `inverse` to go back.
+    - **AP4. All or nothing, by a nested transaction that the member opens.** `Core.applyPatches` writes as it
+      goes; the member wraps it in a nested transaction: a patch that is malformed or does not apply (a path
+      that is not there, a value its schema refuses) abandons it, nothing the call wrote stays, and the
+      enclosing transaction is not doomed: its caller decides. **Every error raised inside the call comes out
+      as `BAD_PATCH`**, with the message of the inner error, as `applyBatch` does (`apply.ts:50-55`). An
+      argument that is not an array is `INVALID_VALUE`. An empty array writes nothing.
+      **The checks `applyBatch` makes at the commit of a received batch are not made by the call** (the required
+      node fields of the nodes born in it; the references refused rather than nullified): a removal under
+      `applyPatches` nullifies as a local step does, and what the commit refuses (`REQUIRED_SLOT_VACATED`,
+      `DANGLING_REFERENCE`) refuses the whole root transaction, under its own code.
+    - **AP5. Identities are those of `applyBatch`.** A node a patch names by an id that lives is that object; a
+      node that a patch adds is built from the wire value of the patch, under the `$id` it carries, and nothing
+      is minted for it. **So an inverse patch gives the content back, not the object**: a node that a step
+      removed and that the inverse puts back is a new instance under the same id, and the readers that held the
+      old one hold a dead node. **By kind** (read on the code of 2026-12-22; the tests pin each line). An
+      `opaque` field is never given its old object back: an inverse patch sets the declared `create()` value,
+      or `null` if the field is nullable, or leaves the current value if it is neither; a node put back by an
+      inverse holds `create()` or `null` in each `opaque` field. A `frozen` value comes back by identity while
+      the batch is held in memory, as a copy after JSON. A `custom` field keeps its current object, given the
+      old state: a replaced object is not restored. A date is a new object; a reference is found again by id.
+    - **AP6. Read on the container with a schema only.** `ObservableContainer`, `FreeContainer` and `FreeOwner`
+      do not have it.
+    - **AP7. What Crafter does not do.** It keeps no batch, no inverse, no state of the past; it does not know
+      that the patches go back in time, nor on which step of whose timeline the container is. A container that
+      wrote by `applyPatches` wrote locally: it is no longer at a pair the batches of its source expect
+      (`BATCH_GAP`), and following its source from there is its owner's work.
+    - **AP8. Several calls in one transaction compose as the steps they came from.** Each call judges its own
+      list: the rules "an id is not removed and added again in one batch" and "an id is not added and removed
+      in one batch" are rules of one list (`apply.ts:235`, `:248`, `:309`, `:314`), and their record starts
+      empty at each call (`apply.ts:72-73`). So, in one transaction, an id that one call removed may be added
+      again by a later call, and an id that one call added may be removed by a later one; the batch that leaves
+      is the net change of the transaction, and a node removed then put back under its id is a new instance
+      (AP5). This is how an owner goes back over several steps in one transaction: one call per step, the
+      newest first, never one merged list.
+
+    **Errors.** No new code. `WRITE_OUTSIDE_STEP` and `TRANSACTION_IN_COMPUTED` (AP2), `BAD_PATCH` for all that
+    the call refuses (AP4), `INVALID_VALUE` (AP4): all reused.
+
+    **Wire format.** Nothing changes: no field is added to a batch nor to a hydration.
+
+    **Cost.**
+    - **AP-G1. Not used, not paid.** One method on the facade (`index.ts`) over code that exists. Byte-identical
+      to the parent's: every engine file, `apply.js` included, unless AP8 asks a change (finding below). No
+      field on the kernel, on a node, on a batch. Checked by the reviewer on the diff and on the two build
+      folders; it is the condition of the lot.
+    - **AP-G2. Used: what `applyBatch` costs for the same patches**, less the pair check, plus one nested
+      transaction. One case in the permanent bench, `applyPatches root field`, read beside `applyBatch root
+      field`; no threshold is given before a first measure, which becomes the anchor.
+
+    **Tests to write** (a test author who is not the core author; before the code, committed alone). Rig: the
+    `Board` of the transaction tests, a listener, `inverse: true`.
+    - `test/named/apply-patches.test.ts`:
+      1. "inside a transaction: the patches of a batch taken on a twin are written; one batch leaves, numbered
+         by the container, its patches the net change".
+      2. "outside a transaction: WRITE_OUTSIDE_STEP, nothing changed".
+      3. "the inverse of the last batch: the hydration state equals the state saved before that step; the
+         batch number went up by one, never down".
+      4. "three steps taken back in one transaction, one call per step, the newest first: one batch, one wake
+         phase, the state of three steps before".
+      5. "back, then forward by the same patches: the state of the head again, the ids unchanged".
+      6. "a node removed by a step and put back by its inverse: the same id, another object; a reader of the
+         old object holds a dead node".
+      7. "a patch that does not apply, third of five: BAD_PATCH, the first two are not written, the enclosing
+         transaction goes on and commits what it wrote before the call".
+      8. "not an array: INVALID_VALUE; an empty array: no write, hasNetChange() unmoved".
+      9. "an opaque field under an inverse patch: with `create`, a new value of `create()`; nullable without
+         it, null; neither, the current value stays; a node put back holds `create()` or null in each opaque
+         field, never the old object".
+      10. "in a nested transaction that is abandoned: nothing stays; in one that is kept: it stays".
+      11. "inside `hold`: written; `undo` of the held step takes it back".
+      12. "after it, the next batch of the source is BATCH_GAP; the container is at its own pair".
+      13. "observers: one wake at the commit of the root transaction, on the net change; patches that cancel
+          each other wake nobody".
+      16. "in the function of a computed read inside a transaction: TRANSACTION_IN_COMPUTED, nothing written;
+          from an observer while observers wake: WRITE_OUTSIDE_STEP, nothing queued" (AP2).
+      17. "an inner error that is not BAD_PATCH (a value the schema refuses, a `custom` state its class
+          refuses): BAD_PATCH with the inner message, the nested transaction abandoned, the enclosing one not
+          doomed" (AP4).
+      18. "the commit checks: a removal whose `nullify` reference stays is nullified where `applyBatch` of the
+          same patches answers BAD_PATCH; a node added with an empty required node field: the call returns,
+          the root transaction is refused with REQUIRED_SLOT_VACATED and nothing stays" (AP4).
+      19. "a frozen value under an inverse patch: the same object while the batch is in memory, an equal copy
+          after JSON; a custom field: the same object, hydrated with the old state" (AP5).
+      20. "two steps, the first removes the todo X, the second adds a todo under the id of X (the wire value
+          of X): taken back in one transaction by two calls (the inverse of the second, then of the first),
+          the state is the one before the two steps, X is there under its id as a new instance, one batch
+          left; the same two inverses given as one list: BAD_PATCH" (AP8).
+      21. "two steps, the first adds the todo Y, the second removes it: taken back in one transaction by two
+          calls, the state is the one before the two steps and no batch leaves (no net change); forward again
+          by two calls (the patches of the first, then of the second): the same" (AP8).
+    - `test/types/apply-patches.ts`: 14. `applyPatches(patches: readonly Patch[]): void` is a member of
+      `Container`, not of `ObservableContainer`, `FreeContainer` nor `FreeOwner`.
+    - `test/replay/apply-patches-replay.test.ts`: 15. the generator keeps every batch of a run with its
+      inverse; at random points a twin made from the hydration goes back k steps, one call per step in one
+      transaction, and forward again by the patches. Oracles: at each stop its hydration state equals the state
+      the source had at that step; its batch number only grows. The run fails when no stop went back over a
+      removal.
+
+      That is 21 tests: 19 named (1 to 13, 16 to 21), 1 of types (14), 1 of replay (15).
+
+    **Finding, not settled by reading the code.** Whether a root transaction takes an id that an earlier write
+    of the same transaction removed (test 20: a removal, then a node built under the same `$id`,
+    `build.ts:67`) is not known without running it. AP8 is the contract: if test 20 or 21 is red on the member
+    written as one method over `Core.applyPatches`, making it green is part of this lot, and AP-G1 is then
+    judged on the files that the fix touches.
+
+    **Choices made, open to challenge.**
+    1. **One member, named `applyPatches`.** Daniel said "applyPatch"; the plural is the name the kernel
+       already has and the argument is a list. Set aside: `applyBatch(batch, { unchecked: true })` (a batch has
+       a pair, and an option that turns its check off is a second meaning for one call).
+    2. **A write inside a transaction, not a call that opens its own step.** The caller (Ravioli) must write
+       the patches and its own values in one step; a call with a step of its own would make two batches.
+    3. **All or nothing by a nested transaction** (AP4). Atomic is the word of the vision; half a list written
+       would leave a state no step ever had.
+    4. **No read-only mode is added to Crafter.** A detached state is the container of the instance itself,
+       which Ravioli moved back by `applyPatches`; nothing of Crafter knows it. Read-only is Ravioli's gate
+       (`TIME-TRAVEL.md`, TL10b), and Ravioli's facade refuses the name `applyPatches` as it refuses
+       `transaction` (`CONTAINER_READ_ONLY`).
+    5. **No silent replay.** A replay is made of ordinary steps, each with its batch and its wake; what must
+       stay silent (reactions, saves) is silenced by Ravioli, which owns them.
+    6. **Every error of the call is `BAD_PATCH`, as in `applyBatch`** (AP4). What the commit refuses afterwards
+       keeps its own code: it is the root transaction's, not the call's.
+    7. **A call from a computed is `TRANSACTION_IN_COMPUTED`** (AP2). The member opens a nested transaction, so
+       the rule of `transaction` is its rule.
+    8. **The commit checks of a received batch are not replayed by the call** (AP4). They belong to a batch and
+       its pair, which the member does not take (AP3).
+    9. **The rules of one list stay rules of one call** (AP8). *Why: a batch is one net change, where an id
+       added and removed is a fault of its author; several calls are several steps, where it is the history
+       itself.*
+
+    **Not in this lot.** `applyPatches` on the containers without schema; an origin of ids per transaction; a
+    declared read-only container; `fork` and the fork batch (choice 71 of the branch `feature/crafter-epoques`).
