@@ -1,10 +1,12 @@
 /**
- * The values of the output (spec/VIEWS.md, part "Output": SK5, SK6, SK9 to SK11, SK17; lot L3a). Pure functions: no
- * container, no output, no sink. A value is read once into a `Read`, judged on the way, and the wire and the patches
- * are written from what was read.
+ * The output of the representation (spec/VIEWS.md, part "Output"). Its values (SK5, SK6, SK9 to SK11, SK17; lot L3a)
+ * are pure functions: a value is read once into a `Read`, judged on the way, and the wire and the patches are written
+ * from what was read. The output and its sinks, at the end, are an inert stub until lot L3b.
  */
-import type { Patch } from '../core'
+import type { Batch } from '@warfog/crafter'
+import type { Patch, Sink } from '../core'
 import { unescapeSegment } from '../core/wire'
+import type { ContainerSurface } from './container'
 
 export type OutputErrorKind =
   | 'place' | 'unwritable' | 'no-place' | 'unanchored' | 'protocol' | 'lifecycle' | 'reentrant' | 'commit' | 'no-joint'
@@ -278,4 +280,56 @@ export function valuePatches(before: unknown, after: unknown, path: string, id: 
   const out: Patch[] = []
   write(a, b, path, id, out)
   return out
+}
+
+// ---- the output: an inert stub until lot L3b (ruling P17) ------------------------------------------------------------
+
+/** SK2: all the output uses of a `FreeOwner`. */
+export interface OwnerSurface {
+  readonly container: ContainerSurface & { readonly root: unknown }
+  applyBatch(batch: Batch): void
+  reconcile(entry: any): void
+  writeStep?(patches: Batch['patches'], entry: () => any): void
+}
+export interface OutputOptions {
+  /** The `origin` of its batches; default 'projections'. */
+  origin?: string
+}
+/** SK8: the value written for a row; default: the row itself. */
+export type Form = (key: string, row: unknown) => unknown
+
+export interface Output {
+  sink(place: string, form?: Form): PlaceSink
+  /** Patches staged and not landed yet. */
+  readonly pending: number
+  commit(land?: (batch: Batch) => void): Batch | null
+  commitWith(entry: () => unknown): Batch | null
+  reset(): void
+}
+export interface PlaceSink extends Sink {
+  readonly place: string
+  readonly state: 'unanchored' | 'anchored' | 'detached'
+  readonly family: 'list' | 'number' | null
+  carried(): unknown
+  detach(): void
+}
+
+const inertSink = (): PlaceSink => ({
+  place: '',
+  state: 'unanchored',
+  family: null,
+  assign() {},
+  patch() {},
+  carried: () => undefined,
+  detach() {},
+})
+
+export function attachRepresentation(_owner: OwnerSurface, _options?: OutputOptions): Output {
+  return {
+    sink: inertSink,
+    pending: 0,
+    commit: () => null,
+    commitWith: () => null,
+    reset() {},
+  }
 }
