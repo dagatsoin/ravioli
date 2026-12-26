@@ -18,11 +18,11 @@ export const reacting = createContainer(Player)
   .addAcceptor('payTax', { mutator: (m, { rate }: { rate: number }) => { m.gold -= rate } })
   .addStepReaction({
     when: args => {
-      type SixMembers = Expect<Equal<keyof typeof args, 'data' | 'controlStates' | 'previousControlStates' | 'outcome' | 'actions' | 'representation'>>
+      type SevenMembers = Expect<Equal<keyof typeof args, 'data' | 'controlStates' | 'previousControlStates' | 'outcome' | 'actions' | 'representation' | 'compose'>>
       return args.data.gold > 0
     },
     do: args => {
-      type SixMembers = Expect<Equal<keyof typeof args, 'data' | 'controlStates' | 'previousControlStates' | 'outcome' | 'actions' | 'representation'>>
+      type SevenMembers = Expect<Equal<keyof typeof args, 'data' | 'controlStates' | 'previousControlStates' | 'outcome' | 'actions' | 'representation' | 'compose'>>
       type DataIsTheModel = Expect<Equal<typeof args.data.gold, number>>
     },
   })
