@@ -6,6 +6,9 @@
  * Ruled by the arbiter on 2026-12-26 (VIEWS.md, "The rulings on the tests of L3a", P1 to P6): the id of a position is
  * `<id>/~#<n>`; an object of prototype null is an item too; `place` and `key` are null here; a CrafterDate is not-plain
  * and a date form whose state is no time is `wire`.
+ * Ruled on the review of L3a, the same day (VIEWS.md, P7 to P10 and P12): the value written before is read, not judged
+ * (`protocol`); the top is never removed; a value is 100 levels deep at most; a member is read once; a date form that
+ * carries a `$id` is `wire`.
  */
 import { createFreeContainer, CrafterDate, CrafterError, idOf } from '@warfog/crafter'
 import { ProjectionOutputError, rowId, rowKey, valuePatches, valueWire } from '../src/adapters/representation'
@@ -100,6 +103,41 @@ class Klass { x = 1 }
 /** An own enumerable key `__proto__`, as JSON gives it. */
 const protoKey = (): any => JSON.parse('{"__proto__": 1}')
 const cycle = (): any => { const o: any = { n: 1 }; o.self = o; return o }
+
+/** What `run` throws, itself; `undefined` when it throws nothing. */
+const thrownBy = (run: () => unknown): any => {
+  try {
+    run()
+  } catch (e) {
+    return e
+  }
+  return undefined
+}
+/** `leaf` at depth `levels` (SK5): objects under the key `k`. */
+const inObjects = (levels: number, leaf: unknown = 'x'): any => {
+  let v: any = leaf
+  for (let d = levels - 1; d >= 0; d--) v = { k: v }
+  return v
+}
+/** `leaf` at depth `levels`: an object at each even depth, an array of that one object (or of the leaf) at each odd one. */
+const inArrays = (levels: number, leaf: unknown = 'x'): any => {
+  let v: any = leaf
+  for (let d = levels - 1; d >= 0; d--) v = d % 2 === 0 ? { k: v } : [v]
+  return v
+}
+/** An object whose members are getters that count their reads. */
+const counted = (members: Record<string, unknown>): { value: any; reads: Record<string, number> } => {
+  const value: any = {}
+  const reads: Record<string, number> = {}
+  for (const k of Object.keys(members)) {
+    reads[k] = 0
+    Object.defineProperty(value, k, { enumerable: true, get: () => { reads[k]++; return members[k] } })
+  }
+  return { value, reads }
+}
+/** An object whose member `k` is a getter that throws `error`. */
+const throwing = (k: string, error: unknown, others: Record<string, unknown> = {}): any =>
+  Object.defineProperty({ ...others }, k, { enumerable: true, get: () => { throw error } })
 
 // ---- SK5 ----------------------------------------------------------------------------------------------------------
 
@@ -416,6 +454,85 @@ describe('SK6: anything else is unwritable', () => {
     // both answers were met
     expect(yes).toBeGreaterThan(50)
     expect(no).toBeGreaterThan(50)
+  })
+
+  it('SK5 SK6 a value is 100 levels deep at most', () => {
+    // ruling P9: the value written for the row is at depth 0
+    for (const [name, deep] of [['objects', inObjects], ['arrays of one object', inArrays]] as const) {
+      const value = deep(100)
+      const r = write(value)
+      expect([name, r.snapshot()]).toEqual([name, twin(value)])
+      expect([name, r.snapshot()]).toEqual([name, value])
+      expect([name, diff(value, deep(100))]).toEqual([name, []])
+    }
+    // a cycle shorter than the bound is a cycle, and it wins when it is met first
+    expect(refused(inObjects(50, cycle()))).toEqual(unwritable('cycle', '/k'.repeat(50) + '/self'))
+    expect(refused({ a: cycle(), b: inObjects(101) })).toEqual(unwritable('cycle', '/a/self'))
+
+    const inObjectsAt = '/k'.repeat(101)
+    const inArraysAt = Array.from({ length: 101 }, (_, d) => (d % 2 === 0 ? '/k' : '/0')).join('')
+    expect(refused(inObjects(101))).toEqual(unwritable('depth', inObjectsAt))
+    expect(refused(inArrays(101))).toEqual(unwritable('depth', inArraysAt))
+    expect(fault(() => diff({}, inObjects(101)))).toEqual(unwritable('depth', inObjectsAt))
+    expect(fault(() => diff({}, inArrays(101)))).toEqual(unwritable('depth', inArraysAt))
+    // whatever it is
+    for (const leaf of [1, true, null, new Date(T0), {}, [], NaN, () => 1]) {
+      expect([leaf, refused(inObjects(101, leaf))]).toEqual([leaf, unwritable('depth', inObjectsAt)])
+    }
+    // the one met first in the walk is named
+    expect(refused({ a: inObjects(100), b: cycle() })).toEqual(unwritable('depth', '/a' + '/k'.repeat(100)))
+    // the value written before, too deep, does not read (ruling P7)
+    expect(fault(() => diff(inObjects(101), {}))).toEqual(['protocol', null, null])
+  })
+
+  it('SK5 a member is read once', () => {
+    // ruling P10: once per valueWire, and once per valuePatches for the value to write and for the value written before
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ['plain keys', { a: 1, u: undefined, o: {} }, 'nothing was thrown'],
+      ['a date form', { $custom: 'Date', state: T0 }, 'nothing was thrown'],
+      ['another $custom', { $custom: 'Money' }, 'unwritable'],
+      ['$ref', { $ref: 'x' }, 'unwritable'],
+      ['$opaque', { $opaque: 'x' }, 'unwritable'],
+    ]
+    const got: Record<string, unknown> = {}
+    const expected: Record<string, unknown> = {}
+    const run = (name: string, members: Record<string, unknown>, kind: string, call: (value: any) => unknown): void => {
+      const c = counted(members)
+      got[name] = [fault(() => call(c.value))[0], c.reads]
+      expected[name] = [kind, Object.fromEntries(Object.keys(members).map(k => [k, 1]))]
+    }
+    for (const [name, members, kind] of cases) {
+      run(name + ', valueWire', members, kind, v => valueWire({ k: v }, ID))
+      run(name + ', valuePatches, after', members, kind, v => diff({}, { k: v }))
+      if (kind === 'nothing was thrown') run(name + ', valuePatches, before', members, kind, v => diff({ k: v }, {}))
+    }
+    expect(got).toEqual(expected)
+  })
+
+  it('what a getter throws is thrown as it is', () => {
+    // ruling P10
+    const boom = new Error('boom')
+    const values: Array<[string, unknown]> = [
+      ['a plain key', throwing('a', boom)],
+      ['below an array', { l: [{ o: throwing('a', boom) }] }],
+      ['$ref', throwing('$ref', boom)],
+      ['$opaque', throwing('$opaque', boom)],
+      ['$custom', throwing('$custom', boom, { state: T0 })],
+      ['state', throwing('state', boom, { $custom: 'Date' })],
+    ]
+    for (const [name, value] of values) {
+      expect([name, thrownBy(() => valueWire(value, ID)) === boom]).toEqual([name, true])
+      expect([name, thrownBy(() => diff({}, { k: value })) === boom]).toEqual([name, true])
+    }
+  })
+
+  it('SK6 SK10 a date form that carries a `$id` is `wire`', () => {
+    // ruling P12: the form has `$custom`, `state` and nothing else
+    for (const bad of [{ $custom: 'Date', state: T0, $id: 'x' }, { $id: '', $custom: 'Date', state: T0 }]) {
+      expect(refused(bad)).toEqual(unwritable('wire', ''))
+      expect(refused({ a: bad })).toEqual(unwritable('wire', '/a'))
+      expect(fault(() => diff({ a: dateForm(T0) }, { a: bad }))).toEqual(unwritable('wire', '/a'))
+    }
   })
 })
 
@@ -775,6 +892,55 @@ describe('SK17: below a row, key by key', () => {
     expect(run({ a: 1, k: { z: 1 }, $x: 1 })).toEqual(unwritable('key', '/$x'))
     expect(run({ a: 1, k: cycle() })).toEqual(unwritable('cycle', '/k/self'))
     expect(run({ a: 1, k: new Map() })).toEqual(unwritable('not-plain', '/k'))
+  })
+
+  it('SK17 the value written before is read, not judged', () => {
+    // ruling P7: the row was changed in place after it was written
+    const boom = new Error('boom')
+    // the last member says what the read threw: the getter's very error, or the refusal of SK6
+    const befores: Array<[string, unknown, Error | null]> = [
+      ['a Map under a key', { n: 1, k: new Map() }, null],
+      ['a NaN', { n: NaN }, null],
+      ['a bad key', { n: 1, $x: 1 }, null],
+      ['a getter that throws', throwing('k', boom, { n: 1 }), boom],
+    ]
+    // a fault of the value to write comes first and wins
+    for (const [name, a] of befores) {
+      expect([name, fault(() => diff(a, { z: { q: Infinity } }))]).toEqual([name, unwritable('not-finite', '/z/q')])
+    }
+    for (const [name, a, cause] of befores) {
+      expect([name, fault(() => diff(a, { n: 2 }))]).toEqual([name, ['protocol', null, null]])
+      const thrown = thrownBy(() => diff(a, { n: 2 }))
+      if (cause !== null) expect([name, thrown.cause === cause]).toEqual([name, true])
+      else {
+        expect(thrown.cause).toBeInstanceOf(ProjectionOutputError)
+        expect([name, thrown.cause.kind]).toEqual([name, 'unwritable'])
+      }
+    }
+  })
+
+  it('SK17 the top is never removed', () => {
+    // ruling P8: where rule 4 applies at the path given
+    const pairs: Array<[string, unknown, unknown]> = [
+      ['an object for a leaf', 'x', { a: 1 }],
+      ['a leaf for an object', { a: 1 }, 'x'],
+      ['two leaves of two kinds', 1, 'x'],
+      ['a date for a number', T0, new Date(T0)],
+      ['null for an object', { a: 1 }, null],
+      ['an object for null', null, { a: 1 }],
+      ['an empty array, then items', [], ['x']],
+      ['items of another kind', [1], ['x']],
+    ]
+    // under a key, the same pairs are the remove then add of rule 4
+    for (const [name, a, b] of pairs) {
+      const { patches } = rewrite({ k: a }, { k: b })
+      expect([name, patches.map(p => [p.op, p.path])]).toEqual([name, [['remove', P + '/k'], ['add', P + '/k']]])
+    }
+    for (const [name, a, b] of pairs) {
+      let patches: unknown
+      expect([name, fault(() => { patches = diff(a, b) })]).toEqual([name, ['protocol', null, null]])
+      expect([name, patches]).toEqual([name, undefined])
+    }
   })
 
   it('SK17 on random pairs: never a BAD_PATCH, and the content of a reconcile with a then with b', () => {
