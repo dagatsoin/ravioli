@@ -69,7 +69,7 @@ export const newStatic = base.setStaticRepresentation(({ data, actions }) => ({ 
 // [V9] what a reaction is given has `representation`, typed as the instance's
 export const reacting = shown.addStepReaction({
   when: args => {
-    type SixMembers = Expect<Equal<keyof typeof args, 'data' | 'controlStates' | 'previousControlStates' | 'outcome' | 'actions' | 'representation'>>
+    type SevenMembers = Expect<Equal<keyof typeof args, 'data' | 'controlStates' | 'previousControlStates' | 'outcome' | 'actions' | 'representation' | 'compose'>>
     return args.representation.gold > 0
   },
   do: args => {

@@ -27,15 +27,20 @@ export interface Entry {
   readonly proposal?: unknown
   /** Set when the call is not to be presented (not allowed at the call): its record is made at its turn. */
   readonly discard?: Reason
-  /** The `isAllowed` of the action, asked again at the turn of an entry that waited. */
-  readonly isAllowed?: (args: { controlStates: ReadonlyArray<string> }) => boolean
+  /** The tag of a guarded action (G10), read again at the turn of an entry that waited. */
+  readonly enabled?: () => boolean
+  /** G7: only handed parts are accepted from this proposal. */
+  readonly strict?: boolean
+  /** The call of `instance.compose` (C34): `name` is then only what a discard record says. */
+  readonly composed?: boolean
   /** The step number at the call of a cancelable action: told in the reason of a stale proposal (`proposalStepId`). */
   readonly stamp?: number
   /** The clock of the instance (steps taken and undos, never going back) at the call of a cancelable action: a step taken since, undone or not, discards the proposal (U13). */
   readonly clock?: number
   /** True once the entry waited (queued, parked, or the continuation of an asynchronous action): the gate and the stamp are checked again. */
   waited: boolean
-  /** The promise given to the caller of the bound action. A call of a reaction (NAP) always resolves. */
+  /** The promise given to the caller. A call of a reaction (NAP) resolves, unless a guard threw at its turn (G12). */
+  promise?: Promise<void>
   settle?: { resolve(): void; reject(e: unknown): void }
 }
 

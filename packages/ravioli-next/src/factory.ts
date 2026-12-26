@@ -12,12 +12,17 @@ import {
   violation,
 } from './control-state'
 import { RavioliCode, ravioliError } from './errors'
-import { compose, ExaminedOutcome, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Proposal, ProposalOutcome, Reason } from './proposal'
+import {
+  compose, ExaminedOutcome, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Part, Proposal, ProposalOutcome, Reason,
+} from './proposal'
 import {
   CASCADE_LIMIT, discardRecord, Entry, isThenable, normalizeReaction, Phase, Reaction, ReactionDecl, runReaction, shouldRun, Wait,
 } from './queue'
 import { ReasonCode } from './reason-code'
 import { plainFault } from './plain-data'
+import {
+  Handed, handedOf, isRefused, judgeProposal, PartMakers, register, Registration, Registrations,
+} from './parts'
 import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
 
@@ -35,21 +40,42 @@ type AsyncActionFn<Mut> = (...args: any[]) => Promise<Proposal<Mut> | Group<Mut>
  * An action: its function; or `{ isAllowed, action }`, gated by the control states of the last step (1.9 form); or
  * `{ isAsync: true, isCancelable?, action }`, whose function answers a promise of the proposal (rows 34, 35: `isCancelable`
  * drops the proposal if a step was taken since the call); or the name of an acceptor (1.9 shortcut, "may be taken back in 2.0":
- * row 32), which proposes that mutation with the argument as payload.
+ * row 32), which proposes that mutation with the argument as payload; or `{ isAllowed, mutation }`, that shortcut guarded (G1).
+ * A guard is pure; only `true` is a yes. It is asked when the control states have changed, never by a call (G2, G9).
  */
 export type ActionDecl<Mut, CS extends string, Name extends string> =
   | ActionFn<Mut>
   | { isAllowed?: (args: { controlStates: ReadonlyArray<CS> }) => boolean; isCancelable?: boolean; action: ActionFn<Mut> }
   | { isAllowed?: (args: { controlStates: ReadonlyArray<CS> }) => boolean; isAsync: true; isCancelable?: boolean; action: AsyncActionFn<Mut> }
+  | { isAllowed?: (args: { controlStates: ReadonlyArray<CS> }) => boolean; mutation: Name }
   | Name
 
+/** A bound action carries the state of its action, observable with `instance.container` (G8). */
+type Tagged<F> = F & { readonly enabled: boolean }
+
 type BoundOf<D, Acc> = D extends (...args: infer A) => any
-  ? (...args: A) => Promise<void>
+  ? Tagged<(...args: A) => Promise<void>>
   : D extends { action: (...args: infer A) => any }
-    ? (...args: A) => Promise<void>
-    : D extends keyof Acc ? (payload: Acc[D]) => Promise<void> : never
+    ? Tagged<(...args: A) => Promise<void>>
+    : D extends { mutation: infer N }
+      ? Tagged<(payload: Acc[N & keyof Acc]) => Promise<void>>
+      : D extends keyof Acc ? Tagged<(payload: Acc[D]) => Promise<void>> : never
 
 export type BoundActions<Act, Acc = {}> = { [K in keyof Act]: BoundOf<Act[K], Acc> }
+
+/** The part makers of the factory (G5, G15). */
+type MakersOf<Act, Acc> = PartMakers<Act, Acc, Handed<MutationsOf<Acc>>>
+
+/** `instance.compose` (G15), and the `compose` of a reaction. */
+export type Compose<Act, Acc = {}> = (
+  make: (actions: MakersOf<Act, Acc>) => Group<Handed<MutationsOf<Acc>>> | ReadonlyArray<Part<Handed<MutationsOf<Acc>>>>,
+) => Promise<void>
+
+/** Keeps a function from being taken for a record of actions. */
+type NotCallable = { readonly [Symbol.hasInstance]?: never }
+
+/** The tags, one boolean for each action (G11). */
+type Tags<Act> = Readonly<Record<keyof Act & string, boolean>>
 
 export interface CreateOptions {
   /** receives every outcome, in order (provisional name, N27) */
@@ -87,14 +113,19 @@ export type RepContainerOf<M extends AnyType, Rep> = [Rep] extends [NoRepresenta
 /** A second transformation adds to the type of the first, as the types of bound transformations are a union (V13). */
 type AddRep<Rep, R> = [Rep] extends [NoRepresentation] ? R : Rep | R
 
-/** What a transformation is given (V2): the model itself and the control states the instance has when it runs. */
-export interface TransformationArgs<M extends AnyType, CS extends string> {
+/**
+ * What a transformation is given (V2): the model itself and the control states the instance has when it runs, and the tag of
+ * each action (G11), read through a getter: the transformation copies the ones it shows.
+ */
+export interface TransformationArgs<M extends AnyType, CS extends string, Act = any> {
   readonly data: Instance<M>
   readonly controlStates: ReadonlyArray<CS>
+  readonly enabled: Tags<Act>
 }
 
 /** A transformation of the representation (V1): given the model and the control states, it returns a plain object. */
-export type Transformation<M extends AnyType, CS extends string, R extends object = object> = (args: TransformationArgs<M, CS>) => R
+export type Transformation<M extends AnyType, CS extends string, R extends object = object, Act = any> =
+  (args: TransformationArgs<M, CS, Act>) => R
 
 /** A static transformation (V4): given the model and the bound actions, it returns the value `instance.representation` is. */
 export type StaticTransformation<M extends AnyType, Acc = any, Act = any, R = unknown> = (
@@ -109,6 +140,11 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
   readonly representation: RepOf<M, Rep>
   readonly representationContainer: RepContainerOf<M, Rep>
   readonly actions: BoundActions<Act, Acc>
+  /**
+   * One proposal made of parts of the registered actions, in one step (G15): the function is handed the actions, and returns a
+   * list, a `compose(...)` or an `all(...)` of what they give. It is a call: it waits its turn as a call does.
+   */
+  readonly compose: Compose<Act, Acc>
   /** The `checkProposals` option given at `create` (CP1, CP5): whether Ravioli checks that a proposal is plain data. */
   readonly checksProposals: boolean
   /** The step number (1.9 name kept); an observable read. */
@@ -133,7 +169,9 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
  * itself, not a copy (a record of it is `getSnapshot(data)`); `outcome` is `undefined` at creation, where the previous control
  * states are empty. What a reaction calls through `actions` is the NAP, composed in the next step (row 47).
  */
-export interface ReactionArgs<M extends AnyType, Mut, CS extends string, Bound, Rep = NoRepresentation> {
+export interface ReactionArgs<M extends AnyType, Mut, CS extends string, Bound, Rep = NoRepresentation, Composer = any> {
+  /** `instance.compose` (G15): what it composes is part of the next step, with what `actions` calls. */
+  readonly compose: Composer
   readonly data: Instance<M>
   readonly controlStates: ReadonlyArray<CS>
   readonly previousControlStates: ReadonlyArray<CS>
@@ -151,7 +189,7 @@ type Declared = readonly [string | undefined, (args: any) => unknown]
 interface Def {
   schema: AnyType
   acceptors: ReadonlyMap<string, Acceptor<any, any>>
-  actions: Readonly<Record<string, ActionDecl<any, string, string>>>
+  actions: Registrations
   controlStates: ReadonlyArray<ControlStateEntry>
   exclusions: ReadonlyArray<ReadonlyArray<string>>
   /** In the order of the last declaration of each (V18). */
@@ -217,10 +255,28 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
     return this.next({ exclusions: [...this.def.exclusions, states.slice()] })
   }
 
-  addActions<A extends Record<string, ActionDecl<MutationsOf<Acc>, CS, keyof Acc & string>>>(actions: A): Factory<M, Acc, Act & A, CS, Rep> {
-    const copy: Record<string, ActionDecl<any, string, string>> = {}
-    for (const [name, decl] of Object.entries(actions) as Array<[string, any]>) copy[name] = typeof decl === 'object' ? { ...decl } : decl
-    return this.next({ actions: { ...this.def.actions, ...copy } })
+  /**
+   * Declares actions, each under a name declared once (G1). The function form, `addActions(({ actions }) => ({ ... }))`, is for
+   * the actions that compose others (G5): `actions` are those of the earlier calls, each giving its part; what an action of this
+   * form proposes is made of those parts only (G7). The function runs once, here.
+   */
+  addActions<A extends Record<string, ActionDecl<MutationsOf<Acc>, CS, keyof Acc & string>>>(
+    actions: A & NotCallable,
+  ): Factory<M, Acc, Act & A, CS, Rep>
+  addActions<A extends Record<string, ActionDecl<Handed<MutationsOf<Acc>>, CS, keyof Acc & string>>>(
+    make: (args: { readonly actions: MakersOf<Act, Acc> }) => A,
+  ): Factory<M, Acc, Act & A, CS, Rep>
+  addActions(given: unknown): Factory<M, Acc, any, CS, Rep> {
+    const composed = typeof given === 'function'
+    const record = composed ? (given as Function)({ actions: handedOf(this.def.actions) }) : given
+    const added: Record<string, Registration> = {}
+    for (const [name, decl] of Object.entries(record as object)) {
+      if (Object.prototype.hasOwnProperty.call(this.def.actions, name)) {
+        throw ravioliError(RavioliCode.duplicateDeclaration, `This component has already an action called ${name}`)
+      }
+      added[name] = register(name, decl, composed)
+    }
+    return this.next({ actions: { ...this.def.actions, ...added } })
   }
 
   /**
@@ -228,11 +284,11 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
    * again for the same control state, or the default again, replaces the earlier one and takes the rank of the last call (V18).
    */
   setRepresentation<R extends object>(
-    transformation: Transformation<M, CS, R>,
+    transformation: Transformation<M, CS, R, Act>,
   ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
   setRepresentation<S extends CS, R extends object>(
     controlState: S,
-    transformation: Transformation<M, CS, R>,
+    transformation: Transformation<M, CS, R, Act>,
   ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
   setRepresentation(first: unknown, second?: unknown): Factory<M, Acc, Act, CS, any> {
     const bound = typeof first === 'string'
@@ -264,7 +320,7 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
    * and travels in the payload, as plain data. Side effects (saving, sending, logging, timers) belong in step reactions.
    */
   addStepReaction(
-    reaction: ReactionDecl<ReactionArgs<M, MutationsOf<Acc>, CS, BoundActions<Act, Acc>, Rep>>,
+    reaction: ReactionDecl<ReactionArgs<M, MutationsOf<Acc>, CS, BoundActions<Act, Acc>, Rep, Compose<Act, Acc>>>,
   ): Factory<M, Acc, Act, CS, Rep> {
     return this.next({ reactions: [...this.def.reactions, reaction as StepReaction] })
   }
@@ -416,6 +472,14 @@ class Engine {
   private collected: unknown[] | null = null
   private readonly state: RunState<ProposalOutcome<any>>
   readonly actions: Record<string, (...args: any[]) => Promise<void>> = {}
+  /** G8, G9: the tag of each guarded action that was read, a computed of the model's container. */
+  private readonly tags = new Map<Registration, { get(): boolean }>()
+  /** G11: one getter per action, what a transformation is given. */
+  private readonly enabledView: Record<string, boolean> = {}
+  /** True when an action of the table is guarded or of the function form: the proposals of the instance are then judged. */
+  private readonly judges: boolean
+  /** G15: `instance.compose`, and the `compose` of the reactions. */
+  readonly compose = (...given: unknown[]): Promise<void> => this.quiet(() => this.composeCall(given))
   // ---- lot R3: the lock, the intent queue, the NAP buffer (src/queue.ts)
   private phase: Phase = 'idle'
   /** The actions that wait for their turn, in the order they were called (rows 46, 50). */
@@ -472,8 +536,13 @@ class Engine {
     const broken = findViolation(initial, def.exclusions)
     if (broken !== undefined) throw violation(broken, 'in the initial state, at creation')
     this.state.setInitialStates(initial)
-    for (const [name, decl] of Object.entries(def.actions)) this.actions[name] = this.bind(name, decl)
+    this.judges = Object.values(def.actions).some(reg => reg.isAllowed !== undefined || reg.strict)
+    for (const reg of Object.values(def.actions)) {
+      this.actions[reg.name] = this.bind(reg)
+      Object.defineProperty(this.enabledView, reg.name, { enumerable: true, get: () => this.enabledOf(reg) })
+    }
     Object.freeze(this.actions)
+    Object.freeze(this.enabledView)
     this.reactions = def.reactions.map(normalizeReaction)
     this.hasAwaited = this.reactions.some(r => r.awaited)
     // V4, V8: the representation exists when the reactions that run at creation run; a transformation that fails makes `create` throw (V22)
@@ -524,7 +593,7 @@ class Engine {
       if (name !== undefined && states.includes(name)) { chosen = declared[i]; break }
     }
     if (chosen === undefined) chosen = declared.find(d => d[0] === undefined)!
-    return chosen[1]({ data: this.raw.root, controlStates: states })
+    return chosen[1]({ data: this.raw.root, controlStates: states, enabled: this.enabledView })
   }
 
   /** An error of a reader of the representation (V23): an error of the chain being told, else of the instance. */
@@ -554,10 +623,55 @@ class Engine {
   get epoch(): number { return this.state.epoch }
   idOf(node: unknown): string { return idOf(node) }
 
-  /** One action of the instance: the function, the gate, the shortcut by name (rows 31 to 33). */
-  private bind(name: string, decl: ActionDecl<any, string, string>): (...args: any[]) => Promise<void> {
-    // the gate and the action function run untracked too: an action is called, not read (parity row 37)
-    return (...args: any[]) => this.quiet(() => this.call(name, decl, args))
+  /** One action of the instance: the function, the tag, the shortcut by name (rows 31 to 33; G1, G8). */
+  private bind(reg: Registration): (...args: any[]) => Promise<void> {
+    // the guard and the action function run untracked too: an action is called, not read (parity row 37)
+    const action = (...args: any[]): Promise<void> => this.quiet(() => this.call(reg, args))
+    return Object.defineProperty(action, 'enabled', reg.isAllowed === undefined
+      ? { enumerable: true, value: true }
+      : { enumerable: true, get: () => this.enabledOf(reg) })
+  }
+
+  /**
+   * The tag of an action (G8 to G10): a computed of the model's container, made at its first read. The guard runs untracked on a
+   * copy of the control states, so the tag depends on them alone; only `true` is a yes (G1); what it throws is thrown to the reader.
+   */
+  private enabledOf(reg: Registration): boolean {
+    const guard = reg.isAllowed
+    if (guard === undefined) return true
+    let tag = this.tags.get(reg)
+    if (tag === undefined) {
+      tag = this.raw.computed(() => {
+        const controlStates = this.state.controlStates.slice()
+        return this.quiet(() => guard({ controlStates })) === true
+      })
+      this.tags.set(reg, tag!)
+    }
+    return tag!.get()
+  }
+
+  // ---- instance.compose (G15) ----------------------------------------------------------------------------------------------
+
+  /** `compose` is a call (C26): the function runs now, what it returns takes its turn as the proposal of a call does. */
+  private composeCall(given: unknown[]): Promise<void> {
+    this.notInComputed()
+    const make = given[0]
+    if (given.length !== 1 || typeof make !== 'function') throw this.badCompose(given.some(isThenable))
+    const locked = this.underLock('compose')
+    if (locked !== undefined) return locked
+    const made: unknown = make(handedOf(this.def.actions))
+    if (isThenable(made)) {
+      made.then(undefined, () => {}) // refused: what it settles with is nobody's
+      throw this.badCompose(false)
+    }
+    return this.enqueue({ name: 'compose', composed: true, strict: true, args: [], proposal: compose(made as any), waited: false })
+  }
+
+  /** C36 */
+  private badCompose(promised: boolean): Error {
+    let message = '`compose` takes a function that is handed the actions: instance.compose(({ a, b }) => [a(), b()]).'
+    if (promised) message += ' instance.actions.x() is a call: each one given here has already been presented as a step of its own.'
+    return ravioliError(RavioliCode.invalidValue, message)
   }
 
   /** Runs `fn` reading nothing that an observer could depend on (the step state is read through atoms of the container). */
@@ -570,12 +684,34 @@ class Engine {
   /** The step number, read without being tracked. */
   private get currentStep(): number { return this.state.peekStep() }
 
-  private isAllowedNow(isAllowed: Entry['isAllowed']): boolean {
-    return isAllowed === undefined || isAllowed({ controlStates: this.state.peekStates().slice() })
+  /** `action` names the disabled action of a refused part (C32); a discarded call says it on its record. */
+  private unauthorized(action?: string): Reason {
+    const controlStates = this.state.peekStates().slice()
+    return {
+      code: ReasonCode.unauthorized, message: 'the action is not allowed in the current control states',
+      meta: action === undefined ? { controlStates } : { action, controlStates },
+    }
   }
 
-  private unauthorized(): Reason {
-    return { code: ReasonCode.unauthorized, message: 'the action is not allowed in the current control states', meta: { controlStates: this.state.peekStates().slice() } }
+  /** The proposal of an entry as it is presented (G6, G7): every tag it needs is read here, before the step is built (G4). */
+  private judged(entry: Entry): unknown {
+    // F7: with no guard and no function-form action in the table, no mark can refuse anything but what `strict` already asks
+    if (entry.strict !== true && !this.judges) return entry.proposal
+    return judgeProposal(entry.proposal, {
+      table: this.def.actions,
+      strict: entry.strict === true,
+      enabled: reg => this.enabledOf(reg),
+      unauthorized: action => this.unauthorized(action),
+    })
+  }
+
+  /**
+   * A guard threw at the turn of an entry that is not the owner of its chain (C33): its own promise rejects, and nothing of it
+   * is presented. The error is also the chain's: the caller adds it there.
+   */
+  private rejectAtTurn(entry: Entry, error: unknown): void {
+    entry.promise?.catch(() => {}) // a reaction does not wait for what it calls: the chain tells the error
+    entry.settle?.reject(error)
   }
 
   /**
@@ -650,18 +786,18 @@ class Engine {
   }
 
   /**
-   * One call of a bound action (rows 31 to 35, 45, 46; S1): under the lock, discarded; the gate at the call, a no makes a discard
-   * entry and the function is not run; the action function at the call, in whatever phase, what it throws thrown by the call;
-   * then the proposal takes its turn (`submit`). No lock covers the gate or the function (S4, S5b).
+   * S1.1, judged up front: the function of a computed is running, whatever else is (nothing is recorded, nothing is queued).
    */
-  private call(name: string, decl: ActionDecl<any, string, string>, args: unknown[]): Promise<void> {
-    const activity = this.raw.activity
-    // S1.1, judged up front: the function of a computed is running, whatever else is (nothing is recorded, nothing is queued)
-    if (activity === 'computed') {
+  private notInComputed(): void {
+    if (this.raw.activity === 'computed') {
       throw ravioliError(RavioliCode.transactionInComputed, 'an action is not called from the function of a computed value')
     }
+  }
+
+  /** A call made under the lock: discarded now, and what it answers. Undefined when the instance is not locked. */
+  private underLock(name: string): Promise<void> | undefined {
     // S5c: a transaction that Ravioli did not open is open (Ravioli is idle and nobody wakes): the call is discarded STEP_LOCKED, now
-    if (this.phase === 'idle' && !this.parked && activity === 'transaction') {
+    if (this.phase === 'idle' && !this.parked && this.raw.activity === 'transaction') {
       this.discardLocked(name)
       const errors = this.flushDeferred()
       if (errors.length === 0) return Promise.resolve()
@@ -678,33 +814,46 @@ class Engine {
       this.discardLocked(name)
       return Promise.resolve()
     }
-    if (typeof decl === 'string') return this.enqueue({ name, args, proposal: [{ type: decl, payload: args[0] }], waited: false })
-    const fn = typeof decl === 'function' ? decl : decl.action
-    const isAllowed = typeof decl === 'function' ? undefined : decl.isAllowed
-    if (!this.isAllowedNow(isAllowed)) return this.enqueue({ name, args, discard: this.unauthorized(), waited: false })
-    const cancelable = typeof decl === 'object' && decl.isCancelable === true
-    if (typeof decl === 'object' && (decl as any).isAsync === true) return this.callAsync(name, args, fn, isAllowed, cancelable)
-    if (isAllowed === undefined && !cancelable) { // nothing to ask again at its turn: whether a step overtook it changes nothing (S2)
-      return this.enqueue({ name, args, proposal: fn(...args), isAllowed: undefined, stamp: undefined, waited: false })
+    return undefined
+  }
+
+  /**
+   * One call of a bound action (rows 31 to 35, 45, 46; S1): under the lock, discarded; the tag at the call (G2), a no makes a
+   * discard entry and the function is not run; the action function at the call, in whatever phase, what it throws thrown by the
+   * call; then the proposal takes its turn (`submit`). No lock covers the guard or the function (S4, S5b).
+   */
+  private call(reg: Registration, args: unknown[]): Promise<void> {
+    this.notInComputed()
+    const name = reg.name
+    const locked = this.underLock(name)
+    if (locked !== undefined) return locked
+    if (!this.enabledOf(reg)) return this.enqueue({ name, args, discard: this.unauthorized(), waited: false })
+    const enabled = reg.isAllowed === undefined ? undefined : () => this.enabledOf(reg)
+    const { fn, strict } = reg
+    if (fn === undefined) return this.enqueue({ name, args, proposal: [{ type: reg.mutation, payload: args[0] }], enabled, waited: false })
+    const cancelable = reg.isCancelable
+    if (reg.isAsync) return this.callAsync(reg, args, enabled)
+    if (enabled === undefined && !cancelable) { // nothing to ask again at its turn: whether a step overtook it changes nothing (S2)
+      return this.enqueue({ name, args, proposal: fn(...args), strict, waited: false })
     }
     const at = this.currentStep // read before the function runs, as 1.9 (S2, question 10)
     const clock = this.clock
     const proposal = fn(...args)
-    // a step that overtook the proposal while the function ran makes the call wait: the gate and the stamp are asked again (S2)
-    return this.enqueue({ name, args, proposal, isAllowed, stamp: cancelable ? at : undefined, clock: cancelable ? clock : undefined, waited: this.currentStep !== at })
+    // a step that overtook the proposal while the function ran makes the call wait: the tag and the stamp are asked again (S2)
+    return this.enqueue({ name, args, proposal, strict, enabled, stamp: cancelable ? at : undefined, clock: cancelable ? clock : undefined, waited: this.currentStep !== at })
   }
 
   /** An asynchronous action: its function runs now; the proposal it resolves with takes its turn then (rows 34, 35). */
-  private callAsync(
-    name: string, args: unknown[], fn: (...args: any[]) => unknown, isAllowed: Entry['isAllowed'], cancelable: boolean,
-  ): Promise<void> {
+  private callAsync(reg: Registration, args: unknown[], enabled: Entry['enabled']): Promise<void> {
+    const { name, strict, isCancelable: cancelable } = reg
+    const fn = reg.fn!
     const stamp = cancelable ? this.currentStep : undefined // read before the function runs (S2, question 10)
     const clock = cancelable ? this.clock : undefined
     let pending: Promise<unknown>
     try { pending = Promise.resolve(fn(...args)) } catch (error) { return Promise.reject(error) }
     return new Promise<void>((resolve, reject) => {
       pending.then(proposal => {
-        const entry: Entry = { name, args, proposal, isAllowed, stamp, clock, waited: true, settle: { resolve, reject } }
+        const entry: Entry = { name, args, proposal, strict, enabled, stamp, clock, waited: true, settle: { resolve, reject } }
         try { this.quiet(() => this.submit(entry)) } catch (error) { reject(error) }
       }, reject)
     })
@@ -713,6 +862,7 @@ class Engine {
   /** An entry that arrives: it takes its turn at once when nothing runs, otherwise it waits (or is part of the NAP). */
   private enqueue(entry: Entry): Promise<void> {
     const promise = this.promiseOf(entry)
+    entry.promise = promise
     this.submit(entry)
     return promise
   }
@@ -848,7 +998,7 @@ class Engine {
     let batch = first
     let napSteps = 0
     while (batch.length > 0) {
-      const report = this.stepOnce(batch) as StepReport
+      const report = this.stepOnce(batch, owner) as StepReport
       if (report.parked !== undefined) {
         if (!(owner !== undefined && napSteps === 0)) throw new Error(PARKED_PAST_LIMIT) // only the first batch of an owned chain may park
         for (const e of report.soft) this.report(e)
@@ -902,7 +1052,7 @@ class Engine {
   /** The steps of the chain from `c.batch` on, until the chain is done, parked or waits for an awaited reaction (U2). */
   private chainFrom(c: ChainState): boolean | Wait<boolean> {
     while (c.batch.length > 0) {
-      const report = this.stepOnce(c.batch)
+      const report = this.stepOnce(c.batch, c.owner)
       if (report instanceof Wait) return new Wait(report.on, failure => this.chainResume(c, report.next(failure)))
       const stop = this.account(c, report)
       if (stop !== undefined) return this.close(c, stop)
@@ -1013,7 +1163,7 @@ class Engine {
       run.spent = undefined
       run.args = Object.freeze({
         data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: Object.freeze([]), outcome: undefined, actions: this.actions,
-        representation: this.representation,
+        representation: this.representation, compose: this.compose,
       })
       this.afterInitial(this.runPass(), true)
     })
@@ -1063,6 +1213,12 @@ class Engine {
       throw ravioliError(RavioliCode.invalidValue, `the step number of the given outcome is not a non-negative safe integer: ${String(k)}`)
     }
     const previous = Object.freeze(Array.isArray(step.previousControlStates) ? step.previousControlStates.slice() : [])
+    // G13: declared names only; their values are not computed again (U7)
+    for (const name of [...step.controlStates, ...previous]) {
+      if (!this.def.controlStates.some(([n]) => n === name)) {
+        throw ravioliError(RavioliCode.invalidValue, `\`restore\` is given ${String(name)}, which is not a declared control state`)
+      }
+    }
     const kept = outcome === undefined ? undefined : Object.freeze({ ...outcome }) as ProposalOutcome<any>
     this.quiet(() => this.jump(step.data, Object.freeze(step.controlStates.slice()), k, previous, kept))
   }
@@ -1132,6 +1288,7 @@ class Engine {
     run.spent = undefined
     run.args = Object.freeze({
       data: this.raw.root, controlStates: states, previousControlStates: previous, outcome, actions: this.actions, representation: this.representation,
+      compose: this.compose,
     })
     this.standing = 1 // RS11: the transformation runs when the chain of the arrival is over, whatever differs
     this.phase = 'busy'
@@ -1145,7 +1302,7 @@ class Engine {
   private whyNot(entry: Entry): Reason | undefined {
     if (entry.discard !== undefined) return entry.discard
     if (!entry.waited) return undefined
-    if (!this.isAllowedNow(entry.isAllowed)) return this.unauthorized()
+    if (entry.enabled !== undefined && !entry.enabled()) return this.unauthorized()
     if (entry.stamp !== undefined && entry.clock !== this.clock) { // a step taken since the call, undone or not (U13)
       return { code: ReasonCode.staleProposal, message: 'a step was taken since the call', meta: { proposalStepId: entry.stamp } }
     }
@@ -1162,12 +1319,21 @@ class Engine {
   }
 
   /** Gives each entry of `batch` its turn: the records of the discarded ones, in the order of the calls, then one step for the rest. */
-  private stepOnce(batch: Entry[]): StepReport | Wait<StepReport> {
+  private stepOnce(batch: Entry[], owner: Entry | undefined): StepReport | Wait<StepReport> {
     if (batch.length === 1) { // the common case, without the lists of the general one
       const entry = batch[0]
-      const reason = this.whyNot(entry)
+      let reason: Reason | undefined
+      let proposal: unknown
+      try {
+        reason = this.whyNot(entry)
+        if (reason === undefined) proposal = this.judged(entry)
+      } catch (error) { // G12: nothing is examined, no record
+        if (entry === owner) return { fatal: [error], secondary: [], soft: [], nap: [] }
+        this.rejectAtTurn(entry, error)
+        return { fatal: [], secondary: [], soft: [error], nap: [] }
+      }
       if (reason === undefined) {
-        const made = this.step(entry.proposal, entry.name)
+        const made = this.step(proposal, entry.composed === true ? undefined : entry.name)
         if (this.hasAwaited && made instanceof Wait) return made // only an instance with an awaited reaction can wait
         const report = made as StepReport
         if (report.parked !== undefined) report.parked = batch
@@ -1182,18 +1348,27 @@ class Engine {
     const soft: unknown[] = []
     for (let i = 0; i < batch.length; i++) {
       const entry = batch[i]
-      const reason = this.whyNot(entry)
+      let reason: Reason | undefined
+      let presented: unknown
+      try {
+        reason = this.whyNot(entry)
+        if (reason === undefined) presented = this.judged(entry)
+      } catch (error) { // C33: it takes its own call out, not the calls joined with it
+        this.rejectAtTurn(entry, error)
+        soft.push(error)
+        continue
+      }
       if (reason !== undefined) {
         const made = this.discardCall(entry.name, reason)
         // Crafter queued the record: this entry and what follows it have no record yet and wait, after the proposals gathered so far
         if (made === PARKED) return { fatal: [], secondary: [], soft, nap: [], parked: [...real, ...batch.slice(i)] }
         soft.push(...made)
-      } else { real.push(entry); proposals.push(entry.proposal) }
+      } else { real.push(entry); proposals.push(presented) }
     }
     if (proposals.length === 0) return { fatal: [], secondary: [], soft, nap: [] }
     // what several calls propose together is a plain list: partial acceptance, each item keeps its own path (N5b, row 47)
     const proposal = proposals.length === 1 ? proposals[0] : compose(...(proposals as any[]))
-    return this.joined(this.step(proposal, real.length === 1 ? real[0].name : undefined), soft, real)
+    return this.joined(this.step(proposal, real.length === 1 && real[0].composed !== true ? real[0].name : undefined), soft, real)
   }
 
   /** What the step of several calls says, with the errors of the records made before it (and the entries it parked). */
@@ -1322,9 +1497,22 @@ class Engine {
         for (let i = 0; i < n; i++) {
           if (!(i in items)) continue // a hole is skipped, as `forEach` did
           const item = items[i]
-          if (!isGroup(item)) { record([i], item, this.examine(item)); continue }
+          if (!isGroup(item)) {
+            if (isRefused(item)) record([i], item.mutation, { kind: 'rejected', reason: item.reason })
+            else record([i], item, this.examine(item))
+            continue
+          }
           const members = flatten(item.all)
           if (members.length === 0) continue
+          // G6, C3: a refused member undoes the group; none of it runs
+          const first = members.findIndex(isRefused)
+          if (first >= 0) {
+            members.forEach((m, k) => {
+              if (isRefused(m)) record([i, k], m.mutation, { kind: 'rejected', reason: m.reason })
+              else record([i, k], m, { kind: 'rejected', reason: { code: ReasonCode.transactionRefused, meta: { cause: [i, first] } } })
+            })
+            continue
+          }
           const verdicts: Verdict[] = []
           let cause = -1
           // A2-P6: a group with a member that is not plain data is refused whole before any of it runs (one walk per member)
@@ -1437,7 +1625,7 @@ class Engine {
       run.spent = undefined
       run.args = Object.freeze({
         data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
-        representation: this.representation,
+        representation: this.representation, compose: this.compose,
       })
       return this.endPass(this.runPass())
     }
@@ -1458,7 +1646,7 @@ class Engine {
     const nap: Entry[] = []
     const args = Object.freeze({
       data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: saved.states, outcome: published, actions: this.actions,
-      representation: this.representation,
+      representation: this.representation, compose: this.compose,
     })
     this.nap = nap
     const reactions = this.reactions

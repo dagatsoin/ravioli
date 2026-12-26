@@ -16,6 +16,7 @@ import { Attempt, Reason, Rejection, ReasonCode, toReason } from "./api/rejectio
 import { Comparison, Ignored, Snapshot, isSame, snapshot, tellIgnored } from "./sameState";
 import { Draft, inDraft, report, toDraft } from "./draft";
 import { ProposalOutcome, ProposalWarning } from "./api/proposalOutcome";
+import { Guard, findUnauthorized, toComposable } from "./parts";
 
 export class Instance<
     MODEL,
@@ -51,7 +52,14 @@ export class Instance<
             REPRESENTATION
         >,
         private options?: ContainerOption,
+        actionGuards: Record<string, Guard> = {},
     ){
+        // The action tables as they are now: the factory can be given other
+        // actions later, the instance keeps those of its creation.
+        this.wrapedActions = factory.wrapedActions
+        this.originalActions = factory.originalActions
+        this.actionGuards = actionGuards
+        this.hasGuards = Object.keys(actionGuards).length > 0
         // Initialize stepId (can be hydrated from persisted state)
         this._stepId = observable.box(options?.initialStepId ?? 0);
 
@@ -128,6 +136,12 @@ export class Instance<
       });
     }
     private data: MODEL;
+    private wrapedActions: Factory<MODEL, MUTATIONS, CONTROL_STATES, ACTIONS, REPRESENTATION>["wrapedActions"];
+    private originalActions: Factory<MODEL, MUTATIONS, CONTROL_STATES, ACTIONS, REPRESENTATION>["originalActions"];
+    private actionGuards: Record<string, Guard>;
+    private hasGuards: boolean;
+    /** What a composer is handed, made at its first use. */
+    private composable?: Record<string, any>;
     private stepRecorder?: IStepRecorder;
     public stepReactions: Array<StepReaction<MODEL, MUTATIONS, CONTROL_STATES, ACTIONS, REPRESENTATION>> = [];
     private disposeReaction(effect: StepReaction<any, any, any, any, any>["do"]) {
@@ -296,7 +310,7 @@ export class Instance<
 
     private toTaggedProposal(composer: Parameters<Compose<ACTIONS, MUTATIONS>>[0]): TaggedProposal {
       const proposals = (typeof composer === 'function'
-        ? composer(this.factory.originalActions as unknown as ACTIONS)
+        ? composer(this.toHandedActions())
         : composer
       )
 
@@ -310,15 +324,21 @@ export class Instance<
       return taggedProposal;
     }
 
+    private toHandedActions(): ACTIONS {
+      this.composable =
+        this.composable || toComposable(this.originalActions, this.actionGuards);
+      return this.composable as unknown as ACTIONS;
+    }
+
     /**
      * What a reaction is given to propose with. It says which pass the reaction
      * is of: what it proposes after having waited is still of that step.
      */
     private toHandles(pass: Pass<MUTATIONS, CONTROL_STATES>): { actions: ACTIONS; compose: Compose<ACTIONS, MUTATIONS> } {
       const actions = {} as ACTIONS;
-      Object.keys(this.factory.wrapedActions).map((k) => {
+      Object.keys(this.wrapedActions).map((k) => {
           const key = k as keyof ACTIONS
-          (actions[key] as any) = this.factory.wrapedActions[k](this, { pass })
+          (actions[key] as any) = this.wrapedActions[k](this, { pass })
       })
       return {
         actions,
@@ -428,6 +448,17 @@ export class Instance<
       return;
     }
 
+    // A composed part of an action which is not allowed now is refused. Its
+    // guard is asked before the lock, as when an action is called.
+    const unauthorized = this.hasGuards
+      ? findUnauthorized(
+          proposal,
+          this.originalActions,
+          attemptedAt,
+          this.controlStates.slice()
+        )
+      : undefined;
+
     const before = this.pass;
     const pass: Pass<MUTATIONS, CONTROL_STATES> = toPass(depth, from?.chain);
     // Locked while the proposal is presented.
@@ -441,7 +472,7 @@ export class Instance<
       runInAction(() => {
         this.stepRecorder?.start();
         try {
-          delta = this.accept(proposal, origin, pass, from);
+          delta = this.accept(proposal, origin, pass, from, unauthorized);
         } finally {
           if (delta === undefined) {
             // No step: nothing to take back, and the container is as open
@@ -476,13 +507,14 @@ export class Instance<
     proposal: TaggedProposal,
     origin: Origin<MUTATIONS>,
     pass: Pass<MUTATIONS, CONTROL_STATES>,
-    from?: Pass<MUTATIONS, CONTROL_STATES>
+    from?: Pass<MUTATIONS, CONTROL_STATES>,
+    unauthorized?: Map<unknown, Reason>
   ): Arrival<MUTATIONS, CONTROL_STATES> | undefined {
     const stepId = this._stepId.get();
     const previousControlStates = this.controlStates.slice();
     // What the comparison of this proposal ignores, for lastProposal.
     this.warnings = [];
-    const { accepted: acceptedMutations, rejected, draft } = this.present(proposal);
+    const { accepted: acceptedMutations, rejected, draft } = this.present(proposal, unauthorized);
 
     // The draft, compared by content with the model: nothing changed, no
     // step, and nothing is written. Otherwise only what differs is reported
@@ -1135,8 +1167,9 @@ export class Instance<
   }
 
   private present(
-    proposal: Proposal<MUTATIONS>
-  ): { accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[]; draft?: Draft } {
+    proposal: Proposal<MUTATIONS>,
+    unauthorized?: Map<unknown, Reason>
+  ):{ accepted: MUTATIONS[]; rejected: Rejection<MUTATIONS>[]; draft?: Draft } {
     const accepted: MUTATIONS[] = [];
     const rejected: Rejection<MUTATIONS>[] = [];
     // The draft the acceptors write in, made before the first mutator: a
@@ -1144,6 +1177,11 @@ export class Instance<
     let draft: Draft | undefined;
 
     for (const mutation of proposal) {
+      const refusal = unauthorized?.get(mutation);
+      if (refusal !== undefined) {
+        rejected.push({ mutation, reason: refusal });
+        continue;
+      }
       const { type, payload } = mutation;
       const acceptor: Acceptor<any, any> | undefined = this.factory.acceptors[type];
 
