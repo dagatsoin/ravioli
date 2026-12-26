@@ -452,12 +452,15 @@ describe('the differential of the copy on batches that write several members of 
   function batch(rng: Rng, document: any, fresh: () => number): { patches: Patch[]; touched: Set<string> } {
     const patches: Patch[] = []
     const touched = new Set<string>()
+    /** the tags of each item as the patches of the batch leave them: an item can be drawn twice */
+    const tagsOf = new Map<string, string[]>()
     const count = rng.range(1, 3)
     for (let i = 0; i < count; i++) {
       const it = rng.pick(entries(document))
       const base = `/units/${it.$id}`
       touched.add(it.$id)
-      const tags: string[] = it.tags === undefined ? [] : it.tags.$list.map((c: any) => c.$id)
+      const tags: string[] = tagsOf.get(it.$id) ?? (it.tags === undefined ? [] : it.tags.$list.map((c: any) => c.$id))
+      tagsOf.set(it.$id, tags)
       const writes = rng.range(2, 5)
       for (let w = 0; w < writes; w++) {
         const kind = it.sub === undefined ? rng.int(3) : rng.int(8)
