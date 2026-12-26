@@ -611,6 +611,16 @@ describe('choice 65: pathOf on observable(), a collection dropped in the transac
     stillInPlace(x, `/${A}/list`)
   })
 
+  it('isAlive never throws: false on a revoked proxy, and on one whose getPrototypeOf trap throws', () => {
+    const revoked = Proxy.revocable({}, {})
+    revoked.revoke()
+    const hostile = new Proxy({}, { getPrototypeOf() { throw new Error('no prototype') } })
+    for (const other of [revoked.proxy, hostile]) {
+      expect(() => isAlive(other)).not.toThrow()
+      expect(isAlive(other)).toBe(false)
+    }
+  })
+
   it('65.24 after the commit, the dropped collection is dead: DEAD_INSTANCE', () => {
     const o = withItems()
     const l = o.items

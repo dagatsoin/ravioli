@@ -221,17 +221,19 @@ export function reaction<T>(expression: () => T, effect: (value: T, previous: T)
 export function computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R> { return sh().computed(fn, options) }
 export function untracked<R>(fn: () => R): R { return sh().untracked(fn) }
 
-const modelOrFail = (obj: unknown, what: string): ModelNode => {
-  if (!(obj instanceof ModelNode)) throw new CrafterError('INVALID_VALUE', `${what} takes an observable object`)
+const modelOrFail = (obj: unknown, what: string, takes = 'an observable object'): ModelNode => {
+  if (!(obj instanceof ModelNode)) throw new CrafterError('INVALID_VALUE', `${what} takes ${takes}`)
   obj.$check()
   return obj
 }
 
-/** The fields of the layout in order (the added keys follow them: open shape). */
+/**
+ * The fields of the layout in order (the added keys follow them: open shape). On an instance of a declared model, its
+ * fields in declaration order (S9): that set never changes, so there is nothing to track.
+ */
 export function keys(obj: object): string[] {
-  const n = modelOrFail(obj, 'keys()')
-  if (n.$t.open !== true) throw new CrafterError('INVALID_VALUE', 'keys() takes an observable object')
-  n.$c.track(n, '$keys')
+  const n = modelOrFail(obj, 'keys()', 'an observable object or a declared model instance')
+  if (n.$t.open === true) n.$c.track(n, '$keys')
   return (n.$t.keys as string[]).slice()
 }
 export function remove<T extends object>(obj: T, key: OptionalKeyOf<T>): boolean {

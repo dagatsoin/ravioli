@@ -1,0 +1,2 @@
+# test/dist holds the tests of the built module (R7, tests 18 to 22): sources, not the build output the root `dist` pattern means.
+!dist
