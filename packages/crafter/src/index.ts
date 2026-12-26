@@ -243,6 +243,8 @@ export interface FreeOwner<T> {
   /** One root transaction: the root takes the content of the entry (RC13). */
   reconcile(entry: T): void
   applyBatch(batch: Batch): void
+  /** One root transaction: the patches, then the root takes the content of what `entry` answers (RC31). */
+  writeStep(patches: Batch['patches'], entry: () => T): void
 }
 
 /** What the creator may hand out: reads and observers, no write. */
@@ -319,6 +321,20 @@ class FreeOwnerImpl {
     })
   }
   applyBatch(batch: Batch): void { freeCores.get(this)!.applyBatch(batch) }
+  writeStep(patches: Batch['patches'], entry: () => any): void {
+    const core = freeCores.get(this)!
+    core.transaction(() => {
+      // the wrap is around the patches alone: what `entry` throws, and the refusal of its content, come out as they are
+      try {
+        if (!Array.isArray(patches)) throw new CrafterError('BAD_PATCH', 'the patches of a step are an array')
+        core.applyPatches(patches)
+      } catch (e) {
+        if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
+        throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
+      }
+      core.freeReconcile(entry())
+    })
+  }
 }
 
 /**
