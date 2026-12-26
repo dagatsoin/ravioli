@@ -254,6 +254,54 @@ describe('what the walk of the keys reads in a frozen value', () => {
     expectCode(() => c.transaction(() => { root.cfg = { get a() { return NaN } } }), 'INVALID_VALUE')
   })
 
+  it('a value the caller deep-froze is held as given, and a frozen top that hides a NaN, a function or a class instance is INVALID_VALUE', () => {
+    const { c, root } = rigOf(Cfg, { n: 1 })
+    const inner = Object.freeze([1])
+    const value = Object.freeze({ a: Object.freeze({ b: inner }) })
+    c.transaction(() => { root.cfg = value })
+    expect(root.cfg).toBe(value)
+    expect(unfrozen(root.cfg)).toEqual([])
+    for (const bad of [NaN, () => 1, new Box()]) {
+      expectCode(() => c.transaction(() => { root.cfg = Object.freeze({ a: { b: bad } }) }), 'INVALID_VALUE')
+    }
+    expect(root.cfg).toBe(value)
+  })
+
+  it('the same object under two keys is accepted, held as given and frozen', () => {
+    const { c, root } = rigOf(Cfg, { n: 1 })
+    const shared = { k: [1] }
+    const value = { a: shared, b: shared }
+    c.transaction(() => { root.cfg = value })
+    expect(root.cfg).toBe(value)
+    expect(root.cfg.a).toBe(shared)
+    expect(root.cfg.b).toBe(shared)
+    expect(unfrozen(root.cfg)).toEqual([])
+  })
+
+  it('spec silent: a cyclic value throws, holds nothing and freezes nothing', () => {
+    const { c, root, batches } = rigOf(Cfg, { n: 1 })
+    const value: any = { a: { list: [1] } }
+    value.a.back = value
+    expect(() => c.transaction(() => { root.cfg = value })).toThrow(RangeError)
+    expect(root.cfg).toBeNull()
+    expect(batches).toHaveLength(0)
+    expect(Object.isFrozen(value)).toBe(false)
+    expect(Object.isFrozen(value.a)).toBe(false)
+    expect(Object.isFrozen(value.a.list)).toBe(false)
+  })
+
+  it('spec silent: a Proxy with no trap around a plain value is read as its target: checked, held as given, frozen at every level', () => {
+    const { c, root } = rigOf(Cfg, { n: 1 })
+    const target = { a: { b: [1] } }
+    const value = new Proxy(target, {})
+    c.transaction(() => { root.cfg = value })
+    expect(root.cfg).toBe(value)
+    expect(unfrozen(root.cfg)).toEqual([])
+    expect(unfrozen(target)).toEqual([])
+    expectCode(() => c.transaction(() => { root.cfg = new Proxy({ a: { b: NaN } }, {}) }), 'INVALID_VALUE')
+    expect(root.cfg).toBe(value)
+  })
+
   it('an opaque value is stored as given: no check and no freeze at any level, polluted or not', () => {
     const { c, root } = owner()
     const inherited = { k: 1 }
