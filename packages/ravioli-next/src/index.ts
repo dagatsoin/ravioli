@@ -9,6 +9,7 @@ export type { Acceptor, Group, Mutation, Proposal, ProposalId, ProposalOutcome, 
 export { createContainer } from './factory'
 export type { ActionDecl, Factory, RavioliInstance, CreateOptions, TransformationArgs, Transformation, StaticTransformation } from './factory'
 export type { ReadContainer } from './read-container'
+export type { History } from './history'
 export { ReasonCode } from './reason-code'
 export { RavioliCode } from './errors'
 export type { PredicateArgs, PredicateTree } from './control-state'

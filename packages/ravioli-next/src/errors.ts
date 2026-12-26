@@ -27,6 +27,12 @@ export const RavioliCode = Object.freeze({
   invalidValue: 'INVALID_VALUE',
   /** `transaction`, `hold`, `applyBatch`, `reconcile` called on `instance.container`, or `held` read on it (A2-F4) */
   containerReadOnly: 'CONTAINER_READ_ONLY',
+  /** `rewindTo` or `fastForward` on an instance created without `history` (TL2) */
+  historyDisabled: 'HISTORY_DISABLED',
+  /** an action, `restore` or `reset` on an instance that stands on a step of the past (TL10b) */
+  detachedReadonly: 'DETACHED_READONLY',
+  /** `rewindTo` or `fastForward` to a step the path does not hold (TL11) */
+  outOfBuffer: 'OUT_OF_BUFFER',
 })
 
 /** `cause`, when given, is the value that made this error (a predicate's thrown value: the same object, not a copy). */

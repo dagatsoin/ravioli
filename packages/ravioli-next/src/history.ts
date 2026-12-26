@@ -1,0 +1,175 @@
+/**
+ * Time travel, lot 1 (spec/TIME-TRAVEL.md, TL6 one path, TL7, TL8): the buffer of the steps of one instance. It exists only when
+ * `history` is on. It keeps no state of the past: one entry per step that stands (its batch, by reference, and the control states
+ * after it), and under the oldest entry the base (the step number and the control states of the state that entry applies on).
+ * Its reads are plain values, each with one atom of the model's container, reported when the value moves: the writes that report
+ * (`push`, `cut`, `moved`) are made inside a root transaction of that container, which takes the reports back when it is undone;
+ * the plain values are then given back by `unpush` or `uncut`.
+ */
+import { Batch, Container } from '@warfog/crafter'
+
+/** What `instance.history` is (TL8): one object for the life of the instance; every read but `lastStepBatch` is observable. */
+export interface History {
+  /** the setting: the most steps the path holds */
+  readonly size: number
+  /** the number of steps the path holds */
+  readonly length: number
+  /** the lowest step a rewind can reach (the base) */
+  readonly oldest: number
+  /** the step of the head, `oldest + length` */
+  readonly tip: number
+  /** the `id` of the last batch the timeline made (a step, a `restore`, a `reset`), never a navigation's; a plain read */
+  readonly lastStepBatch: number | undefined
+}
+
+export interface Entry {
+  readonly states: ReadonlyArray<string>
+  /** attached when the batch of the step leaves: at its commit, or at the release of a held step */
+  batch: Batch | undefined
+}
+
+/** What `cut` replaced, to give back. */
+export interface Cut { entries: Entry[]; start: number; base: number; baseStates: ReadonlyArray<string> }
+
+interface Atom { reportObserved(): void; reportChanged(): void }
+
+export class Timeline {
+  readonly view: History
+  /** True while Ravioli writes a navigation step: its batch is not one of the timeline. */
+  navigating = false
+  /** The path is `entries` from `start` on; what is before `start` left it, and is kept until a later `push` compacts. */
+  private entries: Entry[] = []
+  private start = 0
+  /** The step number of the base. */
+  private base = 0
+  private baseStates: ReadonlyArray<string>
+  /** The control states of the base before the last `push` moved it; undefined when that push pushed nothing out. */
+  private under: ReadonlyArray<string> | undefined
+  private lastStepBatch: number | undefined
+  private readonly lengthAtom: Atom
+  private readonly oldestAtom: Atom
+  private readonly tipAtom: Atom
+  private readonly detachedAtom: Atom
+
+  /** Made at `create`, before anybody can subscribe: the listener is the first of the container (TL6, TL8). */
+  constructor(container: Container<any>, readonly size: number, initialStates: ReadonlyArray<string>) {
+    this.baseStates = initialStates
+    this.lengthAtom = container.createAtom('ravioli.history.length')
+    this.oldestAtom = container.createAtom('ravioli.history.oldest')
+    this.tipAtom = container.createAtom('ravioli.history.tip')
+    this.detachedAtom = container.createAtom('ravioli.detached')
+    const self = this
+    this.view = Object.freeze({
+      size,
+      get length() { self.lengthAtom.reportObserved(); return self.length },
+      get oldest() { self.oldestAtom.reportObserved(); return self.base },
+      get tip() { self.tipAtom.reportObserved(); return self.tip },
+      get lastStepBatch() { return self.lastStepBatch },
+    })
+    container.subscribe(batch => this.received(batch))
+  }
+
+  /** Plain reads, not tracked. */
+  get length(): number { return this.entries.length - this.start }
+  get oldest(): number { return this.base }
+  get tip(): number { return this.base + this.length }
+
+  /** The tracked read of `instance.detached`, for an instance that stands on `step`. */
+  detachedAt(step: number): boolean {
+    this.detachedAtom.reportObserved()
+    return step !== this.tip
+  }
+
+  /** The control states recorded for a step of the path. */
+  statesAt(step: number): ReadonlyArray<string> {
+    return step === this.base ? this.baseStates : this.entries[this.start + step - this.base - 1].states
+  }
+
+  /** The batch of the step `step` of the path, `oldest < step <= tip`: it leads from `step - 1` to `step`, and its inverse back. */
+  batchAt(step: number): Batch {
+    return this.entries[this.start + step - this.base - 1].batch!
+  }
+
+  /** A step that stands: one entry more, the oldest one leaving when the path is full. */
+  push(states: ReadonlyArray<string>): void {
+    if (this.start >= this.size) {
+      this.entries.splice(0, this.start)
+      this.start = 0
+    }
+    this.add({ states, batch: undefined })
+    this.tipAtom.reportChanged()
+    if (this.under === undefined) this.lengthAtom.reportChanged()
+    else this.oldestAtom.reportChanged()
+  }
+
+  private add(entry: Entry): void {
+    this.entries.push(entry)
+    if (this.length <= this.size) {
+      this.under = undefined
+      return
+    }
+    this.under = this.baseStates
+    this.baseStates = this.entries[this.start].states
+    this.base++
+    this.start++
+  }
+
+  /** The last `push` is taken back, the entry it pushed out included: a step refused at its commit, or undone. */
+  unpush(): Entry {
+    const entry = this.entries.pop()!
+    if (this.under !== undefined) {
+      this.start--
+      this.base--
+      this.baseStates = this.under
+      this.under = undefined
+    }
+    return entry
+  }
+
+  /** The undo that `unpush` prepared did not happen: the entry is back, nothing is reported. */
+  repush(entry: Entry): void { this.add(entry) }
+
+  /** A landing of `restore` or `reset`: the path is emptied, its base is the landing (TL6). */
+  cut(step: number, states: ReadonlyArray<string>): Cut {
+    const saved: Cut = { entries: this.entries, start: this.start, base: this.base, baseStates: this.baseStates }
+    const length = this.length
+    const tip = this.tip
+    this.entries = []
+    this.start = 0
+    this.base = step
+    this.baseStates = states
+    this.under = undefined
+    if (length !== 0) this.lengthAtom.reportChanged()
+    if (step !== saved.base) this.oldestAtom.reportChanged()
+    if (step !== tip) this.tipAtom.reportChanged()
+    return saved
+  }
+
+  uncut(saved: Cut): void {
+    this.entries = saved.entries
+    this.start = saved.start
+    this.base = saved.base
+    this.baseStates = saved.baseStates
+  }
+
+  /** A navigation step moved the instance from `from` to `to`. */
+  moved(from: number, to: number): void {
+    const tip = this.tip
+    if ((from !== tip) !== (to !== tip)) this.detachedAtom.reportChanged()
+  }
+
+  private received(batch: Batch): void {
+    if (this.navigating) return
+    this.lastStepBatch = batch.id
+    if (this.length === 0) return // the landing of a jump: the path was cut before its batch left
+    const last = this.entries[this.entries.length - 1]
+    if (last.batch === undefined) last.batch = batch
+  }
+}
+
+/** TL1: the size of the history the option asks for, 0 when off; `undefined` for a value that is refused. */
+export function historySize(setting: unknown): number | undefined {
+  if (setting === undefined || setting === false || setting === 0) return 0
+  if (setting === true) return 256
+  return typeof setting === 'number' && Number.isSafeInteger(setting) && setting > 0 ? setting : undefined
+}

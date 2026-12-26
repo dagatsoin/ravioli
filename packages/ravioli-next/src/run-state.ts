@@ -52,6 +52,22 @@ export class RunState<Outcome> {
   /** The control states, not tracked (the engine's own read). */
   peekStates(): ReadonlyArray<string> { return this.states }
 
+  /** The epoch, not tracked. */
+  peekEpoch(): number { return this.epochValue }
+
+  /**
+   * A navigation step (TL10): the step number and the control states of the position, and nothing else. Must be called inside a
+   * transaction of the container; returns what to give back.
+   */
+  walk(step: number, states: ReadonlyArray<string>): Saved<Outcome> {
+    const saved: Saved<Outcome> = { step: this.stepValue, states: this.states, last: this.last, epoch: this.epochValue }
+    this.stepValue = step
+    this.states = states
+    if (this.stepValue !== saved.step) this.stepAtom.reportChanged()
+    if (!sameList(this.states, saved.states)) this.statesAtom.reportChanged()
+    return saved
+  }
+
   /** Control states at creation: nothing observes yet. */
   setInitialStates(states: ReadonlyArray<string>): void { this.states = states }
 

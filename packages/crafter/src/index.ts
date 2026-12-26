@@ -1,5 +1,5 @@
-import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode } from './core'
-import { CrafterError, RT } from './schema'
+import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode, Patch } from './core'
+import { CrafterError, resolve, RT } from './schema'
 import { esc, isRec, leafType, RRec } from './leaf'
 import type { RCtx } from './reconcile'
 import { AtomImpl } from './atom'
@@ -72,6 +72,12 @@ export interface Container<M extends AnyType> {
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
   applyBatch(batch: Batch): void
+  /**
+   * Writes a list of patches in the open transaction, as `applyBatch` applies those of a batch, with no pair to check
+   * (AP1 to AP8): `WRITE_OUTSIDE_STEP` outside one; all or nothing, `BAD_PATCH`.
+   * @implements choice 72
+   */
+  applyPatches(patches: readonly Patch[]): void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
@@ -169,6 +175,37 @@ class ContainerImpl {
     return k.computing > 0 ? 'computed' : k.waking ? 'waking' : k.depth > 0 ? 'transaction' : 'rest'
   }
   applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
+  /**
+   * The kernel's own `applyPatches` in a nested transaction, so that a list that fails leaves nothing behind (AP4).
+   * @implements choice 72 (lot C72)
+   */
+  applyPatches(patches: readonly Patch[]): void {
+    const k = this.core
+    if (k.computing > 0) throw new CrafterError('TRANSACTION_IN_COMPUTED', 'a transaction cannot be opened from the function of a computed value')
+    k.assertStep()
+    if (!Array.isArray(patches)) throw new CrafterError('INVALID_VALUE', 'applyPatches takes a list of patches')
+    if (patches.length === 0) return
+    try {
+      k.nested(() => {
+        const from = k.born.length
+        k.applyPatches(patches as Patch[])
+        // the nodes born in the call are judged here: the commit makes this check for a received batch only
+        for (let i = from; i < k.born.length; i++) {
+          const n = k.born[i]
+          if (!k.pub(k.afterView, n)) continue
+          for (const prop of n.$t.keys as string[]) {
+            if (n.$v[prop] === null && resolve(n.$t.props[prop]).kind === 'model') {
+              throw new CrafterError('BAD_PATCH', `required field "${prop}" is empty at the end of the list`)
+            }
+          }
+        }
+      })
+    } catch (e) {
+      k.unresolved = []
+      if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
+      throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
+    }
+  }
   autorun(fn: () => void): () => void { return this.core.autorun(fn) }
   computed(fn: () => any, options?: { compare?: 'reference' | 'content' }): ComputedImpl { return this.core.computed(fn, options) }
   untracked<R>(fn: () => R): R { return this.core.untracked(fn) }

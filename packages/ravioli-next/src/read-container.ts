@@ -1,7 +1,7 @@
 /**
  * The read facade of an instance (spec/RAVIOLI-NEXT.md, "2.0.0-alpha.2", A2-F1 to A2-F5): what `instance.container` is. The
  * reads and the observers of the Crafter container, unchanged; the members that write (`transaction`, `hold`, `held`,
- * `applyBatch`, `reconcile`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
+ * `applyBatch`, `applyPatches`, `reconcile`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
  */
 import type { AnyType, Atom, Batch, Computed, Container, Hydration, InputOf, Instance, SnapshotOf, StepChanges } from '@warfog/crafter'
 import { RavioliCode, ravioliError } from './errors'
@@ -35,6 +35,7 @@ const REFUSED: ReadonlyArray<readonly [string, string]> = [
   ['applyBatch', 'build a mirror (a Crafter container made from `getHydration()` and fed by `subscribe`), or use `restore` to put the instance on a received state'],
   ['reconcile', 'use `instance.restore({ data, controlStates })` or `instance.reset(entry)`'],
   ['held', 'the held step is Ravioli\'s: use an `awaited` step reaction; to know whether a step is held, `getHydration()` throws `STEP_HELD`'],
+  ['applyPatches', 'declare an acceptor and call an action; to see a step of the past, `instance.rewindTo(step)` (`history` on at `create`)'],
 ]
 
 const readOnly = (member: string, instead: string): never => {

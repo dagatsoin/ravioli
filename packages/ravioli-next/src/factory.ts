@@ -12,6 +12,7 @@ import {
   violation,
 } from './control-state'
 import { RavioliCode, ravioliError } from './errors'
+import { Cut, History, historySize, Timeline } from './history'
 import { compose, ExaminedOutcome, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Proposal, ProposalOutcome, Reason } from './proposal'
 import {
   CASCADE_LIMIT, discardRecord, Entry, isThenable, normalizeReaction, Phase, Reaction, ReactionDecl, runReaction, shouldRun, Wait,
@@ -62,6 +63,12 @@ export interface CreateOptions {
    * is never given. A later layer (history, link) may require `true` (see `instance.checksProposals`).
    */
   checkProposals?: boolean
+  /**
+   * The buffer of the steps, to look at the past with `rewindTo` and `fastForward` (spec/TIME-TRAVEL.md, TL1), off by
+   * default: `true` keeps 256 steps, a positive integer that many; `false` or 0 is off. Read once at `create`. On, the
+   * batches of the container carry their `inverse`, whatever the option `inverse` says (TL6).
+   */
+  history?: boolean | number
   inverse?: boolean
   alwaysEmit?: boolean
   onError?: (e: unknown) => void
@@ -126,6 +133,18 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
   /** `restore` to a creation state (RS16): the control states are computed, the step number is 0, the creation is replayed. */
   reset(data: InputOf<M>): void
   idOf(node: unknown): string
+  /** The buffer of the steps (TL8), `undefined` when the history is off. */
+  readonly history: History | undefined
+  /** `true` while the instance stands on a step of the past, read-only (TL10b); an observable read. */
+  readonly detached: boolean
+  /**
+   * Moves the instance back to a step of its path (TL10, TL11): not a proposal, synchronous, never queued; it is then
+   * detached. Throws `HISTORY_DISABLED`, `INSTANCE_BUSY`, `INVALID_VALUE` (a step above the one it stands on) or
+   * `OUT_OF_BUFFER`.
+   */
+  rewindTo(step: number): void
+  /** Moves a detached instance forward, to the head when no step is given; the head takes actions again (TL11). */
+  fastForward(step?: number): void
 }
 
 /**
@@ -445,6 +464,9 @@ class Engine {
   private standing = 0
   /** The errors of the readers of the representation woken by the run in progress (V23); null outside one. */
   private repErrors: unknown[] | null = null
+  // ---- time travel, lot 1
+  /** The buffer of the steps (src/history.ts), fixed at `create`: `undefined` when the history is off (TL2). */
+  private readonly timeline: Timeline | undefined
 
   constructor(private readonly def: Def, input: unknown, private readonly options: CreateOptions) {
     validateControlStates(def.controlStates)
@@ -459,10 +481,13 @@ class Engine {
       else if (this.collected !== null) this.collected.push(e)
       else this.report(e)
     }
-    const { journal, onError: _own, checkProposals, ...crafter } = options
+    const { journal, onError: _own, checkProposals, history, ...crafter } = options
     if (checkProposals !== undefined && checkProposals !== true && checkProposals !== false) {
       throw ravioliError(RavioliCode.invalidValue, '`checkProposals` is a boolean')
     }
+    const size = historySize(history)
+    if (size === undefined) throw ravioliError(RavioliCode.invalidValue, '`history` is a boolean or a positive safe integer')
+    if (size > 0) crafter.inverse = true // TL6: the way back is the inverse of each step
     this.check = checkProposals === true
     this.origin = options.origin ?? 'o'
     this.raw = (crafterContainer as any)(def.schema, { input, ...crafter, onError, owned: true })
@@ -472,6 +497,7 @@ class Engine {
     const broken = findViolation(initial, def.exclusions)
     if (broken !== undefined) throw violation(broken, 'in the initial state, at creation')
     this.state.setInitialStates(initial)
+    this.timeline = size > 0 ? new Timeline(this.raw, size, initial) : undefined
     for (const [name, decl] of Object.entries(def.actions)) this.actions[name] = this.bind(name, decl)
     Object.freeze(this.actions)
     this.reactions = def.reactions.map(normalizeReaction)
@@ -553,6 +579,8 @@ class Engine {
   get controlStates(): string[] { return this.state.controlStates }
   get epoch(): number { return this.state.epoch }
   idOf(node: unknown): string { return idOf(node) }
+  get history(): History | undefined { return this.timeline?.view }
+  get detached(): boolean { return this.timeline !== undefined && this.timeline.detachedAt(this.state.peekStep()) }
 
   /** One action of the instance: the function, the gate, the shortcut by name (rows 31 to 33). */
   private bind(name: string, decl: ActionDecl<any, string, string>): (...args: any[]) => Promise<void> {
@@ -660,6 +688,7 @@ class Engine {
     if (activity === 'computed') {
       throw ravioliError(RavioliCode.transactionInComputed, 'an action is not called from the function of a computed value')
     }
+    if (this.timeline !== undefined && this.past()) throw this.readOnlyPast() // TL10b: before everything else
     // S5c: a transaction that Ravioli did not open is open (Ravioli is idle and nobody wakes): the call is discarded STEP_LOCKED, now
     if (this.phase === 'idle' && !this.parked && activity === 'transaction') {
       this.discardLocked(name)
@@ -724,6 +753,8 @@ class Engine {
       else { entry.waited = true; this.queue.push(entry) }
       return
     }
+    // TL10b: a proposal that reaches its turn while the instance is detached is not presented, and no record is made
+    if (this.timeline !== undefined && this.past()) { entry.settle?.reject(this.readOnlyPast()); return }
     this.drain(entry, [entry])
   }
 
@@ -1053,6 +1084,7 @@ class Engine {
   /** RS1 to RS10: the instance lands on the given state, at the step number of `step.outcome` (0 without), in a new epoch. */
   restore(step: any): void {
     this.jumpInComputed()
+    if (this.timeline !== undefined && this.past()) throw this.readOnlyPast()
     if (this.phase !== 'idle' || this.parked || this.foreign()) throw busy()
     if (step === null || typeof step !== 'object' || !('data' in step) || !Array.isArray(step.controlStates)) {
       throw ravioliError(RavioliCode.invalidValue, '`restore` takes { data, controlStates, previousControlStates?, outcome? }')
@@ -1070,6 +1102,7 @@ class Engine {
   /** RS16: a `restore` to a creation state. */
   reset(data: unknown): void {
     this.jumpInComputed()
+    if (this.timeline !== undefined && this.past()) throw this.readOnlyPast()
     if (this.phase !== 'idle' || this.parked || this.foreign()) throw busy()
     this.quiet(() => this.jump(data, undefined, 0, Object.freeze([]), undefined))
   }
@@ -1087,6 +1120,7 @@ class Engine {
     let ticked = false
     let entered = false
     let cancelled = false
+    let cut: Cut | undefined
     this.phase = 'locked'
     this.collected = errors
     try {
@@ -1104,12 +1138,14 @@ class Engine {
         this.clock++ // RS14: every jump that landed makes a cancelable action stale (U13)
         ticked = true
         saved = this.state.land(step, states)
+        if (this.timeline !== undefined) cut = this.timeline.cut(step, states) // TL6: before the batch of the landing leaves
         this.phase = 'busy' // the commit follows, then the observers wake: what they call waits, a jump is refused (RS3)
       })
     } catch (error) {
       this.collected = null
       this.phase = 'idle'
       if (saved !== undefined) this.state.restore(saved)
+      if (cut !== undefined) this.timeline!.uncut(cut)
       if (ticked) this.clock--
       for (const e of [...errors, ...this.flushDeferred()]) this.report(e)
       throw error
@@ -1136,6 +1172,123 @@ class Engine {
     this.standing = 1 // RS11: the transformation runs when the chain of the arrival is over, whatever differs
     this.phase = 'busy'
     this.afterInitial(this.runPass(), true)
+  }
+
+  // ---- time travel, lot 1 (spec/TIME-TRAVEL.md, TL10, TL10b, TL11) ----------------------------------------------------------------
+
+  /** The history is on (the caller tested it) and the instance stands below its head; not tracked. */
+  private past(): boolean { return this.state.peekStep() !== this.timeline!.tip }
+
+  private readOnlyPast(): Error {
+    return ravioliError(RavioliCode.detachedReadonly,
+      `this instance is detached at (epoch ${this.state.peekEpoch()}, step ${this.state.peekStep()}) and read-only: fastForward() goes back to the head`)
+  }
+
+  rewindTo(step: number): void { this.moveTo(step, true) }
+
+  fastForward(step?: number): void { this.moveTo(step, false) }
+
+  /** TL11: the judgments of a navigation call, in their order; a refusal changes nothing. */
+  private moveTo(step: unknown, back: boolean): void {
+    const timeline = this.timeline
+    const name = back ? 'rewindTo' : 'fastForward'
+    if (timeline === undefined) {
+      throw ravioliError(RavioliCode.historyDisabled, `\`${name}\` needs the history of the instance: turn \`history\` on at \`create\``)
+    }
+    if (this.raw.activity === 'computed') {
+      throw ravioliError(RavioliCode.transactionInComputed, `\`${name}\` is not called from the function of a computed value`)
+    }
+    if (this.phase !== 'idle' || this.parked || this.foreign()) {
+      throw ravioliError(RavioliCode.instanceBusy, `the instance is busy: \`${name}\` is not called while a step is built, a chain runs or observers wake`)
+    }
+    const at = this.state.peekStep()
+    const target = step === undefined && !back ? timeline.tip : step
+    if (typeof target !== 'number' || !Number.isSafeInteger(target) || target < 0) {
+      throw ravioliError(RavioliCode.invalidValue, `\`${name}\` takes a step number, a non-negative safe integer: ${String(target)}`)
+    }
+    if (back ? target > at : target < at) {
+      throw ravioliError(RavioliCode.invalidValue, `\`${name}(${target})\` goes the wrong way from step ${at}: call \`${back ? 'fastForward' : 'rewindTo'}\``)
+    }
+    if (target < timeline.oldest || target > timeline.tip) {
+      throw ravioliError(RavioliCode.outOfBuffer, `step ${target} is not held: the history goes from step ${timeline.oldest} to step ${timeline.tip}`)
+    }
+    if (target !== at) this.quiet(() => this.navigate(timeline, target))
+  }
+
+  /**
+   * One navigation call (TL10): the model walks to `target`, then the end of the chain runs once, and what waited takes its
+   * turn. A walk that fails puts the container back on the step it left, then the call throws.
+   */
+  private navigate(timeline: Timeline, target: number): void {
+    const left = this.state.peekStep()
+    let errors: unknown[] = []
+    let failure: { error: unknown } | undefined
+    this.collected = errors
+    timeline.navigating = true
+    try {
+      try {
+        this.walk(timeline, target)
+      } catch (error) {
+        failure = { error }
+        try { this.walk(timeline, left) } catch (e) { errors.push(e) }
+      } finally {
+        timeline.navigating = false
+        this.collected = null
+      }
+      for (const e of this.flushDeferred()) errors.push(e)
+      if (failure === undefined) {
+        this.standing = 1
+        errors = this.present(errors)
+      }
+      for (const e of errors) this.report(e) // S16: the navigation stands
+    } finally {
+      this.phase = 'idle'
+    }
+    // what an observer called at the head while the navigation woke it
+    const first = this.queue.shift()
+    if (first !== undefined) this.drain(first, [first])
+    if (failure !== undefined) throw failure.error
+  }
+
+  private walk(timeline: Timeline, target: number): void {
+    while (this.state.peekStep() !== target) this.navigationStep(timeline, target)
+  }
+
+  /**
+   * One root transaction towards `target`, one `applyPatches` call per entry crossed. It ends before an entry that Crafter
+   * refuses after others (an id removed and added again, AP8): the next navigation step starts with it.
+   */
+  private navigationStep(timeline: Timeline, target: number): void {
+    const from = this.state.peekStep()
+    const way = target > from ? 1 : -1
+    let saved: Saved<ProposalOutcome<any>> | undefined
+    let ticked = false
+    this.phase = 'locked'
+    try {
+      this.raw.transaction(() => {
+        let at = from
+        while (at !== target) {
+          const batch = timeline.batchAt(way > 0 ? at + 1 : at)
+          try {
+            this.raw.applyPatches(way > 0 ? batch.patches : batch.inverse!)
+          } catch (error) {
+            if (at !== from && (error as any)?.code === 'BAD_PATCH') break
+            throw error
+          }
+          at += way
+        }
+        saved = this.state.walk(at, timeline.statesAt(at))
+        timeline.moved(from, at)
+        this.clock++ // RS14, as at a jump
+        ticked = true
+        this.phase = 'busy' // the commit follows, then the observers wake
+      })
+    } catch (error) {
+      if (saved !== undefined) this.state.restore(saved)
+      if (ticked) this.clock--
+      this.phase = 'busy'
+      throw error
+    }
   }
 
   /**
@@ -1384,6 +1537,7 @@ class Engine {
         // U13: a step is taken, at the moment the observers can see it (they may call a cancelable action in this very wake)
         if (outcome.status === 'stepped') { this.clock++; ticked = true }
         saved = this.state.set(outcome, outcome.step, net ? nextStates : undefined)
+        if (this.timeline !== undefined && ticked) this.timeline.push(this.state.peekStates()) // TL6: the entry of a step that stands
         this.phase = 'busy' // the commit follows, then the observers wake: what they call waits (row 46)
       }
       if (holdable) this.raw.hold(root)
@@ -1396,6 +1550,7 @@ class Engine {
         this.seq = seqBefore
         this.proposals--
         if (ticked) this.clock--
+        if (this.timeline !== undefined && ticked) this.timeline.unpush()
       }
       // thrown at the call itself: no promise is made (N20b)
       if (!entered && (error as any)?.code === 'TRANSACTION_IN_COMPUTED') throw error
@@ -1590,6 +1745,7 @@ class Engine {
     this.state.put(run.saved.step, run.saved.states, undone)
     this.clock++
     if (run.spent !== undefined) for (const r of run.spent) r.spent = false
+    const unpushed = this.timeline?.unpush() // before `held.undo()` wakes the observers
     this.collected = errors
     // `undoable` was true and nothing ran since, so the undo takes the step back (its `false` is not reachable). An undo is never cut:
     // what is thrown comes after the state is back; but a HOLD_NOT_AT_REST left the step held, and that is an internal error.
@@ -1597,6 +1753,7 @@ class Engine {
     this.collected = null
     if (this.raw.held !== undefined) { // the undo threw before it took anything back (not at rest): the step stands (U12)
       this.state.put(stepAfter, statesAfter, published)
+      if (unpushed !== undefined) this.timeline!.repush(unpushed)
       this.clock--
       if (run.spent !== undefined) for (const r of run.spent) r.spent = true
       this.queue.unshift(...waiting.filter(w => !run.nap.includes(w)))
