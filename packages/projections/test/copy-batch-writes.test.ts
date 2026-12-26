@@ -474,7 +474,8 @@ describe('the differential of the copy on batches that write several members of 
           const id = `t${fresh()}`
           patches.push(add(`${base}/tags/${id}`, tag(id, v), tags.length === 0 ? null : tags[tags.length - 1]))
           tags.push(id)
-        } else if (kind === 6 && tags.length > 0) {
+        } else if (kind === 6 && tags.length > 0 && !patches.some(p => p.path === `${base}/tags/${tags[0]}`)) {
+          // never the element this very batch added: Crafter emits no such pair
           patches.push(remove(`${base}/tags/${tags.shift()}`))
         } else if (tags.length > 1) {
           tags.push(tags.shift()!)
