@@ -2,7 +2,7 @@
  * The life of a sink (spec/VIEWS.md, part "Output", lot L3b: SK29 to SK34): its states, the anchor, `detach`,
  * `output.reset`, `carried`. A real free container; the sinks are called by hand.
  */
-import { add, idsAt, ids, nodeAt, outputError, rep, rid, rm, rowNode, setup, snapAt, st } from './out-rig'
+import { add, idsAt, ids, nodeAt, outputError, rep, rid, rm, rowNode, rowPath, setup, snapAt, st, thrownBy } from './out-rig'
 import type { Rig } from './out-rig'
 
 const L = '/open'
@@ -302,6 +302,133 @@ describe('SK34: carried, what the owner\'s entry gives at the place', () => {
     r.output.commit()
     entryCase(r, '/a/open', () => ({ a: { x: 2, open: sink.carried() } }))
     expect(r.c.getSnapshot()).toEqual({ a: { x: 2, open: [{ n: 1 }, { n: 2 }] } })
+  })
+})
+
+describe('SK34: a place is the sink\'s once it anchored on a node that it keeps (ruling P18)', () => {
+  const NAME = 'SK34 SK31 a sink that adopted what stands at its place carries it before any batch of it lands'
+  const input = () => ({ open: [{ $id: '/open/t1', n: 1 }, { $id: '/open/t2', n: 2 }], n: 4 })
+
+  it(`${NAME}: the List and the number in place, an entry that carries them, then a patch`, () => {
+    const r = setup(input())
+    const list = nodeAt(r, L)
+    const one = rowNode(r, L, 't1')
+    const two = rowNode(r, L, 't2')
+    const sink = r.output.sink(L)
+    const n = r.output.sink('/n')
+    sink.assign(rows())
+    n.assign(4)
+    expect(r.output.pending).toBe(0)
+    expect(sink.carried()).toBe(list)
+    expect(n.carried()).toBe(4)
+    const number = r.c.batchId
+    r.owner.reconcile({ open: sink.carried(), n: n.carried() })
+    expect(r.c.batchId).toBe(number)
+    sink.patch([rep('t1', { n: 10 })])
+    r.output.commit()
+    expect([rowNode(r, L, 't1'), rowNode(r, L, 't2')]).toEqual([one, two])
+    expect(rowNode(r, L, 't1')).toBe(one)
+    expect(rowNode(r, L, 't2')).toBe(two)
+  })
+
+  it(`${NAME}: a new sink after a detach`, () => {
+    const { r, sink } = landed()
+    sink.detach()
+    const next = r.output.sink(L)
+    next.assign(rows())
+    expect(r.output.pending).toBe(0)
+    expect(next.carried()).toBe(nodeAt(r, L))
+  })
+
+  it(`${NAME}: an adoption that stages a difference, before its commit`, () => {
+    const r = setup(input())
+    const sink = r.output.sink(L)
+    sink.assign(st(['t1', { n: 1 }], ['t2', { n: 20 }]))
+    expect(r.output.pending).toBeGreaterThan(0)
+    expect(sink.carried()).toBe(nodeAt(r, L))
+  })
+
+  it(`${NAME}: after output.reset()`, () => {
+    const r = setup(input())
+    const sink = r.output.sink(L)
+    sink.assign(rows())
+    r.output.reset()
+    expect(sink.carried()).toBe(nodeAt(r, L))
+    sink.assign(rows())
+    expect(sink.carried()).toBe(nodeAt(r, L))
+  })
+
+  it(`${NAME}: a place that holds what it does not keep is carried only once the batch lands`, () => {
+    const r = setup({ open: 'mine' })
+    const sink = r.output.sink(L)
+    sink.assign(rows())
+    expect(sink.carried()).toBeUndefined()
+    r.output.commit()
+    expect(sink.carried()).toBe(nodeAt(r, L))
+  })
+})
+
+describe('SK32: a place has one translation in a batch, whoever the sink (ruling P19)', () => {
+  const NAME = 'SK32 SK21 a sink that anchors at the place of a detached sink takes its pending patches out of the batch'
+  const three = () => st(['t1', { n: 1 }], ['t2', { n: 2 }], ['t3', { n: 3 }])
+
+  it(`${NAME}: the old sink staged the add of a row that the new state holds`, () => {
+    const { r, sink } = landed()
+    const one = rowNode(r, L, 't1')
+    sink.patch([add('t3', { n: 3 }, 't2')])
+    sink.detach()
+    r.output.sink(L).assign(three())
+    let batch: any
+    expect(thrownBy(() => { batch = r.output.commit() })).toBeUndefined()
+    expect(batch.patches.map((p: any) => [p.op, p.path])).toEqual([['add', rowPath(L, 't3')]])
+    expect(snapAt(r, L)).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }])
+    expect(rowNode(r, L, 't1')).toBe(one)
+  })
+
+  it(`${NAME}: the old sink staged a remove and the new state holds the row`, () => {
+    const { r, sink } = landed()
+    const two = rowNode(r, L, 't2')
+    sink.patch([rm('t2')])
+    sink.detach()
+    r.output.sink(L).assign(rows())
+    expect(r.output.pending).toBe(0)
+    expect(r.output.commit()).toBeNull()
+    expect(rowNode(r, L, 't2')).toBe(two)
+  })
+
+  it(`${NAME}: a new sink above the place`, () => {
+    const r = setup({ p: {} })
+    const sink = r.output.sink('/p/a')
+    sink.assign(rows())
+    r.output.commit()
+    sink.patch([add('t3', { n: 3 }, 't2')])
+    sink.detach()
+    r.output.sink('/p').assign(st(['u1', { n: 1 }]))
+    let batch: any
+    expect(thrownBy(() => { batch = r.output.commit() })).toBeUndefined()
+    expect(batch.patches.filter((p: any) => p.path.startsWith('/p/a'))).toEqual([])
+    expect(r.c.getSnapshot()).toEqual({ p: [{ n: 1 }] })
+  })
+
+  it(`${NAME}: a new sink whose assign throws leaves the old patches pending, and they land`, () => {
+    const { r, sink } = landed()
+    sink.patch([add('t3', { n: 3 }, 't2')])
+    sink.detach()
+    const pending = r.output.pending
+    const next = r.output.sink(L)
+    expect(outputError(() => next.assign(st(['t1', { n: NaN }]))).kind).toBe('unwritable')
+    expect(r.output.pending).toBe(pending)
+    r.output.commit()
+    expect(snapAt(r, L)).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }])
+  })
+
+  it(`${NAME}: a new sink that is never called leaves them, and they land`, () => {
+    const { r, sink } = landed()
+    sink.patch([add('t3', { n: 3 }, 't2')])
+    sink.detach()
+    r.output.sink(L)
+    r.output.commit()
+    expect(snapAt(r, L)).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }])
   })
 })
 

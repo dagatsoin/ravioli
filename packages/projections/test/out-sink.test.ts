@@ -5,7 +5,7 @@
  */
 import { CrafterDate, idOf } from '@warfog/crafter'
 import {
-  add, ids, idsAt, mv, nodeAt, num, order, outputError, rep, rid, rm, rowNode, rowPath, setup, snapAt, st, thrownBy,
+  add, ids, idsAt, mv, nodeAt, num, order, outputError, rep, replicaOf, rid, rm, rowNode, rowPath, setup, snapAt, st, thrownBy,
 } from './out-rig'
 import type { Rig } from './out-rig'
 
@@ -181,6 +181,71 @@ describe('SK12: assign, by what stands at the place', () => {
     sink.assign(2)
     expect(patchesOf(r).map(p => [p.op, p.path])).toEqual([['remove', L], ['add', L]])
     expect([sink.family, snapAt(r, L)]).toEqual(['number', 2])
+  })
+})
+
+describe('SK12: the rulings on the review of L3b', () => {
+  const malformed: Array<[string, unknown]> = [
+    ['null', null],
+    ['a string', 'x'],
+    ['an object with no $list', {}],
+    ['a $list that is no array', { $list: {} }],
+    ['a null entry', { $list: [null] }],
+    ['a leaf entry', { $list: [5] }],
+    ['an entry with no $id', { $list: [{ value: { n: 1 } }] }],
+    ['an $id that is a number', { $list: [{ $id: 7, value: { n: 1 } }] }],
+    ['the same $id twice', { $list: [{ $id: 'a', value: { n: 1 } }, { $id: 'a', value: { n: 2 } }] }],
+  ]
+
+  // ruling P22
+  it.each(malformed)('SK12 a state that has not the form of OUT1 is protocol, and stages nothing: %s, on a new sink', (_name, state) => {
+    const r = setup()
+    const sink = r.output.sink(L)
+    const e = outputError(() => sink.assign(state as any))
+    expect([e.kind, e.place, r.output.pending, sink.state, r.counts.hydrations]).toEqual(['protocol', L, 0, 'unanchored', 0])
+  })
+
+  it.each(malformed)('SK12 a state that has not the form of OUT1 is protocol, and stages nothing: %s, on an anchored sink', (_name, state) => {
+    const { r, sink } = three()
+    sink.patch([rm('t1')])
+    const pending = r.output.pending
+    const e = outputError(() => sink.assign(state as any))
+    expect([e.kind, e.place, r.output.pending]).toEqual(['protocol', L, pending])
+    r.output.commit()
+    sink.assign(st(['t2', { n: 2 }], ['t3', { n: 3 }]))
+    expect([r.output.pending, snapAt(r, L)]).toEqual([0, [{ n: 2 }, { n: 3 }]])
+  })
+
+  // ruling P21
+  it.each([['the owner let the key go', false], ['the key is still there', true]] as Array<[string, boolean]>)(
+    'SK12 SK7 a place written whole from the mirror names a key that its parent still holds: %s',
+    (_name, kept) => {
+      const r = setup({ a: 1 })
+      const sink = r.output.sink(L)
+      sink.assign(st(['s', 'x']))
+      r.output.commit()
+      r.owner.reconcile(kept ? { a: 1, open: sink.carried() } : { open: sink.carried() })
+      const hydrations = r.counts.hydrations
+      sink.patch([rm('s'), add('t1', { n: 1 }, null)])
+      const batch = r.output.commit()!
+      expect(batch.patches.map((p: any) => [p.op, p.path])).toEqual([['remove', L], ['add', L]])
+      expect((batch.patches[1] as any).after).toBe(kept ? 'a' : null)
+      expect(r.counts.hydrations).toBe(hydrations)
+      expect(snapAt(r, L)).toEqual([{ n: 1 }])
+    },
+  )
+
+  // ruling P23
+  it('SK12 two places added under one parent in one flush both land', () => {
+    const r = setup({ title: 'x' })
+    const replica = replicaOf(r)
+    r.output.sink('/open').assign(st(['t1', { n: 1 }]))
+    r.output.sink('/all').assign(st(['t2', { n: 2 }]))
+    r.output.commit()
+    const snapshot: any = r.c.getSnapshot()
+    expect(Object.keys(snapshot).sort()).toEqual(['all', 'open', 'title'])
+    expect(snapshot).toEqual({ title: 'x', open: [{ n: 1 }], all: [{ n: 2 }] })
+    replica.check()
   })
 })
 

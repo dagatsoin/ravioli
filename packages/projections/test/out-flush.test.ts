@@ -393,6 +393,63 @@ describe('SK27: a commit that does not land', () => {
 })
 
 describe('SK28: misuse', () => {
+  // ruling P20
+  const NAME = 'SK28 SK32 detach, assign and patch of a sink from its own form, inside its call, are reentrant'
+
+  it(`${NAME}: the form catches what each throws`, () => {
+    const r = setup()
+    const caught: any[] = []
+    let inside = false
+    const sink = r.output.sink(L, (_key: string, row: unknown) => {
+      if (!inside) {
+        inside = true
+        caught.push(thrownBy(() => sink.assign(st())))
+        caught.push(thrownBy(() => sink.patch([])))
+        caught.push(thrownBy(() => sink.detach()))
+      }
+      return row
+    })
+    sink.assign(st(['t1', { n: 1 }]))
+    expect(caught.map(e => [e?.name, e?.kind])).toEqual([
+      ['ProjectionOutputError', 'reentrant'],
+      ['ProjectionOutputError', 'reentrant'],
+      ['ProjectionOutputError', 'reentrant'],
+    ])
+    expect(sink.state).toBe('anchored')
+    r.output.commit()
+    expect(snapAt(r, L)).toEqual([{ n: 1 }])
+  })
+
+  it(`${NAME}: a form that lets the error out`, () => {
+    const r = setup()
+    let detach = false
+    const sink = r.output.sink(L, (_key: string, row: unknown) => {
+      if (detach) sink.detach()
+      return row
+    })
+    sink.assign(st(['t1', { n: 1 }]))
+    r.output.commit()
+    detach = true
+    const e = outputError(() => sink.patch([add('t2', { n: 2 }, 't1')]))
+    expect([e.kind, sink.state, r.output.pending]).toEqual(['reentrant', 'anchored', 0])
+    detach = false
+    sink.patch([add('t2', { n: 2 }, 't1')])
+    r.output.commit()
+    expect(snapAt(r, L)).toEqual([{ n: 1 }, { n: 2 }])
+  })
+
+  it(`${NAME}: a form that detaches another sink is not refused`, () => {
+    const r = setup()
+    const other = r.output.sink('/other')
+    let thrown: unknown = 'not called'
+    const sink = r.output.sink(L, (_key: string, row: unknown) => {
+      thrown = thrownBy(() => other.detach())
+      return row
+    })
+    sink.assign(st(['t1', { n: 1 }]))
+    expect([thrown, other.state, sink.state]).toEqual([undefined, 'detached', 'anchored'])
+  })
+
   it.each(['commit', 'reset'] as const)('SK28 %s called from a form, while a sink is inside a call, is reentrant', name => {
     const r = setup()
     let caught: any
