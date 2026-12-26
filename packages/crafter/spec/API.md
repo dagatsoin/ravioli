@@ -8820,10 +8820,12 @@ this file; they are Daniel's and are not a numbered choice.
 
 72. **Contract by the design arbiter (Fable), written on 2026-12-21 on Daniel's vision of the triplet (branch
     `feature/crafter-epoques`, never merged), read again on 2026-12-26 against the code of `dev` at
-    `2.0.0-alpha.5` and brought here.** The number is the one it was given then; **choice 71 of that branch
-    (`fork`, the fork batch, `opener`) is not brought**: nothing of the time-travel contract needs it (the epoch
-    of Ravioli's timeline travels in Ravioli's stamp; `opener` is replaced by `owned`, choice 74, and by
-    Ravioli's read facade).
+    `2.0.0-alpha.5` and brought here.** The number is the one it was given then. **Choice 71 of that branch
+    (`fork`, the fork batch) is not in this lot: it returns as the Crafter half of lot 2 of the time-travel
+    contract** (ruling of the relay, 2026-12-26: the step and the epoch stay in batches and hydrations, so a
+    fork of Ravioli is a fork of Crafter; `TIME-TRAVEL.md`, TL16), and is read again against the code of its
+    day when that lot opens. Its `opener` does not return: it is replaced by `owned`, choice 74, and by
+    Ravioli's read facade.
     **Status: a contract, no code yet.** No question is put to Daniel (his standing rule). The lot is **C72**:
     one member. It is the Crafter half of lot 1 of the time-travel contract, coded and reviewed before the
     Ravioli half.
@@ -8843,13 +8845,13 @@ this file; they are Daniel's and are not a numbered choice.
     | AP6: the free container keeps `applyBatch` only | Unchanged for this member; the free owner gains `writeStep` on the views branch (`feature/projections-l3`, RC31), which applies patches then lands an entry: another member, the same kernel code | The views' shared write |
     | Nothing on several calls in one transaction | AP8 is added, with tests 20 and 21 | The checks of one list are per call (`apply.ts:72-73`, `:235`, `:248`, `:309`, `:314`): a rewind over several steps is one call per step, never one merged list; and an id removed in a transaction is held until its commit (`build.ts:252`, `core.ts:1109-1111`) |
     | AP4: "the required node fields of the nodes born in it" are left to the commit, which answers `REQUIRED_SLOT_VACATED` | The call judges the nodes born in it and answers `BAD_PATCH` | The commit makes that check for a received batch only (`core.ts:1073-1081`): a local transaction would let the node live |
+    | AP7: "choice 71, a fork of Crafter is the authority's" | Removed from this lot | Choice 71 comes with lot 2 |
+    | Line references of `core.ts` | `transaction` and its guard of a computed: `core.ts:531-532`; a write outside a step: `core.ts:359`; `Core.applyPatches`: `apply.ts:67`, with one caller, `apply.ts:49` | The files moved |
+    | Test 11: "inside `hold` and inside `fork`" | "inside `hold`" | Crafter has no `fork` in this lot |
 
     **Arbitrated on 2026-12-26, after the tests were committed (`2a04297`), on the reading of an Opus
     contradictor and of the test author.** AP8 is rewritten on what the kernel does (no change of the kernel),
     AP4 on the nodes born in the call. **Tests 15, 18 and 20 change**; the other eighteen stand.
-    | AP7: "choice 71, a fork of Crafter is the authority's" | Removed | Choice 71 is not brought |
-    | Line references of `core.ts` | `transaction` and its guard of a computed: `core.ts:531-532`; a write outside a step: `core.ts:359`; `Core.applyPatches`: `apply.ts:67`, with one caller, `apply.ts:49` | The files moved |
-    | Test 11: "inside `hold` and inside `fork`" | "inside `hold`" | Crafter has no `fork` |
 
     **Signature.**
 
@@ -9044,4 +9046,5 @@ this file; they are Daniel's and are not a numbered choice.
         (an identity rule of its own, to study with the emitter).
 
     **Not in this lot.** `applyPatches` on the containers without schema; an origin of ids per transaction; a
-    declared read-only container; `fork` and the fork batch (choice 71 of the branch `feature/crafter-epoques`).
+    declared read-only container; `fork` and the fork batch (choice 71 of the branch `feature/crafter-epoques`:
+    lot 2 of the time-travel contract; AP1 then reads "or in `hold`, or in `fork`" again).
