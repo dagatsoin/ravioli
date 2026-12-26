@@ -324,12 +324,29 @@ from the text of this contract, not from the coder**. Each goes by a test commit
 
 | # | what | clauses |
 |---|---|---|
-| P18 | **a place is the sink's from the moment the sink knows the node there as its own, and `carried()` answers from then: a batch of the sink landed, or an `assign` that did not throw anchored on a node it keeps** (a list it adopted; a number, for a number). The first writing said "once a batch landed": a sink that adopts rows that are already right stages nothing, carried nothing, and the owner's next entry let the `List` go | `SK3`, `SK34`, `SK31`, `SK32` |
+| P18 | **a place is the sink's from the moment the sink knows the node there as its own, and `carried()` answers from then: a batch of the sink landed, or a call of the sink that did not throw anchored on a node it keeps** (a list it adopted; a number, for a number; the call is an `assign`, or a `patch` that restages, `SK21`: reworded by P29, this ruling said "an `assign`"). The first writing said "once a batch landed": a sink that adopts rows that are already right stages nothing, carried nothing, and the owner's next entry let the `List` go | `SK3`, `SK34`, `SK31`, `SK32` |
 | P19 | **a place has one translation in a batch, whoever the sink.** What a detached sink staged still lands with the batch, **unless a sink anchors, before it lands, at a place equal to, under or above its own: those patches then leave the batch**, as part of that call, and the new sink writes from the node in place, which is what its hydration shows | `SK32`, `SK21`, `SK1` |
 | P20 | **`detach()`, `assign` and `patch` of a sink called from inside a call of that very sink are `reentrant`**: the sink is not detached, and the call goes on if the `form` catches it | `SK28`, `SK32` |
 | P21 | **allowed: a place written whole from the mirror reads `root`, by keys, to see that the key at its left is still a key of its parent**; when it is not, `after` is `null`. One read of the depth of the place, on that path only; no hydration | `SK2`, `SK12`, `SK35` |
 | P22 | **a state that has not the form of `OUT1` is `protocol`**, before anything is read of the container or staged: never a bare `TypeError` | `SK12`, `SK25` |
 | P23 | **two places added under one parent by one batch land in the reverse order of their calls**, and that stands: the rank of a place among the keys of its parent is not promised | `SK12`, `S12` |
+
+**The rulings on the tests of L3d, Crafter's half (2026-12-26)** (design arbiter; on the five questions of the
+author of `packages/crafter/test/named/free-write-step.test.ts`, read uncommitted on `8aba80c`, 100 tests, red on
+"writeStep is not built"; and, for P29, on the Low of the review of L3b; Crafter read at that commit: `index.ts`,
+`apply.ts`, `core.ts`, `build.ts`, `free.ts`, `reconcile.ts`, and RC12 to RC30 and T26 of `API.md`; nothing run).
+P24 to P28 are owed before the test commit of Crafter's lot, P29 before the test commit of L3d. **None is seen by
+the developer of an app.** P25 to P28 are seen by a caller of Crafter's `FreeOwner`, and go into the rule that
+Crafter writes in `API.md`.
+
+| # | what | clauses |
+|---|---|---|
+| P24 | **the ids of a joint step are those of the twin up to one thing: the step key of what the entry minted.** A node the entry makes has the key of the joint step, `batchId + 1` (point 7 stands); the twin's `reconcile` is its second step and mints with `batchId + 2`. **The ranks are equal, and the test asserts it, it does not assume it**: applied patches mint nothing (every id of an `add` is its wire's; `newId` has no caller in `apply.ts` nor in the wire functions), so the ranks of the entry start at 0 in both. The twin of the tests is the right one: it maps that key and nothing else, so a rank that differed would turn it red. A twin of another form was not taken: `reconcile` takes no key, and a twin reconciled alone has not the ids of the wire. **Tests**: none changes | `SK37` (7, tests) |
+| P25 | **what `entry` throws is thrown as it is, whatever it is: a `CrafterError` of code `BAD_PATCH` too.** "Never `BAD_PATCH`" is said of the refusal of the entry's content only (no path of a reconcile raises that code). So the wrap is around the patches alone, inside the transaction, and **the code alone does not tell the two apart: a patch was refused when the code is `BAD_PATCH` and `entry` was not called** (P27). The output gives `writeStep` a function of its own around the owner's, which notes the call. Rewriting what `entry` throws was not taken: the owner is owed its own error (V21), and a `BAD_PATCH` of the transformation read as a refused patch would reset the output for a fault that is not the output's. **Tests**: in `free-write-step`, the table `thrown` gains the row `['a CrafterError of code BAD_PATCH', new CrafterError('BAD_PATCH', 'from the entry')]`, with the assertions of the others (the very object); `out-joint` (test commit of L3d) gains the case: an `entry` that throws a `BAD_PATCH` is case 4 of `SK39`, not 3 | `SK37` (4), `SK38`, `SK39` (3, 4) |
+| P26 | **a queued call that is refused goes to the container's `onError`** (default `console.error`), as any queued transaction that throws (RC13; T26 of `API.md`; `core.ts:1315-1326`). Its caller got `undefined` when it called and is thrown nothing; the step is undone whole (point 4); the caller reads the outcome at `batchId` after the phase. What reaches `onError` is what a direct call would have thrown: a `BAD_PATCH` for a patch (the wrap is inside the transaction, P25), the very value for what `entry` threw. Nothing is built for it. The output never meets it: a `commitWith` that was queued is `reentrant` (`SK39`, 5). **Tests**: `free-write-step` gains one, in "the root transaction of RC13": on a rig made with an `onError` that collects, a reader that wakes calls `writeStep` with a refused patch, then with an `entry` that throws; both calls answer `undefined`; after the phase `onError` holds a `CrafterError` of code `BAD_PATCH` and the very value thrown, the `entry` of the first was not called, and the content, `batchId`, the batches received and the replica are those of the step that woke the reader | `SK37` (1, 4) |
+| P27 | **a refused patch: `entry` is not called.** The patches are judged whole before it is asked for, the limbo empty at the end included (the end of `applyPatches`); what a commit judges of a received batch after its function (`core.ts:1073-1083`) is not run as received for a joint step, and has nothing to judge on a free container (no schema, no reference: RC30). So once `entry` is called, nothing that is thrown is a patch's, which P25 leans on. **Tests**: the author's assertion (`calls` is 0) is right; none changes | `SK37` (2, 3, 4) |
+| P28 | **an empty list of patches is allowed**: the step is then the entry alone, with the batch, the number and the ids of `reconcile(entry())`, `entry` being asked for inside the transaction; a net change of nothing gives no batch and no number, as any. Refusing it would be a check and a code for a call that harms nothing. The output never gives one (`SK38`: nothing pending is `owner.reconcile`). **Tests**: the case "no patch and an entry equal to the content" stands; `free-write-step` gains one in "one step": `jointStep(r, [], entry, …)` with an entry that changes something (one batch, `batchId + 1`; its twin is `reconcile` alone, which `twinOf` already is for an empty list) | `SK37` (2, 5) |
+| P29 | **P18 reads "a call of the sink that anchored", not "an `assign`"**: the place is the sink's once a call of it that did not throw anchored on a node it keeps, an `assign` or a `patch` that restages (`SK21`, P11). The code is right (`representation.ts:744`, `:815`, `:966`) and the text was short: a `patch` that restages reads the node in place and writes the pending patches for that node, which is the moment P18 names; not carried, the owner's next entry lets the `List` go and those patches are a `BAD_PATCH`. P18 and `SK3` are reworded. **Tests**: the named test of P18 in `out-lifecycle` gains a case (expected green on `6479b6b`: read, not run): nothing at `/open`; an `assign` of the row `t1` (`carried()` is `undefined`); the owner reconciles an entry that gives the row itself at `open`, an object with `$id: '/open/t1'`; a `patch` that replaces `t1`: `carried()` is the `List` in place; the owner reconciles an entry that carries it and its batch holds nothing at or under the place; the commit lands, and the row is the object the owner's entry made | `SK3`, `SK34`, `SK21` |
 
 # Part "Engine" (lot L2)
 
@@ -2798,7 +2815,8 @@ Choice 55 comes from the rulings on the tests of L2b4 (2026-12-25, on `d3b8578`;
 choices for L3"), after the twelve that a developer sees (`S1` to `S12`): the numbering goes on from here.
 (Choices 78 to 82 and `S13` come from the relay's rulings of the same day, M1 to M3, and choices 83 and 84 from the
 rulings P1 to P6 on the tests of L3a, choices 85 to 88 from the rulings P7 to P12 on the review of its code, choices 89 to 93 from the rulings P13
-to P17 on the tests of L3b, and choices 94 to 98 from the rulings P18 to P23 on the review of its code;
+to P17 on the tests of L3b, choices 94 to 98 from the rulings P18 to P23 on the review of its code, and choices
+99 to 102 from the rulings P24 to P29 on the tests of Crafter's half of L3d;
 they are written there too.)
 
 **Closed by Daniel (2026-12-20).** Question 11 of the plan (D5, `FN1`). Question 16 (D4: a classic computed,
@@ -3255,8 +3273,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   number, **that number**, a leaf at the key (`count`, `sum`). A state of the other family changes what stands
   there (`SK12`). **Until the place is the sink's, it is the owner's**: absent, or whatever its entry gave. **It
   is the sink's from the first of two moments** (ruling P18; the first writing knew the first only): a batch of
-  the sink lands; or an `assign` of the sink that does not throw anchors on a node that it keeps, a list it adopts
-  (`SK31`) or a number for a number state, whether that call stages a difference or nothing. It stays the sink's
+  the sink lands; or a call of the sink that does not throw anchors on a node that it keeps, a list it adopts
+  (`SK31`) or a number for a number state, whether that call stages a difference or nothing: an `assign`, or a
+  `patch` that restages (`SK21`; ruling P29, the text said "an `assign`"). It stays the sink's
   until the detach, through `output.reset()` too (`SK34`).
 - **SK4. Identity is kept** (what this part exists for; `OUT3`, ruling G). From the moment the place is the
   sink's (`SK3`: its first batch, or the anchor that adopts) to its detach:
@@ -3801,25 +3820,35 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
 
   1. **One root transaction of the container**, and RC13 in all that this clause does not name: called while the
      observers of the container wake it is queued and runs after the phase; from the function of a computed it
-     throws `TRANSACTION_IN_COMPUTED`; it returns nothing.
+     throws `TRANSACTION_IN_COMPUTED`; it returns nothing. **A queued call that is refused goes to the
+     container's `onError`** (default `console.error`), as any queued transaction that throws (T26 of `API.md`;
+     ruling P26): its caller got `undefined` and is thrown nothing, the step is undone whole (point 4), and the
+     outcome is read at `batchId` after the phase.
   2. **First the patches, in order**, judged as `applyBatch` judges those of a batch (RC25: the same forms, the
      limbo empty at the end, nothing at or under a node the same call added). They carry no `id` and no `epoch`:
-     this is a step of the container, which takes the next number, not a batch received.
+     this is a step of the container, which takes the next number, not a batch received. **An empty list is
+     allowed** (ruling P28): the step is then the entry alone, as `reconcile(entry())` with `entry` asked for
+     inside the transaction.
   3. **Then `entry()` is called, once, and the root takes the content of what it answers**, as by `reconcile`
      (RC13 to RC22). A read of the container made inside `entry` sees the content as the patches left it, and a
      collection read there and given back at the key that holds it is nothing to write (RC14;
      `packages/crafter/src/free.ts:626-628`).
   4. **All or nothing.** A patch that is refused, `entry` that throws, an entry that is refused: the transaction
-     is undone whole, no batch, no number, nobody woken. **What the patches throw is `BAD_PATCH`** (the wrap of
-     `apply.ts:50-55`); **what `entry` throws, or the refusal of its content, is thrown as it is, and is never
-     `BAD_PATCH`**: the caller tells the two apart by the code (`SK39`).
+     is undone whole, no batch, no number, nobody woken. **When a patch is refused `entry` is not called**
+     (ruling P27): the patches are judged whole, the limbo included, before it is asked for. **What the patches
+     throw is `BAD_PATCH`** (the wrap of `apply.ts:50-55`, here around the patches alone and inside the
+     transaction, so that it holds for a queued call too). **What `entry` throws is thrown as it is, whatever it
+     is, a `CrafterError` of code `BAD_PATCH` included; the refusal of its content is thrown as it is, and is
+     never `BAD_PATCH`** (ruling P25). So the caller knows a refused patch by two things together: the code is
+     `BAD_PATCH`, and its `entry` was not called (`SK39`).
   5. **One batch, built by the emission rule from the net change of the whole step** (RC24): it is not the patches
      given. The listeners receive that batch, and its inverse is built the same way when asked. A step whose net
      change is nothing gives no batch and no number.
   6. **One wake phase**, after the commit (RC22, RC26): a reader of a key the patches wrote and of a key the entry
      wrote runs once.
   7. **Ids.** A node that a patch adds has the ids of its wire; a node that the entry makes is minted as by any
-     reconcile (`<origin>:<key>:<rank>`, RC18).
+     reconcile (`<origin>:<key>:<rank>`, RC18). **The key is that of the joint step, `batchId + 1`, and the ranks
+     start at 0: the patches mint nothing** (ruling P24).
   8. **Not asked**: more than one entry, patches after the entry, a transaction of the owner with a function of
      writes (RC30 keeps "a transaction of the owner that holds more than one reconcile" as not built). An entry
      that names by `$id` a node the patches of the same call added or removed is reconciled against the content
@@ -3836,7 +3865,8 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
   **What it touches in Crafter** (read at `9adfb4b`, not run):
   - **Code: `packages/crafter/src/index.ts` only**, of the order of 20 lines: the member of `FreeOwner`
     (`:241-246`) and its body beside `reconcile` (`:315-321`), which is `core.transaction` around
-    `core.applyPatches(patches)` then `core.freeReconcile(entry())`, with the wrap of point 4.
+    `core.applyPatches(patches)` then `core.freeReconcile(entry())`, with the wrap of point 4 around
+    `applyPatches` alone, inside the function of the transaction (rulings P25, P26).
   - **The step is not changed.** No line of `transaction`, `rootStep`, `prepare`, `seal` or `wake`
     (`core.ts:531`, `:1040`, `:1062`, `:1226`, `:1256`) moves: the joint write is a root transaction like a
     reconcile, which builds its batch and wakes once.
@@ -3856,13 +3886,18 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
 
   **The tests asked of Crafter's lot** (its files and its titles): one batch and one reader run for a patch and
   an entry that both change something, the reader never seeing one without the other; the content, the order and
-  the ids equal those of a twin that took `applyBatch` then `reconcile`; **after each joint step a replica fed by
+  the ids equal those of a twin that took `applyBatch` then `reconcile`, **the ids up to the step key of what the
+  entry minted** (the twin's reconcile is its second step: `batchId + 2` there, `batchId + 1` here, the ranks
+  equal; ruling P24); **after each joint step a replica fed by
   `subscribe` has the hydration of the source, ids included, and the inverse replays, on each form of RC24 and
   on random draws** (the differential of the emission); `entry` reads what the patches left, and a list that a
   patch of the call added, given back at its key, is nothing to write; a refused patch leaves nothing, of the
-  entry either; a refused entry leaves nothing, of the patches either, and its code is not `BAD_PATCH`; `entry`
-  that throws, the same; queued while the observers wake; `TRANSACTION_IN_COMPUTED`; a net change of nothing, no
-  batch and no number.
+  entry either, and `entry` was not called (P27); a refused entry leaves nothing, of the patches either, and its
+  code is not `BAD_PATCH`; `entry` that throws, the same, what it threw being the very value, a `CrafterError` of
+  code `BAD_PATCH` among them (P25); queued while the observers wake, and a queued call that is refused, by a
+  patch and by its `entry`, to `onError` (P26); `TRANSACTION_IN_COMPUTED`; a net change of nothing, no batch and
+  no number; an empty list of patches, with an entry equal to the content and with one that changes something
+  (P28).
 
   **Size and risk.** Crafter: about 20 lines of `src`, a dozen tests, one rule of `API.md`. The risk is low in
   what the method does and **medium in the emission after applied patches**: if the differential finds it wrong,
@@ -3878,7 +3913,9 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
     calls) and landed by **`owner.writeStep(batch.patches, entry)`**: one root transaction, one batch for the
     listeners, one wake phase for the readers of the rows and of the rest. It answers the batch it made. **The
     batch the listeners receive is Crafter's own for the step** (`SK37`, 5), which holds the change of the entry
-    too; the two have the same `id`, and the one answered says what the projections wrote.
+    too; the two have the same `id`, and the one answered says what the projections wrote. **The function given
+    to `writeStep` is the output's own, around the owner's `entry`: it notes that it was called** (ruling P25),
+    which is the moment the patches are applied, and what `SK39` reads to tell a refused patch.
   - **While `entry` runs, a sink that has patches in the batch being landed carries as a sink whose batch has
     landed** (`SK34`): `carried()` reads the root as the patches left it, so the `List` of a first build and the
     new number of a `count` are carried, and the reconcile writes nothing at or under a place.
@@ -3892,15 +3929,17 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
   1. it returned, and `batchId` is the batch's: landed, the patches and the entry;
   2. it threw, and `batchId` is the batch's: **landed**; what was thrown is a reader's (RC26), thrown as it is;
      the mirrors stand;
-  3. it threw `BAD_PATCH`, and `batchId` did not move: **a patch did not apply, and nothing landed, of the entry
+  3. it threw `BAD_PATCH`, `batchId` did not move, **and `entry` was not called** (the note of `SK38`; ruling
+     P25: a refused patch never calls it, `SK37`, 4): **a patch did not apply, and nothing landed, of the entry
      either.** The output resets itself (`SK33`) and throws kind `commit`, its `cause` the error. The remedy is
      the owner's and has one act more than in `SK27`: **it lands its entry alone, `owner.reconcile(entry())`**, so
      that a defect of the output never holds the transformation's part back (a sink that is `unanchored` still
      carries, `SK34`); then the engine's `reset()`; the next flush builds and lands by `commitWith`. In such a
      chain a reader of both may run twice: it is the one case, it is `PROJECTION_INTERNAL`, and it is always
      thrown;
-  4. it threw anything else, and `batchId` did not move: **the entry is at fault** (Crafter refused it, or `entry`
-     threw; `SK37`, 4). Nothing landed. **The patches stay pending, the mirrors stand and the sinks stay
+  4. it threw anything else, **or `entry` was called**, and `batchId` did not move: **the entry is at fault**
+     (Crafter refused it, or `entry` threw, whatever the code: a `BAD_PATCH` that `entry` itself threw is here,
+     ruling P25; `SK37`, 4). Nothing landed. **The patches stay pending, the mirrors stand and the sinks stay
      `anchored`**; the error is thrown as it is (for Ravioli it is the error of V21, told as V21 says). The
      patches land with the next `commitWith` that succeeds, in one batch with what the flushes between staged
      (`SK21`: a sink that is called again in them restages, ruling P11; one that is not keeps its patches). So **the representation is whole as it was, the rows included** (`S13`), and when it moves it
@@ -4139,7 +4178,11 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     reconciles an entry that carries both: no batch; then a `patch` of the sink and a commit land, and the rows
     are the objects they were. The same for a new sink after a `detach` (`SK32`); for an adoption that stages a
     difference, before its commit (the `List` in place); after `output.reset()`. And the place that held `'mine'`
-    still carries `undefined` until its batch lands;
+    still carries `undefined` until its batch lands. **And a `patch` that restages on a node it keeps** (ruling
+    P29): nothing at `/open`; an `assign` of the row `t1` (`carried()` is `undefined`); the owner reconciles an
+    entry that gives the row itself at `open` (`$id: '/open/t1'`); a `patch` that replaces `t1`: `carried()` is
+    the `List` in place; an entry that carries it writes nothing at or under the place; the commit lands, and the
+    row is the object the owner's entry made;
   - *"SK32 SK21 a sink that anchors at the place of a detached sink takes its pending patches out of the batch"*
     (ruling P19): a sink that staged the `add` of a row, detached; a new sink at the place takes an `assign` that
     holds that row: the commit lands with no throw, the batch holds one `add` of the row, the rows that stay are
@@ -4190,7 +4233,8 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     landing, ids included;
   - *nothing pending*: the entry is reconciled alone, one batch, and `commitWith` answers `null`; an equal entry,
     no batch;
-  - *an entry that is refused* (`SK39`, 4; a `Map` in it, the same `$id` twice), and *`entry` that throws*: the
+  - *an entry that is refused* (`SK39`, 4; a `Map` in it, the same `$id` twice), and *`entry` that throws* (an
+    `Error`; **a `CrafterError` of code `BAD_PATCH`, which is case 4 and not 3**, ruling P25): the
     error as it is, the container did not move, `pending` is what it was, the sinks are `anchored`; a second
     flush, then `commitWith` with a good entry: **one batch holds both flushes and the entry**, and the reader of
     the named test ran once;
@@ -4420,6 +4464,19 @@ the tests and the code of this branch are written on it and wait for no answer.
     representation, for a rank that is not promised.
 98. *The rank of a place among the keys of its parent is not promised* (`SK12`, `S12`; ruling P23), and a
     state that is malformed is `protocol` like a patch that is (`SK12`; ruling P22).
+99. *The ids of a joint step are those of the two writes up to the step key of what the entry minted* (`SK37`,
+    7; ruling P24). One step has one key, so the two cannot be equal there; the ranks are, because applied
+    patches mint nothing. Giving the entry's nodes the key `batchId + 2` to equal the twin was not taken: a key
+    is the number of the step that made the node (RC18), and the next step would mint with it again.
+100. *What `entry` throws is never rewritten, and a refused patch is told by its code and by `entry` not having
+    been called* (`SK37`, 4; `SK39`; rulings P25, P27). The code alone left one case wrong, a `BAD_PATCH` thrown
+    by the transformation, and the output already owns the function it gives (`SK38`): one note in it, nothing
+    asked of Crafter.
+101. *The joint write follows the transaction where the clause is silent* (`SK37`, 1, 2; rulings P26, P28): a
+    queued call that is refused goes to `onError`, as T26 says of any; an empty list of patches is a step with
+    no patch. Neither adds a line or a code to Crafter.
+102. *A place is the sink's by a batch or by an anchor that keeps, whichever call anchored* (`SK3`; ruling P29).
+    The anchor is the moment, not the name of the call: a `patch` anchors when it restages (P11).
 
 **Open, and whose it is.** `OPEN(N13)` (Crafter, **for L3d** since ruling M3; it was "for L4"): one method of the
 owner of a free container, patches then an entry in one root transaction (`SK24`, `SK37`); the name `writeStep` is
@@ -4478,6 +4535,19 @@ that Crafter refuses an `add` at a key the object holds and an `after` that is n
 `:775`, `:779-782`). **Not verified**: that no other path than the two of `SK3` makes a node the sink's; that
 the patches of a detached sink under or above the new place are told by segments as `SK1` tells places (the
 test of `out-lifecycle` has one case above, none under a list).
+**For the rulings P24 to P29 (read at `8aba80c`, nothing run; `free-write-step.test.ts` read uncommitted, never
+run but red on its stub)**: that `newId` is called from `reconcile.ts`, `nodes.ts`, `build.ts:66`, `:210` and
+`free.ts:386` only, none of them reached from `applyPatches`, `fromWire` or the wire functions of `free.ts`
+(`:663-838`), and that the rank restarts at each root step (`core.ts:856-860`); that the text `BAD_PATCH` is in
+neither `reconcile.ts` nor the walk of `free.ts` (`:363-650`), its one thrower there (`:107`) being called from
+the wire and patch functions; that a queued step that throws goes to `onError` (`core.ts:1315-1326`); that the
+limbo is judged at the end of `applyPatches`, and that the checks of `prepare` on a received batch are under
+`if (received)` (`core.ts:1073-1082`); that a sink marks the place its own after `assign`, a number `patch` and a
+row `patch` alike (`representation.ts:744`, `:815`, `:966`). **Not verified**: that the first node an entry
+mints after applied patches has rank 0 (the twin of `free-write-step` says it); that the case added to
+`out-lifecycle` for P29 is green on `6479b6b`; that `isLanding` (`representation.ts:1056-1058`), which reads
+`batchId`, answers inside `entry` of a joint step, where the number has not moved yet: the note of `SK38` is the
+moment to read instead, and it is the code of L3d.
 **Not decided here**: the name `writeStep`, and the number
 of its rule and of its choice in `API.md`. **Not edited**: `API.md`, `RAVIOLI-NEXT.md` (V6, V21 stand as they
 are; `S13` reads V21 for the rows), the plan and its release checklist (`SK40` is the rule until it has the line).
