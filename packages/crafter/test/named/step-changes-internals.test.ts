@@ -26,9 +26,9 @@ function make(): { c: any; root: any } {
 // Copy of `stepNotebook`, Jared `spec-validate/src/engine2.mjs:132-146`, adapted: TypeScript, `any` on the internals.
 const stepNotebook = (root: any): any => {
   const k = root.$c, D = k.beforeView, A = k.afterView
-  if (k.modelsTouched.length === 0 && k.collsTouched.length === 0) return null
+  if (k.modelsN === 0 && k.collsTouched.length === 0) return null
   return {
-    records: k.modelsTouched, // the records a slot of which the step wrote
+    records: k.modelsTouched.slice(0, k.modelsN), // the records a slot of which the step wrote
     lists: k.collsTouched, // the lists whose lines the step moved, added or removed
     stays: (n: any) => k.pub(D, n) && k.pub(A, n), // a record or a list: in the model before the step, and now
     keys: (n: any) => n.$t.keys, // the fields of a record
@@ -287,7 +287,7 @@ function agreeKinds(c: any): void {
 
   // the slots: those of the notebook on the nodes of before, grouped by node
   const want: Array<{ node: any; key: string }> = []
-  for (const n of k.modelsTouched) {
+  for (const n of k.modelsTouched.slice(0, k.modelsN)) {
     if (!k.pub(D, n)) continue
     for (let i = 0; i < n.$tn; i += 2) want.push({ node: n, key: n.$touched[i] })
   }

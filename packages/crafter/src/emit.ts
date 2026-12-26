@@ -169,7 +169,8 @@ export const EmitOps = {
     // leaves only (no link, no collection touched): every touched model is in the tree before and after the step, and a
     // model-typed field cannot have changed (that would have touched a link), so nothing to look up
     const leaves = this.linkTouched.length === 0 && this.collsTouched.length === 0
-    for (const n of this.modelsTouched) {
+    for (let m = 0; m < this.modelsN; m++) {
+      const n = this.modelsTouched[m]
       const props = n.$t.props
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
@@ -201,7 +202,8 @@ export const EmitOps = {
    */
   emitLeaves(this: Core, D: View, A: View): Patch[] {
     const out: Patch[] = []
-    for (const n of this.modelsTouched) {
+    for (let m = 0; m < this.modelsN; m++) {
+      const n = this.modelsTouched[m]
       if (!this.pub(A, n)) continue
       let base: string | null = null
       const tl = n.$touched
@@ -444,7 +446,8 @@ export const EmitOps = {
       }
     }
 
-    for (const n of this.modelsTouched) {
+    for (let m = 0; m < this.modelsN; m++) {
+      const n = this.modelsTouched[m]
       if (!this.pubN(D, n) || !this.pubN(A, n)) continue
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
