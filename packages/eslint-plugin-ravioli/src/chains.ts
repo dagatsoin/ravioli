@@ -54,7 +54,7 @@ function inTypePosition(identifier: Node): boolean {
 /** False only for `const { a } = R`, which names what it takes, and not the entry. */
 function takesEntry(parent: Node, value: Node): boolean {
   if (parent.type !== 'VariableDeclarator' || parent.init !== value || parent.id.type !== 'ObjectPattern') return true
-  return parent.id.properties.some((p: Node) => p.type === 'RestElement' || p.computed || p.key?.name === ENTRY)
+  return parent.id.properties.some((p: Node) => p.type === 'RestElement' || p.computed || (p.key?.name ?? p.key?.value) === ENTRY)
 }
 
 export function findEntries(sourceCode: SourceCode, imports: Node[]): Entries {

@@ -241,7 +241,7 @@ export function analyse(sourceCode: SourceCode, collected: Collected, options: O
     if (name === 'Math') {
       const taken: Node[] | undefined =
         parent.type === 'VariableDeclarator' && parent.id.type === 'ObjectPattern' ? parent.id.properties : undefined
-      if (member === 'random' || taken?.some(p => p.key?.name === 'random' || p.type === 'RestElement'))
+      if (member === 'random' || taken?.some(p => (p.key?.name ?? p.key?.value) === 'random' || p.type === 'RestElement'))
         return pure(identifier, 'random', word, 'Math.random')
       // judged by its use: a member written in place or taken by name, else `Math.random` is out of sight
       if (member !== undefined || taken?.every(p => !p.computed)) return
@@ -366,7 +366,7 @@ export function analyse(sourceCode: SourceCode, collected: Collected, options: O
         if (property.type === 'RestElement') whole(property.argument.name)
         // a computed key, or a `sum` with a default or taken apart: the rule cannot read which functions it is given
         else if (property.computed) missed(property)
-        else if (property.key.name === WORDS.sum) {
+        else if ((property.key.name ?? property.key.value) === WORDS.sum) {
           if (property.value.type === 'Identifier') sum(property.value.name)
           else missed(property)
         }

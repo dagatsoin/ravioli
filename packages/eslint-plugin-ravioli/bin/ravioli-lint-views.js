@@ -86,8 +86,9 @@ async function main(args) {
         process.stdout.write(`${place}  ${level}  ${message.message}  ${message.ruleId}\n`)
         if (status === 0 && (message.ruleId === PURE || strict)) status = 1
       } else if (message.ruleId === null) {
-        // a file given and ignored; a comment about a rule of the app is none of this command's business
-        process.stderr.write(`${place}  ${message.message}\n`)
+        // ESLint's own "File ignored": a file given and not linted was not checked. A comment about a rule of the
+        // app is reported under that rule's name, and is none of this command's business.
+        fail(`${place}  ${message.message}`)
       }
     }
   }
