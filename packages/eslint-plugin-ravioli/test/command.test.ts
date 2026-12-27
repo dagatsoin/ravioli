@@ -1,5 +1,7 @@
 // `LN1` (S5): `npx ravioli-lint-views <files or globs>`. The package is built first (`yarn test` does it).
 import { spawnSync } from 'child_process'
+import { copyFileSync, mkdirSync, mkdtempSync } from 'fs'
+import { tmpdir } from 'os'
 import { join } from 'path'
 
 const root = join(__dirname, '..')
@@ -67,6 +69,16 @@ describe('ravioli-lint-views', () => {
 
   it('LN1 M3-5 an unknown flag: exit 2', () => {
     expect(run(['fault.ts', '--json']).status).toBe(2)
+  })
+
+  // git tracks no folder named `.git`: the fixture is made here, in a temporary folder that is left there.
+  it('LN1 a file under .git/, given by its path: exit 2, and it is named', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'ravioli-lint-'))
+    mkdirSync(join(folder, '.git'))
+    copyFileSync(join(fixtures, 'fault.ts'), join(folder, '.git', 'hidden.ts'))
+    const done = spawnSync(process.execPath, [bin, '.git/hidden.ts'], { cwd: folder, encoding: 'utf8' })
+    expect(done.stdout + done.stderr).toContain('hidden.ts')
+    expect(done.status).toBe(2)
   })
 
   it('LN1 the configuration of the folder is not read', () => {

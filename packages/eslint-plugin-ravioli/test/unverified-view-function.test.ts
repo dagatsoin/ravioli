@@ -217,7 +217,11 @@ invalid.push(
     "import * as R from '@warfog/projections'\nexport const q = data => start(R, data)\n",
     [{ id: 'entry-renamed', where: 'R,' }],
   ),
-  ...reported('LN11 M2-3 entry-not-imported: import()', M2_3, [
+  ...reported('LN11 entry-renamed: the entry taken from a namespace import by a quoted key',
+    "import * as R from '@warfog/ravioli-next'\nconst { 'view': v } = R\nexport const q = data => ({ a: v(data.units).where(u => u.x < data.max) })\n",
+    [{ id: 'entry-renamed', where: 'R\n' }],
+  ),
+  ...reported('LN11 M2-3 entry-not-imported: import()',M2_3, [
     { id: 'entry-not-imported', where: 'import(', parts: ["`import('@warfog/ravioli-next')`"] },
   ]),
   ...reported('LN11 M2-4 entry-not-imported: require()', M2_4, [

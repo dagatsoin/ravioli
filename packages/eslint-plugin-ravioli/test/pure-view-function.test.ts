@@ -490,8 +490,18 @@ invalid.push(
   ]),
 )
 
+// a quoted key in a destructuring names the same member
+invalid.push(
+  ...refused('LN4 random: random taken from Math by a quoted key', near("u => { const { 'random': r } = Math; return u.x < r() }"), [
+    { id: 'random', where: 'Math;', word: 'where[0]', ident: 'Math.random', remedy: R_RANDOM },
+  ]),
+  ...refused('LN2 a function given to a sum destructured by a quoted key is judged', rep(
+    "view(data.units).groupBy(u => u.team, ({ 'sum': s }) => ({ hp: s(u => u.hp * data.rate) }))",
+  ), [{ id: 'outer-variable', where: 'data.rate', word: 'groupBy[0]', ident: 'data', remedy: R_OUTER }]),
+)
+
 valid.push(
-  ok('LN4 H1-v4 Object.assign on a new object and on a local one', chainOn(
+  ok('LN4 H1-v4Object.assign on a new object and on a local one', chainOn(
     'view(data.units).map(u => { const row = Object.assign({}, DEFAULTS, u); Object.assign(row, { k: 1 }); return row })',
     'const DEFAULTS = { k: 0 }\n',
   )),
