@@ -25,6 +25,10 @@ literal is (`LN3`); `module-variable` and `clock` widened (`LN4`); a local funct
 (`LN5`); one limit more (`LN7`, 6); the index of a word (`LN8`); the names compared in both directions (`LN9`);
 `unknown-order-key` (`LN11`). Nothing was run.
 
+**Ruled 2026-12-27 on the code of V1L**: a regular expression written in place is not a literal, and a `const`
+that holds a text, a number, a boolean or `null` is read freely (`LN3`, 2). The contract stands; the code is
+mended. Nothing was run.
+
 ## What it is for
 
 A transformation makes the functions of its views again at each run, and the engine keeps those of the run in which
@@ -88,7 +92,13 @@ are visible in the text of the function.
      a function or a class declaration, a TypeScript `enum` or `namespace` (m2). Of a `const` that holds an
      object, it may read the members when the initialiser is a literal (`LN11` otherwise). **A literal**
      (2026-12-27) is an object or an array written in place (`{ … }`, `[ … ]`), also under `as`, `as const` or
-     `satisfies`; not a `new …`, and not a call, `Object.freeze({ … })` included;
+     `satisfies`; not a `new …`, and not a call, `Object.freeze({ … })` included. **A regular expression
+     written in place (`/a/g`) is not a literal** (ruling of 2026-12-27, on the code of V1L, whose `isLiteral`
+     took it for one: the contract stands and the code is mended): it is an object with a state, `lastIndex`,
+     which `test` and `exec` write under the flags `g` and `y`, so the same item may get two answers. `RE.source`
+     and `RE.test(x)` are both `const-member` (`LN11`). A `const` that holds a text, a number, a boolean or
+     `null` written in place holds no object: nothing of it can change, and a member read of it
+     (`PREFIX.length`) is not reported; a method called on it is `const-member` as on any `const`;
   3. the globals of this list: `undefined`, `NaN`, `Infinity`, `Math` (but `Math.random`), `Number`, `String`,
      `Boolean`, `BigInt`, `Object`, `Array`, `JSON`, `Map`, `Set`, `RegExp`, `Intl`, `Symbol`, `URL`, `Error`,
      `TypeError`, `RangeError`, `isNaN`, `isFinite`, `parseInt`, `parseFloat`, `encodeURIComponent`,

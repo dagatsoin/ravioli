@@ -524,6 +524,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM13 | **the types say the form of an item, field by field, and refuse two writings**: a chain below the root, and a list with no `map` whose item holds a reference (B2, M1, M7) | `VW1`, `VW12`; `VIEWS-JOIN.md`, `JN-T8` |
 | AM14 | **the lint reports what it can recognise and cannot verify** (the relay's ruling; B3), and can be run by one command where no ESLint is set up (S5) | `VIEWS-LINT.md`, `LN1`, `LN7`, `LN11` |
 | AM15 | **the rulings on the review of the tests of V1a** (2026-12-27, the arbiter's; nothing run): a chain keeps its words as data, `shape`, and Ravioli recognises it by `isChain` of the owner's entry, which is open; the two type refusals of AM13 are V1b's; the sentences that end the messages of the minimum version, proposed for Daniel; the first entry is a pinned list, the adapter keeps its `rowId` and `rowKey`, one helper makes the errors | `NM1`, `VW3`, `VW12`, `VW15`, choice 104, `RP3`, `RP4`; the lots |
+| AM16 | **the rulings on the review of the tests of V1b** (2026-12-27, the arbiter's; nothing run): the sentences that end the messages of the five faults of the flush, proposed for Daniel, who has not seen them; the maker of the errors is internal and no test pins its signature, one case of the boundary test keeps the codes out of Ravioli; the cases of V1d in the files of V1b are `it.todo` lines, not refusal tests; `view-errors` is V1b's in the minimum version; the example shown to Daniel is the first case of `view-join` (V2), and the minimum version is shown when both lots have landed | `VW11`, `VW15`, choice 104, `RP3`; the lots; `VIEWS-JOIN.md`, `JN13`, `JN16` |
 
 # Part "Engine" (lot L2)
 
@@ -5169,9 +5170,32 @@ views are kept.
 | `PROJECTION_BAD_SOURCE` | the source (`VW8`) | V1b | "A view reads a list or a Map of models of this instance: give that collection, or write this list as a plain array." |
 | `PROJECTION_VIEWS_CHANGED` | R1 | V1b | "The views of an instance are fixed at its creation in this version: write this list as a plain array." |
 
-  Not written yet: the sentences of the faults of the flush (`VW11`: `PROJECTION_FUNCTION_THREW` and the others
-  of `DV29`'s list; those of `RP3` say "projection" and point at `obtained`), which the arbiter gives when the
-  tests of `view-errors` are written; and those of the join (`JN9`), with the lot V2.
+  **The sentences of the faults of the flush** (ruling of 2026-12-27, on the review of the tests of V1b;
+  `VW11`). The same rule as above: the message says first what happened, in words that are not pinned, **and
+  ends with its sentence below, which is pinned**. The first part names the view by its key of the root
+  (`VW11`: "the place of the view"), the word at fault with its rank when the fault has one (`map[0]`, `DV27`),
+  the `$id` of the item when the fault names one, and what was found: the message of what was thrown, the kind
+  of the value, where it stands in the row. `cause` is the value a function threw (`DV27`). The sentences of
+  `RP3` for these codes say "projection" and "operator", which no developer writes, and point at `obtained`,
+  which this version does not build: they wait for the reports of `RP2`. One sentence serves the three words
+  whose function may throw: the first part names the word. **The wording is a proposal, as the table above:
+  a developer reads these sentences, so they are Daniel's to change, and he has not seen them.** The tests are
+  built on them meanwhile; a change is one edit of `names.ts`, of this table and of the tests.
+
+| code | case | the message says first (not pinned) | the message ends with (pinned) |
+|---|---|---|---|
+| `PROJECTION_FUNCTION_THREW` | a function of `where`, of `map` or of `orderBy` throws, a write into its frozen item included (`FN1`) | the key of the view, the word, the item, the message of what was thrown | "A function of a view must not throw: make it handle every value it is given, and if it wrote into its item or into the value of `with`, return a new value instead (both are frozen)." |
+| `PROJECTION_BAD_ROW` | a `map` returns `null` or `undefined` (`OP-H3`) | the key of the view, the item, which of the two was returned | "`map` returns a row for each item, never null or undefined: return a row, or leave the item out with a `where` before the `map`." |
+| `PROJECTION_BAD_SORT_KEY` | the field or the function of `orderBy` gives what is neither a text nor a number, or gives NaN (`OP-L3`) | the key of the view, the item of the row, the field when a name was given, the kind of value found | "`orderBy` sorts by a text or a number other than NaN: make the field or the function give one for every row." |
+| `PROJECTION_ROW_NOT_WRITABLE` | a row holds what the representation cannot (`SK5`, `SK6`, `SK7`): a function, NaN, an instance of a class, a reference or an opaque of an item that no `map` rewrote (M1) | the key of the view, the item of the row, where in the row (`at`), the kind of value found there | "A row of a view holds text, finite numbers, booleans, null, dates, plain objects and lists of one kind: return only those from `map`, or add a `map` that does." |
+| `PROJECTION_INTERNAL` | never the developer's (`DV31`): a patch that does not apply (`DV26`), an internal error of the engine or of the output | the neutral kind, and the message of the error underneath; no view is named | "This is not an error of your code: the views were built again; send this message to the maintainers." |
+
+  **What the tests of `view-errors` owe for them**: each case of a fault of the flush asserts the sentence of
+  its code where it asserted the code alone (the table of faults, the fault at creation, the case of `DV31`);
+  the cases of the four faults of a view assert that the message holds the key of the view; nothing else of
+  the first part is asserted.
+
+  Not written yet: the sentences of the join (`JN9`), with the lot V2.
 
 ### What each clause of this part becomes
 
@@ -5282,7 +5306,7 @@ writing of the full version, kept for its test files.
 | **Crafter's types** | the mark `Ref` on the value type of a `reference` field, at the type level only (`VIEWS-JOIN.md`, `JN-T8`): `Ref` exported, its line of `API.md` (and section 8: a hand-written interface writes its reference fields `Ref<X>`), Crafter's type tests that compare a reference value exactly rewritten, the declaration emit checked, a core review | Crafter's `test/types` (`positive`, `recursion`, and what else compares a reference value) | 1 to 2 |
 | **V1a**, the chain (`packages/projections`) | `names.ts` (`NM1`); `view` and the words of `VW2`, which make a `Chain` of section 3; `with(value)`; the refusals thrown by the methods; the types of `VW12`; `rowId` and `rowKey`; the second entry (choice 104) | `api-chain`, `api-names`, `types/api.types` (the files of L4a, with `view`, a value for `with`, and the item typed as `JN-T8` settles) | 1 to 1.5 |
 | **V1b**, in the representation (`packages/ravioli-next`) | `VW1`, `VW3` to `VW10`: the chains taken out of a result, judged then matched; views defined and disposed during the life of an instance; the context; the flush; `commitWith` and the entry; creation; the held step and the jumps (`DV24`); the landing that waits (`DV25`); what does not land (`DV26`, with views that come and go) | `view-joint` (the twin of `SK40` first), `view-places`, `view-lifecycle`, `view-context`, `view-reader-call`, `view-equivalence`, `types/view.types` | 3 to 4.5 |
-| **V1c**, the errors | `VW11`, `DV27`, `DV29`, `DV31`, with their reports | `view-errors` | 1 to 1.5 |
+| **V1c**, the errors (in the minimum version there is no V1c: `view-errors` is V1b's, and the reports wait) | `VW11`, `DV27`, `DV29`, `DV31`, with their reports | `view-errors` | 1 to 1.5 |
 | **V1L**, the lint rules (`packages/eslint-plugin-ravioli`) | `VIEWS-LINT.md`, `LN1` to `LN11`: the rule, its messages, and the report of what it cannot verify | `pure-view-function`, `unverified-view-function`, `names`, `command` | 3 to 4 (both parts) |
 | the measure | the grid of `VW13`, once, on the PC of `ME0`, before any publication | a record | 0.5 |
 | | **lot 1, the views in `setRepresentation` with their lint rules** | | 9.5 to 14.5 as first written; **11.5 to 16.5** after the contradiction (above) |
@@ -5328,7 +5352,9 @@ version that exports `view` without the rule is the option he did not choose (`L
 - `view-equivalence.test.ts` — on random steps, the snapshot of the representation equals that of a twin whose
   transformation writes the same lists with plain arrays (the ids apart); one batch per chain at most; with
   views that come and go under a random condition.
-- `view-errors.test.ts` (V1c) — one case per row of `VW11`; *"VW9 a refused chain: the other views are as they
+- `view-errors.test.ts` (V1b in the minimum version, whose lots have no V1c: the errors land with the views,
+  without the reports of `RP2`; V1c in the first writing of the full version) — one case per row of `VW11`,
+  each fault of the flush with its sentence (`VW15`); *"VW9 a refused chain: the other views are as they
   were, nothing was disposed"*; the cases of `DV31` of `projection-errors`; *"VW11 a function of a
   view throws in a chain: nothing of the step is shown, the field beside it included; the error is told once;
   at the next chain, the function mended by the data, the step of before and the new one land in one batch"*;
@@ -5338,6 +5364,19 @@ version that exports `view` without the rule is the option he did not choose (`L
   place"*. For V1d (M4): *"an invalid result in a run where a view leaves and another appears: the
   representation is as it was; at the next run that lands, one batch, and a row of a view present before and
   after is the same object"*.
+
+**The cases of V1d in the files of V1b are `it.todo` lines, not refusal tests** (ruling of 2026-12-27, on the
+review of the tests of V1b). They are three: in `view-joint`, *"VW10 a view that appears, a view that
+disappears and a field, in one chain: one batch, one wake"*; in `view-equivalence`, the views that come and go
+under a random condition; in `view-errors`, the case of M4 above. Each is written `it.todo`, under its title
+of this list followed by ` (V1d)`, with no body, and the lot V1d makes it a test. No refusal is tested in its
+place: that a set of views that changes is refused is one behaviour, pinned once, by the table of changes of
+`view-fixed` and by the case of `view-errors` that reads its sentence.
+
+**The example shown to Daniel is not a case of V1b** (confirmed 2026-12-27). It is the first case of
+`view-join.test.ts`, lot V2 (`VIEWS-JOIN.md`, `JN13`, `JN16`); `view-joint` holds one `it.todo` that points at
+it, removed when that case is written. **The minimum version is both lots, lot 1 and V2: nothing is shown to
+Daniel as the minimum version before J1 and J2 have landed.**
 
 **Four mutants more** (the numbers go on from 32):
 
@@ -5918,8 +5957,20 @@ and Crafter's read (`DV25`, 2).
      tests ask: the maker of the errors a developer sees. **Ravioli spells no code and no sentence** (choice
      103): a fault of the flush (`Fault`), an error thrown by a landing, and Ravioli's own refusals (`VW9`, step
      2; named by neutral kinds, as the faults of section 3 are) are turned into the `CrafterError` of `VW11` by
-     one function of the package, outside the core (`RP1`), with the codes and the sentences of `names.ts`; its
-     signature is pinned by the first tests of `view-errors`. So `ProjectionOutputError` is not exported for
+     one function of the package, outside the core (`RP1`), with the codes and the sentences of `names.ts`.
+     **Ruled 2026-12-27 (review of the tests of V1b): that function is internal, and no test pins its
+     signature** (this sentence read "its signature is pinned by the first tests of `view-errors`"). Those tests
+     go through `create`, the actions and `onError`: they pin what a developer receives (a `CrafterError`, its
+     code, the sentence its message ends with, the key of the view, `cause`), which is the contract, and they
+     cannot pin a function they never call. Its name, its arguments and the neutral kinds Ravioli gives it are
+     the coder's, read at the review, and change with no test; no test of `packages/projections` is owed for
+     them. **What stays pinned, by two tests that read the sources**: no file of `packages/projections/src` but
+     `names.ts` spells a code (`api-names`, `NM1`: written); and **no file of `packages/ravioli-next/src` spells
+     a code of the projections**: owed with V1b, one case of `boundary.test.ts`, *"choice 104 no file of src
+     spells a code of the projections"* (no `PROJECTION_` followed by a capital in the sources read without
+     their comments, as the case of `NM1` reads them). Without it, a refusal that Ravioli made with
+     `ravioliError` and its own copy of a sentence would pass every test of `view-errors`. Since the package
+     makes the errors, `ProjectionOutputError` is not exported for
      `SK25` (`unwritable` read as `PROJECTION_ROW_NOT_WRITABLE`): that reading is made inside the package, and
      neither error class is exported until a test of V1b needs one. **How the entry resolves**: `package.json`
      has `exports` (`.` to `dist/index`, `./owner` to `dist/owner`, each with its `types`), and `typesVersions`
@@ -6075,6 +6126,10 @@ interface Report {
 | `PROJECTION_PLACE_WRITTEN` | `DV19`: at `create`, thrown; in a chain, a failure of the transformation (V21) | none / the key | "The transformation function gives the key `<place>`, which a projection holds: remove the key from what the function returns, or give the projection another name." |
 
   The three last rows are added by the part "Declaration" (`DV28`); as every code, their names are provisional.
+  **In the minimum version the five codes of a fault of the flush** (`PROJECTION_FUNCTION_THREW`,
+  `PROJECTION_BAD_ROW`, `PROJECTION_BAD_SORT_KEY`, `PROJECTION_ROW_NOT_WRITABLE`, `PROJECTION_INTERNAL`) **end
+  with the sentences of `VW15`** (ruling of 2026-12-27); the remedies of this table wait for the reports of
+  `RP2`.
 
   A fault raised while a new chain was tried carries `during: 'swap'` and `kept: true`, and its remedy ends with "The
   chain in place was kept."
