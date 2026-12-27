@@ -52,4 +52,19 @@ describe('the batches the buffer holds', () => {
     timeline.push([])
     expect(() => timeline.batchAt(1)).toThrow('[RAVIOLI] internal error: the step 1 of the history has no batch')
   })
+
+  it('[TL6, TL11] a drop given back by a failed fork leaves the buffer as it was: the last push can still be taken back whole', () => {
+    // no documented call makes a fork fail after its drop, and no public read sees the difference: the `Timeline` alone,
+    // with the `drop` and `undrop` of a landing that does not commit
+    const atom = { reportObserved: () => undefined, reportChanged: () => undefined }
+    const container: any = { createAtom: () => atom, subscribe: () => () => undefined }
+    const timeline = new Timeline(container, 2, ['zero'])
+    for (const state of ['one', 'two', 'three']) timeline.push([state]) // the third push moves the base to step 1
+    timeline.undrop(timeline.drop(2)!)
+    expect([timeline.oldest, timeline.length, timeline.tip]).toEqual([1, 2, 3])
+    timeline.unpush()
+    expect([timeline.oldest, timeline.length, timeline.tip]).toEqual([0, 2, 2])
+    expect([0, 1, 2].map(step => timeline.statesAt(step))).toEqual([['zero'], ['one'], ['two']])
+    expect(timeline.statesBefore(0)).toEqual([])
+  })
 })

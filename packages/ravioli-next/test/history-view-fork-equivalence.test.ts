@@ -1,6 +1,6 @@
 /**
  * Time travel and the views, lot 2: the harness with forks and jumps (spec/TIME-TRAVEL-VIEWS.md, TV16, TV18, TV19, TV23;
- * tests TV-T55 and TV-T56). After every move the rows of the views equal a plain array transformation of the same model
+ * tests TV-T55 and TV-T56; seeds 1 to 5, and three more for the yard, 27, 28 and 36, in TV-T56). After every move the rows of the views equal a plain array transformation of the same model
  * state: same ids, same order, same fields. A failure names its seed and its move. Red while `fork()` is missing.
  */
 import { code, draw, drawYard, found, generator, go, idsOf, noIds, timed, withArrays, withViews, written, yard, yardInput } from './history-view-rig'
@@ -174,7 +174,7 @@ const removedAndAddedAgain = (crossed: Note[]): boolean => {
 }
 
 describe('equivalence with plain arrays across forks and jumps', () => {
-  // what every seed of a case did: its coverage is judged over the five together, after them
+  // what every seed of a case did: its coverage is judged over all its seeds together, after them
   const game = nothingSeen()
   const yards = nothingSeen()
 
@@ -205,7 +205,8 @@ describe('equivalence with plain arrays across forks and jumps', () => {
     expect(game.restores).toBeGreaterThan(0)
   })
 
-  it.each([1, 2, 3, 4, 5])('TV-T56 [TV16, TV18; JN13] the yard with two joins, seed %i: actions, goes, forks and restores, the views equal the plain arrays', async seed => {
+  // 27, 28 and 36 are there for the coverage below; no seed leaves the sample (TV-T56)
+  it.each([1, 2, 3, 4, 5, 27, 28, 36])('TV-T56 [TV16, TV18; JN13] the yard with two joins, seed %i: actions, goes, forks and restores, the views equal the plain arrays', async seed => {
     const input = (): any => yardInput(['a', 'b', 'c'], ['Oak', 'Ash'])
     const views = yard(found, { history: 32 }, input())
     const arrays = yard(written, { history: 32 }, input())
@@ -224,7 +225,7 @@ describe('equivalence with plain arrays across forks and jumps', () => {
     }, seed, yards)
   })
 
-  it('TV-T56 coverage over seeds 1-5: a fork from the past, and a go after a fork across a prefab removed and added again', () => {
+  it('TV-T56 coverage over seeds 1-5, 27, 28 and 36: a fork from the past, and a go after a fork across a prefab removed and added again', () => {
     expect(yards.pastForks).toBeGreaterThan(0)
     expect(yards.goes.some(g => g.afterFork && removedAndAddedAgain(g.crossed))).toBe(true)
   })

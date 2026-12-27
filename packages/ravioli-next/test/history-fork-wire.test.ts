@@ -459,7 +459,14 @@ describe('the fork batch', () => {
     // ... or another origin
     const life4 = build(boardBase(), boardInput(), { origin: 'other' })
     const k: any = life4.f
-    k.restore(copy(saved))
+    // the state as it is carries life 1's root `$id`, which is not this root's (RC4): refused, nothing changed
+    expect(code(() => k.restore(copy(saved)))).toBe('INVALID_VALUE')
+    expect([k.epoch, k.stepId]).toEqual([0, 0])
+    expect(k.model.todos.length).toBe(3)
+    const { $id: _root, ...content } = copy(saved).data
+    k.restore({ ...copy(saved), data: content })
+    expect([k.epoch, k.stepId]).toEqual([1, 0])
+    expect(k.idOf(k.model.todos.at(3))).toBe(idD)
     await k.actions.addTodo('e')
     expect(last(life4.journal).status).toBe('stepped')
     expect(k.idOf(k.model.todos.at(4))).not.toBe(idD)
