@@ -8,7 +8,7 @@
  *
  * The entry is read through `any`: a word that is missing is a failure of its own test, not of the file.
  */
-import { CrafterError } from '@warfog/crafter'
+import { CrafterError, isAlive } from '@warfog/crafter'
 import * as entry from '../src'
 import { expectCoherent, idOf, thrown, world } from './rig'
 import type { World } from './rig'
@@ -299,6 +299,23 @@ describe('with(value) (VW2)', () => {
     const base = view(w.root.units)
     for (const value of [w.root.player, w.root.units, { p: w.root.player }, { l: [w.unit(0)] }, { c: w.root.units }]) {
       refused(() => base.with(value), 'PROJECTION_BAD_CONTEXT')
+    }
+  })
+
+  it('VW2 with names a removed instance an object of the model, as a live one, given directly or held', () => {
+    const w = world({ units: 2 })
+    const base = view(w.root.units)
+    const dead = w.unit(0)
+    w.step(r => { r.units.shift() })
+    expect(isAlive(dead)).toBe(false)
+    const cases: Array<[unknown, string]> = [
+      [dead, '`with` was given an object of the model.'],
+      [{ p: dead }, '`with` was given a value that holds an object of the model at `/p`.'],
+    ]
+    for (const [value, opening] of cases) {
+      const e = refused(() => base.with(value), 'PROJECTION_BAD_CONTEXT')
+      expect(e.message.slice(0, opening.length)).toBe(opening)
+      endsWith(e, '`with` takes a plain object whose values are plain data: give the fields you need, not the object itself.')
     }
   })
 
