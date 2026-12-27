@@ -1,5 +1,5 @@
 /** Positive type tests: Value, Snapshot and Input of every type (checked by `tsc --noEmit`). */
-import { bool, Computed, Container, frozen, Instance, InputOf, List, num, SnapshotOf, str } from '../../src'
+import { bool, Computed, Container, frozen, Instance, InputOf, List, num, Ref, SnapshotOf, str } from '../../src'
 import { Equal, Expect } from './helpers'
 import { A, AI, Address, AS, Decimal, I, S, Socket, U, User } from './schema'
 
@@ -36,8 +36,12 @@ export type ValueSpecial = [
   Expect<Equal<U['cfg']['sizes'], readonly number[]>>,
   Expect<Equal<U['sock'], Socket>>,
   Expect<Equal<U['price'], Decimal>>,
-  Expect<Equal<U['best'], A>>,
-  Expect<Equal<U['maybeBest'], A | null>>,
+  // a reference value carries the Ref mark of its target
+  Expect<Equal<U['best'], Ref<A>>>,
+  // the Ref mark, nullable with onDelete 'nullify'
+  Expect<Equal<U['maybeBest'], Ref<A> | null>>,
+  // the Ref mark is optional: a plain target stays assignable
+  Expect<Equal<A extends U['best'] ? true : false, true>>,
 ]
 
 // ---- Snapshot --------------------------------------------------------------------------------------

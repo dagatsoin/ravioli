@@ -12,7 +12,11 @@
     "sourceMap": true,
     "outDir": "dist",
     "baseUrl": ".",
-    "paths": { "@warfog/crafter": ["../crafter/src"] },
+    "paths": {
+      "@warfog/crafter": ["../crafter/src"],
+      "@warfog/projections": ["../projections/src"],
+      "@warfog/projections/owner": ["../projections/src/owner"]
+    },
     "types": ["jest", "node"]
   },
   "include": ["src", "test"],

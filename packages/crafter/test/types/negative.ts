@@ -17,6 +17,9 @@ u.maybeBest = null // control: a nullify reference takes null
 u.name = null
 // @ts-expect-error a plain reference is never null
 u.best = null
+u.best = u.address // control: a plain target is assignable to a Ref field
+// @ts-expect-error the Ref mark does not open the field to another model: a User is not a Ref<Address>
+u.best = u
 // @ts-expect-error undefined is not a string
 u.name = undefined
 // @ts-expect-error undefined is not null: a nullable field is `T | null`, never undefined

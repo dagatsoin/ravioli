@@ -9,7 +9,7 @@
  * assignable to the declared V, S and I), and the wrong annotations below, which must be refused.
  */
 import {
-  Container, createContainer, IdentifiedType, Instance, InputOf, lazy, list, List, model, nullable, num, reference,
+  Container, createContainer, IdentifiedType, Instance, InputOf, lazy, list, List, model, nullable, num, Ref, reference,
   SnapshotOf, str, Type,
 } from '../../src'
 import { Equal, Expect } from './helpers'
@@ -95,8 +95,12 @@ export const Pointer = model('Pointer', {
 })
 
 export type ReferenceToRecursive = [
-  Expect<Equal<Instance<typeof Pointer>['at'], TreeValue>>,
-  Expect<Equal<Instance<typeof Pointer>['maybeAt'], TreeValue | null>>,
+  // a reference value carries the Ref mark of its target
+  Expect<Equal<Instance<typeof Pointer>['at'], Ref<TreeValue>>>,
+  // the Ref mark, nullable with onDelete 'nullify'
+  Expect<Equal<Instance<typeof Pointer>['maybeAt'], Ref<TreeValue> | null>>,
+  // the Ref mark is optional: a plain target stays assignable, recursive ones included
+  Expect<Equal<TreeValue extends Instance<typeof Pointer>['at'] ? true : false, true>>,
   Expect<Equal<SnapshotOf<typeof Pointer>['at'], { $ref: string }>>,
   Expect<Equal<SnapshotOf<typeof Pointer>['maybeAt'], { $ref: string } | null>>,
   Expect<Equal<InputOf<typeof Pointer>['at'], { $ref: string }>>,
