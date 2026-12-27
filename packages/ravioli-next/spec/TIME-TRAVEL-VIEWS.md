@@ -3,10 +3,16 @@
 Status: **a contract, by the designer (Fable), 2026-12-27**, on the branch `integ/time-travel-views` at `afbdb36`
 (`spec/time-travel` `1d5c188`, lot 1 of `TIME-TRAVEL.md`, merged with `dev` `32250cc`: views lot 1, joins by
 `$id`, the views entry). It settles the four points found when the merge was read, and names the tests.
-**The code was read, nothing was run** (the Mac is shared): the tests below are the proof. They are expected
-green on `afbdb36`; **a red one is a finding and comes back to the arbiter before any fix**.
+**The designer read the code and ran nothing** (the Mac is shared): the tests below are the proof. They are
+expected green with no change of `src`; **a red one is a finding and comes back to the arbiter before any fix**.
 It adds no member, no option, no error code and no sentence. Where it is silent, `TIME-TRAVEL.md` (TL),
 `VIEWS.md` (VW, DV), `VIEWS-JOIN.md` (JN) and `VIEWS-ENTRY.md` (VE) stand.
+
+**State on 2026-12-27, after the review** (as the coordinator reported it; the designer ran nothing): TV-T1 to
+TV-T34 are written (`d5a57f9`, `f659847`) and green on PC1 at `1de2f51`, 57 tests, with no change of `src`; DS3
+is reworded (`1de2f51`). The review (Opus: PASS with changes) is arbitrated in "The arbitration of the review",
+at the end: TV8 and TV9 are reworded, TV-T7, TV-T9, TV-T20, TV-T29 and TV-T30 are amended, **TV-T35 to TV-T40
+are added and not written yet**, and the measure of TV14 stays owed.
 
 ## Words
 
@@ -62,21 +68,28 @@ of `instance.representationContainer`.
 ### The cut of the history beside the landing of the views (point 2)
 
 - **TV8. The order of a jump**, history on, on an instance with views:
-  1. in the root transaction of the jump: the model is reconciled and the path is cut (TL6, `timeline.cut`);
-  2. its batch leaves: `history.lastStepBatch` is set first (TL8), then the views are fed (DV24);
+  1. in the root transaction of the jump: the model is reconciled, then the path is cut (TL6, `timeline.cut`):
+     the cut is the last act of the root function, before the commit;
+  2. the commit, then its batch leaves: `history.lastStepBatch` is set (TL8, pinned by H52) and the views are
+     fed (DV24). Which of the two comes first is not a rule: the views read nothing of the history (TV2);
   3. the arrival is replayed (RS10);
   4. at the end of that chain: the transformation, the flush (its date: the new epoch and the step landed on),
      and the landing, **made at once or waiting** (DV25).
 
   From 1 on, `history.length` is 0 and `oldest` and `tip` are the step landed on, also while the landing waits
   and the representation still shows the rows of before.
-- **TV9. What a failure does.** (a) *The jump is refused* (detached, TL10b; busy, RS3; a bad argument; the
-  reconcile or an exclusion refuses, RS7): the cut is given back (`uncut`): the history is as before, no batch
-  left, the views were fed nothing, no transformation ran, nothing was flushed; **a landing that already waited
-  is not touched**, and lands what it held. (b) *The jump landed*: nothing gives the cut back. A failure at 3 or
-  4, at once or in a landing that waited, is told as today (S16; DV26; the table of DV25), the representation is
-  whole as it was, the path stays cut, and the next landing that lands shows the model. No `uncut` is ever made
-  after a batch left.
+- **TV9. What a failure does.** (a) *The jump is refused.* Two places, one result. **Before the cut**: detached
+  (TL10b), busy (RS3), a bad argument, a reconcile that refuses its data in the call, an exclusion that a
+  `reset` breaks (RS7): no cut was made, and there is nothing to give back. **At the commit**, after the cut: a
+  commit check of Crafter refuses the transaction (a reference left on a node the jump removes,
+  `DANGLING_REFERENCE`; a required field left empty, `REQUIRED_SLOT_VACATED`): **the cut is given back**
+  (`uncut`), the entries with it, so every step the path held can still be visited. In both: the history reads
+  as before, with no wake of a reader of `history` (the reports of the cut are undone with the transaction); no
+  batch left, the views were fed nothing, no transformation ran, nothing was flushed; **a landing that already
+  waited is not touched**, and lands what it held. (b) *The jump landed*: nothing gives the cut back. A failure
+  at 3 or 4, at once or in a landing that waited, is told as today (S16; DV26; the table of DV25), the
+  representation is whole as it was, the path stays cut, and the next landing that lands shows the model. No
+  `uncut` is ever made after a batch left.
 - **TV10. A landing that waits, with a history.** DV25 is unchanged; in its table, "a chain" reads "a chain or
   a navigation call". A navigation call made where a landing must wait (the first run of an `autorun` of the
   representation, a reader that a landing which waited woke) is made at once: the model, `stepId` and `detached`
@@ -134,7 +147,7 @@ of `instance.representationContainer`.
 | TV5 | `factory.ts:669`: `() => [this.state.epoch, this.state.peekStep()]`, called at each flush (`view-engine.ts:204`) |
 | TV6 | `factory.ts:631-642` (`transform` reads the control states the navigation step put, sets `bound`); `view-engine.ts:188-200` |
 | TV7 | `factory.ts:703` collects, `:1476` reports; a view that faulted is built again at the next flush (`core/projection.ts:133`) |
-| TV8, TV9 | `factory.ts:1372` (`cut` inside the transaction), `:1379` (`uncut` in its catch only); `history.ts:72` subscribes before `view-engine.ts:151`; a listener that throws never fails a commit (`crafter/src/core.ts:1290`), so `uncut` means no batch left |
+| TV8, TV9 | `factory.ts:1362-1372`: `reconcile` (`:1362`) and the exclusions of a `reset` (`:1367`) throw before `cut` (`:1372`), so `uncut` (`:1379`) runs only when the commit refuses: `crafter/src/core.ts:1080-1102` (`prepare`: `REQUIRED_SLOT_VACATED`, then `judgeRefs`, `slots.ts:117`, the one place that throws `DANGLING_REFERENCE`); a reference kept by `{ $ref }` is looked up in `ids`, which still hold a node removed in the transaction (`reconcile.ts:482-499`; AP8); a listener that throws never fails a commit (`core.ts:1290`), so `uncut` means no batch left. `uncut` does not give `under` back (`history.ts:146`, `:153-158`), and need not: see the arbitration, 2 |
 | TV10 | `view-engine.ts:228-239` reads `activity` of the representation's container before every landing; `factory.ts:676-690` makes the landing that waited, under no gate |
 | TV11, TV12 | `factory.ts:2055-2075` (`TimedEngine`: `call`, `composeCall`, `submit`); `:1312`, `:1336`; `:1481-1482` |
 | TV13 | `factory.ts:1433`: `phase`, and `activity` of the model's container |
@@ -150,8 +163,8 @@ through two existing seams: the batch of the container and the end of the chain.
   `navigate` (`factory.ts:1472`, through a one-line `Views.reset()`). TV1 then holds by a rebuild from the
   model; the cost clause of TV2 is suspended and said, and the defect goes to Crafter's lane. The arbiter rules
   it; the coder does not take it alone.
-- **A spec edit owed**: `VIEWS.md` DS3, "`step` being the last batch of the document the flush covers" becomes
-  "`step` being `instance.stepId`" (TV5). Optional, no behaviour: `factory.ts:669` may read `peekEpoch()`.
+- **The spec edit that was owed is made** (`1de2f51`): `VIEWS.md` DS3 reads "`step` being `instance.stepId`"
+  (TV5). Optional, no behaviour: `factory.ts:669` may read `peekEpoch()`.
 
 ## The tests to write
 
@@ -172,6 +185,13 @@ test compares a batch of the model, a path of a patch or a hydration with a lite
   `view-reader-call.test.ts`.
 - `putTodo`: an acceptor `(m, entry) => { m.todos.push(entry) }`, added by `extend`, proposed through
   `f.actions.all({ type: 'putTodo', payload })`.
+- **Added by the arbitration** (for TV-T35 and TV-T39). `nope()`: `{ op: 'replace', path: '/nope', value: 1 }`,
+  the patch of `history-rewind.test.ts` that Crafter refuses in the call. `pinned(runs, options)`: a document
+  with a **plain** reference (no `onDelete`): `Item { name }`, `Pin { item: reference(Item) }`,
+  `Doc { title, pins: list(Pin), items: list(Item) }`; input: the items `a` and `b`, no pin; acceptors and
+  actions `setTitle(t)`, `renameItem(i, name)`, `pin(i)` (a pin on the item of rank i, by `{ $ref }`, as
+  `addFixture` of `view-join.test.ts`); the transformation gives `title` and `items: view(data.items).map(…)`
+  to `{ name }`, its `map` pushing the name into `runs`, and counts its own runs; returns a `Timed`.
 
 **`test/history-views.test.ts`** (`timed(standard(runs))`; unless said, five steps: `setText(1, 'B')`,
 `toggle(0)`, `setDue(2, 0)`, `addTodo('d', 2)`, `removeTodo(1)`; after each, `r[k] = noIds(repOf(f))` and
@@ -198,10 +218,14 @@ test compares a batch of the model, a path of a patch or a hydration with a lite
   `putTodo` of `{ $id: idA, text: 'a2', done: false, due: 9 }`. `rewindTo(0)`: two batches of the model's
   container, one of the representation's, an `onRep` reader of the texts of `open` ran once more,
   `noIds(repOf(f))` equals `r[0]`. `fastForward()`: the same counts, `r[2]`. `errors` is empty.
+  **Amended by the arbitration**: the row that comes back has the id of its item. With `row = rowId('open',
+  idA)`: at step 0, `idsOf(f, 'open')[0]` is `row`; at step 2 its last id is `row`; one visit more,
+  `rewindTo(1)`: `idsOf(f, 'open')` does not hold `row`.
 - TV-T8 [TV1; VW5] `with`: a view `near` as in `withViews`, and its twin with `withArrays`. Steps
   `movePlayer(60, 0)`, `moveUnit(0, 70, 0)`, `movePlayer(0, 0)`: at each step visited, 2 down to 0 then 1 to 3,
   `noIds` of `near` equals the twin's, navigated alike.
-- TV-T9 [TV6, TV7] bound, a step visited twice. `timed(standard(), {}, x => x.setRepresentation('EDITING',
+- TV-T9 [TV6, TV7; VW9, 2] (it is also the test of TV7 for a chain refused at step 2 of VW9: the match of VW15
+  is made there) bound, a step visited twice. `timed(standard(), {}, x => x.setRepresentation('EDITING',
   ({ data }) => ({ title: data.title })))`; steps `setMode('edit')` (`errors` has one error,
   `PROJECTION_VIEWS_CHANGED`), `setMode('play')`, `toggle(0)`; `r[0]` taken at creation, `r[3]` at the tip.
   `rewindTo(1)`: it returns; `stepId` 1, `detached` `true`; `errors` has two, the second checked by
@@ -211,6 +235,23 @@ test compares a batch of the model, a path of a patch or a hydration with a lite
   with `unmoved`; the transformation (counted) did not run; no batch.
 - TV-T11 [TV14] `Object.keys(f.history)` are the five of TL8; no batch of the representation's container
   carries `inverse`; every batch a subscriber of `f.container` received has an array `inverse`.
+- **TV-T39 [TV3; TL10] a walk that fails, with views** (new; the idiom of T-b and T-d of
+  `history-rewind.test.ts`: the test writes into the batch a subscriber received). `timed(standard(runs), {},
+  putTodo)`, the transformation counted; `kept = batchesOf(f.container)` taken before the steps; steps
+  `removeTodo(0)`, `putTodo` of `{ $id: idA, text: 'a2', done: false, due: 9 }`, `setTitle('x')`; `r[k]`.
+  (a) *put back*: `kept[0].inverse.push(nope())`, `clear(runs)`, `before = repOf(f)`. `code(() =>
+  f.rewindTo(0))` is `BAD_PATCH`; `stepId` 3; `detached` `false`; `f.container.batchId` went up by 2; no batch of
+  the representation's container; the transformation did not run; `runs.where`, `runs.map` and `runs.count`
+  are empty; `repOf(f)` equals `before`; `errors` is empty. Then `kept[0].inverse.pop()`, `rewindTo(0)`:
+  `noIds(repOf(f))` equals `r[0]`, one batch; `fastForward()`: `r[3]`; `errors` is empty (the two batches fed
+  with no flush did no harm).
+  (b) *the walk back fails too*: `kept[0].inverse.push(nope())` and `kept[1].patches.push(nope())`. `code(() =>
+  f.rewindTo(0))` is `BAD_PATCH`; the codes of `errors` are `['BAD_PATCH']`; `stepId` 1; `detached` `true`;
+  `noIds(repOf(f))` equals `r[1]`; one batch of the representation's container.
+- **TV-T40 [TV15; TL2] history off, with views** (new). `timed(standard(), { history: false })`: `f.history` is
+  `undefined`, `f.detached` is `false`; `rewindTo(0)` and `fastForward()` throw `HISTORY_DISABLED`; then
+  `toggle(0)`: the texts of `open` are `['b', 'c']`, one batch of the representation's container, and the batch
+  a subscriber of `f.container` received carries no `inverse`.
 
 **`test/history-view-date.test.ts`** (white box: `jest.mock('@warfog/projections/owner')` with the actual module,
 `attachContainer` wrapped so that each `date` given to `flush` is recorded)
@@ -246,9 +287,32 @@ texts of `open`, and makes its calls once)
   `[f.history.length, f.history.oldest, f.history.tip, f.epoch, textsOf(f.representation.open)]`:
   `[0, 0, 0, 1, ['A', 'c']]`. Afterwards: the texts are `['a', 'b', 'c']`; one batch; `fastForward(1)` is
   `OUT_OF_BUFFER`; `errors` is empty.
-- TV-T20 [TV9, a] the run calls `void f.actions.toggle(0)` then `f.restore({ data: { title: 7 }, controlStates:
-  [] })` inside `thrown`: an error is thrown; `history.length` is 4 in the run and after it; afterwards the
-  representation equals that of a twin that made the four steps; one batch; `rewindTo(1)` gives `r[1]`.
+- TV-T20 [TV9, a] **a restore refused before the cut** (amended by the arbitration: this call never reaches
+  `uncut`; its title says "refused in its call: no cut is made, the landing that waits is not touched", and no
+  longer "gives the cut back"). The run calls `void f.actions.toggle(0)` then `f.restore({ data: { title: 7 },
+  controlStates: [] })` inside `thrown`: the error is a `CrafterError` whose `code` is the one the same call
+  gets on a twin at rest (compared with the twin, as `view-reader-call.test.ts` does; not `toBeDefined`);
+  `history.length` is 4 in the run and after it; afterwards the representation equals that of a twin that made
+  the four steps; one batch; `rewindTo(1)` gives `r[1]`.
+- **TV-T35 [TV9, a] a restore refused at its commit: the cut is given back** (new). `pinned(runs, { history:
+  2 })`; steps `pin(0)`, `renameItem(1, 'B')`, `setTitle('t')`, so `oldest` is 1; `s[k]` and `r[k]` for k from
+  1 to 3. `given`: the state the instance shows, with `items` emptied and the pin kept, in the form `restore`
+  takes (`{ data: { ...getSnapshot(f.model), items: [] }, controlStates: [] }`, or the hydration edited alike).
+  **The code is the proof that the cut was made**: `DANGLING_REFERENCE` is thrown by the commit judgement alone
+  (`crafter/src/slots.ts:117`), after the root function of the jump, whose last act is the cut. Another code
+  is a finding: the case is then reported, not rewritten to pass.
+  (i) At rest. A reader of the model's container (`f.container.autorun`) that reads `history.length`,
+  `history.oldest`, `history.tip` and `f.epoch`, counted; `kept` and `shown`, the batches of the two
+  containers; `last = f.history.lastStepBatch`; the runs of the view and of the transformation cleared.
+  `unmoved(f, () => expect(code(() => f.restore(given))).toBe('DANGLING_REFERENCE'))`. Then: `kept` and
+  `shown` gained nothing; the reader did not run again; the transformation did not run; `runs` is empty;
+  `lastStepBatch` is `last`; `errors` is empty. **The entries are back**: `rewindTo(2)` gives `s[2]` and
+  `r[2]`; `rewindTo(1)` gives `s[1]` and `r[1]`; `rewindTo(0)` is `OUT_OF_BUFFER`; `fastForward()` gives
+  `s[3]` and `r[3]`; `setTitle('u')`: `tip` 4, `oldest` 2, `length` 2.
+  (ii) While a landing waits. On a new instance at step 3, the run calls `void f.actions.setTitle('u')`, then
+  `f.restore(given)` inside `code`, and records `[f.history.tip, f.history.length]`: the code is
+  `DANGLING_REFERENCE`, the record `[4, 2]`. Afterwards: the title of the representation is `u`; one batch;
+  `errors` is empty; `rewindTo(3)` gives `r[3]`.
 - TV-T21 [TV9, b] a transformation that throws while a flag `broken` is on. Three steps, `before = repOf(f)`,
   `broken` on, `f.restore(start)`: it returns; `history.length` 0, `epoch` 1, the model is that of `start`;
   `repOf(f)` equals `before`; `errors` has one error. `broken` off, `setTitle('n')`: one batch, the texts are
@@ -259,6 +323,14 @@ texts of `open`, and makes its calls once)
   `before`; no batch; `errors` has two, the second `PROJECTION_FUNCTION_THREW` with its `FaultSentence`.
   `rewindTo(0)`: the texts are `['a', 'b', 'c']`, one batch. `fastForward()`: `noIds(repOf(f))` equals
   `noIds(before)`; `errors` still has two.
+- **TV-T38 [TV7; V21, DV26] the transformation throws, or gives an invalid result, at a step visited** (new;
+  two cases by `it.each`, `inner = standard()`): (throws) `args => { if (args.data.title === 'bad') throw new
+  Error('bad'); return inner(args) }`; (invalid) `args => args.data.title === 'bad' ? { ...inner(args), fn: ()
+  => 1 } : inner(args)`. `r[0]` at creation; steps `setTitle('bad')` (`errors` has one, kept as `told`),
+  `setTitle('ok')`, `toggle(0)`; `before = repOf(f)`. `rewindTo(1)`: it returns; `stepId` 1, `detached`
+  `true`, the title of the model is `bad`; `errors` has two, the second with the `code` and the `message` of
+  `told`; `repOf(f)` equals `before` (the row of `a` is not back); no batch. `rewindTo(0)`: `noIds(repOf(f))`
+  equals `r[0]`, one batch. `fastForward()`: `noIds(repOf(f))` equals `noIds(before)`; `errors` still has two.
 
 **`test/history-view-reader-call.test.ts`** (`timed()`, the base with one action more, `probe`, whose function
 counts its runs; five steps, `s[k]` the snapshots of the model, `r[k]` as above)
@@ -280,6 +352,16 @@ counts its runs; five steps, `s[k]` the snapshots of the model, `r[k]` as above)
 - TV-T28 [TV10, TV11; DV25, 4] a `subscribe` reader, armed, calls `f.actions.probe()`; then the first run of an
   `autorun` calls `f.rewindTo(2)`. Afterwards: `errors` holds one `DETACHED_READONLY`; `probe` did not run;
   `noIds(repOf(f))` equals `r[2]`; one batch.
+- **TV-T36 [TV13, TV10; DV25, 4] a reader that a landing which waited woke navigates** (new; for each of
+  `autorun`, `subscribe`, `tracker`). The reader, armed, calls `f.rewindTo(2)`; then the first run of an
+  `autorun` of the representation calls, once, `void f.actions.setTitle('x')`. Afterwards: `errors` is empty;
+  `stepId` 2; `detached` `true`; `history.tip` 6; `noIds(repOf(f))` equals `r[2]`; two batches of the
+  representation's container: the landing that waited (the title `x`), then the landing of the visit.
+- **TV-T37 [TV13; DV25, 3] a pin of what is: `rewindTo` from the function of a computed of the
+  representation** (new; it changes with the pin of `view-reader-call.test.ts` the day the call itself
+  throws). `f.representationContainer.computed(() => { f.rewindTo(2); return 1 }).get()`, then `settle()`:
+  `stepId` 2; `detached` `true`; the codes of `errors` are `['TRANSACTION_IN_COMPUTED']`; `noIds(repOf(f))`
+  equals `r[5]`; no batch. Then `f.rewindTo(0)`, called outside: `r[0]`, one batch; `errors` still has one.
 
 **`test/history-view-equivalence.test.ts`** (the harness; seeds 1 to 5; a failure names its seed and its call)
 - TV-T29 [TV1 to TV4, TV14] the game. A pair: `timed(withViews, { history: 32 })` and `timed(withArrays,
@@ -290,11 +372,14 @@ counts its runs; five steps, `s[k]` the snapshots of the model, `r[k]` as above)
   `open`, `latest` and `texts`, `idsOf` equals `rowId(key, f.idOf(item))` of the items the plain function
   keeps, in its order, computed from `views.f.model`; (4) at most one batch of the views' representation
   container; (5) a row whose id was in a list before a `go` and is in it after is the same object. At the end
-  `views.errors` and `arrays.errors` are empty. The run fails when no `go` went back over a `removeTodo`, none
-  went forward over an `addTodo`, or none crossed ten steps.
+  `views.errors` and `arrays.errors` are empty. **Coverage, judged over the five seeds together** (ratified by
+  the arbitration, as `f659847` codes it): one test more, after the seeds, fails when in none of them a `go`
+  went back over a `removeTodo`, when in none a `go` went forward over an `addTodo`, or when in none a `go`
+  crossed ten steps. The checks (1) to (5) stay per seed, at every call.
 - TV-T30 [TV1 to TV3; JN13] the yard, with `found` and `written` (two joins, one on the main list) and
   `drawYard`: the same three rounds and the checks (1), (2), (4), and (3) on `entities` in the order of the
-  model's list. The run fails when no `go` crossed a prefab removed and added again under its id.
+  model's list. Coverage, over the five seeds together, by a test after them: it fails when in none of them a
+  `go` crossed a prefab removed and added again under its id.
 
 **`test/history-views-entry.test.ts`** (two module registries, by `jest.isolateModules`: A requires `./r5-rig`
 and `./history-rig` only; B requires `../src/views` first)
@@ -316,6 +401,46 @@ and `./history-rig` only; B requires `../src/views` first)
 bench cases `step, history on` and `walk d3 back and forward` of TL2, each with one filtered and sorted view
 declared; M-on-1 read as "bytes kept per step, history on less history off, the view declared in both"; M-on-5
 read after 10 000 steps and after 10 000 visits. A figure out of bounds comes back to the arbiter.
+**It is owed and was not run** (2026-12-27): the green suite proves the rows, not the memory. Until it is
+read, TV14 stands on the reading of the code alone, and no release note says that the history with views is
+measured.
+
+**Left to the reading, with no test** (the arbitration, 4): TV8, the order of `lastStepBatch` and of the feed
+(no longer a rule); TV9, a `reset` that an exclusion refuses (thrown at `factory.ts:1367`, before the cut, by
+the path TV-T20 pins; `view-rig` declares no exclusion); TV7 for a bad source or a bad place in the result of
+a visit (thrown where TV-T9's refusal is, before the flush: `view-engine.ts:179-180`).
+
+## The arbitration of the review (2026-12-27)
+
+The review of the tests (Opus: PASS with changes, escalate yes), ruled by the designer on the code of
+`1de2f51`, read and not run.
+
+1. **TV-T20 never reached `uncut`: true. The rule is narrowed and a case is added.** `reconcile`
+   (`factory.ts:1362`) and the exclusions of a `reset` (`:1367`) throw inside the root function, before the cut
+   (`:1372`): TV9 (a) now tells the two places apart. TV-T20 keeps its scenario under its true title (refused
+   before the cut; the error compared with a twin's). **A scenario that refuses after the cut exists, by
+   reading**: a reconcile that removes the target of a plain reference and keeps the referrer is taken by the
+   call and refused by the commit (`DANGLING_REFERENCE`): TV-T35, whose error code is its own proof.
+2. **`uncut` does not give `under` back: not a bug, no fix, no test.** `under` is read by `unpush` and by
+   `push` alone, each time after an `add` that has just written it (`history.ts:99-108`, `:110-120`,
+   `:123-132`, `:135`). An `unpush` comes in the catch of the very step that pushed (`factory.ts:1815`,
+   `:1828`) or at the undo of a held step (`:2023`), and while a step is held the instance is busy, so no jump
+   reaches `cut` between the two (`:1313`, `:1337`). After any `cut`, given back or not, the next read of
+   `under` follows a write of it. Nothing observable depends on it, so no test can be red first. *Allowed,
+   not asked*: `Cut` may carry `under` so that `uncut` is the exact inverse, with the next change of
+   `history.ts`; until then one comment at `uncut` says why it is left.
+3. **The coverage of TV-T29 and TV-T30 over the five seeds together: ratified.** The oracle is the
+   equivalence, and it stays per seed at every call. The coverage is a property of the sample drawn, not of
+   the engine; asked of each seed it would only make the seeds be picked to pass. The text is amended.
+4. **Rules with no test.** Become tests: a reader that a landing which waited woke navigates (TV-T36); a
+   navigation from a computed of the representation, as a pin (TV-T37); a transformation that throws and an
+   invalid result at a visit (TV-T38); a walk that fails, put back and not, with views (TV-T39); history off
+   with views (TV-T40); the id of the row that comes back (TV-T7, amended). Already tested: a chain refused
+   at step 2 of VW9 at a visit is TV-T9. Left to the reading: the list above.
+5. **The measure of TV14 stays owed on the PC**, as said above.
+
+**What this changes in `src`: nothing.** TV-T35 to TV-T40 are expected green on `1de2f51`; a red one is a
+finding.
 
 ## For Daniel (what a developer can see)
 
