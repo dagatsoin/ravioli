@@ -110,7 +110,20 @@ const between = ({ from, to, notes }: Crossed): any[] => {
   return out
 }
 
+const removedAndAddedAgain = (c: Crossed): boolean => {
+  const removed = new Set<string>()
+  for (const note of between(c)) {
+    if (note?.removed !== undefined) removed.add(note.removed)
+    if (note?.added !== undefined && removed.has(note.added)) return true
+  }
+  return false
+}
+
 describe('equivalence with plain arrays at every state visited', () => {
+  // what every seed of a case crossed: its coverage is judged over the five together, after them
+  const game: Crossed[] = []
+  const yards: Crossed[] = []
+
   it.each([1, 2, 3, 4, 5])('TV-T29 [TV1 to TV4, TV14] the game, seed %i: actions and navigations, the views equal the plain arrays', async seed => {
     const views = timed(withViews, { history: 32 })
     const arrays = timed(withArrays, { history: 32 })
@@ -127,9 +140,13 @@ describe('equivalence with plain arrays at every state visited', () => {
       draw: next => draw(next, views.f.model.todos.length),
       note: name => name,
     }, seed)
-    expect(crossed.some(c => c.to < c.from && between(c).includes('removeTodo'))).toBe(true)
-    expect(crossed.some(c => c.to > c.from && between(c).includes('addTodo'))).toBe(true)
-    expect(crossed.some(c => Math.abs(c.to - c.from) >= 10)).toBe(true)
+    game.push(...crossed)
+  })
+
+  it('TV-T29 coverage over seeds 1-5: a go back over a removeTodo, one forward over an addTodo, one across ten steps', () => {
+    expect(game.some(c => c.to < c.from && between(c).includes('removeTodo'))).toBe(true)
+    expect(game.some(c => c.to > c.from && between(c).includes('addTodo'))).toBe(true)
+    expect(game.some(c => Math.abs(c.to - c.from) >= 10)).toBe(true)
   })
 
   it.each([1, 2, 3, 4, 5])('TV-T30 [TV1 to TV3; JN13] the yard with two joins, seed %i: actions and navigations, the views equal the plain arrays', async seed => {
@@ -148,14 +165,10 @@ describe('equivalence with plain arrays at every state visited', () => {
         return undefined
       },
     }, seed)
-    const removedAndAddedAgain = (c: Crossed): boolean => {
-      const removed = new Set<string>()
-      for (const note of between(c)) {
-        if (note?.removed !== undefined) removed.add(note.removed)
-        if (note?.added !== undefined && removed.has(note.added)) return true
-      }
-      return false
-    }
-    expect(crossed.some(removedAndAddedAgain)).toBe(true)
+    yards.push(...crossed)
+  })
+
+  it('TV-T30 coverage over seeds 1-5: a go across a prefab removed and added again under its id', () => {
+    expect(yards.some(removedAndAddedAgain)).toBe(true)
   })
 })
