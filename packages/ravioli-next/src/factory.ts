@@ -27,7 +27,7 @@ import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
 import { viewError } from '@warfog/projections/owner'
 import type { Shown } from './shown'
-import { belowRoot, judge, LAND, rootChains, Views, withoutChains } from './views'
+import { belowRoot, judge, LAND, rootChains, segment, Views, withoutChains } from './views'
 
 /** The mutation an acceptor takes: the payload is required when the acceptor declares one, optional when it declares none. */
 type MutationOf<K extends string, P> = unknown extends P ? Mutation<K, P> : { type: K; payload: P }
@@ -558,7 +558,7 @@ class Engine {
       this.representationContainer = this.container // V4: the same facade, never the raw container
       // VW1: a static result is not a container, a chain in it would show nothing
       const chains = rootChains(this.representation)
-      if (chains !== undefined) throw viewError({ kind: 'place', at: `/${chains[0][0]}` })
+      if (chains !== undefined) throw viewError({ kind: 'place', at: `/${segment(chains[0][0])}` })
     } else if (def.transformations.length > 0) {
       this.repOwner = this.quiet(() => this.createRepresentation())
       this.representationContainer = this.repOwner.container

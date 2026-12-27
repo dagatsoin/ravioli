@@ -588,7 +588,7 @@ const checkState = (place: string, state: unknown): State => {
 
 /** SK2: all the output uses of a `FreeOwner`. */
 export interface OwnerSurface {
-  readonly container: ContainerSurface & { readonly root: unknown }
+  readonly container: ContainerSurface & { readonly root: unknown; readonly activity?: string }
   applyBatch(batch: Batch): void
   reconcile(entry: any): void
   writeStep?(patches: Batch['patches'], entry: () => any): void
@@ -1137,6 +1137,8 @@ class OutputImpl implements Output {
   /** SK38, SK39: the pending patches and the owner's entry, in one write of the owner. */
   commitWith(entry: () => unknown): Batch | null {
     this.idle()
+    // SK28: inside a transaction the step would be a nested level, its batch and its undo the outer step's
+    if (this.owner.container.activity === 'transaction') throw new ProjectionOutputError('reentrant')
     // ruling P33: whatever is pending, and before `entry` is called; the pair is never landed in two writes
     if (typeof this.owner.writeStep !== 'function') throw new ProjectionOutputError('no-joint')
     this.state = undefined

@@ -30,7 +30,7 @@ interface View {
 export const LAND: object = Object.freeze({ landingWaits: true })
 const throwLand = (): never => { throw LAND }
 
-const segment = (key: string): string => key.replace(/~/g, '~0').replace(/\//g, '~1')
+export const segment = (key: string): string => key.replace(/~/g, '~0').replace(/\//g, '~1')
 const unsegment = (s: string): string => s.replace(/~1/g, '/').replace(/~0/g, '~')
 
 const isPlain = (value: unknown): value is Record<string, unknown> => {
@@ -170,6 +170,8 @@ export class Views {
    * `bound`: the transformation that ran is bound to a control state.
    */
   show(result: unknown, bound: boolean, errors: unknown[]): void {
+    // VW15: the representation given back lacks every view, and the container would take it as nothing to write
+    if (result === this.owner.container.root) throw viewError({ kind: 'changed', place: this.views.keys().next().value! })
     // a result that is not a plain object is invalid: the container says so, as it does with no view
     if (!isPlain(result)) return this.owner.reconcile(result)
     const chains = rootChains(result)
@@ -194,17 +196,16 @@ export class Views {
     changed(Array.from(this.views.keys()).find(key => !given.has(key))!)
   }
 
-  /** VW11: a view that faults is a failure of the run, and nothing of it lands; an internal error is told and lands. */
+  /** VW11: a view that faults is a failure of the run, and nothing of it lands; an internal error is always told (DV31). */
   private flush(errors: unknown[]): void {
-    const report = this.feed.flush(this.date())
-    let internal: { readonly error: unknown } | undefined
-    for (const fault of report.faults) {
-      if (fault.internal) { internal = internal ?? fault; continue }
-      this.waiting = undefined // what waited would land rows of this run
-      const view = Array.from(this.views.values()).find(v => v.projection === fault.projection)!
-      throw viewError({ kind: 'fault', place: view.key, chain: view.chain, fault })
-    }
+    const { faults } = this.feed.flush(this.date())
+    const internal = faults.find(f => f.internal)
     if (internal !== undefined) errors.push(viewError({ kind: 'internal', error: internal.error }))
+    const fault = faults.find(f => !f.internal)
+    if (fault === undefined) return
+    this.waiting = undefined // what waited would land rows of this run
+    const view = Array.from(this.views.values()).find(v => v.projection === fault.projection)!
+    throw viewError({ kind: 'fault', place: view.key, chain: view.chain, fault })
   }
 
   /** A copy of the result, read now: every function of the app has run before the landing starts (DV20). */
