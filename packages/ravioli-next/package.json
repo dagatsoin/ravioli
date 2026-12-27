@@ -12,6 +12,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./views": {
+      "types": "./dist/views.d.ts",
+      "default": "./dist/views.js"
+    },
     "./standalone": {
       "types": "./dist/ravioli-next.d.ts",
       "import": "./dist/ravioli-next.mjs"
@@ -22,6 +26,13 @@
     "./dist/*.mjs": "./dist/*.mjs",
     "./dist/*.ts": "./dist/*.ts",
     "./dist/*.map": "./dist/*.map"
+  },
+  "typesVersions": {
+    "*": {
+      "views": [
+        "dist/views.d.ts"
+      ]
+    }
   },
   "scripts": {
     "build": "yarn --cwd ../projections build && tsc -p tsconfig.build.json",

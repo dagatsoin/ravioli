@@ -198,6 +198,12 @@ export interface ViewChain extends CollectionChain {
 
 const chains = new WeakSet<object>()
 
+/**
+ * spec/VIEWS-ENTRY.md, VE7: every chain carries it, own and not enumerable. An owner that has not loaded the projections
+ * (the main entry of ravioli-next) knows a chain by it, and spells the same key.
+ */
+const CHAIN_MARK = Symbol.for('@warfog/projections/chain')
+
 export function isChain(value: unknown): value is ViewChain {
   return typeof value === 'object' && value !== null && chains.has(value)
 }
@@ -245,6 +251,7 @@ function make(
     ...words,
   }
   if (links !== undefined) data.links = links
+  Object.defineProperty(data, CHAIN_MARK, { value: true })
   const chain = Object.freeze(data)
   chains.add(chain)
   return chain

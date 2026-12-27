@@ -25,9 +25,9 @@ import {
 } from './parts'
 import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
-import { viewError } from '@warfog/projections/owner'
 import type { Shown } from './shown'
-import { belowRoot, judge, LAND, rootChains, segment, Views, withoutChains } from './views'
+import type { Views } from './view-engine'
+import { engine, LAND, refuseStrayRoot, segment, strayChain } from './view-slot'
 
 /** The mutation an acceptor takes: the payload is required when the acceptor declares one, optional when it declares none. */
 type MutationOf<K extends string, P> = unknown extends P ? Mutation<K, P> : { type: K; payload: P }
@@ -557,8 +557,11 @@ class Engine {
       this.representation = this.quiet(() => def.staticTransformation!({ data: this.raw.root, actions: this.actions }))
       this.representationContainer = this.container // V4: the same facade, never the raw container
       // VW1: a static result is not a container, a chain in it would show nothing
-      const chains = rootChains(this.representation)
-      if (chains !== undefined) throw viewError({ kind: 'place', at: `/${segment(chains[0][0])}` })
+      if (engine === undefined) refuseStrayRoot(this.representation)
+      else {
+        const chains = engine.rootChains(this.representation)
+        if (chains !== undefined) throw engine.viewError({ kind: 'place', at: `/${segment(chains[0][0])}` })
+      }
     } else if (def.transformations.length > 0) {
       this.repOwner = this.quiet(() => this.createRepresentation())
       this.representationContainer = this.repOwner.container
@@ -612,19 +615,25 @@ class Engine {
   private createRepresentation(): FreeOwner<any> {
     const first = this.transform()
     if (first === undefined) throw new CrafterError('INVALID_VALUE', 'a transformation returns a plain object')
-    const chains = rootChains(first)
-    const judged = chains === undefined ? undefined : judge(this.raw.root, chains)
-    if (judged !== undefined && this.bound) throw viewError({ kind: 'changed', place: judged[0].key })
+    const onError = (e: unknown): void => this.repError(e)
+    if (engine === undefined) { // VE6: no key of the result is tested
+      try { return createFreeContainer<any>({ input: first as object, onError }) } catch (error) {
+        throw strayChain(first, error) ?? error
+      }
+    }
+    const chains = engine.rootChains(first)
+    const judged = chains === undefined ? undefined : engine.judge(this.raw.root, chains)
+    if (judged !== undefined && this.bound) throw engine.viewError({ kind: 'changed', place: judged[0].key })
     let owner: FreeOwner<any>
     try {
       owner = createFreeContainer<any>({
-        input: judged === undefined ? first as object : withoutChains(first, judged), onError: e => this.repError(e),
+        input: judged === undefined ? first as object : engine.withoutChains(first, judged), onError,
       })
     } catch (error) {
-      throw belowRoot(first) ?? error
+      throw engine.belowRoot(first) ?? error
     }
     if (judged !== undefined) {
-      this.views = new Views(this.raw, owner, judged, () => [this.state.epoch, this.state.peekStep()])
+      this.views = engine.views(this.raw, owner, judged, () => [this.state.epoch, this.state.peekStep()])
       this.views.create(first)
     }
     return owner
@@ -665,13 +674,17 @@ class Engine {
   /** VW9, VW10: the transformation runs; with views its result lands with their rows, without it is reconciled. */
   private show(owner: FreeOwner<any>, errors: unknown[]): void {
     const result = this.transform()
-    if (this.views !== undefined) return this.views.show(result, this.bound, errors)
-    const chains = rootChains(result)
-    if (chains !== undefined) { // VW15: the instance was created with no view
-      judge(this.raw.root, chains)
-      throw viewError({ kind: 'changed', place: chains[0][0] })
+    if (engine === undefined) { // VE6: no key of the result is tested
+      try { owner.reconcile(result) } catch (e) { throw strayChain(result, e) ?? e }
+      return
     }
-    try { owner.reconcile(result) } catch (e) { throw belowRoot(result) ?? e }
+    if (this.views !== undefined) return this.views.show(result, this.bound, errors)
+    const chains = engine.rootChains(result)
+    if (chains !== undefined) { // VW15: the instance was created with no view
+      engine.judge(this.raw.root, chains)
+      throw engine.viewError({ kind: 'changed', place: chains[0][0] })
+    }
+    try { owner.reconcile(result) } catch (e) { throw engine.belowRoot(result) ?? e }
   }
   get checksProposals(): boolean { return this.check }
   get stepId(): number { return this.state.step }

@@ -6,7 +6,7 @@
 export const ENTRY = 'view'
 
 /** The modules whose export `view` is the entry (`LN2`). */
-export const MODULES: readonly string[] = ['@warfog/ravioli-next', '@warfog/projections']
+export const MODULES: readonly string[] = ['@warfog/ravioli-next/views', '@warfog/projections']
 
 /** The words of a chain. */
 export const WORDS = {
