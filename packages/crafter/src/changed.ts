@@ -11,7 +11,8 @@ export const ChangedOps = {
 
   computeChanged(this: Core): void {
     const changed = this.changed
-    for (const n of this.modelsTouched) {
+    for (let m = 0; m < this.modelsN; m++) {
+      const n = this.modelsTouched[m]
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
         const prop: string = tl[i]

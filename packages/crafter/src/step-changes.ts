@@ -54,7 +54,8 @@ export function readStep(k: Core): StepChanges {
   const lists: StepList[] = []
   const maps: StepMap[] = []
   const sets: StepSet[] = []
-  for (const n of k.modelsTouched) {
+  for (let m = 0; m < k.modelsN; m++) {
+    const n = k.modelsTouched[m]
     // a node born in the step, or out of the model before it (an atom's hidden node too), is not listed
     if (!k.pub(D, n)) continue
     const tl = n.$touched
