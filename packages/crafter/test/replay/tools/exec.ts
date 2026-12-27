@@ -1593,5 +1593,8 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace, reads = t
     }
     record(true)
   }
+  // the same hook once more, after the last step: what it reads between two steps is read for the last one too
+  const end: string | undefined = api.betweenSteps?.(primary, replica, c.steps.length, true)
+  if (end) return `after the last step: ${end}`
   return null
 }

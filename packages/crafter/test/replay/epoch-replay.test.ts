@@ -3,21 +3,24 @@
  * EP19). The cases of the generator are run unchanged; between two steps of the executor (`api.betweenSteps`, see
  * tools/exec.ts) the primary is sometimes forked, to the wire state of an earlier pair, to an Input without ids or to the
  * state it has, on a number below, equal and above. The executor's replica is fed the fork batch; a second replica is
- * made from the hydration taken in the middle of the run and fed every batch after it. Oracles:
+ * made from the hydration taken in the middle of the run and fed every batch after it. The hook is called once more after
+ * the last step. Oracles:
  *  - every existing oracle of `runCase` holds;
  *  - the fork batch is { id: k, epoch: e + 1, forkFrom: k, base: (e, s) }, it replays on the state of before and its
- *    inverse gives that state back (EP9);
+ *    inverse gives that state back (EP9); and the checks `runCase` makes on the batch of a step, made here on the fork
+ *    batch (origin, form of a reorder, user snapshots, identities on both containers), the wake counts of the executor's
+ *    autoruns apart, which are not reachable from the hook;
  *  - after each batch, both replicas have the hydration of the primary, pair and `forkFrom` included;
  *  - the pairs the primary's listener receives only grow and are consecutive inside an epoch (EP2);
- *  - no id is minted that a live node has (EP19, EP20).
+ *  - after every step and every fork, no id is held by two live nodes: none was minted that a live node has (EP19, EP20).
  * The run fails when no fork removed a node, none kept one, or none landed above its number.
  * Written before the code: red until `fork` exists.
  *
  * Environment (same names as replay.test.ts): CRAFTER_SEEDS, CRAFTER_STEPS, CRAFTER_SEED_START, CRAFTER_SEED
  */
 import * as crafter from '../../src'
-import { applyPatches, fingerprint } from './tools/applier'
-import { runCase, scanWire } from './tools/exec'
+import { applyPatches, fingerprint, toUserSnapshot } from './tools/applier'
+import { collect, runCase, scanWire } from './tools/exec'
 import { genCase } from './tools/ops'
 import { Rng } from './tools/rng'
 
@@ -65,7 +68,21 @@ function differs(primary: any, other: any): string | undefined {
   return undefined
 }
 
-function apiFor(seed: number, stepCount: number, totals: Totals): any {
+/** id to instance of the live tree of a container. */
+const tableOf = (schema: any, c: any): Map<string, any> =>
+  new Map(collect(schema, c.root).models.map(m => [crafter.idOf(m.inst), m.inst] as [string, any]))
+
+/** An id that stays names the same instance (RC7); the instance of an id that left is dead. */
+function identities(before: Map<string, any>, after: Map<string, any>): string | undefined {
+  for (const [id, inst] of before) {
+    if (after.has(id)) {
+      if (after.get(id) !== inst) return `the instance of id ${id} was replaced`
+    } else if (crafter.isAlive(inst)) return `id ${id} left the tree but its instance is still alive`
+  }
+  return undefined
+}
+
+function apiFor(seed: number, schema: any, stepCount: number, totals: Totals): any {
   let primary: any
   let type: any
   let late: any
@@ -100,7 +117,7 @@ function apiFor(seed: number, stepCount: number, totals: Totals): any {
       if (options !== undefined && options.origin === 'p') type = t
       return (crafter as any).createContainer(t, options)
     },
-    betweenSteps: (p: any, replica: any, si: number): string | undefined => {
+    betweenSteps: (p: any, replica: any, si: number, end?: boolean): string | undefined => {
       if (p !== primary) {
         primary = p
         late = undefined
@@ -113,6 +130,13 @@ function apiFor(seed: number, stepCount: number, totals: Totals): any {
       if (problems.length > 0) return problems.join('; ')
       const gap = differs(p, replica)
       if (gap !== undefined) return `the replica: ${gap}`
+      if (late !== undefined) {
+        const d = differs(p, late)
+        if (d !== undefined) return `the replica made mid-run: ${d}`
+      }
+      const held = idsOfWire(p.getHydration().state)
+      if (new Set(held).size !== held.length) return 'an id is held by two live nodes (EP19, EP20)'
+      if (end === true) return undefined
       saved.push(copy(p.getHydration().state))
       if (si === Math.floor(stepCount / 2)) {
         late = (crafter as any).createContainer(type, { hydration: copy(p.getHydration()), origin: 's' })
@@ -131,6 +155,8 @@ function apiFor(seed: number, stepCount: number, totals: Totals): any {
       const where = rng.int(3)
       const step = where === 0 && s > 0 ? rng.int(s) : where === 2 ? s + 1 + rng.int(3) : s
       const n = batches.length
+      const tableBefore = tableOf(schema, p)
+      const replicaBefore = tableOf(schema, replica)
       try {
         p.fork(() => { if (entry !== undefined) p.reconcile(copy(entry)) }, { step })
       } catch (x: any) {
@@ -153,6 +179,20 @@ function apiFor(seed: number, stepCount: number, totals: Totals): any {
       }
       const d = differs(p, replica)
       if (d !== undefined) return `the replica after the fork: ${d}`
+      // the checks the executor makes on the batch of a step
+      if (b.origin !== 'p') return `fork batch origin ${b.origin}`
+      for (const x of b.patches.concat(b.inverse)) {
+        if (x.op === 'reorder' && (!Array.isArray(x.order) || x.order.length < 3 || new Set(x.order).size !== x.order.length || Object.keys(x).sort().join() !== 'op,order,path')) {
+          return `a malformed reorder in a fork batch: ${JSON.stringify(x)}`
+        }
+      }
+      const user = fingerprint(toUserSnapshot(after.state))
+      if (fingerprint(p.getSnapshot()) !== user) return 'the user snapshot differs from the wire form after a fork'
+      if (fingerprint(replica.getSnapshot()) !== user) return 'the user snapshot of the replica differs after a fork'
+      const mine = identities(tableBefore, tableOf(schema, p))
+      if (mine !== undefined) return `on the primary: ${mine}`
+      const theirs = identities(replicaBefore, tableOf(schema, replica))
+      if (theirs !== undefined) return `on the replica: ${theirs}`
 
       const was = idsOfWire(before.state)
       const is = idsOfWire(after.state)
@@ -173,7 +213,8 @@ describe('random replay of forks', () => {
     it(`62 [EP2, EP9, EP14, EP17, EP19] ${seeds.length} seed(s) of ${STEPS} steps${transactions ? ' with nested transactions' : ''}: forks between the steps, a replica fed by the batches and one started mid-run`, () => {
       const totals: Totals = { forks: 0, removed: 0, kept: 0, above: 0, late: 0 }
       for (const seed of seeds) {
-        const failure = runCase(genCase(seed, STEPS, { transactions }), apiFor(seed, STEPS, totals))
+        const c = genCase(seed, STEPS, { transactions })
+        const failure = runCase(c, apiFor(seed, c.schema, STEPS, totals))
         if (failure !== null) {
           throw new Error(`EPOCH FORK REPLAY FAILURE, seed ${seed} (rerun with CRAFTER_SEED=${seed} CRAFTER_STEPS=${STEPS}): ${failure}`)
         }

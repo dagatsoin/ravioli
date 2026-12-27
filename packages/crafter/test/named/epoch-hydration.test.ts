@@ -110,6 +110,7 @@ describe('the dated hydration (choice 71, EP16 to EP18)', () => {
     }
   })
 
+  // green today, the whole of it: a guard, as test 35 of epoch-ids.test.ts, that lot 2 leaves these containers alone
   it('34 [EP18, amended by lot 2] the free container and the observable container build no epoch key, in their batches and hydration, accept a hydration without one, and have no fork nor forkFrom', () => {
     const mode: Mode = 'listener'
     const freeOwner: any = makeFree(modeOptions(mode))

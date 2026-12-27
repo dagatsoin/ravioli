@@ -3,7 +3,7 @@
  * 63). The numbers are those of "Tests to write" of choice 71. Public API only, through `any` so that the suite compiles
  * before `fork` and `forkFrom` exist. Written before the code: red until they exist.
  */
-import { createContainer, custom, isAlive, isRefusal, model, refuse, str } from '../../src'
+import { createContainer, custom, idOf, isAlive, isRefusal, model, refuse, str } from '../../src'
 import { copyOf, expectCode, Pair, Todo, todo } from './fixtures'
 import { listen, lastOf, modeOptions } from './c68-rig'
 import { addTodo, keysOf, LISTENING, MODES3, nameStep, pair, rig, run, shown } from './epoch-rig'
@@ -118,6 +118,7 @@ describe('the pair and the fork (choice 71, EP1 to EP8)', () => {
       const r = rig(mode)
       run(r, 1)
       const [t0, t1] = [r.root.todos.at(0), r.root.todos.at(1)]
+      const id0 = idOf(t0)
       let born: any
       r.c.transaction(() => {
         r.root.name = 'two'
@@ -128,13 +129,20 @@ describe('the pair and the fork (choice 71, EP1 to EP8)', () => {
       const atom = r.c.createAtom('epoch')
       let runs = 0
       r.c.autorun(() => { runs++; atom.reportObserved(); void r.root.name })
+      // before the fork: t0 left with the step above, the node born in it is alive
+      expect(isAlive(t0)).toBe(false)
+      expect(isAlive(born)).toBe(true)
       r.c.fork(() => { r.c.reconcile(copyOf(r.saved[1])); atom.reportChanged() }, { step: 1 })
       expect(runs).toBe(2)
       expect(r.root.name).toBe('s1')
       expect(r.root.todos.at(1)).toBe(t1)
       expect(isAlive(born)).toBe(false)
-      expect(isAlive(t0)).toBe(false)
       expect(isAlive(t1)).toBe(true)
+      // the fork brings the id of t0 back on a new instance: the dead one stays dead
+      const back = r.root.todos.at(0)
+      expect(idOf(back)).toBe(id0)
+      expect(back).not.toBe(t0)
+      expect(isAlive(t0)).toBe(false)
     })
   })
 
