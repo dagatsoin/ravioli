@@ -63,15 +63,15 @@ setRepresentation(({ data }) => ({
   - `collection` is a list or a Map of models of this instance (`VW8`). **It may be the main collection itself**:
     an entity and its container. An item may then be joined to itself.
   - `key(item, context)` says which item of `collection` is meant. It gives a reference of the item (a field
-    declared `reference(...)`: in the item value it is the id of its target, `FN2`), or the id itself as a text,
-    or `null` or `undefined` when there is nothing to find. It reads its item and the value of `with`, not what
+    declared `reference(...)`: in the item value it is `{ $ref: id }`, `FN2`), or the id itself as a text (so
+    `e.prefab?.$ref` too), or `null` or `undefined` when there is nothing to find. It reads its item and the value of `with`, not what
     another join found: a join through a joined object, two hops, is not in this lot (`JN12`).
   - The item is found **by its id** (`$id`), in a list as in a Map.
 - **JN3. The second argument.** Every function of the head after the joins (`where`, `map`) receives its item
   and, as its second argument, one frozen record: **each joined object under its name**, and, when the chain has
   a `with`, the fields of its value beside them. A joined object is the item found, as a frozen plain copy with
-  its `$id` (`FN2`): the same form as the first argument, so a reference inside it is an id and cannot be
-  followed. In a chain that has a join the value of `with` is a plain object, and none of its keys is the name
+  its `$id` (`FN2`): the same form as the first argument, so a reference inside it is `{ $ref: id }` and cannot
+  be followed. In a chain that has a join the value of `with` is a plain object, and none of its keys is the name
   of a join (`PROJECTION_BAD_CHAIN`, `JN9`). *Reason*: Daniel's form reads the joined object in the second
   argument, where `DV7` puts the context; one record keeps one rule ("the second argument is what the chain
   gives a function beside its item") instead of an argument whose rank depends on the chain.
@@ -166,9 +166,9 @@ The requirements, and what the mock-up says of each:
   type; with a `with`, the fields of its value too.
 - **JN-T7.** The type of the representation does not change: a list of the rows (`VW12`).
 - **JN-T8. The item and a joined object are typed as what the function receives at run time: a plain copy
-  (`FN2`), in which a reference is an id that names its target and nothing more.** So `e.prefab` can be given to
-  `join`, and `e.prefab.name` and `container?.container?.name` do not compile. **It is a requirement of the lot
-  V1 too** (`DV13`, `VW12`), and the reason the join exists.
+  (`FN2`), in which a reference is `{ $ref: id }`, which names its target and nothing more.** So `e.prefab` can
+  be given to `join`, and `e.prefab.name` and `container?.container?.name` do not compile. **It is a requirement
+  of the lot V1 too** (`DV13`, `VW12`), and the reason the join exists.
 
 | requirement | verdict of the mock-up | what follows |
 |---|---|---|
@@ -177,9 +177,9 @@ The requirements, and what the mock-up says of each:
 | `JN-T3` | **holds**: `prefab?.colour` refused, TS2339 | |
 | `JN-T4` | **holds**: `{ quest }` refused, TS2339. A name declared twice was not tried | declared twice is refused at run time (`JN9`) |
 | `JN-T5` | **holds in part**: `data.quests` is refused (TS2322), **by the shape of the model only**. Two holes compile: a collection whose model has a subset of the target's fields (`Tag { name }` for a reference to a `Prefab`), and a model with the same fields under another name (`Monster`) | below |
-| `JN-T6` | **holds** for several joins, one of them on a Map, and for a list joined to itself (the model that refers to itself needs the hand-written interface Crafter already asks for). With a `with` in the chain: not tried | the test author tries it first; if the two do not merge, the value of `with` goes back to a third argument and `JN3` is rewritten |
+| `JN-T6` | **holds** for several joins, one of them on a Map, and for a list joined to itself (the model that refers to itself needs the hand-written interface Crafter already asks for). With a `with` in the chain: not tried in the first mock-up, **holds in the second** | `JN3` stands |
 | `JN-T7` | not in the mock-up | `types/view-join.types.ts` |
-| `JN-T8` | **not met: the mock-up types the item and the joined object as the object of the model.** In that type a reference is its target itself (`dsl.ts:108-117`), so `e.prefab.name` compiles, and so does `container?.container?.name` in the mock-up's own test; at run time both read `undefined` (`FN2`) | below |
+| `JN-T8` | **not met by the first mock-up**, which types the item and the joined object as the object of the model: a reference is its target itself (`dsl.ts:108-117`), so `e.prefab.name` compiles and reads `undefined` at run time (`FN2`). **Met by the second mock-up**, below, with the holes it lists | below |
 
 **Ruling on `JN-T8`: the types follow the run time, not the reverse.** A function of a view receives a copy; that
 is what makes a reference impossible to follow, and what lets a rule of text guard the rest (`VIEWS-LINT.md`).
@@ -187,26 +187,73 @@ Typed as the object of the model, a function that follows a reference compiles a
 place the join was made for. What the types need is to tell, in the type of an item, a reference from a child:
 from `List<V>` the views have `V` alone, and in `V` both are the object they lead to (`types.ts:69`). **So one
 change of Crafter's types is asked, at the type level only: the value type of a `reference` field carries a
-mark** (an optional phantom member, as the brand below), from which the views derive the type of an item value:
-a reference becomes "a reference to `Target`", with no field to read, a list becomes a read-only array, `$id` is
-added. The `key` of a join then gives that reference type, and the joined object is the item value of the
-collection. **It is not verified: a second mock-up is owed before the tests of the lot V1a**, on four points:
-the item value derived from `List<V>`; `e.prefab.name` refused; `JN-T1` to `JN-T6` still holding on it; and
-whether a reference type that is invariant in its target closes the first hole of `JN-T5` by itself. *If it
-fails*: the types stay those of the mock-up, and development says what they cannot: in development and in tests
-a reference of an item value throws when a field of it is read, with the remedy "use `join`"
-(`PROJECTION_UNDECLARED_READ`, `RP3`).
+mark**, from which the views derive the type of an item value.
 
-**Ruling on the brand of `JN-T5`: not taken into this lot.** The mock-up shows that an optional phantom member
-on the value type, carrying the name already given to `model()`, refuses both holes. Its cost: a change of
-Crafter's public types (what `model` answers); every hand-written interface of a model that refers to itself
-must extend it, or the hole stays for that model (checked); it was not run against Crafter's own type tests,
-where a value type compared exactly gains a member; two models of one name and one shape stay the same type.
-About 1 to 1.5 days in Crafter's lane [judgement], with its line of `API.md`, its type tests and a core review.
-*Why not now*: what is left open is loud, not silent. An id is unique in a container, so a join pointed at the
-wrong collection finds nothing: every row shows "not found" from the first run, in every test. The gross
-mistake (`data.quests`) is refused already. The brand stays an option of Crafter's, to take with the mark of
-`JN-T8` if the second mock-up shows that one change gives both.
+**The second mock-up** (another agent, the same day; `_perf-ravioli/views-join-types/v2/`: `ref.ts`, `copy.ts`,
+`api.ts`, `test.ts`, `crafter-tests.ts`; TypeScript 4.9.5, `strict`, exit 0 as reported; its files were read
+here, not run again). Its three declarations:
+
+```ts
+// Crafter (ref.ts): the mark. The function type makes it invariant in the target.
+interface RefMark<V> { readonly [REF]?: (v: V) => V }
+type Ref<V> = V & RefMark<V>                     // the value type of a reference field; `reference(T)` answers it
+// the views (copy.ts): what a function receives
+type CopyRef<V> = { readonly $ref: string } & { readonly [TARGET]?: (v: V) => V }
+type PlainCopy<T> = /* a leaf: itself; a marked field: CopyRef; a date: { $custom: 'Date', state: number };
+                       a List: a read-only array; a Map: a record; a Set: an array; else field by field */
+type Item<V> = PlainCopy<V> & { readonly $id: string }
+// the chain (api.ts)
+join<N extends string, U>(name: N, source: List<U> | Map<any, U>,
+     key: (e: Item<T>, context: J) => CopyRef<NoInfer_<U>> | string | null | undefined)
+     : View<T, J & { readonly [K in N]: Item<U> | undefined }>
+```
+
+**What it shows.** `JN-T1` to `JN-T6` hold on it, with no annotation, and `JN-T6` with a `with` in the chain:
+the fields of its value and the joined objects are one record (`JN3` stands; the third argument is not needed).
+`e.prefab.name` is refused, and so is a reference inside a child, inside a list of children, in a list of
+references and inside a map; `e => e.prefab` is the reference, and `e.prefab?.$ref` is a text. A list joined to
+itself: `container?.name` compiles, `container?.container?.name` does not. The copy is read-only, a list in it
+has no method of Crafter's (`getById`). On the model, nothing changes for code that follows a reference
+(`entity.weapon.damage = 2`) or assigns a plain object to one. **The first hole of `JN-T5` is closed by the
+mark alone**, since it is invariant: a collection whose model has a subset of the target's fields (`Tag`) is
+refused. **The second stays**: a model of the same fields under another name (`Monster`) compiles.
+
+**What the types do not say, ruled one by one.** None of these is a stale row; each is either correct code
+refused, or a read that gives `undefined` at once, at every row, from the first run.
+
+| what | ruling |
+|---|---|
+| **A hand-written interface that forgets `Ref`.** A model that refers to itself needs the interface Crafter already asks for (`API.md`, section 8); each reference field of it must be written `Ref<X>`, a list of references `List<Ref<X>>`. Forgotten, the field is typed as a child: `e.next?.name` compiles and reads `undefined` | **accepted, documented in `API.md`, section 8.** The omission is a compile error as soon as the field is given to a `join`, which is where a reference of a view is used. Nothing at run time says it (D17) |
+| **An `opaque` field.** Its value type is the developer's own type; the copy holds `{ $opaque: name }` (`FN2`), so a field read through it compiles and reads `undefined` | **not typed in these lots.** A mark on `opaque` is the same technique and one more change of Crafter's public types; an opaque is a handle (a socket), not what a row shows. Listed in the README of the views; the mark is taken if a real list trips on it |
+| **A `custom` field.** Recognised by its shape (`hydrate`); typed `{ $custom: string; state: S }`: the state is exact, the name is a `string` and not its literal. A date is exact | **accepted** |
+| **The `$id` of a model inside the item.** At run time every model of the copy has its `$id` (`FN2`); the type gives it to the item and to a joined object only | **accepted**: correct code is refused (`e.location.$id`), never wrong code accepted. A mark on models would give it; it is the brand below, later |
+| **A `join` after a `where` or a `map`** (`JN1`) | **asked of the types in J2**: `where` answers a type that has no `join` (and no `with`), one interface more; the refusal at run time stays (`JN9`) |
+| **A key of `with` that is the name of a join** (`JN3`) | the refusal at run time (`JN9`), thrown at the first run; not asked of the types |
+| **The second argument of `key`.** The mock-up gives `key` the record of the joins declared before it; `JN2` gives it the value of `with` alone | **the contract stands**: the declaration of J2 keeps two parameters, the value of `with` and the joins, and `key` receives the first. A test of types refuses `(e, { prefab }) => …` in a `key` |
+| **`PlainCopy` and a Map**: a Map is, by its shape, a read-only Set | the type tests a Map before a Set; one case of `types/api.types` pins it |
+
+**What the mark costs Crafter** (the lot "Crafter's types" of `VIEWS.md`, 1 to 2 days [judgement], in
+Crafter's lane, with a core review; **not run against Crafter's own tests**). `Ref` is exported and `reference`
+answers it. Two lines of Crafter's type tests compare a reference value exactly and are rewritten with `Ref`
+(`test/types/positive.ts:39-40`, `recursion.ts:98-99`: read here; the mock-up's `crafter-tests.ts` shows the
+rewriting, and that a reference value and its target stay assignable both ways); the mock-up's author names as
+likely to change `schema.ts`, `dates.ts`, `negative.ts`, the jest tests compiled by `ts-jest` and
+`test/replay/tools/schema.ts`: not read here. **One change a developer of Crafter sees**: a reference value can
+no longer be assigned to a reference field whose target is another model of a compatible shape; the target
+itself still can. The emit of the declarations with the unique symbol, and Ravioli's own type tests, are to
+check in that lot. **No fallback at run time exists if the lot fails** (D17): the types would stay those of the
+first mock-up, the lint rule cannot see a read through the item (it has no type information, `LN1`), and what
+is left is the fact of `FN2`: `e.prefab.name` is `undefined` at every row from the first run.
+
+**Ruling on the brand of `JN-T5`: not taken into this lot.** The first mock-up shows that an optional phantom
+member on the value type, carrying the name already given to `model()`, refuses the hole that is left (the
+same fields under another name). Its cost: a second change of Crafter's public types (what `model` answers);
+every hand-written interface of a model that refers to itself must extend it; two models of one name and one
+shape stay the same type. About 1 to 1.5 days in Crafter's lane [judgement]. *Why not now*: what is left open
+is loud, not silent. An id is unique in a container, so a join pointed at the wrong collection finds nothing:
+every row shows "not found" from the first run, in every test. The gross mistake (`data.quests`) and the
+subset are refused already. The brand stays an option of Crafter's; it would also type the `$id` of a nested
+model.
 
 ## Tests, measures, lots
 
@@ -219,7 +266,8 @@ mistake (`data.quests`) is refused already. The brand stays an option of Crafter
   In `packages/ravioli-next`, `view-join.test.ts`: Daniel's list of entities against a twin written with plain
   arrays, on random steps, one batch per chain; `JN8` (a join renamed is another view); a reference declared
   `onDelete: 'nullify'` whose target is deleted: the row is computed once. `types/view-join.types.ts`: `JN-T1`
-  to `JN-T7`, positive and negative, taken from the mock-up. In the lint plugin: the second argument, and the
+  to `JN-T8`, positive and negative, taken from the second mock-up, with the cases its table of rulings adds
+  (a `join` after a `where`, a joined object read in a `key`). In the lint plugin: the second argument, and the
   `key` function.
 - **JN14. Two measures, planned now, run later** on the PC of `ME0`, with the join built; records, not gates.
   1. **The memory of the join index**: the heap retained by a view of 5 000 and of 50 000 rows with no join, one
@@ -231,7 +279,7 @@ mistake (`data.quests`) is refused already. The brand stays an option of Crafter
 
 | lot | content | days |
 |---|---|---|
-| J0 | the contradictor on this file, the rulings. The second types mock-up and the mark of `JN-T8` in Crafter's types are counted with the lot V1 (`VIEWS.md`), which needs them first | 0.5 to 1 |
+| J0 | the contradictor on this file, the rulings. The mark of `JN-T8` in Crafter's types is counted with the lot V1 (`VIEWS.md`, 1 to 2 days), which needs it first; the second types mock-up is done | 0.5 to 1 |
 | J1 | the join in the engine (`packages/projections/src/core`): the index, the dirty keys, the second argument, `recompute`; tests, code, review | 2.5 to 3.5 |
 | J2 | the word and its types (`names.ts`, the chain), the line of the lint rule, Ravioli (the shape, the sources of a view), the errors | 1.5 to 2 |
 | | the two measures of `JN14` | 0.5 |

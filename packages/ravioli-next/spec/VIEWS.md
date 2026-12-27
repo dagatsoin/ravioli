@@ -23,7 +23,8 @@ view is written inside the function of `setRepresentation`, beside what that fun
 functions, written in place, are trusted, and a lint rule is their check; the join is the lot after. Clauses
 `VW1` to `VW14`, in the part "Declaration", which say which clauses `DV` they replace; the table "The amendment
 of 2026-12-27" below names the rulings. The lint rule has its own contract, `VIEWS-LINT.md`, and the join its
-own, `VIEWS-JOIN.md`, both beside this file. **No clause of the parts "Engine" and "Output" changes.**
+own, `VIEWS-JOIN.md`, both beside this file. **No clause of the parts "Engine" and "Output" changes, but one
+group: `RC7` to `RC10`, the check at run time, withdrawn the same day by a fourth decision (D17).**
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
 exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
@@ -71,7 +72,8 @@ section 2.3) and the contradictor's review `PROJECTIONS-NEXT-STEP-CONTRA.md`, `P
   system above all, not of development only**, since projections are created at runtime on running servers: it is
   switched on and off hot, per projection, with a sampling rate that bounds its cost; it is on while code is
   written (tests, development mode by default); it costs nothing when off; a projection created at runtime is
-  checked at its creation before it goes to pure incremental. Clauses `RC7` to `RC11`.
+  checked at its creation before it goes to pure incremental. Clauses `RC7` to `RC11`. **Reversed by D17
+  (2026-12-27): no check at run time.**
 - **D10. The safeguards are designed for an agent**: whoever develops with Ravioli will be an agent, not Daniel. So
   the development check and every safeguard of the projections give a machine-readable report: a stable error code,
   the names of the projection, of the operator and of the item at fault, the value expected and the value obtained,
@@ -102,6 +104,14 @@ section 2.3) and the contradictor's review `PROJECTIONS-NEXT-STEP-CONTRA.md`, `P
 - **D16. The join is built** (« On part sur les jointures », on the form `view(data.entities).join('prefab',
   data.prefabs, e => e.prefab).map((e, { prefab }) => …)`). It is the lot after the views in
   `setRepresentation`, and answers question 25 of the plan the other way round. `VIEWS-JOIN.md`.
+- **D17. No check at run time: the lint rule is enough.** Asked whether the development check of D9 is still
+  built beside the lint rule (`OPEN(N14)`), with the arbiter's recommendation to build it, Daniel answered:
+  « Pas a l'exécution. Les lint suffit pour les reviews des agents. » So nothing computes a view again to
+  compare it while an app runs, in development, in its tests or in production: `RC7` to `RC10` are withdrawn
+  (the note at `RC7`), `DC16` and the first item of `DV33` with them, and D9 is reversed. **The comparison with
+  a full recomputation stays in the engine's own tests** (`recompute`, `RC1` to `RC6`). The lint rule is the
+  whole check of a view function, and its reader is the agent that reviews code: `VIEWS-LINT.md`, `LN8`
+  (the messages) and `LN11` (a call the rule cannot read is reported).
 
 **The delta of 2026-12-25** (design arbiter; before any test of L2). One point changes a rule a developer sees (13);
 none changes the design. Each row names the clauses it touched.
@@ -491,8 +501,8 @@ changes.
 V1 to V23, `factory.ts` at `866e144` (`transform`, `:587`; `present`, `:609`), `VIEWS-GRAPH-STUDY.md` with its
 attack and its page for Daniel, `REPRESENTATION-STUDY.md`; nothing run, no test, no code). It adds `VW1` to
 `VW14` to the part "Declaration", replaces or rewords the clauses `DV` that the table of that part names, and
-edits no clause of the parts "Engine" and "Output". AM1 and AM2 are Daniel's; AM3 to AM7 are the arbiter's, each
-with its reason in its clause, and the contradictor reads them before any test.
+edits no clause of the parts "Engine" and "Output" but `RC7` to `RC10` (AM8). AM1, AM2 and AM8 are Daniel's; AM3
+to AM7 are the arbiter's, each with its reason in its clause, and the contradictor reads them before any test.
 
 | # | what | clauses |
 |---|---|---|
@@ -503,7 +513,7 @@ with its reason in its clause, and the contradictor reads them before any test.
 | AM5 | **a function still receives a frozen plain copy of its item** (`FN2`; D2, D5): the study's "nodes on the model side", its read check in production and its gate are not carried. It is what lets a rule of text be the check | `VW4`; `FN1` to `FN3` |
 | AM6 | in this lot a view stands at a key of the root only; under an object or in a row it is refused, always, and is a later lot | `VW1`, `VW14`; `DV14` |
 | AM7 | everything of a chain lands in one write: the rows, a view that comes or goes, and the rest of the result | `VW9`, `VW10`; `DV20` to `DV22` |
-| AM8 | **the development check is an open question again** (`OPEN(N14)`): `DC16` and the first item of `DV33` are suspended until Daniel answers | `VIEWS-LINT.md`; `RC7` to `RC10` |
+| AM8 | **no check at run time** (D17, which closes `OPEN(N14)`): `RC7` to `RC10` are withdrawn and not built, `DC16` and the first item of `DV33` with them; `recompute` stays the oracle of the engine's tests; the lint rule reports a call it cannot read | the note at `RC7`; `DV33`, `DC16`; `VIEWS-LINT.md`, `LN8`, `LN11` |
 | AM9 | **the join is the lot V2** (D16), with its own contract; it amends the scope E8 for that word only | `VIEWS-JOIN.md` |
 
 # Part "Engine" (lot L2)
@@ -552,7 +562,7 @@ with its reason in its clause, and the contradictor reads them before any test.
 | `rowId(place, key)`, `rowKey(place, id)` (`SK9`, part "Output") | `rowId(place, id)`, `rowKey(place, id)`, the place given by its declared name (`DV16`) | Daniel (the part "Declaration") |
 | the declaration of a projection on Ravioli's factory (part "Declaration") | none: a view is a value of the result of `setRepresentation` (`VW1`, D13; it was `addProjection(place, declare)`, `DV1`) | closed by D13 |
 | a join (`VIEWS-JOIN.md`, lot V2) | `join(name, collection, key)` (D16) | Daniel saw the form |
-| the lint rule (`VIEWS-LINT.md`, lot V1L) | `@warfog/eslint-plugin-ravioli`, rule `@warfog/ravioli/pure-view-function` | internal choice of the arbiter |
+| the lint rules (`VIEWS-LINT.md`, lot V1L) | `@warfog/eslint-plugin-ravioli`, rules `@warfog/ravioli/pure-view-function` and `@warfog/ravioli/unverified-view-call` | internal choice of the arbiter |
 | the aggregates of a `group` | `g.count()`, `g.sum(fn)`, in the record given to `groupBy` (`DV11`) | `OPEN(Q8)` |
 | the entry of the package that an owner uses (the engine, the adapters) | `@warfog/projections/owner` (choice 104) | internal: not written by the developer of an app |
 | the codes the part "Declaration" adds (`RP3`) | `PROJECTION_BAD_PLACE`, `PROJECTION_DECLARATION_THREW`, `PROJECTION_PLACE_WRITTEN` | `OPEN(Q23)` |
@@ -1712,6 +1722,17 @@ it has one, is `OPEN(Q23)`.
   oracle of the rig runs on the snapshots of the live items. The reference applier is `applyPatches`, with
   `toUserSnapshot` for the hand oracle (`packages/crafter/test/replay/tools/applier.ts:198`, `:380`): the tests
   reach them through `test/replay-tools.ts`, the one file allowed to (section 19).
+- **Withdrawn 2026-12-27 by D17 (« Pas a l'exécution. Les lint suffit pour les reviews des agents. »): `RC7`
+  to `RC10` are not built.** No `verify`, no `setCheck`, no probation, no `onDivergence`, and none of their
+  options (`check`, `probation`): the inert stubs of section 3 leave with the lot L2c, and nothing compares a
+  projection with its recomputation while a system runs. **What stays is `recompute` (`RC1` to `RC6`), as the
+  oracle of the engine's own tests**: the differential rigs and every test that ends with `RC5` compare what the
+  engine holds with a full recomputation, on our code and never on a developer's. With the check go: the value
+  `diverged` of `cause` and the field `check` of the probe's entry (`RC11`: always `null`, kept reserved as
+  `stages`), the codes `PROJECTION_DIVERGED` and `PROJECTION_UNSTABLE` (`RP3`), the value `'check'` of `during`
+  (`RP2`), `check.test.ts` but for its cases on the probe, mutant 12, and `RC9` and `RC10` in the list of what
+  L2b is built for. `RC11` stands for the rest. The four clauses are kept below as they were written, to be read
+  against what cites them.
 - **RC7. The development check (D9) is `recompute`, a comparison, and the build: nothing more.**
   `verify(projection, chain?)` computes `recompute(projection, chain)` and compares it with `projection.content()`
   as `RC5` says (the same keys in the same order, rows equal by `EQ1`; the same number). Equal: it answers `null`
@@ -2055,7 +2076,7 @@ contract names: `core/index.ts`, `core/same.ts`, `adapters/container.ts`):
 | **L2a**, the copy | the equality (`EQ1`); a source named by its path, its copy kept from patches, the snapshot, the frozen shared parts, the order, the hole, a Map source, `wireAt` (`SR1` to `SR4`, `SR6` to `SR9`); `define` as far as it registers a source and answers an `unbuilt` projection (`LC2`); `load`, `feed`, `reset`, `sourceState`, `sourceWire`; the route and the tables of the feed as far as they change the copy (`FD0`, `FD2`, `FD3`, `FD5`); the internal errors as far as they leave a source `unloaded` (`IE1`, `IE2`, the first half of `IE3`). The flush stays the stub's | `same`, `copy`, `copy-edges`, `copy-differential`, `copy-free`; and `exact-sum`, which tests the oracle and is green from its own commit |
 | **L2a2**, the cost of the feed (ruling M1; before the code of L2b1) | no behaviour: the same copy for fewer objects and calls per patch, in `core/feed.ts`, `core/wire.ts`, `core/source.ts` and `core/index.ts` only. The route of a source kept and not built per patch; the slot and the member read from the path without an array of segments, which is made only for a path deeper than `P/<slot>/<member>`; the slot looked up once; no function made per patch; the limbo and the set of final items made at first use. If the profile of ruling M1 asks it: one new item wire per item and per batch (the permission of `SR4`); **it does not** (ruling M2), so the lot is this first part alone, `943b866`. Then measure 1 is run again, whole. Later, part B was built (`df5bae9`), measured as a cost on (5 000, 100) and reverted; the permission of `SR4` stays, unused; its tests are `copy-batch-writes*.test.ts`, `copy-batch-nested-feed.test.ts` and `wire-refused-add.test.ts` | the five files of L2a, none edited. With the permission of `SR4`, three cases are added to `copy.test.ts` in a test commit before the code; they are green before and after, and each pins what the permission must not break: two patches of one batch under one item (the wire of before unchanged and frozen, the wire after another object, deep-frozen, sharing the untouched parts); an item given by an `add` and patched in the same batch (the `value` given is not written), and an item patched, moved through the limbo and patched again; a resolver that reads `sourceWire` between two patches of the batch under one item (what it read is frozen and does not change) |
 | **L2b**, the operators, in four sub-lots (below) | the item value and its identity (`FN1` to `FN4`, `SR5`), the key, the equality at the cut (`EQ2`, `EQ3`); the dirty set (`FD1`, `FD4`); the head and the cut; the terminals; the output (`OUT1` to `OUT5`); the flush (`FL1` to `FL6`, without the `swap` row), `flush(date)` (`DS3`); the fallbacks; lifecycle, hydration, atomicity; the faults of the internal errors (`IE3`, `IE4`); the recomputation (`RC1` to `RC6`); the container adapter (`AD1` to `AD4`); the names in the facts (`RP4`) | `delta-invariants`, `head`, `list-order`, `aggregates`, `group`, `corrections`, `recompute`, `feed`, `flush`, `fallbacks`, `atomicity`, `lifecycle`, `map-source`, `differential`, `differential-replica`, `internal-errors`, `source`, `adapter`, `closure`, `free-feed` |
-| **L2c**, the swap and the check | `rechain` (section 21, the `swap` row of `FL3`); `verify`, `setCheck`, the probation, `setProbe` (`RC7` to `RC11`); the two stages by hand (`DS8`) | `rechain`, `check`, `two-stages`, and the `rechain` draw of the differential rig |
+| **L2c**, the swap and the check (**the check is withdrawn by D17, 2026-12-27: L2c is the swap, the probe and the two stages; the note at `RC7`**) | `rechain` (section 21, the `swap` row of `FL3`); `verify`, `setCheck`, the probation, `setProbe` (`RC7` to `RC11`); the two stages by hand (`DS8`) | `rechain`, `check`, `two-stages`, and the `rechain` draw of the differential rig |
 
 L2c adds to L2b and rewrites none of it; so the code of L2b is built for six clauses of L2c, and its review answers
 them one by one: `RM3`, `RM5`, `RM6`, `RM7`, `RC9`, `RC10`.
@@ -3077,15 +3098,11 @@ relay of 2026-12-26** (M1), to show him before any merge.
   relay's instruction: two wakes are not a final state): it is the lot L3d.** What is asked of Crafter is written
   (`SK37`: one method of the owner, patches then an entry, one root transaction); it stays open until Crafter's
   lot lands it, and until then the named test of `SK40` is red and no version ships.
-- `OPEN(N14)` (from the amendment of 2026-12-27; Daniel's): **now that the functions of a view are trusted and
-  a lint rule is their check (D14), is the development check still built beside it** (D9, `RC7` to `RC10`: in
-  development and in tests each view is computed again in full and compared with the rows the engine keeps)?
-  D9 said yes on 2026-12-20, when the functions were to be declared once and no lint rule was planned; the
-  question is put to him again, with its cost, and **nothing here decides it**: the lots V1a to V1L neither
-  build the check nor lean on it, `DC16` and the first item of `DV33` are suspended, and the clauses `RC7` to
-  `RC11` of the engine are untouched. The question, what the check finds that the rule cannot, its cost at run
-  time, in code and in tests, and the recommendation (yes, as a lot V3, 2.5 to 3.5 days) are in
-  `VIEWS-LINT.md`, "Open question for Daniel".
+- `OPEN(N14)` (from the amendment of 2026-12-27; Daniel's): **closed the same day by D17: no.** The question
+  was: now that the functions of a view are trusted and a lint rule is their check (D14), is the development
+  check still built beside it (D9, `RC7` to `RC10`)? The arbiter recommended yes, as a lot V3 of 2.5 to 3.5
+  days. Daniel: « Pas a l'exécution. Les lint suffit pour les reviews des agents. » Nothing is checked at run
+  time; `RC7` to `RC10` are withdrawn (the note at `RC7`); `recompute` stays in the engine's own tests.
 
 **Not verified, not measured:**
 - Everything of `ME5`: the feed, the memory of the copy, the freeze, the order structure. No figure exists for
@@ -4915,8 +4932,8 @@ views are kept.
   kept holds the value of the run in which the view appeared), another object of the model (it is read only
   when the item itself changes), a variable of a module, the clock, a random draw. **A view whose function does
   that is wrong in silence**: its rows stay what that function gave when their item last changed. The check
-  Daniel chose for it is the lint rule (`VIEWS-LINT.md`); whether the development check stays beside it is his
-  to say (`OPEN(N14)`).
+  Daniel chose for it is the lint rule (`VIEWS-LINT.md`), **and it is the only one: nothing checks a view at
+  run time** (D17).
   *Why the first functions and not the latest*: under `FN1` the two give the same rows; when `FN1` is broken,
   the latest would mix rows computed at different runs, which no rule describes, and would ask the engine for a
   way to take functions without computing, which it has not (`RM1` to `RM4`: a new function is a swap, one pass
@@ -5000,9 +5017,9 @@ views are kept.
   `instance.representation` comes from the return type of the transformation, as today (V13): a key whose value
   is a chain of rows is a `List` of those rows, a chain that ends in `count` or `sum` is a `number`; with bound
   transformations it is the union of theirs. **The type of an item is the type of what the function receives**,
-  the plain copy of `FN2`, in which a reference cannot be followed: it asks one mark in Crafter's types, which
-  is not verified (`VIEWS-JOIN.md`, `JN-T8`: a second types mock-up is owed before the tests of V1a, with its
-  fallback).
+  the plain copy of `FN2`, in which a reference cannot be followed: it asks one mark in Crafter's types, `Ref`
+  (`VIEWS-JOIN.md`, `JN-T8`: a second types-only mock-up holds, with the holes it lists; there is no fallback
+  at run time, D17).
 - **VW13. Cost, and what does not change** (`DV32`, reworded). An app that writes no view pays one test per
   key of the root of each result, and nothing else: no engine, no output, no listener on the model, the same
   `owner.reconcile`. From the first view on: the model's container has one listener more, so it builds a batch
@@ -5015,7 +5032,7 @@ views are kept.
   - **A view under an object of the result, or in a row of a list**: refused (`VW1`). The rows of a view are
     written before the rest of the result, so a view that appears under an object that appears in the same
     chain has no parent to stand in; it needs its own design, and is a later lot.
-  - **The development check** (`OPEN(N14)`): Daniel's, asked in `VIEWS-LINT.md`.
+  - **A check at run time**: not in this amendment and not later (D17; `OPEN(N14)` is closed).
   - **The join**: the lot V2, `VIEWS-JOIN.md` (D16).
   - **The swap of a running chain** (`rechain`, L2c) and the handle of a projection (L4d): not needed on the
     model side (`VW7`); they stay the engine's and the client side's.
@@ -5046,8 +5063,8 @@ views are kept.
 | `DV29` | **stands**; a view that faults as it appears shows nothing (`VW11`). The fault "a context that cannot be made" goes: the value is judged in the transformation |
 | `DV30` | **no longer reachable** on the model side (`VW8`); the engine's state `lost` is untouched |
 | `DV32` | **reworded** by `VW13` |
-| `DV33` | its first item is **suspended** (`OPEN(N14)`); "bound to a control state" and "absent at creation" are lifted; the rest stands |
-| `DC1` to `DC3`, `DC5`, `DC9` | **replaced** as their clauses are. `DC13` is moot. `DC16` is **suspended** (`OPEN(N14)`). The others stand |
+| `DV33` | its first item is **withdrawn** (D17); "bound to a control state" and "absent at creation" are lifted; the rest stands |
+| `DC1` to `DC3`, `DC5`, `DC9` | **replaced** as their clauses are. `DC13` is moot. `DC16` is **withdrawn as written and reworded** (D17): no version that exports `view` is published without the lint rule. The others stand |
 | choices 103 to 112 | 103 stands for `view`; **107 is withdrawn** (no context function); the others stand |
 | the questions for Daniel | 1 is **answered** (D13). 2: its first half goes, its second stands (a key of the first level). 4 is moot. 3, 5, 6, 7 stand |
 | the lots L4a to L4c, their files, the mutants 27 to 32 | **replaced** by the lots V1a to V1c below; the mutants stand under the new file names |
@@ -5066,11 +5083,11 @@ replaces that rule, and with it what rested on it. Its section numbers and rule 
 | R4: the plain reading as the second way to compute a list; N3 (the ids stamped on both ways); A6 (the fallback reads the model's list); A7 (a list never kept costs plain code) | **one way**: the engine. A `with` that changes is the engine's own pass (`FB1`), as `DV12` had it. Its cost against the plain array is the README's ("a step that rewrites the whole list: write the plain array") |
 | 2.3, step 2: the chains matched by (a) and (b) | matched by transformation, place and shape (`VW3`) |
 | 2.1, 2.4: the functions declared outside the transformation, and "one annotation is owed" for them | functions written in place, inferred, no annotation (`VW12`) |
-| section 0, points 2 and 3; section 4, H1, H3, H4, H19 in the column "R, live": "when the engine cannot prove it may reuse, it reads the model again", one hole left (H19) | **the engine proves nothing about a function.** H1 passes with functions in place. H3 and H4 (a captured value, another node) and H19 (a clock, a random draw) are no longer read again: they are refused by the lint rule, and wrong in silence where the rule does not see (`VIEWS-LINT.md`, `LN7`) |
+| section 0, points 2 and 3; section 4, H1, H3, H4, H19 in the column "R, live": "when the engine cannot prove it may reuse, it reads the model again", one hole left (H19) | **the engine proves nothing about a function.** H1 passes with functions in place. H3 and H4 (a captured value, another node) and H19 (a clock, a random draw) are no longer read again: they are refused by the lint rule, and wrong in silence where the rule does not see (`VIEWS-LINT.md`, `LN7`); a call it cannot read is reported for a reviewer (`LN11`) |
 | section 3 (form T) and A7: reuse would need the text of the function to be parsed | moot: neither the identity nor the text of a function is asked |
 | 5.4, last item: `OPEN(N6)` answered by R4 (a) | answered by D13 and D14 |
 | section 8, open points 1 and 2 (the natural line is never kept; a derived member read turns a list to plain reading) | gone: the natural line is kept; a derived member is not in an item value (`FN3`) |
-| section 10, choice 2 ("functions declared outside") and choice 3 (the check, on in development) | choice 2: the word is `view`, functions in place. Choice 3 is `OPEN(N14)` |
+| section 10, choice 2 ("functions declared outside") and choice 3 (the check, on in development) | choice 2: the word is `view`, functions in place. Choice 3 is **refused by Daniel** (D17): no check at run time |
 | section 7: the lot G3, the gate before it, their sizes | the lots below |
 
 **Not carried, by the arbiter's ruling (AM5, AM6), because they rested on "the engine proves":**
@@ -5100,17 +5117,17 @@ title. Days are a judgement.
 
 | lot | what it owes | test files | days |
 |---|---|---|---|
-| **V0** | the contradiction of the three files and its rulings; the second types mock-up (`JN-T8`) | none | 1 to 1.5 |
-| **Crafter's types** | the mark on the value type of a `reference` field, at the type level only, with its line of `API.md` and a core review; only if the second mock-up holds | Crafter's `test/types` | 0.5 to 1 |
+| **V0** | the contradiction of the three files and its rulings (the second types mock-up of `JN-T8` is done) | none | 0.5 to 1 |
+| **Crafter's types** | the mark `Ref` on the value type of a `reference` field, at the type level only (`VIEWS-JOIN.md`, `JN-T8`): `Ref` exported, its line of `API.md` (and section 8: a hand-written interface writes its reference fields `Ref<X>`), Crafter's type tests that compare a reference value exactly rewritten, the declaration emit checked, a core review | Crafter's `test/types` (`positive`, `recursion`, and what else compares a reference value) | 1 to 2 |
 | **V1a**, the chain (`packages/projections`) | `names.ts` (`NM1`); `view` and the words of `VW2`, which make a `Chain` of section 3; `with(value)`; the refusals thrown by the methods; the types of `VW12`; `rowId` and `rowKey`; the second entry (choice 104) | `api-chain`, `api-names`, `types/api.types` (the files of L4a, with `view`, a value for `with`, and the item typed as `JN-T8` settles) | 1 to 1.5 |
 | **V1b**, in the representation (`packages/ravioli-next`) | `VW1`, `VW3` to `VW10`: the chains taken out of a result, judged then matched; views defined and disposed during the life of an instance; the context; the flush; `commitWith` and the entry; creation; the held step and the jumps (`DV24`); the landing that waits (`DV25`); what does not land (`DV26`, with views that come and go) | `view-joint` (the twin of `SK40` first), `view-places`, `view-lifecycle`, `view-context`, `view-reader-call`, `view-equivalence`, `types/view.types` | 3 to 4.5 |
 | **V1c**, the errors | `VW11`, `DV27`, `DV29`, `DV31`, with their reports | `view-errors` | 1 to 1.5 |
-| **V1L**, the lint rule (`packages/eslint-plugin-ravioli`) | `VIEWS-LINT.md`, `LN1` to `LN10` | `pure-view-function`, `names` | 2 to 3 |
+| **V1L**, the lint rules (`packages/eslint-plugin-ravioli`) | `VIEWS-LINT.md`, `LN1` to `LN11`: the rule, its messages, and the report of a call it cannot read | `pure-view-function`, `unverified-view-call`, `names` | 2.5 to 3.5 |
 | the measure | the grid of `VW13`, once, on the PC of `ME0`, before any publication | a record | 0.5 |
-| | **lot 1, the views in `setRepresentation` with their lint rule** | | **9 to 13.5** |
+| | **lot 1, the views in `setRepresentation` with their lint rules** | | **9.5 to 14.5** |
 | **V2**, the join | `VIEWS-JOIN.md` (J0 to J2 and its two measures) | `join`, `view-join`, `types/view-join.types`, the lint cases | **5 to 7** |
-| | **both lots** | | **14 to 20.5** |
-| *V3*, the development check | only if Daniel says yes to `OPEN(N14)` | `check`, `view-check` | 2.5 to 3.5 |
+| | **both lots** | | **14.5 to 21.5** |
+| ~~V3, the development check~~ | **not built** (D17: no check at run time) | | 0 |
 | *later* | a view under an object or in a row (`VW14`); counting the items that name a row (`VIEWS-JOIN.md`); the brand of `JN-T5` | | 2 to 3; 1.5 to 2.5; 1 to 1.5 |
 
 **The lint rule is a lot of its own, run beside V1a to V1c, and published with them.** *Why apart*: it is
@@ -5535,8 +5552,8 @@ value of the result of `setRepresentation`. They are kept below as first written
 ## Not in this part
 
 - **DV33.** Written with their own lots, each with its contract:
-  - (**suspended 2026-12-27: `OPEN(N14)`. Whether the check is built beside the lint rule, and whether a version
-    may ship without it, is asked of Daniel again; nothing below is decided until he answers.**)
+  - (**withdrawn 2026-12-27 by D17: no check at run time, in development or anywhere. This item is not
+    built; what a version must ship with is the lint rule, `DC16` as reworded.**)
     **the check of development, and its defaults by mode** (D9, `RC7` to `RC11`; the table the profiler asks
     for): it waits for L2c, whose `verify`, `setCheck` and `setProbe` are inert stubs today. **No version ships
     a declaration without it, on by default in development and in tests** (lot L4d): a function that reads a
@@ -5699,9 +5716,10 @@ and Crafter's read (`DV25`, 2).
 - **DC15.** `rowId` and `rowKey` are public (`DV16`). *Reason*: `S1` makes the id of a row a composed text; a
   developer must not have to know how it is escaped.
 - **DC16.** No version ships a declaration without the check of development (`DV33`). *Reason*: the one
-  mistake the declaration invites is silent without it. (**Suspended 2026-12-27, `OPEN(N14)`: Daniel chose a
-  lint rule as the check (D14); whether this one stays beside it is asked of him. What is ruled meanwhile: no
-  version that exports `view` is published without the lint rule, `VIEWS-LINT.md`, `LN10`.**)
+  mistake the declaration invites is silent without it. (**Withdrawn as written, 2026-12-27, by D17: there is no check
+  of development. It reads now: no version that exports `view` is published without the lint rules,
+  `VIEWS-LINT.md`, `LN10`. *Reason*: the same mistake, and the lint rule is the one check Daniel chose for
+  it.**)
 
 **Internal (choices 103 to 112).**
 
@@ -5804,8 +5822,11 @@ To write in full with L5. What the revision already fixes for it: a write from a
 (`FN1`); on the model side a function receives no node, so **any** tracked read of the model container during a
 function is an undeclared read; on a client there is nothing to track, and the check (`RC7` to `RC10`) is the only
 guard. **Since D14 (2026-12-27) the first safeguard of a view function is a lint rule, with its own contract,
-`VIEWS-LINT.md`: it reads the text and builds no report of `RP2`; whether the check stays beside it is
-`OPEN(N14)`.** And, by D10, the form of everything a safeguard says:
+`VIEWS-LINT.md`: it reads the text and builds no report of `RP2`. Since D17 (the same day) it is the only one:
+nothing checks a view function at run time, so the check (`RC7` to `RC10`) is withdrawn with its two codes of
+`RP3`, and the tracked runs of L5 (`PROJECTION_UNDECLARED_READ`) are a check at run time of the same kind and
+are not built either (the arbiter's reading of D17). What a function does that fails stays reported: a write to
+a frozen value, an exception, a bad row.** And, by D10, the form of everything a safeguard says:
 
 - **RP1. One report per finding, made for an agent.** Every fault (`AT2`), every divergence (`RC7`), every undeclared
   read and every refusal of `define` or `rechain` gives **one plain JSON object**, the same wherever it is published

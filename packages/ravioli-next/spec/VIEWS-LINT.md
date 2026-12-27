@@ -8,6 +8,12 @@ Opus on the uncommitted diff. Read for it: `VIEWS.md` (`FN1` to `FN3`, `DV5` to 
 `VIEWS-GRAPH-STUDY.md` (H3, H4, H19), and Daniel's own example of a list
 (`wizar-admin-build/packages/web/src/views/lignes.ts`, read only).
 
+**Amended the same day on Daniel's decision D17** (« Pas a l'exécution. Les lint suffit pour les reviews des
+agents. »): there is no check at run time, so this rule is the whole check of a view function, and its reader is
+an agent that reviews code. Changed for it: `LN1` (a second rule), `LN5`, `LN6`, `LN7` (1), `LN8` (the format of
+a message), `LN9`, `LN10`, the new `LN11` (a call that cannot be verified), and the last section, which was an
+open question and is now closed.
+
 ## What it is for
 
 A transformation makes the functions of its views again at each run, and the engine keeps those of the run in which
@@ -17,20 +23,21 @@ but its item and the value given by `with` gives rows that go stale in silence: 
 build; it changes nothing at run time.
 
 It can be a rule of text because of what a view function receives. Its item is a frozen plain copy (`FN2`): a
-reference of the item is an id, a derived member is absent, a collection is an array. **Nothing of another object can
-be read through the item**: a function that tries reads `undefined`, at once and at every row, which is not a
-stale row. The types are to refuse it too (`DV13`; `VIEWS-JOIN.md`, `JN-T8`: asked, not verified yet). What is left
-is what a function reads through its closure and through the globals, and both are visible in the text of the
-function.
+reference of the item is `{ $ref: id }`, a derived member is absent, a collection is an array. **Nothing of another
+object can be read through the item**: a function that tries reads `undefined`, at once and at every row, which is
+not a stale row. The types refuse it too (`VW12`; `VIEWS-JOIN.md`, `JN-T8`: held in a types-only mock-up, with the
+holes listed there). What is left is what a function reads through its closure and through the globals, and both
+are visible in the text of the function.
 
 ## The rule
 
 - **LN1. The package.** A new workspace package, `packages/eslint-plugin-ravioli`, published as
   `@warfog/eslint-plugin-ravioli`: an ESLint plugin, for ESLint 8.57 and later, usable from both configuration
-  formats. One rule in this lot, **`@warfog/ravioli/pure-view-function`**, and one configuration, `recommended`,
-  which sets it to `error`. It needs the scopes of the parser and nothing else: `espree` for JavaScript,
-  `@typescript-eslint/parser` for TypeScript, **with no type information** (no `parserOptions.project`), so it costs
-  a walk of the file. It imports neither Ravioli nor the projections: it holds its own table of the public names,
+  formats. Two rules in this lot: **`@warfog/ravioli/pure-view-function`**, what the rule can see (`LN3` to
+  `LN5`), and **`@warfog/ravioli/unverified-view-call`**, what it cannot read and says so (`LN11`). One
+  configuration, `recommended`, sets the first to `error` and the second to `warn`. It needs the scopes of the
+  parser and nothing else: `espree` for JavaScript, `@typescript-eslint/parser` for TypeScript, **with no type
+  information** (no `parserOptions.project`), so it costs a walk of the file. It imports neither Ravioli nor the projections: it holds its own table of the public names,
   and one test of the plugin compares that table with `names.ts` (`NM1`). The repository has no ESLint today; this
   lot lints nothing of it but the plugin's own fixtures.
 - **LN2. What a view function is.** A *view chain* is a chain of calls whose first call is `view(…)`, where `view`
@@ -68,17 +75,17 @@ function.
 
 - **LN5. A function of the same file is followed.** A view function may call, or a word of the chain may be given,
   a function declared at the top level of the same file (`LN3`, 2). Its body is judged by the same rules, where it
-  is declared, once, to any depth inside the file; a cycle stops. **A function that is imported is not read**
-  (`LN7`, 1).
-- **LN6. Options.** `allowGlobals: string[]`, added to the list of `LN3`; `entries: string[]`, modules whose export
-  `view` is the entry too (an app that re-exports it); `imported: 'trust' | 'report'`, default `'trust'`: with
-  `'report'`, an imported function called in a view function or given to a word is reported (`imported-function`).
-  A report is silenced by ESLint's own comment, and by nothing of this plugin: the comment is the developer's
-  word that the value never changes.
+  is declared, once, to any depth inside the file; a cycle stops. **A function that is imported is not read, and
+  the second rule says so** (`LN11`).
+- **LN6. Options of `pure-view-function`.** `allowGlobals: string[]`, added to the list of `LN3`; `entries:
+  string[]`, modules whose export `view` is the entry too (an app that re-exports it). A report is silenced by
+  ESLint's own comment, and by nothing of this plugin: the comment is the developer's word that the value never
+  changes.
 - **LN7. What it cannot see.** Each of these is wrong in silence at run time if the function does read something
-  that changes.
+  that changes, **and nothing at run time will say it** (D17).
   1. **A function of another module**, called in a view function or given to a word: its body is not read. It is
-     the common case of a helper (`nomDe(doc)` in Daniel's example).
+     the common case of a helper (`nomDe(doc)` in Daniel's example). It is not passed over in silence: `LN11`
+     reports the call as not verifiable until someone has read the function.
   2. **The content of a constant**: `const settings = { limit: 3 }` at the top level is a binding that never
      changes, and `settings.limit` may be written elsewhere.
   3. **A chain that is not one expression**: a chain kept in a variable and continued later, a chain built by a
@@ -90,9 +97,53 @@ function.
   6. **A computed name**: `Reflect.get(…)`, a member read by a text built at run time.
   7. **A file that is not linted**, a comment that silences the rule, code evaluated at run time.
   It never needs to see a read through the item: there is none (`FN2`).
-- **LN8. Made for an agent** (D10). Each message names the identifier, the word of the chain and its rank as the
-  reports do (`where[0]`, `RP4`), says in one clause why the row would go stale, and ends with the remedy of the
-  table. The ids of `LN4` are stable.
+- **LN8. The format of a message: three sentences, in plain words, for the agent that reviews** (D10, D17).
+  1. **what is read**: the name as it is written, what it is (a variable of the function around, the clock, a
+     global), and in which word of the chain (`where[0]`, as `RP4`);
+  2. **why it is dangerous**: what the screen will show, not how the engine works;
+  3. **the remedy**: `with` for a value, `join` for an object of another collection, or the one of the table.
+
+  No word of the engine in it (no "flush", "fold", "closure"). ESLint also gets the id of `LN4` and the names as
+  data, so a tool can sort the reports; the ids are stable. Three messages, as they are printed:
+
+  > `where[0]` reads `me`, a variable of the function around it. A row is computed again only when its own item
+  > changes, so this list will keep showing rows chosen with an old value of `me`. Pass the value with
+  > `.with({ … })` and read it from the second argument; if it is an object of another collection, use `.join(…)`.
+
+  > `map[1]` reads the clock (`Date.now()`). A row is computed again only when its own item changes, so the time
+  > shown will be the time of that change, not the present one. Pass the time with `.with({ now })`.
+
+  > Not verifiable: `map[0]` calls `nomDe`, imported from `@wizar/model`, which this rule cannot read. If `nomDe`
+  > uses anything but its arguments, rows will go stale with no error. Read it once; if it only uses its
+  > arguments, add it to `verified` in the ESLint configuration.
+- **LN11. A call that cannot be verified is reported, not passed over** (the rule
+  `@warfog/ravioli/unverified-view-call`; ruled on the coordinator's question, with nothing run).
+  - **What is reported**: inside a view function, or a function of the file it leads to (`LN5`), a call whose
+    callee is an import: a named or default import (`nomDe(doc)`, `formatDate(e.at)`), a member of a namespace
+    or of a default import (`_.sortBy(…)`, `R.prop(…)`); and an imported function given as a word of the chain
+    (`.where(isOpen)`). One report per call.
+  - **What is not**: a method of the item, of the context or of a joined object (`e.name.toLowerCase()`); the
+    globals of `LN3`; a function of the same file, which is read (`LN5`); an imported value that is read and not
+    called (`typeLabels[type]`: `LN7`, 2).
+  - **Level: `warn`**, in a rule of its own so that it has its own level: a call to a helper is ordinary code,
+    not a fault, and the report is a request to go and look. A project that wants no unreviewed call sets it to
+    `error`.
+  - **Silenced once reviewed, in one of two ways.** In the configuration, the option `verified`: a record from a
+    module to the names that were read and use only their arguments (`{ '@wizar/model': ['nomDe',
+    'positionLue'] }`), which is the place to prefer: one list, versioned, that a reviewer reads in one go. Or
+    in place, by ESLint's own comment with its reason (`// eslint-disable-next-line
+    @warfog/ravioli/unverified-view-call -- reads its argument only`).
+  - **No list of trusted libraries is shipped**, and a whole module cannot be listed by a wildcard: `lodash`
+    has `now`, `random`, `uniqueId` and `sample`, `date-fns` has `isToday` and `formatDistanceToNow`. The names
+    are listed one by one by whoever read them.
+  - **Is it reasonable?** Yes. On code like Daniel's lists the reports are the helpers and nothing else:
+    `nomDe`, `positionLue`, `definitionFor` would each be reported where a view function calls them, three
+    names for the file read, listed once in `verified` and silent from then on. The count is bounded by the
+    number of distinct helpers a project calls from its views, not by the number of views. What stays a false
+    report is a helper that is in truth pure and not yet listed: one line of configuration. What it does not
+    solve: a listed helper that is changed later to read something else; the list says what was read, not what
+    is.
+  - **Cost** [judgement]: about 50 lines and 10 cases in the plugin, half a day, counted in `LN10`.
 
 ## Two examples
 
@@ -131,48 +182,39 @@ setRepresentation(({ data, controlStates }) => {
   a renamed and a namespace import; a chain outside `setRepresentation`; a function named `view` that is not the
   entry; `new Date(u.due.state)`; with the lot V2, a joined object read from the second parameter, destructured
   or not, and the collection of a `join` read from `data`. *Invalid*: with the lot V2, a `key` of a `join` that
-  reads an outer variable, and a joined collection read inside a function (`data.prefabs.getById(…)`); one case per id of `LN4`, each asserting the id, the identifier and
-  the position; a read two calls deep in the file (`LN5`); a write to an outer variable; `groupBy` and `g.sum`;
-  `imported: 'report'`; `allowGlobals`. *Not seen, pinned as valid with the title "LN7"*: one case per line of
-  `LN7`, 1 to 4, so that a change of what the rule sees is a change of this contract. And `names.test.ts`: the
-  table of names equals `names.ts`.
+  reads an outer variable, and a joined collection read inside a function (`data.prefabs.getById(…)`); one case
+  per id of `LN4`, each asserting the id, the identifier and the position; a read two calls deep in the file
+  (`LN5`); a write to an outer variable; `groupBy` and `g.sum`; `allowGlobals`. **The text of a message** (`LN8`):
+  for `outer-variable`, `clock` and the report of `LN11`, the whole message is asserted, word for word; for the
+  other ids, that it names the identifier and the word of the chain and ends with its remedy. *Not seen, pinned
+  as valid with the title "LN7"*: one case per line of `LN7`, 2 to 4, so that a change of what the rule sees is a
+  change of this contract. And `names.test.ts`: the table of names equals `names.ts`.
+  `unverified-view-call.test.ts` (`LN11`), on both parsers. *Reported*: a named import called; a default import
+  called; a member of a namespace import called; an imported function given as a word; an import called in a
+  function of the file that a view function calls; two calls of one name, two reports. *Not reported*: a method of
+  the item, of the context and of a joined object; a global of `LN3`; a function of the same file; an imported
+  value read and not called; a name listed in `verified` for its module, and the same name from another module
+  still reported; a call under ESLint's comment; an import called in the value of `with`.
 - **LN10. The lot V1L.** Beside the lots V1a to V1c, not after them: another package, another tool, no code in
   common, and it needs only the names of `VW2`. **No version that exports `view` is published without this plugin
-  published with it**: trust without the lint rule is the option Daniel did not choose. Size [judgement]: 250 to
-  350 lines of rule, about 60 cases; 2 to 3 days, the contradiction and the review included.
+  published with it** (`DC16`, as reworded): trust without the lint rule is the option Daniel did not choose, and
+  since D17 the rule is the only check there is. Size [judgement]: 300 to 400 lines for the two rules, about 70
+  cases; 2.5 to 3.5 days, the contradiction and the review included (half a day of it is `LN11`).
 
-## Open question for Daniel: the development check beside the lint rule (`OPEN(N14)`)
+## No check at run time (D17: `OPEN(N14)` is closed)
 
-**Not decided here, and not built by the lots V1a to V1L.** The question, for Daniel, with what he needs to answer.
+The question was put to Daniel here: is the check that computes each view again in full and compares it with the
+rows the engine keeps (D9, `RC7` to `RC10`) still built beside the lint rule? The arbiter recommended yes, as a
+lot V3. **Daniel's answer, relayed 2026-12-27: « Pas a l'exécution. Les lint suffit pour les reviews des
+agents. »**
 
-*What it is.* The check the contract already describes (`RC7` to `RC10`, D9 of 2026-12-20, when the functions were
-to be declared once and no lint was planned): in development and in tests, Ravioli computes each view again in
-full and compares the result with the rows the engine keeps; a difference is reported with the row, the field and
-a remedy (`PROJECTION_DIVERGED`, `RP3`), and the view is built again. It is off in production.
-
-*Is it still useful beside the lint rule?* Yes, as a complement: it finds what `LN7` lists. The rule reads the
-text of one file; the check reads the result, whatever built the function: a helper of another module, a constant
-whose content changes, a chain built by a wrapper, a file nobody lints. Its own limits: it finds a mistake only on
-the data a test or a session exercises, only where the difference shows in a row, and never in production.
-
-*What it costs.*
-- **At run time**, in development and in tests: one full pass over the source of each view at the end of each
-  chain, so there a view costs about what the plain array costs. In production, off: one test of a number per view
-  and per flush (`RC9`). Not measured: the check has never been timed.
-- **Code**: the check half of the engine's lot L2c (`verify`, `setCheck`, the probation: inert stubs today), about
-  150 to 250 lines, and about 80 to 120 lines in Ravioli (the defaults by mode, the report, and two rules that
-  trust adds: the comparison is made with the functions of the current run and at each run, since a view that
-  nothing changed is exactly where a captured value goes stale; a view found different is built again from the
-  chain of the current run).
-- **Tests**: `check.test.ts` of the engine (listed in section 19 of `VIEWS.md`, about 15 to 20 cases), 10 to 12
-  cases in Ravioli, two mutants.
-- **Days** [judgement]: 2.5 to 3.5, as a lot V3 after V1.
-
-*Recommendation.* **Yes: build it, as the lot V3, on by default in development and in tests, off in production,
-before the first publication that carries `view`.** The lint rule cannot follow a call into another module, and a
-row function that calls a helper is the ordinary way to write one. A stale row is the one fault of a view that
-nothing else reports.
-
-*The other answer.* The lint rule alone. Then `DC16` ("no version ships a declaration without the check of
-development") is withdrawn, the lines of `LN7` are documented as the developer's to watch, and the lot V3 is not
-built.
+- **Nothing checks a view while the app runs**, in development, in tests of an app or in production. `verify`,
+  `setCheck` and the probation are not built (`VIEWS.md`, the note at `RC7`); the lot V3 does not exist; `DC16`
+  as it was written is withdrawn, and the first item of `DV33` with it.
+- **The comparison with a full recomputation stays where it tests the engine and not the app**: `recompute`
+  (`RC1` to `RC6`) is the oracle of the engine's own tests (the differential rigs of `packages/projections`, the
+  equivalence tests of the views in `packages/ravioli-next`). It guards our code against our mistakes; it is never
+  run on a developer's view.
+- **So this rule is the whole check of a view function**, and what it cannot see (`LN7`) is found by a reviewer
+  or not at all. That is why a call it cannot read is reported and not passed over (`LN11`), and why its messages
+  are written for the agent that reviews (`LN8`).
