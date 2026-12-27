@@ -589,22 +589,16 @@ describe('[row 35][RS14][S2] a `restore` or a `reset` makes a cancelable action 
     expect(stateOf(f)).toEqual({ hp: 10, inventory: [] })
   })
 
-  it('[X4][S2][U13] the same for a gated action: the gate is asked again after the undo, and its no discards it UNAUTHORIZED', async () => {
-    const asked: boolean[] = []
-    // the undo puts the control states back: the gate reads what stays, that the inner action has been called.
-    // This relies on the gate being computed again at each turn (nothing observes it here, factory.ts enabledOf);
-    // if the gate is ever kept cached while the control states are equal, this test fails without the fix being broken.
-    let called = false
-    const { f, journal } = undoneInside(action => ({
-      isAllowed: () => { asked.push(!called); return !called },
-      action: () => { const proposal = action(); called = true; return proposal },
+  it('[X4][S2][U13][S1.3] the same for a gated, not cancelable action: the undo leaves the control states as at the call, so the gate\'s answer stands: presented', async () => {
+    const { f, journal, errors } = undoneInside(action => ({
+      isAllowed: ({ controlStates }: any) => !controlStates.includes('CLOSED'),
+      action,
     }))
     await f.actions.outer()
-    expect(f.stepId).toBe(0)
-    expect(asked).toEqual([true, false])
-    expect(journal.map((o: any) => o.status)).toEqual(['undone', 'discarded'])
-    expect(last(journal)).toMatchObject({ action: 'outer', reason: { code: 'UNAUTHORIZED' } })
-    expect(stateOf(f)).toEqual({ hp: 10, inventory: [] })
+    expect(errors).toEqual([down])
+    expect(journal.map((o: any) => o.status)).toEqual(['undone', 'stepped'])
+    expect(f.stepId).toBe(1)
+    expect(stateOf(f)).toEqual({ hp: 10, inventory: ['sword'] })
   })
 })
 
