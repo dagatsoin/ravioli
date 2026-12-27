@@ -86,8 +86,9 @@ function pathChain(chain: Chain | CollectionChain): Chain {
 }
 
 export function attachContainer(container: ContainerSurface, options?: EngineOptions): ContainerFeed {
-  /** AD2: the number of the last batch fed */
+  /** AD2, TV18: the pair the feed stands on, that of the last batch fed: its number here, its epoch in `fedEpoch` */
   let fed = container.batchId
+  let fedEpoch = container.epoch
   /**
    * Ruling J1: the batch the engine refused, which the copy therefore does not hold. Its number is NaN, which no batch
    * bears, once two different batches were refused: then none of them can be taken alone. `highest` is the highest
@@ -114,7 +115,7 @@ export function attachContainer(container: ContainerSurface, options?: EngineOpt
 
   const engine = createEngine({
     ...options,
-    resolve: path => (container.batchId === fed ? wireAt(stateNow(), path) : undefined),
+    resolve: path => (container.batchId === fed && container.epoch === fedEpoch ? wireAt(stateNow(), path) : undefined),
   })
   /** the paths of the sources */
   const paths = new Set<string>()
@@ -123,14 +124,30 @@ export function attachContainer(container: ContainerSurface, options?: EngineOpt
   function restart(): void {
     engine.reset()
     fed = container.batchId
+    fedEpoch = container.epoch
     refused = undefined
+  }
+
+  /**
+   * TV18: the successor that is a fork batch. The epoch moves before the engine reads it, as the number does, since the
+   * resolver judges by the pair; a refused call gives it back.
+   */
+  function feedFork(batch: Batch): void {
+    const before = fedEpoch
+    fedEpoch = batch.epoch ?? 0
+    try {
+      engine.feed(batch)
+    } catch (e) {
+      if (e instanceof ProjectionInternalError && e.kind === 'reentrant') fedEpoch = before
+      throw e
+    }
   }
 
   /** AD3: the sources that wait are loaded, only where the feed stands. */
   function snapshots(): void {
-    // a refused batch with nothing given after it (J1); or the exit of the wait: a number given back, by an undone
-    // step, is one whose batch will never come
-    if (refused !== undefined || container.batchId < fed) restart()
+    // a refused batch with nothing given after it (J1); or the exit of the wait: a container in another epoch than the
+    // feed's (TV18), or a number given back, by an undone step, is one whose batch will never come
+    if (refused !== undefined || container.epoch !== fedEpoch || container.batchId < fed) restart()
     if (container.batchId !== fed) return
     let state: unknown
     for (const path of Array.from(paths)) {
@@ -160,14 +177,20 @@ export function attachContainer(container: ContainerSurface, options?: EngineOpt
       const again = refused === undefined || (batch.id === refused.id && batch.epoch === refused.epoch)
       const before = fed
       try {
-        // AD2: what is not the successor is not applied; every source then waits for its snapshot
-        if (!again || batch.id !== before + 1 || (batch.epoch ?? 0) !== container.epoch) {
+        // AD2: what is not the successor is not applied; every source then waits for its snapshot. TV18: a fork batch
+        // is judged by its `base` alone, never by its number
+        const forkFrom = batch.forkFrom
+        if (!again || (forkFrom === undefined
+          ? batch.id !== before + 1 || (batch.epoch ?? 0) !== fedEpoch
+          : batch.base?.epoch !== fedEpoch || batch.base.id !== before)) {
           engine.reset()
           // J4: a refused batch was given, so it is no batch still to come
           fed = Math.max(batch.id, highestRefused())
+          fedEpoch = batch.epoch ?? 0
         } else {
           fed = batch.id // the resolver reads it while the batch is fed
-          engine.feed(batch)
+          if (forkFrom === undefined) engine.feed(batch)
+          else feedFork(batch)
         }
       } catch (e) {
         // a refused call (FL6) applied nothing: the feed stands where it stood, and the batch is remembered. The
