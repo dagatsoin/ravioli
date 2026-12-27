@@ -3,6 +3,12 @@
 Incremental views for Ravioli 2.0. The package is private and exports nothing yet; the contract is
 [`VIEWS.md`](../ravioli-next/spec/VIEWS.md).
 
+A view will be written inside the function of `setRepresentation`, as the value of a key of its result, beside
+plain arrays: `open: view(data.todos).where(t => !t.done)` (`VIEWS.md`, part "Declaration", the amendment of
+2026-12-27; not built). Its functions read their item and what `with` gives, and nothing else: a lint rule checks
+it ([`VIEWS-LINT.md`](../ravioli-next/spec/VIEWS-LINT.md)). A row that needs an item of another collection uses
+`join` ([`VIEWS-JOIN.md`](../ravioli-next/spec/VIEWS-JOIN.md), the lot after).
+
 ## When to use a view, and when not
 
 A view updates a derived list from the changes of a step. The plain way recomputes the whole array and lets Ravioli
