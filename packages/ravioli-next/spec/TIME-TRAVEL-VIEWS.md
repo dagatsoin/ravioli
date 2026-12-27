@@ -849,7 +849,8 @@ wrapped so that its runs are counted. `rowKey` is taken from `../src/views`.
   `[1, 2, false, 2]`; `noIds(repOf(f))` equals `r[2]`; one batch of the representation's container in all.
 
 **`test/history-view-fork-equivalence.test.ts`** (the harness of `history-view-equivalence.test.ts`, written
-again with forks and jumps; seeds 1 to 5; a failure names its seed and its move)
+again with forks and jumps; seeds 1 to 5, and three more for the yard (TV-T56); a failure names its seed and
+its move)
 - TV-T55 [TV16, TV18, TV19, TV23] the game. A pair, `timed(withViews, { history: 32 })` and
   `timed(withArrays, { history: 32 })`, every move made on both. Four hundred moves drawn among: an action
   (`draw`); a `go` to a step drawn in `[oldest, tip]`; `fork()` (one move in ten); and, when attached,
@@ -867,9 +868,21 @@ again with forks and jumps; seeds 1 to 5; a failure names its seed and its move)
   from the past, none at the tip (`[Daniel-2]`), no `go` crossed a fork step, no `go` went back over an
   `addTodo` made after a fork or a `restore`, or no `restore` was drawn.
 - TV-T56 [TV16, TV18; JN13] the yard, with `found`, `written` and `drawYard`: the same moves, the checks (1),
-  (2), (4), (6), (7), and (3) on `entities` in the order of the model's list. Coverage, over the five seeds
-  together: it fails when in none of them a fork was made from the past, or no `go` made after a fork crossed
-  a prefab removed and added again under its id.
+  (2), (4), (6), (7), and (3) on `entities` in the order of the model's list. **Seeds 1 to 5, and 27, 28 and
+  36.** Coverage, over the eight seeds together: it fails when in none of them a fork was made from the past,
+  or no `go` made after a fork crossed a prefab removed and added again under its id.
+  *Amended by the arbiter on 2026-12-28, on the run of `41752e1` (the first text had seeds 1 to 5).* With
+  these moves a fork from the past cuts the branch one move in ten and a `restore` empties the history, so a
+  path seldom holds a prefab removed and then added again under its id: of seeds 1 to 40, three have such a
+  `go` (27, 28, 36) and seeds 1 to 5 have none (the coder's count on PC2; the arbiter ran nothing, and the
+  five cases per seed pass). The criterion stands, and the sample is what was short
+  (the arbitration of lot 1, 3: the coverage is a property of the sample drawn, not of the engine). **The
+  sample is widened and no seed leaves it**: the three are added because they cover, and each runs the
+  checks at every move as the five do. A seed whose checks are red is a finding and comes back to the
+  arbiter; it is never taken out, and no seed is exchanged for another to make a check pass. The moves
+  and their shares are those of TV-T55, unchanged: a draw bent towards the case would no longer be "the
+  same moves". If the rig's draw changes, the coverage test says so, and the seeds are drawn again the same
+  way (the lowest seeds that cover, added to 1 to 5).
 
 **`test/history-view-fork-entry.test.ts`** (the two module registries of `history-views-entry.test.ts`: A
 without the views entry, B with it)

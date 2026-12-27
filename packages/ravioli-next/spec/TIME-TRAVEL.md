@@ -511,6 +511,17 @@ They hold on every instance, history on or off, where they speak of `restore` an
     a later step, as it does today with the batch number (`core.ts:858`; `build.ts:67`). The ways round are
     today's: give the `outcome` with the state, so that the number goes on from the saved one, or create
     with another `origin`. Lot 2 does not remove it and pins it as it is (test F39).
+    *Amended by the arbiter on 2026-12-28, on the code of `41752e1`.* **With another `origin` the state is
+    given without the `$id` of its root.** A wire form carries the id of the root of the container that
+    made it, `<origin>:0:0`; the root of a container created under another origin has another id, and an
+    entry whose top `$id` is not the id of the root is refused with `INVALID_VALUE`, nothing changed
+    (`API.md`, RC4: "the root is not replaced … the same content without that `$id` is accepted"; RS7). So
+    the way round is `restore({ ...saved, data: content })`, `content` being `saved.data` less its top
+    `$id`: the nodes below keep their ids (RC5), the root keeps its own. It is not of lot 2: lot 1 refuses
+    the same call at the same line (`reconcile`, `index.ts:235` at `5a3e7f7`, `:264` here; called by the
+    landing at `factory.ts:1362` there, `:1382` here), and Crafter pins it (`root-reconcile.test.ts`, test
+    8). A `restore` that took a foreign root `$id` would either leave a state that is not the wire form
+    given (RC5) or rename the root: neither is a change of this lot.
   - **A landing that fails (RS7)**: the pair, `forkFrom` and the ids of the container did not move (EP7);
     Ravioli gives back its own values, and the buffer (TL6).
   - **RS3 stands and is judged first.** Ravioli answers `TRANSACTION_IN_COMPUTED` or `INSTANCE_BUSY` before
@@ -808,6 +819,13 @@ the next number alone, so it would build every view again at each `restore`, `re
 instance with a view. It is ruled in `TIME-TRAVEL-VIEWS.md`, TV18: the adapter takes a fork batch by its
 `base`. That is a change of `packages/projections/src`, with its own tests (AF1 to AF6), its guard and its
 measures (TV24), made after the Crafter half and before the Ravioli half.
+
+**After the code of the Ravioli half, `41752e1` (2026-12-28; ruled on the report of the run, the arbiter ran
+nothing; `~/dev/_perf-ravioli/TT-LOT2-RULINGS.md`).**
+
+| Place | Edit | Reason |
+|---|---|---|
+| TL20, "Ids"; F39, the fourth life | The way round by another `origin` gives the state without the `$id` of its root; F39 pins the refusal of the state as it is, then restores it without that `$id` | The contract was wrong, and the test followed it: RC4 of `API.md` refuses a top `$id` that is not the root's, in lot 1 as here. No line of code changes |
 
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
@@ -1591,7 +1609,12 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   that Crafter refuses), `g.stepId` is 0 and the todos are four. The ways round, in the same test: a third
   life that restores `saved` given with the outcome of life 1's step (it lands on (1, 1)), where
   `addTodo('e')` steps under another id; and, if the rig can give `create` an `origin`, a fourth created
-  with `{ origin: 'other' }`, which restores `saved` with no outcome and steps `addTodo('e')`.
+  with `{ origin: 'other' }`. *Amended by the arbiter on 2026-12-28 (the first text had it restore `saved`
+  as it is, which RC4 refuses: TL20, "Ids").* On the fourth: `code(() => k.restore(saved))` is
+  `INVALID_VALUE`, `[k.epoch, k.stepId]` stays `[0, 0]` and the todos are three (the root `$id` of `saved`
+  is life 1's, not this root's); then `k.restore({ ...saved, data: content })`, `content` being a copy of
+  `saved.data` with its top `$id` deleted, lands on (1, 0) with the todo `d` alive under `idD`, and
+  `addTodo('e')` steps under another id.
 
 **`test/history-fork-arrival.test.ts`**
 - F23 [TL11; RS10] the arrival is replayed. The base adds a step reaction `seen` (`runOnInit: false`, its
