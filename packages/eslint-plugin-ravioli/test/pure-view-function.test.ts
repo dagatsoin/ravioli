@@ -29,6 +29,8 @@ type Expected = {
   word?: string
   ident?: string
   remedy: string
+  /** what else the message holds */
+  more?: string[]
 }
 
 /** Two cases for one fault: the id and the position; then the text of the message. */
@@ -49,7 +51,7 @@ function refused(name: string, code: string, expected: Expected[], options?: unk
       code,
       ...extra,
       errors: expected.map(e => ({
-        message: holds([e.word, e.ident].filter((s): s is string => s !== undefined), e.remedy),
+        message: holds([e.word, e.ident, ...(e.more ?? [])].filter((s): s is string => s !== undefined), e.remedy),
       })),
     },
   ]
@@ -427,7 +429,136 @@ invalid.push(
   ...sameKey('two return', `  if (data.a) return { near: ${A} }\n  return { near: ${B} }`),
 )
 
+// ---------------------------------------------------------------- the pass on the review of the code (LN12)
+
+const R_WRITTEN = 'Keep that content in the model, or pass what you read with `.with({ … })`.'
+const chainOn = (chain: string, head: string): string => rep(chain, { head })
+
+const counterHead = 'const counter = { n: 0 }\n'
+const cacheHead = 'const cache = {}\nexport function remember(k, v) { cache[k] = v }\n'
+const listHead = "const LIST = ['a']\nexport const add = x => { LIST.push(x) }\n"
+const pickHead = 'function pick(m, u) { return m.random() * u.x }\n'
+const pickChain = 'view(data.units).map(u => pick(Math, u))'
+const allowMath = [{ allowGlobals: ['Math'] }]
+
+invalid.push(
+  ...refused('LN4 H1 outer-write: Object.assign on a const of the module', chainOn(
+    'view(data.units).map(u => { Object.assign(counter, { n: u.x }); return u.x })', counterHead,
+  ), [{ id: 'outer-write', where: 'counter, {', word: 'map[0]', ident: 'counter', remedy: R_WRITE }]),
+  ...refused('LN4 H2-1 written-content: a cache filled by a function of the file', chainOn(
+    'view(data.units).map(u => cache[u.k])', cacheHead,
+  ), [{ id: 'written-content', where: 'cache[u.k]', word: 'map[0]', ident: 'cache', more: ['line 3'], remedy: R_WRITTEN }]),
+  ...refused('LN4 H2-2 written-content: a list pushed to, a member read', chainOn(
+    'view(data.units).where(u => u.kind === LIST[0])', listHead,
+  ), [{ id: 'written-content', where: 'LIST[0]', word: 'where[0]', ident: 'LIST', remedy: R_WRITTEN }]),
+  ...refused('LN4 H2-3 written-content: the const used whole', chainOn(
+    'view(data.units).where(u => new Set(LIST).has(u.kind))', listHead,
+  ), [{ id: 'written-content', where: 'LIST)', word: 'where[0]', ident: 'LIST', remedy: R_WRITTEN }]),
+  ...refused('LN4 H2-4 written-content: filled by Object.assign', chainOn(
+    'view(data.units).map(u => cache[u.k])', 'const cache = {}\nexport function fill(all) { Object.assign(cache, all) }\n',
+  ), [{ id: 'written-content', where: 'cache[u.k]', word: 'map[0]', ident: 'cache', remedy: R_WRITTEN }]),
+  ...refused('LN5 H5 clock: a function of the file handed to a method is followed', chainOn(
+    'view(data.units).map(u => u.tags.filter(late))', 'function late(t) { return t.due < Date.now() }\n',
+  ), [{ id: 'clock', where: 'Date.now', ident: 'Date', remedy: R_CLOCK }]),
+  ...refused('LN3 M1-1 global: Math kept in a variable', near('u => { const m = Math; return u.x < m.random() }'), [
+    { id: 'global', where: 'Math;', word: 'where[0]', ident: 'Math', remedy: R_GLOBAL },
+  ]),
+  ...refused('LN3 M1-2 global: Math handed to a function', chainOn(pickChain, pickHead), [
+    { id: 'global', where: 'Math,', word: 'map[0]', ident: 'Math', remedy: R_GLOBAL },
+  ]),
+  ...refused('LN3 M1-3 global: a computed member of Math', near('u => Math[u.fn](u.x) > 0'), [
+    { id: 'global', where: 'Math[', word: 'where[0]', ident: 'Math', remedy: R_GLOBAL },
+  ]),
+  ...refused('LN4 M1-4 random: random taken from Math by name', near('u => { const { random } = Math; return u.x < random() }'), [
+    { id: 'random', where: 'Math;', word: 'where[0]', ident: 'Math.random', remedy: R_RANDOM },
+  ]),
+  ...refused('LN4 M1-5 random: allowGlobals Math does not allow Math.random', near('u => u.x < Math.random()'), [
+    { id: 'random', where: 'Math.random', word: 'where[0]', ident: 'Math.random', remedy: R_RANDOM },
+  ], allowMath),
+  ...refused('LN4 L1 outer-variable: the arguments of a function around', IMPORT +
+    'export function q(data) { return { a: view(data.units).where(u => u.x < arguments[0].max) } }\n', [
+    { id: 'outer-variable', where: 'arguments[0]', word: 'where[0]', ident: 'arguments', remedy: R_OUTER },
+  ]),
+  ...refused('LN4 L2-1 which-function: a parameter of the aggregates with a default', rep(
+    'view(data.units).groupBy(u => u.team, ({ sum: s = null }) => ({ hp: s(u => u.hp * data.rate) }))',
+  ), [{ id: 'which-function', where: 'sum: s', lineOnly: true, word: 'groupBy[0]', remedy: R_WHICH }]),
+  ...refused('LN4 L2-2 which-function: a parameter of the aggregates with a computed key', rep(
+    "view(data.units).groupBy(u => u.team, ({ ['sum']: s }) => ({ hp: s(u => u.hp * data.rate) }))",
+  ), [{ id: 'which-function', where: "['sum']", lineOnly: true, word: 'groupBy[0]', remedy: R_WHICH }]),
+  ...refused('LN4 L7 clock: new Date with a spread first argument', near('u => u.at < new Date(...u.parts).getTime()'), [
+    { id: 'clock', where: 'new Date', lineOnly: true, word: 'where[0]', ident: 'Date', remedy: R_CLOCK },
+  ]),
+)
+
+valid.push(
+  ok('LN4 H1-v4 Object.assign on a new object and on a local one', chainOn(
+    'view(data.units).map(u => { const row = Object.assign({}, DEFAULTS, u); Object.assign(row, { k: 1 }); return row })',
+    'const DEFAULTS = { k: 0 }\n',
+  )),
+  ok('LN3 M1-v1 members of Math taken by name', near('u => { const { abs, max } = Math; return max(abs(u.x), 1) > 2 }')),
+  ok('LN6 M1-v2 allowGlobals Math allows Math handed to a function', chainOn(pickChain, pickHead), allowMath),
+  ok(
+    'LN2 M2-v a namespace used whole: the chain is not read by this rule',
+    "import * as R from '@warfog/ravioli-next'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n",
+  ),
+  ok('LN3 L1-v the arguments of the view function itself', near('function (u) { return arguments.length > 0 && u.hp > 0 }')),
+  ok('LN2 L2-v a renamed sum of the aggregates is read', rep(
+    'view(data.units).groupBy(u => u.team, ({ sum: total, count }) => ({ hp: total(u => u.hp), n: count() }))',
+  )),
+  ok('LN11 L4-v a member of an import given to a word is not which-function', rep('view(data.units).where(_.isEmpty)', {
+    imports: IMPORT + "import _ from 'lodash'\n",
+  })),
+  ok('LN4 L7-v new Date with a spread after its first argument', near('u => u.at < new Date(u.y, ...u.rest).getTime()')),
+)
+
 ruleTester().run('pure-view-function', plugin.rules['pure-view-function'], { valid, invalid })
+
+// Accepted by both rules.
+describe('pure-view-function, accepted by both rules (LN12)', () => {
+  const accepted: [string, string][] = [
+    ['LN3 H1-v1 a const of unknown content used as a plain value', chainOn(
+      "view(data.units).where(u => u.hp > MAX && u.at < TODAY && typeof BASE === 'string' && (FLAG ? u.a : u.b) && (FLAG && u.c) && (MAX ?? 5) > u.hp).map(u => `${BASE}/${u.id}`)",
+      'const MAX = compute()\nconst TODAY = new Date()\nconst BASE = load()\nconst FLAG = load()\n',
+    )],
+    ['LN3 H1-v2 plain values used whole', chainOn(
+      'view(data.units).map(u => [Math.max(u.x, MIN), clamp(u.x, MAX), u.name.startsWith(KEY), u.tags.slice(N), HALF, { max: MAX }])',
+      'const MIN = -1\nconst MAX = 2 * 60\nconst KEY = `a${MIN}`\nconst N = Number(load())\nconst HALF = Math.floor(MAX / 2)\nfunction clamp(x, m) { return x > m ? m : x }\n',
+    )],
+    ['LN3 H1-v3 a literal used whole', chainOn(
+      'view(data.units).map(u => [Object.keys(LABELS), new Set(KINDS), [...KINDS], u.kind in LABELS, pick(u, KINDS), { tags: KINDS }])',
+      "const LABELS = { a: 'A' }\nconst KINDS = ['a']\nfunction pick(u, ks) { return ks.length + u.x }\n",
+    )],
+    ['LN4 H2-v1 a write at the top level of the module does not count', chainOn(
+      'view(data.units).map(u => LABELS[u.type])',
+      "const LABELS = {}\nLABELS.a = 'A'\nfor (const k of ['b']) LABELS[k] = k\n",
+    )],
+    ['LN4 H2-v2 a method that writes nothing, called elsewhere', chainOn(
+      'view(data.units).where(u => u.kind === LIST[0])',
+      "const LIST = ['a']\nexport const size = () => LIST.map(x => x).length\n",
+    )],
+    ['LN3 L3-v import.meta is read freely', near('u => u.mode === import.meta.env.MODE')],
+    ['LN4 L5-v1 typeof in a type position is not a read', rep('view(data.units).map((u: typeof proto) => u.x)', {
+      inside: '  const proto = data.units[0]',
+    })],
+    ['LN4 L5-v2 typeof of a member in a type position is not a read', rep(
+      'view(data.units).map((u: typeof proto.sub) => u.x)', { inside: '  const proto = data.units[0]' },
+    )],
+  ]
+  it.each(accepted)('%s', (_name, code) => {
+    expect(lint(code)).toEqual([])
+  })
+
+  it('LN4 H2-5 one message in all: written-content, with no const-member beside it', () => {
+    const code = chainOn(
+      'view(data.units).map(u => seen.get(u.id))',
+      'const seen = new Map()\nexport function note(k, v) { seen.set(k, v) }\n',
+    )
+    const p = at(code, 'seen.get')
+    expect(lint(code).map(m => [m.ruleId, m.messageId, m.line, m.column])).toEqual([
+      [PURE, 'written-content', p.line, p.column],
+    ])
+  })
+})
 
 // ---------------------------------------------------------------- the whole messages, the examples, the config
 

@@ -42,6 +42,33 @@ describe('ravioli-lint-views', () => {
     expect(done.status).toBe(1)
   })
 
+  it('LN1 M3-1 a file of a kind that is not linted, given by its path: exit 2, and it is named', () => {
+    const done = run(['screen.vue'])
+    expect(done.output).toContain('screen.vue')
+    expect(done.status).toBe(2)
+  })
+
+  it('LN1 M3-2 exit 2 wins over 1, and the reports of the other files are still printed', () => {
+    const done = run(['fault.ts', 'screen.vue'])
+    expect(done.output).toContain('`where[0]` reads `me`')
+    expect(done.output).toContain('screen.vue')
+    expect(done.status).toBe(2)
+  })
+
+  it('LN1 M3-3 a file outside the folder where the command runs: exit 2, and it is named', () => {
+    const done = run(['../fault.ts'], 'with-config')
+    expect(done.output).toContain('fault.ts')
+    expect(done.status).toBe(2)
+  })
+
+  it('LN1 M3-4 a pattern that matches no file: exit 2', () => {
+    expect(run(['nothing-*.ts']).status).toBe(2)
+  })
+
+  it('LN1 M3-5 an unknown flag: exit 2', () => {
+    expect(run(['fault.ts', '--json']).status).toBe(2)
+  })
+
   it('LN1 the configuration of the folder is not read', () => {
     const done = run(['fault.ts'], 'with-config')
     expect(done.output).toContain('`where[0]` reads `me`')

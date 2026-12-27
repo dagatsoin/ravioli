@@ -10,8 +10,8 @@ const ok = (name: string, code: string, options?: unknown[]): any =>
 
 type Expected = { id: string; where: string; nth?: number; parts?: string[] }
 /** The id and the line; a second case for the names in the message, when given. */
-function reported(name: string, code: string, expected: Expected[], options?: unknown[]): any[] {
-  const extra = options ? { options } : {}
+function reported(name: string, code: string, expected: Expected[], options?: unknown[], filename?: string): any[] {
+  const extra = { ...(options ? { options } : {}), ...(filename ? { filename } : {}) }
   const cases: any[] = [
     {
       name: `${name} [id, position]`,
@@ -147,7 +147,145 @@ const valid: any[] = [
   })),
 ]
 
+// ---------------------------------------------------------------- the pass on the review of the code (LN12)
+
+const chainOn = (chain: string, head: string): string => rep(chain, { head })
+const onRegistry = (chain: string): string => chainOn(chain, 'const registry = new Map()\n')
+const TAGS = imports("import { formatTag } from './tags'")
+const LODASH = imports("import _ from 'lodash'")
+const H5_1 = rep('view(data.units).map(u => u.tags.map(formatTag))', TAGS)
+const L4_1 = rep('view(data.units).where(_.isEmpty)', LODASH)
+const M2_3 =
+  "export async function q(data) {\n  const { view } = await import('@warfog/ravioli-next')\n  return view(data.units).where(u => u.x < data.max)\n}\n"
+const M2_4 = "const R = require('@warfog/projections')\nexports.q = data => ({ a: R.view(data.units).where(u => u.x < data.max) })\n"
+
+invalid.push(
+  ...reported('LN11 H1-1 const-member: a set given to a function', chainOn(
+    'view(data.units).where(u => has(seen, u.id))', 'const seen = new Set()\nfunction has(s, k) { return s.has(k) }\n',
+  ), [{ id: 'const-member', where: 'seen,', parts: ['where[0]', 'seen'] }]),
+  ...reported('LN11 H1-2 const-member: given to Array.from', onRegistry('view(data.units).map(u => Array.from(registry).length + u.x)'), [
+    { id: 'const-member', where: 'registry)', parts: ['map[0]', 'registry'] },
+  ]),
+  ...reported('LN11 H1-3 const-member: spread', onRegistry('view(data.units).map(u => [...registry].length + u.x)'), [
+    { id: 'const-member', where: 'registry]' },
+  ]),
+  ...reported('LN11 H1-4 const-member: iterated', onRegistry(
+    'view(data.units).map(u => { let n = 0; for (const k of registry) n += 1; return n + u.x })',
+  ), [{ id: 'const-member', where: 'registry)' }]),
+  ...reported('LN11 H1-5 const-member: the right side of in', onRegistry('view(data.units).where(u => u.id in registry)'), [
+    { id: 'const-member', where: 'registry)' },
+  ]),
+  ...reported('LN11 H1-6 const-member: put in a row', onRegistry('view(data.units).map(u => ({ id: u.id, all: registry }))'), [
+    { id: 'const-member', where: 'registry }' },
+  ]),
+  ...reported('LN11 H1-7 const-member: kept in a variable, one report in all', onRegistry(
+    'view(data.units).map(u => { const r = registry; return r.size + u.x })',
+  ), [{ id: 'const-member', where: 'registry;' }]),
+  ...reported('LN11 H1-8 const-member: handed to a method', chainOn(
+    'view(data.units).map(u => u.tags.map(fmt))', 'const fmt = makeFormatter()\n',
+  ), [{ id: 'const-member', where: 'fmt)', parts: ['map[0]', 'fmt'] }]),
+
+  ...reported('LN11 H5-1 imported-call: an imported function handed to map', H5_1, [
+    { id: 'imported-call', where: 'formatTag)', parts: ['map[0]', 'formatTag', './tags'] },
+  ]),
+  ...reported('LN11 H5-2 imported-call: an imported comparator handed to sort', rep(
+    'view(data.units).map(u => [...u.tags].sort(byName))', imports("import { byName } from './sort'"),
+  ), [{ id: 'imported-call', where: 'byName)', parts: ['map[0]', 'byName', './sort'] }]),
+  ...reported('LN11 H5-3 imported-call: a member of a default import handed to map', rep(
+    'view(data.units).map(u => u.tags.map(_.capitalize))', LODASH,
+  ), [{ id: 'imported-call', where: '_.capitalize', parts: ['map[0]', 'capitalize', 'lodash'] }]),
+
+  ...reported('LN11 L4-1 imported-word: a member of a default import given to where', L4_1, [
+    { id: 'imported-word', where: '_.isEmpty', parts: ['where[0]', 'isEmpty', 'lodash'] },
+  ]),
+  ...reported('LN11 L4-2 imported-word: a member of a named import given to where', rep(
+    'view(data.units).where(helpers.isOpen)', imports("import { helpers } from './h'"),
+  ), [{ id: 'imported-word', where: 'helpers.isOpen', parts: ['where[0]', 'helpers', './h'] }]),
+
+  ...reported('LN11 L8-1 chain-escapes: continued by a computed name', rep('view(data.units)[data.word](u => u.x < data.max)'), [
+    { id: 'chain-escapes', where: 'view(data.units)' },
+  ]),
+  ...reported('LN11 L8-2 chain-escapes: continued by a member that is not a word', rep('view(data.units).where(u => u.hp).tap(log)'), [
+    { id: 'chain-escapes', where: 'view(data.units)' },
+  ]),
+
+  ...reported('LN11 M2-1 entry-renamed: a namespace import kept under another name',
+    "import * as R from '@warfog/ravioli-next'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n",
+    [{ id: 'entry-renamed', where: 'R\n' }],
+  ),
+  ...reported('LN11 M2-2 entry-renamed: a namespace import given to a function',
+    "import * as R from '@warfog/projections'\nexport const q = data => start(R, data)\n",
+    [{ id: 'entry-renamed', where: 'R,' }],
+  ),
+  ...reported('LN11 M2-3 entry-not-imported: import()', M2_3, [
+    { id: 'entry-not-imported', where: 'import(', parts: ["`import('@warfog/ravioli-next')`"] },
+  ]),
+  ...reported('LN11 M2-4 entry-not-imported: require()', M2_4, [
+    { id: 'entry-not-imported', where: 'require(', parts: ["`require('@warfog/projections')`"] },
+  ], undefined, 'views.js'),
+)
+
 ruleTester().run('unverified-view-function', plugin.rules['unverified-view-function'], { valid, invalid })
+
+describe('unverified-view-function, the pass on the review of the code (LN12)', () => {
+  it('LN8 H5-4 an imported function handed to map: the whole message, word for word', () => {
+    expect(lint(H5_1).map(m => m.message)).toEqual([
+      'Not verifiable: `map[0]` calls `formatTag`, imported from `./tags`, which this rule cannot read. If `formatTag` ' +
+        'uses anything but its arguments, rows will go stale with no error. Read it once; if it only uses its ' +
+        'arguments, add it to `verified` in the ESLint configuration, or tag its declaration `@viewFunction`.',
+    ])
+  })
+
+  it('LN8 M2-5 entry-not-imported: the whole message, word for word', () => {
+    expect(lint(M2_4, {}, 'views.js').map(m => m.message)).toEqual([
+      "Not verifiable: `require('@warfog/projections')` loads the views without an `import` declaration. The chains " +
+        'made from it are not read by this rule, so rows will go stale with no error. Write `import { view } from ' +
+        "'@warfog/projections'`; in a file that cannot, have each view function read by a reviewer.",
+    ])
+  })
+
+  it('LN11 H5-v a helper listed in verified is silent when handed to map', () => {
+    expect(lint(H5_1, { [UNVERIFIED]: ['warn', { verified: { './tags': ['formatTag'] } }] })).toEqual([])
+  })
+
+  it('LN11 L4-v a member listed in verified is silent when given to a word', () => {
+    expect(lint(L4_1, { [UNVERIFIED]: ['warn', { verified: { lodash: ['isEmpty'] } }] })).toEqual([])
+  })
+
+  const accepted: [string, string][] = [
+    ['LN11 M2-v another module loaded by require or import() is not reported',
+      "const lib = require('some-library')\nexport const q = () => import('./late')\n"],
+    ['LN7 2 an import used as a value is accepted', rep(
+      'view(data.units).map(u => [u.tags.includes(DEFAULT_TAG), label(u, LOCALE), { all: TAGS }, apply(u, formatTag)])',
+      {
+        ...imports("import { DEFAULT_TAG, LOCALE, TAGS, formatTag } from './tags'"),
+        head: 'function label(u, l) { return u.name + l }\nfunction apply(u, f) { return f(u) }\n',
+      },
+    )],
+    ['LN7 2 an imported function kept in a variable is not seen', rep('view(data.units).map(u => { const f = nomDe; return f(u) })', MODEL)],
+    ['LN7 3 a literal kept in a variable and written through it is not seen', chainOn(
+      'view(data.units).map(u => { const c = counter; c.n++; return u.x })', 'const counter = { n: 0 }\n',
+    )],
+    ['LN7 4 import R = require is not known to be the entry',
+      "import R = require('@warfog/ravioli-next')\nexport const q = (data: any) => ({ a: R.view(data.units).where((u: any) => u.x < data.max) })\n"],
+    ['LN7 8 a getter in a literal runs unread', chainOn(
+      'view(data.units).map(u => T.now - u.at)', 'const T = { get now() { return Date.now() } }\n',
+    )],
+    ['LN7 8 a static field of a class is read freely', chainOn(
+      'view(data.units).where(u => u.owner === Session.user)', 'class Session { static user = null }\n',
+    )],
+    ['LN7 8 a property of a function of the file is read freely', chainOn(
+      'view(data.units).map(u => label.cache[u.id])', 'function label(u) { return u.name }\n',
+    )],
+    ['LN7 8 a let exported by a namespace is read freely', chainOn(
+      'view(data.units).where(u => u.hp > N.x)', 'namespace N { export let x = 1 }\n',
+    )],
+    ['LN7 9 import() inside a view function is not seen', rep("view(data.units).map(u => import('./late'))")],
+  ]
+  it.each(accepted)('%s', (_name, code) => {
+    expect(lint(code)).toEqual([])
+  })
+})
 
 describe('unverified-view-function, whole', () => {
   it('LN8 imported-call: the whole message, word for word', () => {
