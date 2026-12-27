@@ -42,6 +42,20 @@ describe('boundary: Crafter is imported by its public entry only', () => {
     }
   })
 
+  it.each(files.map(f => [f.slice(join(__dirname, '..').length + 1), f]))('%s: the projections by their two entries only (VIEWS.md, choice 104)', (_n, file) => {
+    for (const s of specifiers(file)) {
+      expect(s).not.toMatch(/projections\/(src|dist|test|bench)/)
+      expect(s).not.toMatch(/^(\.\.\/)+projections/)
+      if (s.startsWith('@warfog/projections')) expect(['@warfog/projections', '@warfog/projections/owner']).toContain(s)
+    }
+  })
+
+  it('choice 104 no file of src spells a code of the projections', () => {
+    // read without their comments, as the case of NM1 of the projections reads them
+    const code = (file: string): string => readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, '$1')
+    expect(walk(join(__dirname, '..', 'src')).filter(f => /PROJECTION_[A-Z]/.test(code(f)))).toEqual([])
+  })
+
   it('does not import Ravioli 1.9 (@warfog/ravioli) nor mobx', () => {
     for (const f of files) for (const s of specifiers(f)) {
       expect(s).not.toBe('@warfog/ravioli')
