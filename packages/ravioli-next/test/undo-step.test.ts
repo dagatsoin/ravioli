@@ -591,7 +591,9 @@ describe('[row 35][RS14][S2] a `restore` or a `reset` makes a cancelable action 
 
   it('[X4][S2][U13] the same for a gated action: the gate is asked again after the undo, and its no discards it UNAUTHORIZED', async () => {
     const asked: boolean[] = []
-    // the undo puts the control states back: the gate reads what stays, that the inner action has been called
+    // the undo puts the control states back: the gate reads what stays, that the inner action has been called.
+    // This relies on the gate being computed again at each turn (nothing observes it here, factory.ts enabledOf);
+    // if the gate is ever kept cached while the control states are equal, this test fails without the fix being broken.
     let called = false
     const { f, journal } = undoneInside(action => ({
       isAllowed: () => { asked.push(!called); return !called },
