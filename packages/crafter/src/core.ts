@@ -40,7 +40,19 @@ export type Patch =
   | { op: 'move'; from: string; path: string; after?: string | null; keys?: 'number' }
   | { op: 'reorder'; path: string; order: string[] }
 /** `epoch` is left out when it is 0 (choice 73, A2-B3); read an absent one as 0 (A2-B4). */
-export interface Batch { id: number; epoch?: number; origin: string; patches: Patch[]; inverse?: Patch[] }
+export interface Batch {
+  id: number
+  epoch?: number
+  origin: string
+  patches: Patch[]
+  inverse?: Patch[]
+  /** On a fork batch only: the fork step, equal to `id` (choice 71, EP10). */
+  forkFrom?: number
+  /** On a fork batch only: the pair the patches apply on. */
+  base?: { epoch: number; id: number }
+  /** Reserved for a signed hash: never written nor read by Crafter (EP22). */
+  hash?: string
+}
 
 /** The epoch of a batch or of a hydration: absent (or `undefined`) is 0; present, a non-negative safe integer or `BAD_PATCH` (A2-B4). */
 export function epochOf(v: unknown, what: string): number {
@@ -231,13 +243,18 @@ export class Core {
   hasOnError: boolean
   /** Errors of the observers of the wake phase in progress (only without `onError`). */
   wakeErrors: unknown[] | null = null
-  /** Key of the root step in progress (the tree built at construction is minted with key 0). */
-  stepKey: string | number = 0
+  /**
+   * Key of the root step in progress (the tree built at construction is minted with key 0); `undefined`: the default
+   * one, built by `newId` at the first id of the step (EP19).
+   */
+  stepKey: string | number | undefined = 0
   idPrefix: string | null = null
   idRank = 0
   batchId = 0
-  /** The epoch of the container: the one it was born with (0, or its hydration's); nothing moves it (A2-B2). */
+  /** The epoch of the container: the one it was born with (0, or its hydration's); only a fork moves it (EP3). */
   epoch = 0
+  /** The fork step of the epoch the container is in; `undefined` in epoch 0 (EP6, EP17). */
+  forkFrom: number | undefined = undefined
   /** The step in progress has a net change but nobody listens: the number advances, no batch is built. */
   net = false
   clock = 0
@@ -371,7 +388,8 @@ export class Core {
    */
   newId(): string {
     let p = this.idPrefix
-    if (p === null) p = this.idPrefix = `${escapeId(this.origin)}:${escapeId(String(this.stepKey))}:`
+    // the default key is the pair the step would produce (EP19); `batchId` does not move before the last id of a step
+    if (p === null) p = this.idPrefix = `${escapeId(this.origin)}:${escapeId(String(this.stepKey ?? (this.epoch === 0 ? this.batchId + 1 : `${this.epoch}.${this.batchId + 1}`)))}:`
     return p + this.idRank++
   }
 
@@ -864,7 +882,7 @@ export class Core {
 
   begin(key?: string | number): void {
     this.stepNo++
-    this.stepKey = key === undefined ? this.batchId + 1 : key
+    this.stepKey = key
     this.idPrefix = null
     this.idRank = 0
     this.depth = 1

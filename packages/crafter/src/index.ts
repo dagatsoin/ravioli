@@ -4,6 +4,7 @@ import { esc, isRec, leafType, RRec } from './leaf'
 import type { RCtx } from './reconcile'
 import { AtomImpl } from './atom'
 import { Hold, HeldStep } from './hold'
+import { fork, ForkOptions } from './fork'
 import { seal, Shape } from './shape'
 import { AnyType, IdentifiedType, InputOf, Instance, List, SnapshotOf } from './types'
 import { CrafterDate } from './date'
@@ -23,10 +24,14 @@ export { isRefusal, refuse } from './refusal'
 export type { Refusal } from './refusal'
 export type { Batch, Patch } from './core'
 export type { HeldStep } from './hold'
+export type { ForkOptions } from './fork'
 export type { StepChanges, StepKind, StepList, StepMap, StepSet, StepSlot } from './step-changes'
 
-/** `epoch` is left out in epoch 0 (choice 73, A2-B5); absent is read as 0. */
-export interface Hydration { batch: number; epoch?: number; state: any }
+/**
+ * `epoch` is left out in epoch 0 (choice 73, A2-B5); absent is read as 0. `forkFrom` is the fork step of the epoch, on a
+ * container with a schema that has one (choice 71, EP16).
+ */
+export interface Hydration { batch: number; epoch?: number; forkFrom?: number; state: any }
 
 export interface ContainerOptions<M extends AnyType> {
   input?: InputOf<M>
@@ -50,8 +55,16 @@ export interface Container<M extends AnyType> {
   readonly batchId: number
   /** The epoch of the container, beside `batchId` the pair (epoch, step); a plain read (choice 73, A2-B1). */
   readonly epoch: number
+  /** The fork step of the epoch the container is in; `undefined` in epoch 0. A plain read (choice 71). */
+  readonly forkFrom: number | undefined
   /** Last batch this container built (`undefined` before the first, and always without `alwaysEmit`). */
   readonly lastBatch: Batch | undefined
+  /**
+   * A root transaction that opens an epoch and lands on (epoch + 1, `options.step`), also when nothing differs; its batch
+   * is the fork batch (EP4 to EP9). Only at rest: `FORK_NOT_AT_REST`, `STEP_HELD`.
+   * @implements choice 71
+   */
+  fork<R>(fn: (root: Instance<M>) => R, options: ForkOptions): R
   /** The atomic unit: a root transaction, or a nested one (a savepoint) when called inside another. Returns what `fn` returns. */
   transaction<R>(fn: (root: Instance<M>) => R, options?: TransactionOptions): R
   /**
@@ -118,6 +131,15 @@ export interface Atom {
 const activityOf = (k: Core): Container<any>['activity'] =>
   k.computing > 0 ? 'computed' : k.waking ? 'waking' : k.depth > 0 ? 'transaction' : 'rest'
 
+/** The fork step of a hydration (EP17): absent, or an index of an epoch above 0, not above `batch`. */
+function forkFromOf(h: Hydration, epoch: number): number | undefined {
+  const v = h.forkFrom
+  if (v !== undefined && !(Number.isSafeInteger(v) && v >= 0 && v <= h.batch && epoch !== 0)) {
+    throw new CrafterError('BAD_PATCH', 'the forkFrom of a hydration is a non-negative safe integer, at most its batch, in an epoch above 0')
+  }
+  return v
+}
+
 class ContainerImpl {
   core: Core
   /** The held step (src/hold.ts), made at the first `hold`: a container that never holds carries `null`. */
@@ -128,6 +150,7 @@ class ContainerImpl {
     seal(t) // SCHEMA_ERROR for anything that is not a shape (null, undefined, a lazy type, a field...)
     if (options.hydration) {
       core.epoch = epochOf(options.hydration.epoch, 'a hydration')
+      core.forkFrom = forkFromOf(options.hydration, core.epoch)
       core.root = core.fromWire(t, options.hydration.state)
       core.resolveRefs(false)
       core.batchId = options.hydration.batch
@@ -138,8 +161,11 @@ class ContainerImpl {
   get root(): any { return this.core.root }
   get batchId(): number { return this.core.batchId }
   get epoch(): number { return this.core.epoch }
+  get forkFrom(): number | undefined { return this.core.forkFrom }
   get lastBatch(): Batch | undefined { return this.core.lastBatch }
   transaction(fn: (root: any) => any, options?: TransactionOptions): any { return this.core.transaction(fn, options) }
+  /** @implements choice 71 */
+  fork(fn: (root: any) => any, options: ForkOptions): any { return fork(this.core, this.hs, fn, options) }
   create(type: RT, input: any): any {
     if (type == null || type.$sealed !== true) this.sealInStep(type)
     return this.core.create(type, input)
@@ -157,7 +183,10 @@ class ContainerImpl {
   getSnapshot(): any { return this.core.snapshot(this.core.root) }
   getHydration(): Hydration {
     if (this.hs !== null && this.hs.held !== undefined) throw new CrafterError('STEP_HELD', 'a step is held: a hydration would carry a step that may be undone')
-    return hydrationOf(this.core, this.core.root)
+    const h: Hydration = hydrationOf(this.core, this.core.root)
+    // here and not in `hydrationOf`: the containers without schema never carry `forkFrom` (EP18)
+    if (this.core.forkFrom !== undefined) h.forkFrom = this.core.forkFrom
+    return h
   }
   subscribe(listener: (b: Batch) => void): () => void {
     const hs = this.hs
