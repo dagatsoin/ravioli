@@ -42,7 +42,9 @@ of `instance.representationContainer`.
   alone (FN1, VW4, JN7).
 - **TV2. A navigation batch is a batch.** The views are fed every batch of the model's container, the batch of a
   navigation step as any other: it is the successor by its `id` (TL16: the `id` goes up at a navigation step,
-  whatever `stepId` does) and by Crafter's epoch, and only its `patches` are read (FD0). The views read neither
+  whatever `stepId` does) and by Crafter's epoch, and only its `patches` are read (FD0). (From lot 2 the feed
+  stands on a pair, and the batch of a jump or of a `fork()` is its successor by its `base`, not by its `id`:
+  TV18, TV20. This sentence stays true of a navigation batch, which carries no `forkFrom`.) The views read neither
   `stepId`, nor `instance.epoch`, nor `instance.history`, nor `detached`. So a step number that goes down or
   comes again changes nothing for them. **A visit is followed by its changes**: the functions of a view run
   once at most (OP-H6) for the items the navigation batch names, for the items whose joined object it names
@@ -76,7 +78,8 @@ of `instance.representationContainer`.
 
 - **TV8. The order of a jump**, history on, on an instance with views:
   1. in the root transaction of the jump: the model is reconciled, then the path is cut (TL6, `timeline.cut`):
-     the cut is the last act of the root function, before the commit;
+     the cut is the last act of the root function, before the commit. (From lot 2 that root transaction is
+     Crafter's fork, and the batch of 2 is a fork batch, which the views take as their successor: TV18, TV20);
   2. the commit, then its batch leaves: `history.lastStepBatch` is set (TL8, pinned by H52) and the views are
      fed (DV24). Which of the two comes first is not a rule: the views read nothing of the history (TV2);
   3. the arrival is replayed (RS10);
@@ -541,7 +544,7 @@ jump" or "a `fork()`".
   the two epochs of `VIEWS.md` DS3 are one number** (TL21, 1: `instance.epoch` is `instance.container.epoch`);
   the date still takes `instance.epoch`.
 - **TV18. The feed follows a jump and a fork by their changes** (new; it amends `VIEWS.md` AD2 and AD3, and
-  keeps DV24 and FD6 true).
+  keeps DV24 and FD6 true; written there on 2026-12-28 as its amendment AM22).
   *What lot 2 breaks if nothing is done.* The feed keeps one number, and takes a batch only when its `id` is
   that number plus one and its epoch is the container's (`adapters/container.ts:164`; AD2: "Crafter's
   `container.epoch` is the one the container was born with and nothing moves it"). From lot 2 the batch of a
@@ -708,17 +711,18 @@ jump" or "a `fork()`".
 else.** *Not to add*: a test of `forkFrom`, of the epoch or of `detached` in `view-engine.ts`, in `factory.ts`
 or in the core of the projections; a `feed.reset()` at a fork.
 
-**To amend in `VIEWS.md` with the code of the lot** (not in this writing: its text is true of the code as it
-stands): AD2 (the pair; its parenthesis "nothing moves it"; the successor of a fork batch) and AD3 (the pair);
+**To amend in `VIEWS.md` with the code of the lot** (**done on 2026-12-28: AM22, below**; not in this writing:
+its text is true of the code as it stands): AD2 (the pair; its parenthesis "nothing moves it"; the successor of a fork batch) and AD3 (the pair);
 the design choice at line 3000 ("one number kept by the adapter is enough, since Crafter's epoch never moves");
 the row of the root reconciled, line 1563 ("one batch that is the next number"); the note of lines 3499 to
 3503 and DS3 ("two epochs exist"); DV24 ("an ordinary batch of the model"). In this file, TV2 ("the successor
 by its `id` and by Crafter's epoch", which stays true of a navigation batch: it carries no `forkFrom`) and
 TV8, 1, take a pointer to TV18 and TV20.
 
-**Still owed on 2026-12-28, the adapter's code being in at `ee08309`** (the arbiter's ruling). The list above
+**Owed on 2026-12-28, the adapter's code being in at `ee08309`, and done the same day (the next paragraph)**
+(the arbiter's ruling). The list above
 stays owed and is written once, as one amendment of `VIEWS.md` (its next number in the table of amendments,
-AM21 if none came before), **with the code of the Ravioli half and before the lot is merged into `dev`**:
+AM21 if none came before; one did, on `feature/join-key`, so it is AM22), **with the code of the Ravioli half and before the lot is merged into `dev`**:
 half of the list (line 1563, DS3, DV24) is still true until a jump of an instance lands by Crafter's fork,
 and AD2 and AD3 are not amended alone. **From `ee08309` until that amendment, TV18 prevails over AD2, AD3 and
 choice 25 of `VIEWS.md` for the container adapter**: where they say "the number", read the pair. The same
@@ -726,6 +730,17 @@ amendment takes the places that repeat them and that the list did not name: the 
 139, "the number of the last batch fed"), the rulings J1 and J4 (lines 303 and 306, read on pairs), the
 comment of `reset()` in the surface (line 858) and the sentence of section 9 (line 1469). The row of TV18 in
 the table above is done.
+
+**Done on 2026-12-28: `VIEWS.md`, AM22**, written with the code of the Ravioli half (`41752e1`, fixes
+`e8b86a0`) and before the merge into `dev`. *Its number is AM22, not the AM21 foreseen above*: AM21 is taken
+in `VIEWS.md` by the row of `feature/join-key` (JK13, the fourth argument of `join`), merged into `dev` before
+this lot. Every place of the two lists is written, found by its words (the line numbers above have moved),
+each sentence read against `adapters/container.ts`, `factory.ts`, `history.ts` and
+`read-container.ts` as they stand; nothing is decided there. With them, the places of `VIEWS.md` that repeat
+the same sentences and that neither list named: the rows 4 and 17 of the summary, FD0 ("an ordinary batch"),
+the last sentence of AD3 on a `restore`, the sentence of AD2 on a batch never given (a fork batch never given
+is seen: AF6), VW5, the row of `feed.test.ts` in section 19, and the note of the part "API" on the date. TV2
+and TV8, 1, have their pointer. **TV18 no longer prevails over AD2, AD3 and choice 25: they say the same.**
 
 **The order of the work.** The Crafter half green; then the adapter (AF1 to AF6 red, its code, its review
 under G2-view-1; the first case of AF4 turns green as soon as Crafter's `fork` exists, since today's adapter
@@ -971,7 +986,7 @@ change, and they go in the release notes of the version that ships the lot.
 4. `VIEWS.md` is amended with the code, not now. *Its text is true of the code as it stands.* Ruled again on
    2026-12-28, the adapter's code in: one amendment, with the Ravioli half and before the merge into `dev`;
    until then TV18 prevails for the adapter. *Half of what is owed is still true until that half is in, and a
-   clause amended twice in two days is read wrong once.*
+   clause amended twice in two days is read wrong once.* Done on 2026-12-28: `VIEWS.md`, AM22.
 5. A fork is not told to the views, and they keep nothing of it. *They show a state; a fork changes none.*
 6. The rebuild is the named fallback of TV18, ruled by the arbiter. *As the fallback of TV2.*
 7. Two cases are pins that are green today (TV-T47, TV-T48 b). *What lot 2 must not break has no red phase;
