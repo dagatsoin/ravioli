@@ -80,11 +80,17 @@ describe('what reads the whole source of a view again (VW5)', () => {
 
   it('VW5 FB2 a source that is reordered runs no function', async () => {
     const runs = newRuns()
-    const { f, errors } = game(standard(runs))
+    // six todos: Crafter sends one `reorder` for them; for three it sends `move` patches
+    const input = gameInput()
+    input.todos = ['a', 'b', 'c', 'd', 'e', 'f'].map((text, i) => ({ text, done: false, due: i + 1 }))
+    const { f, errors } = game(standard(runs), x => x, input)
+    const batches = batchesOf(f.container)
     clear(runs)
     await f.actions.reverse()
+    // the premise: the step is one reorder
+    expect(batches.map(b => b.patches.map((p: any) => p.op))).toEqual([['reorder']])
     expect(runs).toEqual({ where: [], map: [], count: [] })
-    expect(textsOf(f.representation.open)).toEqual(['a', 'b', 'c'])
+    expect(textsOf(f.representation.open)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
     expect(errors).toEqual([])
   })
 
@@ -105,11 +111,13 @@ describe('what reads the whole source of a view again (VW5)', () => {
     }))
     const first = f.representation.cards.at(0)
     const shelf = f.model.shelf
+    const kept = f.idOf(f.model.shelf.cards.at(0))
     seen.length = 0
-    await f.actions.replaceShelf('s2', [{ $id: 'c1', title: 'one' }, { $id: 'c3', title: 'three' }])
+    await f.actions.replaceShelf('s2', [{ $id: kept, title: 'one' }, { $id: 'c3', title: 'three' }])
     expect(errors).toEqual([])
-    // the premise: the object above the collection was replaced
+    // the premises: the object above the collection was replaced, and the first item of the new one is the same item
     expect(f.model.shelf !== shelf).toBe(true)
+    expect(f.idOf(f.model.shelf.cards.at(0))).toBe(kept)
     expect(rowsOf(f.representation.cards).map(r => r.title)).toEqual(['one', 'three'])
     expect(seen).toEqual(['one', 'three'])
     expect(f.representation.cards.at(0) === first).toBe(true)

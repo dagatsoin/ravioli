@@ -49,7 +49,8 @@ export const gameInput = (): any => ({
     { name: 'u2', x: 100, y: 0, team: 'red' },
   ],
   player: { x: 0, y: 0 },
-  shelf: { cards: [{ $id: 'c1', title: 'one' }, { $id: 'c2', title: 'two' }] },
+  // no `$id`: the creation does not keep one, the ids are generated
+  shelf: { cards: [{ title: 'one' }, { title: 'two' }] },
   byKey: { k1: { title: 'first' } },
   tags: ['x'],
   names: ['n'],
