@@ -9,7 +9,7 @@ import { createFreeContainer, CrafterError } from '@warfog/crafter'
 import type { Batch, FreeOwner } from '@warfog/crafter'
 import { attachRepresentation, ProjectionOutputError } from '../src/adapters/representation'
 import type { OwnerSurface, PlaceSink } from '../src/adapters/representation'
-import { add, idsAt, num, outputError, rep, replicaOf, rm, rowNode, snapAt, st, thrownBy, watch } from './out-rig'
+import { add, idsAt, mv, num, order, outputError, rep, replicaOf, rm, rowNode, snapAt, st, thrownBy, watch } from './out-rig'
 import type { Rig } from './out-rig'
 
 it('SK40: a reader of a projected row and of a field written by the transformation function wakes once per step', () => {
@@ -499,5 +499,39 @@ describe('SK39: a joint landing that does not land', () => {
     expect(snapAt(r, '/open')).toEqual([{ n: 10 }, { n: 2 }])
     expect(rowNode(r, '/open', 't1')).toBe(t1)
     expect(rowNode(r, '/open', 't2')).toBe(t2)
+  })
+
+  // a source that is reordered under a sorted view re-places rows that do not change place in the end
+  it.each<[string, any[]]>([
+    ['a move of a row to where it is', [mv('t2', 't1')]],
+    ['moves that undo one another', [mv('t1', 't3'), mv('t2', 't1'), mv('t3', 't2')]],
+    ['a reorder to the order in place', [order('t1', 't2', 't3')]],
+  ])('SK39 (5) SK38 %s, with an entry equal to the content: no error, no batch, nothing changes', (_what, patches) => {
+    const r = joint()
+    const open = r.output.sink('/open')
+    open.assign(st(['t1', { n: 1 }], ['t2', { n: 2 }], ['t3', { n: 3 }]))
+    r.output.commitWith(entryOf('before', { open }))
+    r.batches.length = 0
+    const number = r.c.batchId
+    const nodes = ['t1', 't2', 't3'].map(k => rowNode(r, '/open', k))
+    const reader = watch(r, () => r.c.root.open.at(0).n)
+    const replica = replicaOf(r)
+
+    open.patch(patches)
+    let calls = 0
+    r.output.commitWith(() => { calls++; return entryOf('before', { open })() })
+
+    expect([calls, r.batches.length, r.c.batchId, reader.runs]).toEqual([1, 0, number, 1])
+    expect(r.c.getSnapshot()).toEqual({ title: 'before', open: [{ n: 1 }, { n: 2 }, { n: 3 }] })
+    expect([open.state, r.output.pending]).toEqual(['anchored', 0])
+    ;['t1', 't2', 't3'].forEach((k, i) => expect(rowNode(r, '/open', k)).toBe(nodes[i]))
+    replica.check()
+
+    // the output is whole: the next landing is one batch
+    open.patch([rep('t1', { n: 10 })])
+    r.output.commitWith(entryOf('after', { open }))
+    expect([r.batches.length, r.c.batchId]).toEqual([1, number + 1])
+    expect(snapAt(r, '/open')).toEqual([{ n: 10 }, { n: 2 }, { n: 3 }])
+    replica.check()
   })
 })
