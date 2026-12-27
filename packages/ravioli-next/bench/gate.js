@@ -6,6 +6,16 @@
 //
 // Options: --steps N (default 1000) --sort-steps N (default = steps) --nodes N (default 2000) --json file
 //          --warm N (warm-up steps per case, default 5 as in pas.js) --only "name,name"
+// --only: many case names hold commas. A SINGLE name is passed as "<case>|" (a list with a "|" is split on "|" only). The bench
+// fails when --only matches no case. A queue or reaction case that fails is recorded in `failures` and the exit code is 1.
+//
+// Time travel, lot 1 (TT-LOT1-GOFF 3.2, B1), 2.0 only; with none of these flags the file runs what it ran before:
+//   --history <true|N>  every instance is created with `history`; without the flag no option is given
+//   --awaited           four more cases at 22 and 2 000 nodes: a plain step with journal and onError, and one awaited reaction
+//   --mixed             one instance with the history on lives beside the measured ones, which are off
+//   --bytes             the figure of a case is the bytes allocated per step (run node with --expose-gc); `creation` is not a case
+//                       there and goes to `creationMs`
+//   --slots             no timing: per case, `slots` (patches per call) and `stepsPerOp` (move of stepId per call), over 20 calls
 //
 // What is measured is what pas.js measures: one step through the action `live`, which runs the adventure in the acceptor
 // `live`, with one step reaction that does nothing; per case, the mean time of `steps` steps after `warm` steps.
@@ -15,6 +25,7 @@
 // same change for 1.8.0); the reaction is not awaited (R4 is not there).
 const path = require("path");
 const fs = require("fs");
+const v8 = require("v8");
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -31,6 +42,22 @@ const JSON_OUT = opt("--json", undefined);
 // names of cases hold commas: a list with a "|" is split on "|", otherwise on ","
 const ONLY = opt("--only", undefined) ? opt("--only").split(opt("--only").includes("|") ? "|" : ",") : undefined;
 if (LIB !== "18" && LIB !== "next") throw new Error("--lib 18 | next");
+const HISTORY_ARG = opt("--history", undefined);
+const HISTORY = HISTORY_ARG === undefined ? undefined : HISTORY_ARG === "true" ? true : Number(HISTORY_ARG);
+const AWAITED = args.includes("--awaited");
+const MIXED = args.includes("--mixed");
+const BYTES = args.includes("--bytes");
+const SLOTS = args.includes("--slots");
+if (LIB !== "next" && (HISTORY !== undefined || AWAITED || MIXED || SLOTS)) throw new Error("--history, --awaited, --mixed, --slots need --lib next");
+if (BYTES && typeof global.gc !== "function") throw new Error("--bytes needs node --expose-gc");
+const MAX_WINDOW_BYTES = 96 * 1048576;
+const SLOT_CALLS = 20;
+const stepsUsed = {};
+const gcTainted = {}; // per case, the bytes windows run again because a GC ran inside them
+if (BYTES && typeof v8.GCProfiler !== "function") throw new Error("--bytes needs v8.GCProfiler (node 18.15 or later)");
+const failures = {};
+let ran = ONLY && ONLY.includes("creation") ? 1 : 0; // cases that --only selected (creation always runs)
+let creationMs;
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const results = {};
@@ -92,7 +119,8 @@ function adapterNext() {
     item: (list, i) => list.at(i),
     // extra (2.0 only, the intent queue and reactions of R3): "queue" adds the actions `bump` and `outer` (which calls `inner`
     // from its action function); "reactions" adds ten reactions whose `when` says no (each `do` counts, to prove none ran).
-    make(nodes, cs, exclusion, extra) {
+    // `forceHistory` turns the history on for one rig whatever the flag says (used by --mixed).
+    make(nodes, cs, exclusion, extra, forceHistory) {
       const input = plainModel(nodes);
       let hero;
       const spy = { fired: 0 };
@@ -115,13 +143,31 @@ function adapterNext() {
       if (extra === "reactions") {
         for (let i = 0; i < 10; i++) f = f.addStepReaction({ runOnInit: false, when: () => false, do: () => { spy.fired++; } });
       }
+      // --awaited: one awaited reaction after the base one.
+      if (extra === "aw-sync") f = f.addStepReaction({ awaited: true, runOnInit: false, do: () => {} });
+      if (extra === "aw-resolved") f = f.addStepReaction({ awaited: true, runOnInit: false, do: () => Promise.resolve() });
+      if (extra === "aw-undo") {
+        const awaitedErr = new Error("save failed");
+        f = f.addStepReaction({ awaited: true, runOnInit: false, do: () => Promise.reject(awaitedErr) });
+      }
       if (cs) {
         f = f.addControlState("EVEN", ({ data }) => data.counter % 2 === 0)
           .addControlState("ODD", ({ data }) => data.counter % 2 === 1)
           .addControlState("BIG", ({ data }) => data.counter > 100);
         if (exclusion) f = f.addExclusion(["EVEN", "ODD"]);
       }
-      hero = f.create(input);
+      // the awaited cases and their plain baseline run with a journal and an onError that do nothing (the undo needs the journal;
+      // a failed save goes to onError instead of rejecting the call), so the only difference between them is the awaited reaction.
+      const history = forceHistory ? true : HISTORY;
+      const journaled = typeof extra === "string" && (extra.startsWith("aw-") || extra === "plain-j");
+      if (journaled) {
+        const options = { journal: () => {}, onError: () => {} };
+        if (history !== undefined) options.history = history;
+        hero = f.create(input, options);
+      } else {
+        hero = history === undefined ? f.create(input) : f.create(input, { history });
+      }
+      if ((history !== undefined) !== (hero.history !== undefined)) throw new Error("history arm mismatch");
       return {
         mk: (x) => hero.container.create(Item, x),
         run: (adventure) => { cur = adventure; return hero.actions.live(); },
@@ -135,14 +181,62 @@ function adapterNext() {
 
 const lib = LIB === "18" ? adapter18() : adapterNext();
 
-async function each(what, rig, adventure, steps = STEPS) {
+async function each(what, rig, adventure, steps = STEPS, status) {
   if (ONLY && !ONLY.includes(what)) return;
+  ran++;
   const play = (step) => rig.run((data) => adventure(data, step, rig.mk));
   for (let step = 0; step < WARM; step++) await play(step);
   refused(what, rig);
+  // the awaited cases say which status their last warm-up step must have (read outside the timed loop)
+  if (status !== undefined) {
+    const got = rig.hero.lastProposal && rig.hero.lastProposal.status;
+    if (got !== status) throw new Error(`case "${what}": the last proposal is ${got}, expected ${status}`);
+  }
+  if (SLOTS) return slotsCase(what, rig.hero, play);
+  if (BYTES) return bytesCase(what, play, steps);
   const start = now();
   for (let step = WARM; step < steps + WARM; step++) await play(step);
   say(what, (now() - start) / steps);
+}
+
+// --bytes: bytes allocated per step, as packages/crafter/bench/bench.js does it. A window whose difference is negative or above
+// 96 MB, or inside which a GC ran (v8.GCProfiler), is thrown away and run again with half the steps, down to one.
+async function bytesCase(what, play, steps) {
+  let n = steps;
+  let step = WARM;
+  for (;;) {
+    global.gc();
+    const profiler = new v8.GCProfiler();
+    profiler.start(); // after the forced gc: only what runs inside the window is counted
+    const h0 = process.memoryUsage().heapUsed;
+    for (const end = step + n; step < end; step++) await play(step);
+    const delta = process.memoryUsage().heapUsed - h0;
+    const tainted = profiler.stop().statistics.length > 0;
+    if (tainted) gcTainted[what] = (gcTainted[what] || 0) + 1;
+    if (!tainted && delta >= 0 && delta <= MAX_WINDOW_BYTES) {
+      results[what] = delta / n;
+      stepsUsed[what] = n;
+      console.log(`  ${what}: ${(delta / n).toFixed(0)} B/step (${n} steps)`);
+      return;
+    }
+    if (n === 1) {
+      const err = new Error(`case "${what}": a window of one step gives ${delta} bytes${tainted ? " with a GC inside" : ""}, no figure`);
+      err.gate = true;
+      throw err;
+    }
+    n = Math.floor(n / 2);
+  }
+}
+
+// --slots: no timing; 20 calls with a batch subscriber on the container of the instance.
+async function slotsCase(what, hero, play) {
+  let patches = 0;
+  const off = hero.container.subscribe((batch) => { patches += batch.patches.length; });
+  const before = hero.stepId;
+  for (let step = WARM; step < WARM + SLOT_CALLS; step++) await play(step);
+  off();
+  results[what] = { slots: patches / SLOT_CALLS, stepsPerOp: (hero.stepId - before) / SLOT_CALLS };
+  console.log(`  ${what}: slots ${results[what].slots}, stepsPerOp ${results[what].stepsPerOp}`);
 }
 
 // A2-G8 (a): a gate that measures refusals says so. Read once after the warm-up, outside the timed loop; 2.0 only (the 1.8.0
@@ -169,9 +263,17 @@ function refused(what, rig) {
   console.error = () => {};
   console.warn = () => {};
   console.log(`ravioli ${lib.version}, ${NODES} nodes, ${STEPS} steps per case, warm ${WARM}, node ${process.version}`);
+  if (MIXED) {
+    const other = lib.make(22, false, false, undefined, true);
+    // step + 1: each of the 2 000 writes differs from the value held, the first one included
+    for (let step = 0; step < 2000; step++) await other.run((data) => { data.counter = step + 1; });
+    if (other.hero.history.length !== 256) throw new Error(`--mixed: the history of the other rig holds ${other.hero.history.length} steps, not 256`);
+    globalThis.gateMixedRig = other; // stays referenced until the process ends
+  }
   let start = now();
   const rig = lib.make(NODES);
-  say("creation", now() - start);
+  if (BYTES || SLOTS) creationMs = now() - start;
+  else say("creation", now() - start);
 
   await each("root field", rig, (data, step) => {
     data.counter = step;
@@ -221,15 +323,18 @@ function refused(what, rig) {
 
   // Extras for the intent queue and the reactions (R3), 2.0 only (1.8.0 has no queue and no `when`); per call, not per step.
   if (LIB === "next") {
-    const eachCall = async (what, rig, name, steps) => {
+    const eachCall = async (what, rig, name, steps, hero = rig.hero) => {
       if (ONLY && !ONLY.includes(what)) return;
+      ran++;
       try {
         for (let step = 0; step < WARM; step++) await rig.call(name, step);
         refused(what, rig);
+        if (SLOTS) return await slotsCase(what, hero, (step) => rig.call(name, step));
+        if (BYTES) return await bytesCase(what, (step) => rig.call(name, step), steps);
         const start = now();
         for (let step = WARM; step < steps + WARM; step++) await rig.call(name, step);
         say(what, (now() - start) / steps);
-      } catch (e) { if (e && e.gate) throw e; console.log(`  ${what}: FAILED ${e && e.message}`); }
+      } catch (e) { if (e && e.gate) throw e; failures[what] = String(e && e.message); console.log(`  ${what}: FAILED ${e && e.message}`); }
     };
     for (const nodes of [22, 2000]) {
       const q = lib.make(nodes, false, false, "queue");
@@ -238,11 +343,33 @@ function refused(what, rig) {
     }
     // a big model, ten reactions whose `when` says no, one root field per step (compare "root field", which has one `do` reaction)
     const big = lib.make(NODES, false, false, "reactions");
-    await eachCall("big model, ten reactions whose when says no, root field", { call: (_n, step) => big.run((data) => { data.counter = step; }) }, "x", STEPS);
+    await eachCall("big model, ten reactions whose when says no, root field", { call: (_n, step) => big.run((data) => { data.counter = step; }) }, "x", STEPS, big.hero);
     if (big.spy.fired !== 0) console.log(`  WARNING: ${big.spy.fired} reactions ran although their when says no`);
   }
 
+  // --awaited: a plain step with journal and onError, then the same step held by one awaited reaction that returns nothing, that
+  // returns a resolved promise, and that rejects (the step is undone, the model comes back).
+  if (AWAITED) {
+    for (const nodes of [22, 2000]) {
+      for (const [kind, label, status] of [["plain-j", "plain step, journal + onError", "stepped"],
+        ["aw-sync", "awaited reaction, no thenable", "stepped"], ["aw-resolved", "awaited reaction, resolved promise", "stepped"],
+        ["aw-undo", "awaited reaction rejects, step undone", "undone"]]) {
+        const rig = lib.make(nodes, false, false, kind);
+        await each(`small model of ${nodes} nodes, one field, ${label}`, rig, (data, step) => { data.counter = step; }, STEPS * 20, status);
+      }
+    }
+  }
+
   if (JSON_OUT) {
-    fs.writeFileSync(JSON_OUT, JSON.stringify({ version: lib.version, node: process.version, nodes: NODES, steps: STEPS, results }, null, 2));
+    fs.writeFileSync(JSON_OUT, JSON.stringify({
+      version: lib.version, node: process.version, nodes: NODES, steps: STEPS,
+      history: HISTORY === undefined ? null : HISTORY, mixed: MIXED, bytes: BYTES, slots: SLOTS,
+      stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs, failures, results,
+    }, null, 2));
+  }
+  if (Object.keys(failures).length > 0) process.exitCode = 1;
+  if (ONLY && ran === 0) {
+    process.stderr.write(`--only matches no case: ${JSON.stringify(ONLY)} (a single name is passed as "<case>|")\n`);
+    process.exitCode = 1;
   }
 })().catch((e) => { console.log("FAILED", e); process.exit(1); });

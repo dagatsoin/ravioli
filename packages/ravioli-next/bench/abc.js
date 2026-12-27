@@ -1,0 +1,304 @@
+// Cases B (steps with a transformation) and C (jumps) of A2-G5, written here because packages/ravioli-next/bench/gate.js
+// holds case A only (the R5 gate scripts were never committed). A small stand-in, same API on both builds (alpha.1, alpha.2):
+//   node abc.js --pkg <build folder of ravioli-next> --nodes 2000 --json out.json [--steps 200] [--warm 20] [--windows 5]
+// Model: counter, note, items = list of nodes/4 items { id, name, done }. Representation (B): count + the list mirrored with $id.
+// Figures: us per step (or per jump), median of the windows, written as ms in the json (the unit of gate-agg: results in ms).
+// --only: many case names hold commas. A SINGLE name is passed as "<case>|" (a list with a "|" is split on "|" only). The bench
+// fails when --only matches no case.
+//
+// Time travel, lot 1 (TT-LOT1-GOFF 3.2, B2):
+//   --history <true|N>  every instance is created with `history`; without the flag no option is given
+//   --only "name|name"  as gate.js has it (split on "|" when there is one, otherwise on ","); creations always run
+//   --bytes             the figure is bytes allocated per step or jump (run node with --expose-gc); creations go to `creationMs`
+//   --slots             no timing: per case, `slots` (patches per call) and `stepsPerOp` (move of stepId per call), over 20 calls
+// Each step case checks, once after its warm-up, the status of `lastProposal`: the bench fails when it is not the expected one.
+//
+// TT-LOT1-SITTING1-RULING 5.1:
+//   --jump-warm N       warm-up of each jump case, in jumps (default 3)
+//   --jump-x K          multiplies the repetitions of the jump cases (default 1)
+//   With --bytes the JSON also holds `windows` (per case, the figure of each kept window, in order) and `young` (per case, the
+//   median over the kept windows of the bytes allocated in the young generation per operation). Neither feeds a verdict.
+const path = require("path");
+const fs = require("fs");
+const v8 = require("v8");
+const args = process.argv.slice(2);
+const opt = (n, f) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : f; };
+const PKG = path.resolve(opt("--pkg"));
+const NODES = Number(opt("--nodes", 2000));
+const STEPS = Number(opt("--steps", 200));
+const WARM = Number(opt("--warm", 20));
+const WINDOWS = Number(opt("--windows", 5));
+const JUMP_WARM = Number(opt("--jump-warm", 3));
+const JUMP_X = Number(opt("--jump-x", 1));
+const JSON_OUT = opt("--json");
+const ONLY = opt("--only", undefined) ? opt("--only").split(opt("--only").includes("|") ? "|" : ",") : undefined;
+const HISTORY_ARG = opt("--history", undefined);
+const HISTORY = HISTORY_ARG === undefined ? undefined : HISTORY_ARG === "true" ? true : Number(HISTORY_ARG);
+const BYTES = args.includes("--bytes");
+const SLOTS = args.includes("--slots");
+if (BYTES && typeof global.gc !== "function") throw new Error("--bytes needs node --expose-gc");
+const MAX_WINDOW_BYTES = 96 * 1048576;
+const SLOT_CALLS = 20;
+const R = require(PKG);
+const C = require(require.resolve("@warfog/crafter", { paths: [PKG] }));
+const { model, list, num, str, bool, getSnapshot } = C;
+const Item = model("Item", { id: num, name: str, done: bool });
+const Root = model("Root", { counter: num, note: str, items: list(Item) });
+const N = Math.max(2, Math.floor(NODES / 4));
+const M = Math.min(100, N);
+const input = () => ({ counter: 0, note: "", items: Array.from({ length: N }, (_, id) => ({ id, name: "n" + id, done: false })) });
+const show = ({ data }) => ({ count: data.counter, items: data.items.toArray().map((t) => ({ $id: "i" + t.id, name: t.name, done: t.done })) });
+const now = () => Number(process.hrtime.bigint()) / 1e6;
+const med = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const results = {};
+const creations = {};
+const stepsUsed = {};
+const gcTainted = {}; // per case, the bytes windows run again because a GC ran inside them
+const windows = {}; // per case, the bytes figure of each kept window
+const young = {}; // per case, the median of the young-generation bytes per operation; no verdict reads it
+const youngUsed = () => v8.getHeapSpaceStatistics()
+  .reduce((sum, s) => (s.space_name === "new_space" || s.space_name === "new_large_object_space" ? sum + s.space_used_size : sum), 0);
+if (BYTES && typeof v8.GCProfiler !== "function") throw new Error("--bytes needs v8.GCProfiler (node 18.15 or later)");
+// cases that --only selected (the two creations always run)
+let ran = ONLY && ["B creation, no transformation", "B creation, with transformation"].some((n) => ONLY.includes(n)) ? 1 : 0;
+// the creation of an instance, with the history of the flag, and the check that the arm is the one asked for
+function create(f, options) {
+  const given = HISTORY === undefined ? options : { ...options, history: HISTORY };
+  const hero = given === undefined ? f.create(input()) : f.create(input(), given);
+  if ((HISTORY !== undefined) !== (hero.history !== undefined)) throw new Error("history arm mismatch");
+  return hero;
+}
+const shownWith = (f, withRep) => (withRep ? f.setRepresentation(show) : f);
+function make(withRep) {
+  const f = R.createContainer(Root)
+    .addAcceptor("counter", { mutator: (d, n) => { d.counter = n; } })
+    .addAcceptor("same", { mutator: (d) => { d.counter = d.counter; } })
+    .addAcceptor("note", { mutator: (d, n) => { d.note = n; } })
+    .addAcceptor("one", { mutator: (d, n) => { d.items.at(n % M).name = "x" + n; } })
+    .addAcceptor("few", { mutator: (d, n) => { for (let i = 0; i < 10; i++) d.items.at(i).name = "y" + n; } })
+    .addAcceptor("toggle", { mutator: (d, n) => { const t = d.items.at(n % M); t.done = !t.done; } })
+    .addAcceptor("pushpop", { mutator: (d, n) => { if (n % 2) d.items.pop(); else d.items.push({ id: 1e6 + n, name: "new", done: false }); } })
+    .addAcceptor("refused", { condition: () => false, mutator: (d, n) => { d.counter = n; } })
+    .addAcceptor("all", { mutator: (d, n) => { const l = d.items; for (let i = 0; i < l.length; i++) l.at(i).name = "a" + n; } })
+    .addAcceptor("reverse", { mutator: (d) => { d.items.reverse(); } })
+    .addActions({
+      counter: (n) => [{ type: "counter", payload: n }],
+      same: (n) => [{ type: "same", payload: n }],
+      note: (n) => [{ type: "note", payload: "z" + n }],
+      one: (n) => [{ type: "one", payload: n }],
+      few: (n) => [{ type: "few", payload: n }],
+      toggle: (n) => [{ type: "toggle", payload: n }],
+      pushpop: (n) => [{ type: "pushpop", payload: n }],
+      refused: (n) => [{ type: "refused", payload: n }],
+      all: (n) => [{ type: "all", payload: n }],
+      reverse: (n) => [{ type: "reverse", payload: n }],
+    })
+    .addStepReaction({ do: () => {} });
+  return create(shownWith(f, withRep));
+}
+const counterOnly = () => R.createContainer(Root)
+  .addAcceptor("counter", { mutator: (d, n) => { d.counter = n; } });
+// three steps per call: counter = 3(n+1), then the reaction goes on while the value is not 2 modulo 3
+function makeChain3(withRep) {
+  const f = counterOnly()
+    .addActions({
+      go: (n) => [{ type: "counter", payload: 3 * (n + 1) }],
+      next: (v) => [{ type: "counter", payload: v }],
+    })
+    .addStepReaction({ do: ({ data, actions }) => { if (data.counter % 3 !== 2) actions.next(data.counter + 1); } });
+  return create(shownWith(f, withRep));
+}
+function makeAwaited(withRep) {
+  const f = counterOnly()
+    .addActions({ go: (n) => [{ type: "counter", payload: n + 1 }] })
+    .addStepReaction({ awaited: true, runOnInit: false, do: () => Promise.resolve() });
+  return create(shownWith(f, withRep));
+}
+function makeUndone(withRep) {
+  const failure = new Error("save failed");
+  const f = counterOnly()
+    .addActions({ go: (n) => [{ type: "counter", payload: n + 1 }] })
+    .addStepReaction({ awaited: true, runOnInit: false, do: () => Promise.reject(failure) });
+  return create(shownWith(f, withRep), { journal: () => {}, onError: () => {} });
+}
+const selected = (name) => !ONLY || ONLY.includes(name);
+function expectStatus(name, hero, status) {
+  const got = hero.lastProposal && hero.lastProposal.status;
+  if (got !== status) throw new Error(`case "${name}": the last proposal is ${got}, expected ${status}`);
+}
+// --bytes, one window: `run(n)` runs n operations. A window whose difference is negative or above 96 MB, or inside which a GC ran
+// (v8.GCProfiler), is thrown away and run again with half the operations, down to one.
+function startProfiler() {
+  const profiler = new v8.GCProfiler();
+  profiler.start(); // after the forced gc: only what runs inside the window is counted
+  return profiler;
+}
+// true when the window is kept; a GC inside it is counted in `gcTainted`
+function kept(name, profiler, delta, n) {
+  const tainted = profiler.stop().statistics.length > 0;
+  if (tainted) gcTainted[name] = (gcTainted[name] || 0) + 1;
+  if (!tainted && delta >= 0 && delta <= MAX_WINDOW_BYTES) return true;
+  if (n === 1) throw new Error(`case "${name}": a window of one operation gives ${delta} bytes${tainted ? " with a GC inside" : ""}, no figure`);
+  return false;
+}
+async function bytesWindow(name, run, count) {
+  let n = count;
+  for (;;) {
+    global.gc();
+    const profiler = startProfiler();
+    const y0 = youngUsed();
+    const h0 = process.memoryUsage().heapUsed;
+    await run(n);
+    const delta = process.memoryUsage().heapUsed - h0;
+    const y1 = youngUsed();
+    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n, young: (y1 - y0) / n };
+    n = Math.floor(n / 2);
+  }
+}
+// The same for a jump, which is synchronous: no promise inside the window.
+function bytesWindowSync(name, run, count) {
+  let n = count;
+  for (;;) {
+    global.gc();
+    const profiler = startProfiler();
+    const y0 = youngUsed();
+    const h0 = process.memoryUsage().heapUsed;
+    run(n);
+    const delta = process.memoryUsage().heapUsed - h0;
+    const y1 = youngUsed();
+    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n, young: (y1 - y0) / n };
+    n = Math.floor(n / 2);
+  }
+}
+function sayBytes(name, ws, used, ys) {
+  results[name] = med(ws);
+  windows[name] = ws;
+  young[name] = med(ys);
+  stepsUsed[name] = Math.min(...used); // the smallest of the windows
+  console.log(name, results[name].toFixed(0), "B", `(${stepsUsed[name]} per window)`);
+}
+function saySlots(name, patches, moved) {
+  results[name] = { slots: patches / SLOT_CALLS, stepsPerOp: moved / SLOT_CALLS };
+  console.log(name, "slots", results[name].slots, "stepsPerOp", results[name].stepsPerOp);
+}
+async function step(name, hero, act, steps = STEPS, status = "stepped") {
+  if (!selected(name)) return;
+  ran++;
+  for (let i = 0; i < WARM; i++) await hero.actions[act](i);
+  expectStatus(name, hero, status);
+  if (SLOTS) {
+    let patches = 0;
+    const off = hero.container.subscribe((b) => { patches += b.patches.length; });
+    const before = hero.stepId;
+    for (let i = 0; i < SLOT_CALLS; i++) await hero.actions[act](WARM + i);
+    off();
+    saySlots(name, patches, hero.stepId - before);
+    return;
+  }
+  const ws = [];
+  if (BYTES) {
+    const used = [], ys = [];
+    let next = WARM;
+    const run = async (n) => { for (const end = next + n; next < end; next++) await hero.actions[act](next); };
+    for (let w = 0; w < WINDOWS; w++) {
+      const r = await bytesWindow(name, run, steps);
+      ws.push(r.bytes);
+      used.push(r.n);
+      ys.push(r.young);
+    }
+    sayBytes(name, ws, used, ys);
+    return;
+  }
+  for (let w = 0; w < WINDOWS; w++) {
+    if (global.gc) global.gc();
+    const t = now();
+    for (let i = 0; i < steps; i++) await hero.actions[act](WARM + i + w * steps);
+    ws.push((now() - t) / steps);
+  }
+  results[name] = med(ws);
+  console.log(name, (results[name] * 1000).toFixed(1), "us");
+}
+function jump(name, hero, fn, reps) {
+  if (!selected(name)) return;
+  ran++;
+  for (let i = 0; i < JUMP_WARM; i++) fn(i);
+  if (SLOTS) {
+    let patches = 0;
+    const off = hero.container.subscribe((b) => { patches += b.patches.length; });
+    const before = hero.stepId;
+    for (let i = 0; i < SLOT_CALLS; i++) fn(i);
+    off();
+    saySlots(name, patches, hero.stepId - before);
+    return;
+  }
+  const ws = [];
+  if (BYTES) {
+    const used = [], ys = [];
+    const run = (n) => { for (let i = 0; i < n; i++) fn(i); };
+    for (let w = 0; w < WINDOWS; w++) {
+      const r = bytesWindowSync(name, run, reps);
+      ws.push(r.bytes);
+      used.push(r.n);
+      ys.push(r.young);
+    }
+    sayBytes(name, ws, used, ys);
+    return;
+  }
+  for (let w = 0; w < WINDOWS; w++) {
+    if (global.gc) global.gc();
+    const t = now();
+    for (let i = 0; i < reps; i++) fn(i);
+    ws.push((now() - t) / reps);
+  }
+  results[name] = med(ws);
+  console.log(name, (results[name] * 1000).toFixed(1), "us");
+}
+(async () => {
+  console.info = () => {}; console.warn = () => {}; console.error = () => {};
+  const creation = BYTES || SLOTS ? creations : results;
+  let t = now();
+  const plain = make(false);
+  creation["B creation, no transformation"] = now() - t;
+  t = now();
+  const shown = make(true);
+  creation["B creation, with transformation"] = now() - t;
+  for (const [label, hero, withRep] of [["no transformation", plain, false], ["with transformation", shown, true]]) {
+    await step(`B ${label}: noop (root field written with its own value)`, hero, "same", STEPS * 5, "unchanged");
+    await step(`B ${label}: root field`, hero, "counter", STEPS * 5);
+    await step(`B ${label}: note (field not shown)`, hero, "note", STEPS);
+    await step(`B ${label}: one field of one item`, hero, "one", STEPS);
+    await step(`B ${label}: few (10 items)`, hero, "few", STEPS);
+    await step(`B ${label}: toggle`, hero, "toggle", STEPS);
+    await step(`B ${label}: push / pop`, hero, "pushpop", STEPS);
+    await step(`B ${label}: refused`, hero, "refused", STEPS, "rejected");
+    await step(`B ${label}: all`, hero, "all", STEPS);
+    await step(`B ${label}: reverse`, hero, "reverse", STEPS);
+    for (const [kind, factory, status] of [["chain3", makeChain3, "stepped"], ["awaited", makeAwaited, "stepped"], ["undone", makeUndone, "undone"]]) {
+      const name = `B ${label}: ${kind}`;
+      if (selected(name)) await step(name, factory(withRep), "go", STEPS, status);
+    }
+  }
+  const reps = (NODES > 10000 ? 20 : 100) * JUMP_X;
+  for (const [label, withRep] of [["no transformation", false], ["with transformation", true]]) {
+    const hero = make(withRep);
+    const snap = () => getSnapshot(hero.model);
+    jump(`C ${label}: restore to the same state (snapshot)`, hero, () => hero.restore({ data: snap(), controlStates: [] }), reps);
+    jump(`C ${label}: restore, one leaf differs`, hero, (i) => { const s = snap(); s.items[i % 50].name = "d" + i; hero.restore({ data: s, controlStates: [] }); }, reps);
+    jump(`C ${label}: restore, wire form (ids), same state`, hero, () => hero.restore({ data: hero.container.getHydration().state, controlStates: [] }), reps);
+    jump(`C ${label}: restore, every leaf differs`, hero, (i) => { const s = snap(); for (const it of s.items) it.name = "e" + i; hero.restore({ data: s, controlStates: [] }); }, Math.max(3, reps / 5));
+    jump(`C ${label}: restore, list reversed`, hero, () => { const s = snap(); s.items.reverse(); hero.restore({ data: s, controlStates: [] }); }, Math.max(3, reps / 5));
+    jump(`C ${label}: reset`, hero, () => hero.reset(input()), Math.max(3, reps / 5));
+  }
+  if (JSON_OUT) {
+    fs.writeFileSync(JSON_OUT, JSON.stringify({
+      pkg: PKG, node: process.version, nodes: NODES, steps: STEPS,
+      history: HISTORY === undefined ? null : HISTORY, bytes: BYTES, slots: SLOTS,
+      stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs: BYTES || SLOTS ? creations : undefined, results,
+      windows: BYTES ? windows : undefined, young: BYTES ? young : undefined,
+    }, null, 2));
+  }
+  if (ONLY && ran === 0) {
+    process.stderr.write(`--only matches no case: ${JSON.stringify(ONLY)} (a single name is passed as "<case>|")\n`);
+    process.exitCode = 1;
+  }
+})().catch((e) => { console.log("FAILED", e); process.exit(1); });
