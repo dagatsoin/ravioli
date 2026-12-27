@@ -37,6 +37,12 @@ lot 1 is green** ("Lots", the gate): lot 1 is being changed by the arbiter's rul
 ruling. What this arbitration changed is the second table of "Edits of lot 2". Two points of this lot are
 Daniel's: "Lot 2: two points for Daniel", at the end; the others are decided: "Lot 2: decided by the arbiter".
 
+**The views across a fork, 2026-12-27**, after the merge `400c080` brought lot 1, the guards of alpha.6 and
+the views onto this branch: what the views change in lot 2 is `TIME-TRAVEL-VIEWS.md`, "Lot 2: fork" (TV16 to
+TV24), read and not run. No clause of this file changes; one consequence of TL20 was not written and is ruled
+there (TV18: the container adapter of the projections takes a fork batch by its `base`). The wording that the
+merge made stale is amended here: the third table of "Edits of lot 2".
+
 No question is put to Daniel (his standing rule). **His points are the grid**, the newer over the older:
 
 | date | point |
@@ -786,6 +792,23 @@ to lot 1 (TL16, "Who skips what") and two are corrected (the row of 2026-12-20; 
 
 Not edited, and said: the line references of lot 1's own clauses (Finding 15).
 
+**After the merge `400c080` (2026-12-27; lot 1, the guards of alpha.6 and the views are on this branch).**
+
+| Place | Edit | Reason |
+|---|---|---|
+| Status | One paragraph: the views across a fork | `TIME-TRAVEL-VIEWS.md`, "Lot 2: fork", TV16 to TV24 |
+| "Lots", the parent of lot 2 | "Rebased on `LOT1`" reads "merged with `LOT1`"; what the branch holds; the merge opens nothing | The branch was merged, not rebased; the tests of lot 2 are its commits |
+| "Lots", row 2; "Lot 2: the tests to write" (its first paragraph, F34) | F34 "needs alpha.6" becomes "on the alpha.6 guards, merged": the 43 tests are all on the branch | `test/history-guards.test.ts` holds F34, not skipped, beside H47 to H50 |
+| "Lots", row 2; the paragraph under the table; "Lot 2: the tests to write"; the estimate | The tests, the guards and the hours of the views across a fork are named, and kept in `TIME-TRAVEL-VIEWS.md` | One list per contract |
+| Finding 15 | A note: merged, not rebased | |
+
+No clause of lot 2 changes. **One rule of lot 2 has a consequence that was not written**: TL20 gives the batch
+of a jump the number of the step landed on, and the container adapter of the projections knows a successor by
+the next number alone, so it would build every view again at each `restore`, `reset` and `fork()`, on every
+instance with a view. It is ruled in `TIME-TRAVEL-VIEWS.md`, TV18: the adapter takes a fork batch by its
+`base`. That is a change of `packages/projections/src`, with its own tests (AF1 to AF6), its guard and its
+measures (TV24), made after the Crafter half and before the Ravioli half.
+
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
 (`forkFrom` among the reads), A2-F4 (`fork` among the refused names and in the migration table). **In
@@ -907,7 +930,9 @@ No other. The return of `stepId` to the step of the timeline is not one: it is D
     `462-468` is `487-496`; TL10, `540-549` is `547-557` and `569-578`; TL4, `1376-1383` is `1542-1550`.
     They are not refreshed here: the file moves again with the change of `GOFF` 1.4, and this branch is
     rebased on lot 1. They are refreshed once, on lot 1's branch, after that change. The references lot 2
-    wrote (`factory.ts:633`, `:726`, `:1314-1318`, and Crafter's) are those of `5eccadb`.
+    wrote (`factory.ts:633`, `:726`, `:1314-1318`, and Crafter's) are those of `5eccadb`. (2026-12-27: the
+    branch was merged with lot 1, not rebased, at `400c080`: "Lots", the parent. The references are still
+    not refreshed here, for the same reason; `factory.ts` on this branch is now that of `cacd2b5`.)
 16. **The house idiom for "at creation" runs at every `fork()`.** A reaction whose `when` is
     `outcome === undefined` (`test/reset.test.ts:43-57`) runs at creation, at a `reset`, at a `restore`
     given without an outcome, and, from lot 2, at each `fork()` (TL11). With "undo, then act" a `fork()` is
@@ -1049,13 +1074,21 @@ that comes back with another layout sends some of them back to their author.)
 its measures need the same machine alone, and a `LOSS` on arm M would bring back to the arbiter the very
 class layout that G2-off-1 is written on.
 **The parent of lot 2** is the head of lot 1 once green, called **`LOT1`** in this file. This contract stays
-on its branch (`spec/time-travel-lot2`, made from `5eccadb`) and is rebased on `LOT1`; where a line of code
-is cited below, it is a line of `5eccadb`, to be found again on `LOT1`.
+on its branch (`spec/time-travel-lot2`, made from `5eccadb`). **Amended on 2026-12-27, after the merge
+`400c080`: the branch was not rebased, it was merged.** It now holds `integ/time-travel-views` (`cacd2b5`):
+lot 1 with the change of `GOFF` 1.4 (`TimedEngine`), the guards of alpha.6, and the views (lot 1 of
+`VIEWS.md`, the joins, the views entry) with their contract under time travel (`TIME-TRAVEL-VIEWS.md`). So
+"rebased on `LOT1`" reads "merged with `LOT1`", here and below: the tests of lot 2 are commits of this branch
+(`31e4630`, `7c943d7`, `32bbea1`), and a merge keeps them as they are. When the head of lot 1 that is accepted
+is not `cacd2b5`, it is merged the same way. **The merge opens nothing**: it brings the code of lot 1, not its
+acceptance, and the gate above stays as written. Where a line of code is cited by the text of lot 2 written
+before the merge, it is a line of `5eccadb`, to be found again here (Finding 15); the lines cited by "Lot 2:
+fork" of `TIME-TRAVEL-VIEWS.md` are lines of `400c080`.
 
 | Lot | Scope | Clauses | Needs from Crafter | Test files |
 |---|---|---|---|---|
 | **1. Looking at the past** | C72: `container.applyPatches`. Then Ravioli: the option `history`; the buffer on one path; `instance.history` (`size`, `length`, `oldest`, `tip`, `lastStepBatch`); `instance.detached`; `rewindTo`, `fastForward`; the read-only gate; `restore` and `reset` cut the path; the guards G-off and the measures M-on | `API.md` AP1 to AP8; TL1, TL2, TL6 (one path), TL7, TL8 (five reads), TL10, TL10b, TL11 (the two calls), TL16 (but "After a correction") | `applyPatches` (choice 72) | Crafter: `test/named/apply-patches.test.ts`, `test/types/apply-patches.ts`, `test/replay/apply-patches-replay.test.ts`. Ravioli: `test/history-rig.ts`, `test/history-option.test.ts`, `test/history-off.test.ts`, `test/history-rewind.test.ts`, `test/history-detach.test.ts`, `test/history-representation.test.ts`, `test/history-walk.test.ts`, `test/types/history.ts`, `test/history-guards.test.ts` (on the alpha.6 guards, merged) |
-| **2. Writing from the past** | C71: Crafter's `fork`, the fork batch, `forkFrom`, the dated hydration, the epoch in the default keys (choice 71 read again: "Lot 2: the Crafter half"). Then Ravioli: `fork()`; `restore`, `reset` and `fork()` land by Crafter's fork, so the pair of the batches is the pair of the timeline; the buffer across a fork; `forkFrom` and `fork` on the facade; the guards G2-off and the measures M-fork | TL11 (`fork`), TL6 (the cut of a fork), TL8 (`lastStepBatch`), TL16 (the pair of the batches), TL17 (made here, in place), TL20 to TL23; EP1 to EP22 of choice 71 as amended | `fork`, the fork batch and its `applyBatch`, `forkFrom`, the dated hydration, the epoch in the default key, `FORK_NOT_AT_REST` (choice 71, on `feature/crafter-epoques`, less `opener`) | Crafter: 51 tests ("Lot 2: the Crafter half"). Ravioli, F1 to F43: `test/history-fork.test.ts`, `test/history-fork-wire.test.ts`, `test/history-fork-arrival.test.ts`, `test/history-fork-representation.test.ts`, `test/history-fork-journal.test.ts`, `test/types/history-fork.ts`, and F34 in `test/history-guards.test.ts` (needs alpha.6); the tests of the parent read again (T43, T45, T64 of `test/restore.test.ts` and those listed with them) |
+| **2. Writing from the past** | C71: Crafter's `fork`, the fork batch, `forkFrom`, the dated hydration, the epoch in the default keys (choice 71 read again: "Lot 2: the Crafter half"). Then Ravioli: `fork()`; `restore`, `reset` and `fork()` land by Crafter's fork, so the pair of the batches is the pair of the timeline; the buffer across a fork; `forkFrom` and `fork` on the facade; the guards G2-off and the measures M-fork | TL11 (`fork`), TL6 (the cut of a fork), TL8 (`lastStepBatch`), TL16 (the pair of the batches), TL17 (made here, in place), TL20 to TL23; EP1 to EP22 of choice 71 as amended | `fork`, the fork batch and its `applyBatch`, `forkFrom`, the dated hydration, the epoch in the default key, `FORK_NOT_AT_REST` (choice 71, on `feature/crafter-epoques`, less `opener`) | Crafter: 51 tests ("Lot 2: the Crafter half"). Ravioli, F1 to F43: `test/history-fork.test.ts`, `test/history-fork-wire.test.ts`, `test/history-fork-arrival.test.ts`, `test/history-fork-representation.test.ts`, `test/history-fork-journal.test.ts`, `test/types/history-fork.ts`, and F34 in `test/history-guards.test.ts` (on the alpha.6 guards, merged); the tests of the parent read again (T43, T45, T64 of `test/restore.test.ts` and those listed with them). The views across a fork (`TIME-TRAVEL-VIEWS.md`, "Lot 2: fork", TV16 to TV24): TV-T41 to TV-T58 in six files `test/history-view-fork*.test.ts`, and AF1 to AF6 in `packages/projections/test/adapter-fork.test.ts` |
 | **3. The stamp** | The root model `{ model, stamp }`; the key of the step transaction; `factory.historySchema`; no `unchanged` | TL3, TL4 | nothing (public constructors, `frozen`, the transaction key) | `test/history-stamp.test.ts`, `test/history-mirror.test.ts`, `test/types/history-stamp.ts` |
 | **4. Predicting** | `history.confirmed`, `confirm`, `instance.pending`, sibling entries, `history.compareTo`, `localFork` | TL6 (siblings), TL8, TL9, TL11 (`localFork`) | nothing | `test/history-pending.test.ts`, `test/history-compare.test.ts`, `test/history-local-fork.test.ts` |
 | **5. The correction** | `correct`, the queue, `trajectory`, the race, `DUPLICATE_ACTION`, the guards at a replay; needs alpha.6 | TL5, TL10c, TL12 to TL15, TL16 (after a correction) | nothing | `test/history-correct.test.ts`, `test/history-queue.test.ts`, `test/history-trajectory.test.ts`, `test/history-replay-guards.test.ts`, `test/history-correct-walk.test.ts` |
@@ -1064,7 +1097,8 @@ is cited below, it is a line of `5eccadb`, to be found again on `LOT1`.
 The link package comes after lot 6 and holds policy only. When the views are on `dev`, three tests join lot 1
 or the views' lot, whichever lands second (`test/history-views.test.ts`): a projection follows a navigation by
 its changes and lands once per call; a row whose item lives through the walk is the same object; the date of a
-projection is the position.
+projection is the position. (Done, 2026-12-27: the views are on this branch, and their meeting with time travel
+is `TIME-TRAVEL-VIEWS.md`: TV1 to TV15 and TV-T1 to TV-T40 for lot 1; "Lot 2: fork", TV16 to TV24, for lot 2.)
 
 **Bench cases to add with lot 1**: `step, history on`, `rewindTo d1`, `rewindTo d64`, `walk d3 back and
 forward`, at 2 000 and 50 000 nodes; `applyPatches root field` beside `applyBatch root field` (AP-G2).
@@ -1373,12 +1407,14 @@ compare contents; test 27 pins exactly that, and Crafter is asked nothing more.
 
 A test author who is not the author of the code; committed alone, before the code; red by construction.
 None is run before the gate of "Lots" opens. **Crafter first** (the 51 tests above, then its code,
-reviewed). **Then Ravioli: 43 tests**, F1 to F43 (42 on the branch as it is; F34 needs alpha.6), and the
-tests of the parent read again.
+reviewed). **Then Ravioli: 43 tests**, F1 to F43 (all on the branch as it is, since the merge `400c080`: F34
+stood on the guards of alpha.6, which are merged here, and is no longer skipped), and the tests of the parent
+read again. **The views across a fork have their own list**, 18 tests in Ravioli and 6 on the container
+adapter of the projections: `TIME-TRAVEL-VIEWS.md`, "Lot 2: fork".
 **The order they were written in** (2026-12-27): Ravioli's first (`31e4630`), Crafter's after (`7c943d7`),
 both ahead of the gate, nothing run. **The order of the work does not change**: Crafter's tests red, its
 code, its review, and only then Ravioli's. What the early writing changes is two checks, both conditions:
-(1) when the gate opens, both sets are rebased on `LOT1` and each author confirms that they compile against
+(1) when the gate opens, both sets are on `LOT1` (by a merge, not a rebase: "Lots", the parent) and each author confirms that they compile against
 its rigs (lot 1's change alters no test: `GOFF` 1.4, item 6); (2) Ravioli's tests were written on the
 contract's reading of Crafter, not on its code, so they are run for the first time once the Crafter half is
 green, and their author then confirms that each is red for its own reason (a member or a behaviour of
@@ -1637,7 +1673,7 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   step 1; `onError` received as many errors as in the reference, with the same messages. `broken` off;
   `await setCount(9)`: `stepId` 2, and the representation shows the count 9.
 
-**`test/history-guards.test.ts`** (needs alpha.6, as H47 to H50; the same base)
+**`test/history-guards.test.ts`** (on the alpha.6 guards, merged since `400c080`, as H47 to H50; the same base)
 - F34 [TL11; G8 to G10] steps `setCount(7)`, `setCount(1)`; `rewindTo(1)`: the tag `big.enabled` is `true`.
   `fork()`: the tag is still `true` and its autorun did not run; `await f.actions.big()` is presented (the
   last line is not `discarded`); `stepId` 2, `epoch` 1.
@@ -1974,3 +2010,6 @@ pace of 2026-12-26. The first writing said "about 3 days of code, 5.5 to 6 with 
 total stands at its upper end, and what it left out is counted here (the bench commit, the two sittings,
 the parent's tests, the amendments of the two specifications, 8 tests more).
 Not counted: the repair of Finding 11 (about 3 hours and its own gate), and `opener` (about a day: TL23).
+**Added on 2026-12-27, the views across a fork** (`TIME-TRAVEL-VIEWS.md`, "Lot 2: fork"): about 8 hours more
+(the container adapter of the projections with its 6 tests, 18 tests in Ravioli, the cases with a view in the
+bench commit and in the sitting). **To plan on for lot 2 with the views: 50 to 66 hours.**
