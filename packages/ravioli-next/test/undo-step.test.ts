@@ -37,6 +37,7 @@ import {
   deferred,
 } from './awaited-rig'
 import { rawContainer } from './rig'
+import { boardBase, boardInput, getSnapshot, nowOf } from './r5-rig'
 
 beforeEach(() => {
   jest.spyOn(console, 'info').mockImplementation(() => undefined)
@@ -426,8 +427,135 @@ describe('[row 35][row 36][D1] a cancelable action called before a step that is 
     writes[1].done()
     await pending
   })
+})
 
-  it.todo('[row 35] a cancelable action called before a `restore` or a `reset` is stale - lot R5')
+describe('[row 35][RS14][S2] a `restore` or a `reset` makes a cancelable action stale and a gate asked again (history off)', () => {
+  const last = (journal: any[]): any => journal[journal.length - 1]
+
+  it.each([
+    ['restore', (f: any) => f.restore(nowOf(f))],
+    ['reset', (f: any) => f.reset(boardInput())],
+  ])('[row 35][RS14] a cancelable action called before a `%s` and resolved after it is dropped STALE_PROPOSAL', async (_name, jump) => {
+    const gate = deferred()
+    const { f, journal } = build(
+      boardBase().addActions({ slow: { isAsync: true, isCancelable: true, action: async () => { await gate.promise; return [{ type: 'setNote', payload: 'slow' }] } } }),
+      boardInput(),
+    )
+    const pending = f.actions.slow()
+    jump(f) // the number stays 0: only the counter moved
+    gate.resolve()
+    await pending
+    expect(last(journal)).toMatchObject({ status: 'discarded', action: 'slow', reason: { code: 'STALE_PROPOSAL' } })
+    expect(last(journal).reason.meta).toEqual({ proposalStepId: 0 })
+    expect(f.model.note).toBe('')
+  })
+
+  /** A board whose cancelable `jumps` runs `inside` in its own function, then proposes a note. */
+  function jumper(inside: (f: any) => void, input: any = boardInput()) {
+    const run: any = build(
+      boardBase().addActions({
+        jumps: { isCancelable: true, action: () => { inside(run.f); return [{ type: 'setNote', payload: 'jumps' }] } },
+      }),
+      input,
+    )
+    return run
+  }
+
+  it('[X1][row 35][RS14][S2] a cancelable action whose function calls `restore`, the step number staying: dropped STALE_PROPOSAL, the given state stands', async () => {
+    const { f, journal } = jumper(f => {
+      f.restore(nowOf(f, { data: { ...getSnapshot(f.model), count: 7 }, outcome: f.lastProposal }))
+    })
+    await f.actions.setCount(1)
+    await f.actions.jumps()
+    expect(f.stepId).toBe(1) // the number of the call: only the counter tells that the jump happened
+    expect(last(journal)).toMatchObject({ status: 'discarded', action: 'jumps', reason: { code: 'STALE_PROPOSAL' } })
+    expect(last(journal).reason.meta).toEqual({ proposalStepId: 1 })
+    expect(f.lastProposal).toBe(last(journal))
+    expect(f.model.note).toBe('')
+    expect(f.model.count).toBe(7)
+  })
+
+  it('[X1][row 35][RS14] the same when the `restore` changes nothing: stale all the same', async () => {
+    const { f, journal } = jumper(f => { f.restore(nowOf(f, { outcome: f.lastProposal })) })
+    await f.actions.setCount(1)
+    await f.actions.jumps()
+    expect(f.stepId).toBe(1)
+    expect(last(journal)).toMatchObject({ status: 'discarded', action: 'jumps', reason: { code: 'STALE_PROPOSAL' } })
+    expect(f.model.note).toBe('')
+  })
+
+  it('[X2][row 35][RS14][RS16] a cancelable action whose function calls `reset` at step 0: dropped STALE_PROPOSAL, the reset state stands', async () => {
+    const { f, journal } = jumper(f => { f.reset({ ...boardInput(), count: 7 }) })
+    await f.actions.jumps()
+    expect(f.stepId).toBe(0)
+    expect(last(journal)).toMatchObject({ status: 'discarded', action: 'jumps', reason: { code: 'STALE_PROPOSAL' } })
+    expect(last(journal).reason.meta).toEqual({ proposalStepId: 0 })
+    expect(f.lastProposal).toBe(last(journal))
+    expect(f.model.note).toBe('')
+    expect(f.model.count).toBe(7)
+  })
+
+  it('[row 35][S2] non-regression: a cancelable action whose function does not jump, nothing else moving, is presented', async () => {
+    const { f, journal } = jumper(() => undefined)
+    await f.actions.setCount(1)
+    await f.actions.jumps()
+    expect(last(journal).status).toBe('stepped')
+    expect(f.model.note).toBe('jumps')
+    expect(f.stepId).toBe(2)
+  })
+
+  /** A board whose `open`, allowed while POSITIVE, runs `inside` in its own function; `asked` keeps each answer of its gate. */
+  function gated(inside: (f: any) => void, input: any = boardInput()) {
+    const asked: boolean[] = []
+    const run: any = build(
+      boardBase().addActions({
+        open: {
+          isAllowed: ({ controlStates }: any) => {
+            const yes = controlStates.includes('POSITIVE')
+            asked.push(yes)
+            return yes
+          },
+          action: () => { inside(run.f); return [{ type: 'setNote', payload: 'open' }] },
+        },
+      }),
+      input,
+    )
+    return { f: run.f, journal: run.journal as any[], asked }
+  }
+
+  it('[X3][S2][RS14] a gated action whose function restores to control states where `isAllowed` says no: asked again, discarded UNAUTHORIZED', async () => {
+    const { f, journal, asked } = gated(f => {
+      f.restore({ data: { ...getSnapshot(f.model), count: 0 }, controlStates: [], outcome: f.lastProposal })
+    })
+    await f.actions.setCount(1)
+    await f.actions.open()
+    expect(f.stepId).toBe(1)
+    expect(asked).toEqual([true, false])
+    expect(last(journal)).toMatchObject({ status: 'discarded', action: 'open', reason: { code: 'UNAUTHORIZED' } })
+    expect(f.model.note).toBe('')
+    expect(f.model.count).toBe(0)
+  })
+
+  it('[X3][S2][RS16] the same with a `reset` to a state where `isAllowed` says no: discarded UNAUTHORIZED', async () => {
+    const { f, journal, asked } = gated(f => { f.reset(boardInput()) }, { ...boardInput(), count: 1 })
+    await f.actions.open()
+    expect(f.stepId).toBe(0)
+    expect(asked).toEqual([true, false])
+    expect(last(journal)).toMatchObject({ status: 'discarded', action: 'open', reason: { code: 'UNAUTHORIZED' } })
+    expect(f.model.note).toBe('')
+  })
+
+  it('[X3][S2] the control twin: the function restores to a state where `isAllowed` still says yes: presented (not cancelable, so not stale)', async () => {
+    const { f, journal } = gated(f => {
+      f.restore(nowOf(f, { data: { ...getSnapshot(f.model), count: 5 }, outcome: f.lastProposal }))
+    })
+    await f.actions.setCount(1)
+    await f.actions.open()
+    expect(last(journal)).toMatchObject({ status: 'stepped' })
+    expect(f.model.note).toBe('open')
+    expect(f.model.count).toBe(5)
+    expect(f.stepId).toBe(2)
+  })
 })
 
 describe('[row 54][row 57] what the reactions of an undone step did', () => {
