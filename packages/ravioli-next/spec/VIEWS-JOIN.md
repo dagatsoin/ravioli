@@ -36,6 +36,11 @@ lists of `JN17`. Four places of this file were inconsistent and are corrected: a
 collection (`JN5`), the model of the example (`JN17`, J2, case 2), where a refused step is told (case 9), and
 what `derived` counts when a `key` faults (case 53).
 
+**Amended the same day on Daniel's answer to the question at the end** (relayed: yes to « Jointures avec vos
+fiches Wizar : puis-je ajouter le quatrième argument `p => p._id` ? »). The answer is B. Its contract is the
+last section, `JK1` to `JK14`: where `JN2`, `JN12` and `JN16` say "found by a field: not in this lot", it is
+that lot. Design only, nothing run; the minimum version by the id is untouched by it (`JK12`).
+
 Read for it: `VIEWS.md` (the scope E8, `SR1`, `SR2`, `SR5`, `SR8`, `FN1` to `FN3`, `OP-H6`, `EQ2`, `FB1`, `DV5`
 to `DV13`, `VW1` to `VW14`); `IVM-FRAMEWORK.md`, section 2 (the `join` of the prototype, measured, not ported);
 `IVM-2.0-PLAN.md` (question 25, "no `join` in 2.0": answered the other way by D16); and Daniel's own lists, read
@@ -832,6 +837,9 @@ that mark is made from the ids of all the rows of one name, not from their numbe
 
 ## The question for Daniel: how a join finds its target (objection B1)
 
+**Answered 2026-12-27: B, the fourth argument.** What follows is the question as it was asked; the contract of
+the answer is the next section.
+
 **The facts, read in the code, nothing run.**
 
 - **A model cannot declare which of its fields is its id.** Crafter has no such word: `model(name, props)`
@@ -878,3 +886,353 @@ card if it fails; B is one argument, in the one place where it is needed, and a 
 a field of its own is ordinary in data that comes from a database. *The other side*: with A nothing is added
 to the views, and `$id` stays the one identity, which is Crafter's design. **Until he answers, the minimum
 version is built by the id**: his example needs nothing more.
+
+## The fourth argument: a join found by a field of the target (`JK1` to `JK14`)
+
+Status: **written 2026-12-27 by the design arbiter, on Daniel's yes of that day** (relayed). Read for it, at
+`dev` `5a3e7f7`: in `packages/projections/src`, `core/links.ts`, `core/cut.ts`, `core/projection.ts`,
+`core/chain.ts`, `core/recompute.ts`, `core/source.ts`, `names.ts`, `adapters/container.ts`; `view-engine.ts`;
+the lint's `analysis.ts` and `chains.ts`; the tests of J1 and J2. **Nothing run, and no type mock-up of the
+fourth parameter**: the tests below are the proof. Same path as every lot (tests by an author who is not the
+coder, code reviewed on the uncommitted diff). 1.5 to 2 days [judgement]. Where this section and an older
+clause differ, this section rules **for a join that has a fourth argument**, and nothing else moves.
+
+```ts
+// Wizar: Card = model('Card', { _id: str, doc: frozen<any>(…) }); an entity names its prefab by doc.prefab
+view(data.entities)
+  .join('prefab', data.prefabs, e => e.doc.prefab, p => p._id)
+  .map((e, { prefab }) => ({ nom: e.doc.nom, prefab: prefab?.doc.nom ?? 'prefab introuvable' }))
+```
+
+### The rules
+
+- **JK1. The form.** `join(name, collection, key, by)`. `by` is optional. It is a function of **one record of
+  the joined collection** and gives **the text by which that record is found**. The joined object of a row is
+  the first record of `collection`, in the order of the collection, for which `by` gives the very text the
+  row's `key` gave (`===`: no trim, no case, no number read as a text). With no `by`, or with `undefined` in
+  its place, the join is the join of `JN2`, found by `$id`, in every respect (`JK12`). Everything else of `JN1`
+  to `JN8` stands: one row per item of the main collection, the name, the second argument, `undefined` when
+  nothing is found, the id and the order of the rows. The joined collection is still a list (`JN16`: a `Map`
+  is `PROJECTION_BAD_SOURCE`, with a `by` as without). In the engine a link gains one optional member, `by`.
+- **JK2. What `by` is called with, where, how often.** It is a view function (`FN1`, `VW4`): called by the
+  engine, in the flush, never by `join` nor in the transformation; with **one argument**, the record as a
+  stage reads a joined object (`LK3`: the frozen item value of the copy, its `$id` kept, a reference in it
+  `{ $ref }`), and no `this`. **It receives neither the value of `with`, nor an item of the view, nor what a
+  join found**: a record has one key, whatever the view shows. *Reason*: `by` runs when a record changes, not
+  when a row or the context does; given the context, each change of `with` would key the whole collection
+  again.
+  **It runs once per record and per flush at most, and only for a record that is new to the view or that a
+  batch touched.** In a build: once for every record of the collection, in its order, the joins in the order
+  written, **all before the first `key`**. On the delta path and in a fold: once for each record that a batch
+  wrote, added or moved, before any `key` or stage of that flush. Never for a record that left; never because
+  an item of the main collection changed; never because `with` changed; never for a `reorder`. Each join that
+  has a `by` calls its own, also when two joins read one collection, and so does each view.
+  **`LK2` is unchanged**: the `key` is called and read as before, and what it gives is the text looked for (a
+  reference is its `$ref`, an id: under a `by` it finds something only if `by` gives ids).
+- **JK3. Two records with one key: the first of the list wins** (the relay's ruling). No error and no
+  warning: the rows that name that key read the first record in the order of the collection, as a plain
+  `find` does. "First" stays true: when a record with that key arrives before it, leaves, or stops giving
+  that key, the rows that name the key are computed again and read the record that is now first. **A
+  `reorder` of the joined collection** (a `sort`, a `reverse`): when no two records give one key, nothing
+  runs, as today (`FB2`); when some do, **the rows that name a shared key, and only those, are computed
+  again**, without their `key`s and without `by`. A developer who needs unique keys guarantees them in the
+  model.
+- **JK4. What `by` may give.** A text, the empty one included: it is the key of the record (the empty text is
+  a key like another, as it is a value for `key`, `LK2`). **`null` or `undefined`: the record has no key; no
+  row ever finds it, and it is no error**; when it later gives a text, the rows that name that text are
+  computed again. **Anything else** (a number, a boolean, an array, an object, a reference): a fault of the
+  view (`JK7`). *Why a number is refused and not read as a text*: `1` and `'1'` would join in silence what the
+  model keeps apart; `String(p.id)`, written on both sides, says it, and the lint allows it.
+- **JK5. A record whose key changes, and the rest of the table.** `JN5` holds; for a join with a `by` a line
+  here replaces its line. No `key` runs in the first seven lines.
+
+| what happens | `by` runs | the rows computed again |
+|---|---|---|
+| a record changes a field that is not its key | once, for it | those that name its key; equal rows write nothing (`JN5`) |
+| **a record's key changes from `v` to `w`** | once, for it | those that named `v`: they read the next record that gives `v`, or `undefined`; and those that name `w`: they read the first record that gives `w` |
+| a record arrives; a record that gave no key gives one | once, for it | those that name its key, the rows that waited for it included (`JN4`) |
+| a record leaves; a record stops giving a key | no | those that named its key |
+| a record is taken out and put back (a `move`) | once, for it | those that name its key: equal, unless the first changed |
+| the joined collection is reordered | no | `JK3` |
+| an array is assigned to the joined collection (`FD6`) | once per record written or arrived | those that name a key which a record that changed, arrived or left gives or gave. **A record made again under another `$id` with the same key is found again**, which the id cannot do |
+| an item of the main collection changes | no (in a list joined to itself it is a record too: `JK6`) | its `key`s and its row, as today |
+| the value of `with` changes | no | the whole view, `key`s and rows (`FB1`) |
+| an object above the joined collection is replaced; the view faulted; `reset` | once per record | the view is built (`FB3`) |
+
+- **JK6. One join, one collection.** A key is looked for **in the collection given to that `join`, and nowhere
+  else**. Two collections may hold records with one key (Wizar's four lists hold one model, `Card`): a prefab
+  and an entity with the same `_id` are two records, each found by the join on its own list; nothing is moved
+  or merged, and the guarantee the answer A asked ("unique among all the cards") is not asked. A list joined
+  to itself (`join('dans', data.entities, e => e.doc.dans, p => p._id)`): an item that changes is a row and a
+  record; `by` runs once for it, then its `key`s and its row, then the rows that name its key. A view may mix
+  joins with a `by`, each its own, and joins by the id, on one collection or on several.
+- **JK7. Errors.** No new code. Each is a failure of the transformation (`VW11`): nothing of the step is
+  shown, the view is built again at the next chain, and at creation `create` throws.
+
+| code | case | the message says first (not pinned) | the message ends with (pinned; **a proposal, Daniel's to change**) |
+|---|---|---|---|
+| `PROJECTION_BAD_CHAIN` | the fourth argument of `join` is neither a function nor `undefined` (`null` included); thrown by the method | the kind of value given | "`join` takes a function as its fourth argument, which gives the text by which an object of the collection is found: give the function itself, or leave it out to find by id." |
+| `PROJECTION_BAD_JOIN_KEY` | `by` gives what is neither a text, `null` nor `undefined` | the key of the view, the word (`join[0]`), the `$id` of the record, the kind of value given | "The fourth argument of a `join` returns a text for each object of the collection, or null for an object that is never found: return one of these." |
+| `PROJECTION_FUNCTION_THREW` | `by` throws | the key of the view, the word, the `$id` of the record, the message of what was thrown; `cause` is the value thrown | the sentence of `VW15`, unchanged |
+
+  **One bad record stops the view, whether a row names it or not**: `by` runs for every record. The two
+  sentences of the third argument (`VW15`) are not reworded. In the engine: the kinds `bad-link-by` (new) and
+  `threw`, `stage: 'link'`, `link` the index, **`key: null`, and one member more, `target`, the id of the
+  slot of the record**; no other fault has `target`, not even as `undefined`. `derived` is 0 on every path:
+  `by` runs before the first element. The next flush builds (`AT5`).
+- **JK8. Which view it is.** `shape` (`VW3`, `JN8`) gains, for each join, **whether it has a `by`**, and
+  nothing of the function; **the shape of a chain none of whose joins has one is the text of today, to the
+  character**. So a join with a `by` and the same join without are two views: in the minimum version,
+  `PROJECTION_VIEWS_CHANGED` (`VW15`). The `by` kept is that of the run in which the view appeared, and a
+  later chain's is never called (`VW4`). A link of a view is a frozen `{ name, source, key, by }`; **a join of
+  three arguments, or with `undefined` as its fourth, makes the link of today: three members, no `by` at
+  all.** `define` (`LC2`): a `by` that is neither `undefined` nor a function is `bad-chain`. `recompute`
+  (`RC1` to `RC4`): written plainly (per join, the first record of each text, then one lookup per item); it
+  calls `by` once per record at each call, reads no index, takes the `by`s of a chain given (`bad-chain` when
+  a link of that chain has a `by` where the projection's has none, or the reverse), and throws a fault as it
+  comes.
+- **JK9. Types.** One declaration and one optional parameter; no overload, so the errors of the
+  three-argument form read as today.
+
+```ts
+join<Name extends string, Target>(name: …, collection: List<Target>,
+  key: (row: Row, value: Value) => CopyRef<Uninferred<Target>> | string | null | undefined,   // unchanged
+  by?: (target: Item<Target>) => string | null | undefined,
+): ViewJoinable<…>                                                                             // unchanged
+```
+
+  `JK-T1`: the parameter of `by` is inferred from the collection, with no annotation: `Item<Target>`, the
+  type of a joined object (`JN-T8`: a plain copy, its `$id`, a reference in it cannot be followed). `JK-T2`:
+  it gives `string | null | undefined`; a number, a boolean, a reference do not compile. `JK-T3`: a second
+  parameter does not compile. `JK-T4`: the type of the joined object and of the rows does not depend on `by`;
+  `JN-T1` to `JN-T8` hold as they are. **Not asked of the types**: that the `key` gives a text when there is
+  a `by` (`e => e.prefab`, a reference, compiles and finds nothing unless `by` gives ids: loud, every row
+  "not found" from the first run). `doc: frozen<any>` makes `e.doc.prefab` an `any`: accepted.
+- **JK10. The lint.** `LN2` gains: **the fourth argument of `join` is a view function**, judged by `LN3` to
+  `LN5` and `LN11` as the third is, under the same word (`join[0]`; a report stands at the reference, which
+  shows which of the two functions it is). No new id, no new message. So it may name what any view function
+  may: its parameter, a `const` of the module, the listed globals; a variable of the transformation,
+  `data.prefabs` through the closure, the clock are reported. An argument the rule cannot find:
+  `which-function`; `undefined` written in place: nothing. The rule has no types: a second parameter read in
+  a `by` is the types' to refuse (`JK-T3`). **`same-key-chains`**: the shape the rule compares gains whether
+  a `join` has a fourth argument, as `JK8`: with and without are two shapes (not reported; refused at run
+  time), and two chains that differ by their `by` alone are reported.
+- **JK11. Time travel.** `TV1` to `TV15` stand word for word, and none is added. How `by` meets them: a
+  navigation batch is a batch (`TV2`), so a visit runs `by` once at most for each record that batch names
+  and for no other, builds no view and drops no index; the rows are those of the state visited (`TV1`) under
+  the same condition, here that `by` reads its record alone (`JK2`); what `JK12` keeps is state of the view,
+  of the state shown alone, and the history keeps nothing of it (`TV14`). A record removed and made again
+  across a visit is found by its key, under the same `$id` or another.
+- **JK12. Cost, and the common path.** *With a `by`* (internal): per such join the view keeps the text each
+  record last gave and, per text, the records that gave it, the first by the order of the copy (`SR6`); it
+  is dropped with the state of the view, as the index of `LK5`. Memory: one entry per record of the joined
+  collection, per join that has a `by`, per view. The build calls `by` once per record; a step costs what
+  `JN11` says, plus one call of `by` per record touched. Not measured: `JN14` gains one join with a `by` in
+  its measure 1 and in its sweep; records, not gates.
+  **The common path, said for the relay.**
+  (a) *An instance with no view, the views entry loaded or not*: **not touched**. No file of
+  `packages/ravioli-next/src` changes in this lot (the adapter already carries every member of a link,
+  `adapters/container.ts:79`; Ravioli compares the shape as a text): a diff that touches one comes back to
+  the arbiter.
+  (b) *A view with no join*: **not touched**. `LK1` stands call for call; no statement is added where a chain
+  has no link.
+  (c) *A join of three arguments*: **the same finds, the same calls of the developer's functions, the same
+  patches, reports and messages**: `join.test.ts`, `view-join.test.ts`, `history-view-join.test.ts`,
+  `view-join.types.ts` and the existing cases of the lint stay green with no line changed. **Its code is
+  touched in the letter**: `join` reads one argument more when the chain is made, and the engine may test,
+  per link, whether it has a `by`: at most one comparison per link and per element derived, **no object, no
+  call and no lookup more**. The reviewer reads the diff of `core/links.ts` and `core/cut.ts` for it.
+  **So: touched, by (c) alone, and the relay's rule applies: the no-view measure of the lot 1 is run again on
+  the code of this lot, its rule unchanged, before the merge into `dev`.** That measure sees (a). It runs no
+  join: (c) is seen by the run counts of `join.test.ts`, and by the line "one entity changed, one join" of
+  `JN14`, 2, which is still owed.
+- **JK13. Not in this lot, and what the other contracts owe.** Not in this lot: a `Map` as the joined
+  collection; a `by` that gives a number; a key of several fields (give one text: `` `${p.kind}:${p._id}` ``);
+  a warning for shared keys; the list or the count of the rows that name a record (`JN12`); the client side.
+  Owed a rewording by the lot that lands the code, with no meaning beyond this section: `VIEWS.md`, section 3
+  (`Link.by`, `Fault.target`), `LC2`, `LK3` (its paragraph "Room for another way to find" becomes the way),
+  `LK5`, `LK6`, `FB2`, `FB3`, `AT2`, `AT3`, `RC2`, `RC3`, `VW3`, `VW15` (the row "a join found by a field",
+  the two sentences), a row AM; `VIEWS-LINT.md`, `LN2`, `LN4`, `LN9`. `TIME-TRAVEL-VIEWS.md` and
+  `VIEWS-ENTRY.md`: nothing. **The ban of `JN17` on tests of a fourth argument is lifted for the new files
+  below, and stays for the files of J1 and J2**, which are not edited.
+
+### JK14. The tests (for a test author who is not the coder)
+
+The rules of `VIEWS.md`, section 19, hold: each `it` names its clauses first; each test commit is run on the
+code of its parent, one file at a time; a test that is green there is listed with the assertion a wrong
+engine would break. **No existing test file is edited**, but the two lint files, which gain cases and lose
+none. 43 cases in four new files, and 12 lint cases.
+
+**`packages/projections/test/join-by.test.ts`** (22), with `join-by-rig.ts` beside it (it imports
+`../src/core`, `../src/adapters/container`, `rig.ts`, and `note`, `ran`, `inOrder`, `clearRuns`, `linked` of
+`join-rig.ts`). The model: `Card { _id: str, name: str, of: str, inside: str }`; `Root { entities:
+list(Card), prefabs: list(Card), byKey: map(Card) }`. Entities `e0` to `e5` and prefabs `P0` to `P2`, the
+`_id` of each its name in lower case; `of`: `e0`, `e1`, `e2` hold `'p0'`, `e3` `'p1'`, `e4` `''`, `e5` `'zz'`;
+`inside`: `e1` holds `'e0'`. *The list*: one link `prefab` on `/prefabs`, `key` `e => (e.of === '' ? null :
+e.of)`, `by` `p => p._id`; a `shape` `(e, { prefab }) => ({ name: e.name, prefab: prefab?.name ?? null })`;
+a `list` in source order. Each function notes its runs (a `by` under `by:<link>`, with the name of its
+record). Each case that advances a projection ends with `expectCoherent` and the equality with a plain
+oracle of the rig (per link, `find` over the item values of the document, by the text), and asserts the runs
+of every function and the patches.
+
+1. *"JK1 LK1 a link with no by, and one whose by is undefined, finds by the id: the content and the calls of
+   a link of three members"*.
+2. *"JK2 FB3 a build runs each by once per record, in the order of the linked copy, the links in order, all
+   before the first key"* (two links with a `by`, on `/prefabs` and on `/entities`).
+3. *"JK2 by receives one argument, the frozen item value of the record with its $id, and no this; it is the
+   object a stage reads as the joined object"* (a `function` that records `arguments.length` and `this`).
+4. *"JK1 JK6 the record is found by the text, in the linked collection alone: an entity and a prefab with one
+   _id, a link on each list finds its own"*.
+5. *"JK3 two records with one key: the first of the collection is found; one inserted before it takes its
+   place; the first removed, the next is found"*: at each, the rows that name the key run once, no `key`
+   runs, `by` runs for the record that arrived and for no other.
+6. *"JK3 FB2 a reorder of the linked collection: with no shared key no function runs and the line is idle;
+   with a shared key the rows that name it run once, no key, no by, and read the record now first; the rows
+   that name another key do not run"*.
+7. *"JK4 a by that gives null, or undefined: the record is never found, no fault; it then gives a text: by
+   once, the rows that name that text run and find it"*.
+8. *"JK4 the empty text is a key: a key that gives '' finds the record whose by gives ''"*.
+9. *"JK5 a record's key changes: by once for it; the rows that named the old key run once and read
+   undefined, those that name the new one run once and find it; no key runs, no other row"*; then with a
+   second record that gives the old key: the rows that named it read that record.
+10. *"JK5 a record changes a field that is not its key: by once, the rows that name it once, no key; a field
+    no row reads: the line is delta, patches 0, the sink is not called"*.
+11. *"JK5 a record leaves: no by, the rows read undefined; a new record with the same key and another $id
+    arrives: by once, the rows find it"*.
+12. *"JK2 an item of the main collection changes, then the context changes: the keys and the rows run as
+    under a link by the id; no by runs"*.
+13. *"JK2 OP-H6 a record written by three batches before one flush: by once, each row once; a record touched
+    that no row names: by once, derived 0, the sink is not called"*.
+14. *"JK6 a list linked to itself with a by: an element that is also a target is renamed: by once for it, its
+    row with its key, the rows that name it without theirs; it changes its _id: the rows that named it read
+    undefined"*.
+15. *"JK6 LK1 two links on one collection, one with a by and one by the id, then two with two bys: each finds
+    by its own"*.
+16. *"JK7 AT2 AT3 a by that gives a number, a boolean, an array, an object, a reference: fault bad-link-by,
+    stage link, link the index, key null, target the id of the record, a TypeError, derived 0, the sink not
+    called"*: in a build and on the delta path.
+17. *"JK7 a by that throws: kind threw, stage link, link the index, key null, target, the very value thrown; a
+    fault of a key has no member target, not even undefined"*.
+18. *"JK7 AT5 LC1 LC6 after a fault of by, after a load of the linked source, after reset: one build, by for
+    every record again; then the rows follow a record that changes"*.
+19. *"JK8 LC2 define: a by that is a text, null, an object is bad-chain, and nothing is registered"*.
+20. *"JK8 RC1 RC2 RC4 recompute with a by: the content of the oracle, between a feed and its flush too; a
+    chain given: its bys are the ones called; a by more, or less, than the projection's: bad-chain; a by
+    that gives a number throws a TypeError to the caller, no state changed"*.
+21. *"JK1 LK3 a linked source that is a map, with a by: bad-link-source, no by runs"*.
+22. *"JK3 JK5 RC5 the differential"*: five seeds; random steps (an `of` set; the `_id` of a prefab set, to a
+    text that another holds included; a rename; a record added at a random place; removed; moved; a `sort`
+    and a `reverse` of the prefabs), on the list and on a list linked to itself; `expectCoherent` and the
+    oracle after each flush. One test more, after the seeds, fails when in none of them a reorder met a
+    shared key.
+
+**`packages/ravioli-next/test/view-join-by.test.ts`** (12; `view-rig.ts` as `view-join.test.ts` uses it).
+**The model is Wizar's**: `Card = model('Card', { _id: str, doc: frozen<any>({}) })`; `World { title: str,
+entities: list(Card), prefabs: list(Card), byKey: map(Card) }`; actions that push a card, replace the `doc`
+of a card, set its `_id`, remove it, and reverse the prefabs.
+
+1. *"JK1 the shape { _id, doc }: an entity shows the name of the prefab its doc names, found by p => p._id"*:
+   the chain at the head of this section, word for word, and a twin with counters (as J2, case 1). Steps: the
+   prefab absent (`'prefab introuvable'`); pushed; its `doc` replaced (renamed); the `doc` of the entity
+   replaced to name another prefab; the prefab removed; **a card pushed again with the same `_id`**, under
+   another `$id`. After each: the rows equal the plain array (`data.prefabs.toArray().find(p => p._id ===
+   e.doc.prefab)`); one batch when what is shown differs, none otherwise; the runs of `key`, `by`, `map` of
+   the twin; `errors` empty.
+2. *"JK3 two prefabs with one _id: the first of the list is shown; the list reversed, the other is, in one
+   batch; nothing is told"*.
+3. *"JK4 a by that gives null for some cards (p => (p.doc.cache ? null : p._id)): such a prefab is never
+   shown, with no error; its doc replaced, it is"*.
+4. *"JK5 the _id of a prefab is changed: the rows that named the old one show 'prefab introuvable', those
+   that name the new one show it, in one batch; a reader of another row does not wake"*.
+5. *"JK6 an entity and a prefab with one _id, a join on data.prefabs and a join on data.entities itself: each
+   shows its own"*.
+6. *"JK8 VW3 the chain as a value: with a by the link is a frozen { name, source, key, by }, by the function
+   given; a join of three arguments, and one with undefined as its fourth, have a link of exactly three keys
+   and one shape; a by gives another shape; two different bys give one"*.
+7. *"JK7 join given a text, a number, null, an object as its fourth argument: PROJECTION_BAD_CHAIN with its
+   sentence"* (a table; thrown by `join`).
+8. *"JK7 a by that gives a number: PROJECTION_BAD_JOIN_KEY with its sentence; the message holds the key of
+   the view and the $id of the record; nothing of the step is shown; mended by the data, the next chain
+   lands; at creation, create throws"*.
+9. *"JK7 a by that throws: PROJECTION_FUNCTION_THREW with its sentence, the value thrown as its cause"*.
+10. *"JK8 VW4 VW15 the by of a later run is never called; a later run whose join has no by:
+    PROJECTION_VIEWS_CHANGED with its sentence"*.
+11. *"JK1 JN9 a Map as the joined collection, with a by: PROJECTION_BAD_SOURCE with the sentence of the
+    join"*.
+12. *"JK3 JK5 equivalence with plain arrays"*: five seeds, random steps, shared `_id`s drawn; after each
+    chain the rows equal the twin's plain arrays, in one batch at most.
+
+**`packages/ravioli-next/test/history-view-join-by.test.ts`** (2; the world of case 1 above with a history,
+made as `yard` is; `history-view-rig.ts` may export what it lacks, nothing else of it changes).
+
+1. *"JK11 TV1 TV3 each step visited"*: six steps (a prefab `p1` pushed; the entity names it; it is renamed;
+   its `_id` is set to `p2`; it is removed; a card is pushed with `_id` `p1`). Visited 5 down to 0, then 1 to
+   6: the column is that of the step; one batch of the representation when it differs from the one before
+   the call, none otherwise; `errors` empty.
+2. *"JK11 TV2 a visit is followed by its changes"*: a twin makes the steps forward and records its runs for
+   the step that sets the `_id`; on the first instance, standing on that step: `rewindTo` the step before,
+   the runs cleared, `fastForward()`: the runs of `key`, `by` and `map` equal the twin's (compared with the
+   twin, no literal).
+
+**`packages/ravioli-next/test/types/view-join-by.types.ts`** (7; `view` from `'../../src/views'`; models of
+its own: Wizar's `Card`, and a `Prefab` with a text `tag`, a number `weight` and a reference `owner`).
+
+1. `JK-T1` no annotation: `p => p._id` on a `list(Card)`; `p.$id` is a `string`; the row type is that of the
+   same chain without `by`.
+2. `JK-T1` a field the model has not (`p => p.nope`) does not compile; on a model that holds a reference,
+   `p => p.owner.name` does not either.
+3. `JK-T2` `p => p._id`, `p => null`, `p => p.tag ?? undefined` compile; `p => p.weight` (a number),
+   `p => true`, `p => p.owner` (a reference) do not.
+4. `JK-T3` `(p, c) => p._id` does not compile, after a `with` neither.
+5. `JK-T4` with a `by`, `prefab.name` without `?` does not compile, and `prefab?.name` is `string |
+   undefined`.
+6. `JK-T4` `undefined` as the fourth argument compiles, and the type of the representation is the same list
+   of rows.
+7. The limits of `JK9`, pinned as compiling: `e => e.prefab` (a reference) beside a `by`; `e => e.doc.prefab`
+   on a `frozen<any>`.
+
+**The lint** (12), appended to `packages/eslint-plugin-ravioli/test/pure-view-function.test.ts` (1 to 10) and
+`unverified-view-function.test.ts` (11, 12).
+
+1. Valid, *"JK10 LN2 a by that reads its record"*: the chain at the head of this section.
+2. Valid, *"LN3 a by that reads a plain const of the module and a listed global"* (`p => PREFIX +
+   String(p.code)`); and `undefined` written as the fourth argument.
+3. Valid, *"LN5 a function declared at the top level, given as the fourth argument, is followed"*.
+4. Refused, *"JK10 a by that reads a variable of the transformation"* (`p => p._id + suffix`):
+   `outer-variable`, word `join[0]`, `suffix`, the remedy of `outer-variable`.
+5. Refused, *"JN7 a by that reads the joined collection through the closure"* (`p => (data.prefabs.length > 1
+   ? p._id : null)`): `outer-variable`, `data`.
+6. Refused, *"LN4 which-function: the fourth argument of a join"* (`makeBy('a')`): word `join[0]`.
+7. Refused, *"LN5 a followed function given as a by that reads the clock"*: `clock`, word `join[0]`.
+8. *"LN8 the by of a second join is join[1], and a where after a join with a by is where[1]"*.
+9. Valid, *"LN4 same-key-chains: a join with a fourth argument and the same join without are two shapes"*.
+10. Refused, *"LN4 same-key-chains: two chains that differ by their by alone"*.
+11. Reported, *"LN11 imported-call in a by"* (`p => idDe(p)`): the parts `join[0]`, `idDe`.
+12. Reported, *"LN11 imported-word: an imported function given as the fourth argument"*: the part `join[0]`.
+
+### For Daniel (what a developer sees)
+
+1. One optional argument more: `join('prefab', data.prefabs, e => e.doc.prefab, p => p._id)`. His model does
+   not change, and a join of three arguments does not change.
+2. Two records with the same key: the first of the list is found, with no error and no warning.
+3. A record for which the function gives `null` or `undefined` is never found, with no error. **A key is a
+   text**: a number is an error (`PROJECTION_BAD_JOIN_KEY`), and a numeric id is written `String(p.id)` on
+   both sides. *The arbiter's choice; his to reverse.*
+4. A record whose key changes: the rows follow in the same step. A record deleted and created again with the
+   same `_id` is found again.
+5. The function reads its record alone, not the value of `with`; the lint checks it as the other functions.
+6. The same `_id` in two lists is no conflict: a join looks in its own list.
+7. One record for which the function throws, or gives a number, stops the whole view, as any function of a
+   view that throws.
+8. The two sentences of `JK7`, proposed. Still refused: a `Map` as the joined collection. With time travel:
+   nothing to know.
+
+### Internal choices (the arbiter's)
+
+The names (`by` for the fourth argument and for the member of a link, the kind `bad-link-by`, the member
+`target` of a fault) and no new error code. One declaration with an optional parameter, no overload.
+`undefined` is "no fourth argument", `null` is refused. Whether a join has a `by` is in the shape, the
+function is not. `by` is given the record alone. `LK2` is not touched: a reference given by a `key` is still
+its `$ref`. A reorder is followed only where a key is shared. What the view keeps for a `by` is per view and
+per join, and is not shared between views. Two lines are added to the measures of `JN14`. The bound of
+`JK12`, (c), is the coder's to meet and the reviewer's to read.
