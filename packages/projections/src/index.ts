@@ -3,4 +3,4 @@
  * exported here; an owner uses `./owner` (choice 104).
  */
 export { rowId, rowKey, view } from './names'
-export type { CopyRef, Direction, Item, PlainCopy, ViewCount, ViewList, ViewMark, ViewSorted, ViewStart } from './names'
+export type { CopyRef, Direction, Item, PlainCopy, ViewCount, ViewJoinable, ViewList, ViewMark, ViewSorted, ViewStart } from './names'

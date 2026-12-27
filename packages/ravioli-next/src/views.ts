@@ -13,6 +13,8 @@ export interface Judged {
   readonly key: string
   readonly chain: ViewChain
   readonly path: string
+  /** the paths of the joined collections, in the order of the joins; absent for a chain with no join */
+  readonly linked?: readonly string[]
 }
 
 type Projection = ReturnType<ContainerFeed['define']>
@@ -21,6 +23,7 @@ type Projection = ReturnType<ContainerFeed['define']>
 interface View {
   readonly key: string
   readonly path: string
+  readonly linked?: readonly string[]
   readonly chain: ViewChain
   readonly sink: PlaceSink
   readonly projection: Projection
@@ -98,8 +101,9 @@ export function withoutChains(result: unknown, judged: ReadonlyArray<Judged>): R
 /**
  * The path of a source, when it is a list or a `Map` of models that stands in the model of this instance (VW8);
  * `undefined` for anything else. A path alone names no instance: the node found there must be the source itself.
+ * The collection of a join is a `list` alone (JN16).
  */
-function sourcePath(root: unknown, source: unknown): string | undefined {
+function sourcePath(root: unknown, source: unknown, listOnly = false): string | undefined {
   if (!isNode(source)) return undefined
   let path: string | undefined
   try { path = pathOf(source) } catch { return undefined } // a collection that is dead
@@ -116,7 +120,7 @@ function sourcePath(root: unknown, source: unknown): string | undefined {
   const c = source as any
   let first: unknown
   if (typeof c.getById === 'function') first = c.at(0)
-  else if (typeof c.get === 'function') first = c.values().next().value
+  else if (!listOnly && typeof c.get === 'function') first = c.values().next().value
   else return undefined // a `Set`, or a model instance
   // the items of an empty collection can not be told apart: a later run judges them again
   if (first === undefined) return path
@@ -129,7 +133,13 @@ export function judge(root: unknown, chains: ReadonlyArray<[string, ViewChain]>)
   return chains.map(([key, chain]) => {
     const path = sourcePath(root, chain.source)
     if (path === undefined) throw viewError({ kind: 'source', place: key, source: chain.source })
-    return { key, chain, path }
+    if (chain.links === undefined) return { key, chain, path }
+    const linked = chain.links.map(({ name, source }) => {
+      const at = sourcePath(root, source, true)
+      if (at === undefined) throw viewError({ kind: 'source', place: key, source, join: name })
+      return at
+    })
+    return { key, chain, path, linked }
   })
 }
 
@@ -153,10 +163,10 @@ export class Views {
     const feed = attachContainer(model)
     this.feed = feed
     model.subscribe(batch => feed.feed(batch))
-    for (const { key, chain, path } of judged) {
+    for (const { key, chain, path, linked } of judged) {
       const sink = this.output.sink(`/${segment(key)}`)
       const projection = feed.define(chain.source as object, chain, sink, chain.context, key)
-      this.views.set(key, { key, path, chain, sink, projection })
+      this.views.set(key, { key, path, linked, chain, sink, projection })
     }
   }
 
@@ -192,9 +202,11 @@ export class Views {
   private match(judged: ReadonlyArray<Judged>, bound: boolean): void {
     const changed = (place: string): never => { throw viewError({ kind: 'changed', place }) }
     if (bound && judged.length > 0) changed(judged[0].key)
-    for (const { key, path, chain } of judged) {
+    for (const { key, path, linked, chain } of judged) {
       const view = this.views.get(key)
       if (view === undefined || view.path !== path || view.chain.shape !== chain.shape) changed(key)
+      // one shape, so as many joins on both sides: their collections are left to compare (JN8)
+      else if (linked !== undefined && linked.some((at, i) => at !== view.linked![i])) changed(key)
     }
     if (judged.length === this.views.size) return
     const given = new Set(judged.map(j => j.key))
