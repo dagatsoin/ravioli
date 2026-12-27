@@ -3,7 +3,7 @@
  * `view-rig.ts` and `history-rig.ts` and adds nothing to the engine. No test compares a batch of the model, a path of a patch
  * or a hydration with a literal (TL3).
  */
-import { lazy, list, model, reference, str } from '@warfog/crafter'
+import { idOf, lazy, list, model, reference, str } from '@warfog/crafter'
 import { createContainer } from '../src'
 import { code, sorted, unmoved } from './history-rig'
 import { settle } from './queue-rig'
@@ -191,6 +191,41 @@ export function drawYard(next: (n: number) => number, entities: number, prefabs:
     case 8: return ['addPrefab', 'x' + next(6), 'p' + next(100)]
     default: return ['reverse']
   }
+}
+
+// ---- a refused patch, and a document with a plain reference ----------------------------------------------------------
+
+/** The patch of history-rewind.test.ts that Crafter refuses in the call (`BAD_PATCH`): no document has this field. */
+export const nope = (): any => ({ op: 'replace', path: '/nope', value: 1 })
+
+const Item = model('Item', { name: str })
+/** A plain reference, with no `onDelete`: removing its target and keeping it is refused at the commit. */
+const Pin = model('Pin', { item: reference(Item) })
+const Doc = model('Doc', { title: str, pins: list(Pin), items: list(Item) })
+
+const pinnedBase = (): any =>
+  (createContainer(Doc) as any)
+    .addAcceptor('setTitle', { mutator: (m: any, t: string) => { m.title = t } })
+    .addAcceptor('renameItem', { mutator: (m: any, [i, name]: [number, string]) => { m.items.at(i).name = name } })
+    .addAcceptor('pin', { mutator: (m: any, i: number) => { m.pins.push({ item: { $ref: idOf(m.items.at(i)) } }) } })
+    .addActions({
+      setTitle: (t: string) => [{ type: 'setTitle', payload: t }],
+      renameItem: (i: number, name: string) => [{ type: 'renameItem', payload: [i, name] }],
+      pin: (i: number) => [{ type: 'pin', payload: i }],
+    })
+
+/** `title` and a view of the items; `runs` takes the names its `map` is run on, `transformed.n` counts the transformation. */
+export function pinned(runs: string[], options: any = {}): Timed & { transformed: { n: number } } {
+  const transformed = { n: 0 }
+  const transformation = ({ data }: any): any => {
+    transformed.n++
+    return {
+      title: data.title,
+      items: view(data.items).map((item: any) => { runs.push(item.name); return { name: item.name } }),
+    }
+  }
+  const input = { title: 'Doc', pins: [], items: [{ name: 'a' }, { name: 'b' }] }
+  return { ...create(pinnedBase().setRepresentation(transformation), input, options), transformed }
 }
 
 // ---- time and readers -----------------------------------------------------------------------------------------------

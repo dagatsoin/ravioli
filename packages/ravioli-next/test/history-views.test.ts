@@ -1,11 +1,11 @@
 /**
  * Time travel and the views: a view shows the state visited (spec/TIME-TRAVEL-VIEWS.md, TV1 to TV7, TV14; tests TV-T1 to
- * TV-T11). The contract expects them green with no change of `src`: a red one is a finding.
+ * TV-T11, TV-T39 and TV-T40). The contract expects them green with no change of `src`: a red one is a finding.
  */
-import { go, idsOf, noIds, putTodo, sorted, timed, unmoved, withArrays, withViews } from './history-view-rig'
+import { code, go, idsOf, nope, noIds, putTodo, sorted, timed, unmoved, withArrays, withViews } from './history-view-rig'
 import { is, isAlive, isnt } from './r5-rig'
 import {
-  batchesOf, clear, expectError, newRuns, onRep, quiet, repOf, rowsOf, Sentence, standard, textsOf,
+  batchesOf, clear, expectError, newRuns, onRep, quiet, repOf, rowId, rowsOf, Sentence, standard, textsOf,
 } from './view-rig'
 
 beforeEach(quiet)
@@ -181,6 +181,16 @@ describe('a view shows the state visited', () => {
     expect(shown).toHaveLength(2)
     expect(reader.runs()).toBe(3)
     expect(noIds(repOf(f))).toEqual(r[2])
+
+    // the row that comes back has the id of its item
+    const row = rowId('open', idA)
+    f.rewindTo(0)
+    expect(idsOf(f, 'open')[0]).toBe(row)
+    f.fastForward()
+    const ids = idsOf(f, 'open')
+    expect(ids[ids.length - 1]).toBe(row)
+    f.rewindTo(1)
+    expect(idsOf(f, 'open')).not.toContain(row)
     expect(errors).toEqual([])
   })
 
@@ -201,7 +211,7 @@ describe('a view shows the state visited', () => {
     expect(arrays.errors).toEqual([])
   })
 
-  it('TV-T9 [TV6, TV7] a bound transformation on a step visited twice: PROJECTION_VIEWS_CHANGED at each visit, the representation whole', async () => {
+  it('TV-T9 [TV6, TV7; VW9, 2] a bound transformation on a step visited twice: PROJECTION_VIEWS_CHANGED at each visit, the representation whole', async () => {
     const { f, errors } = timed(standard(), {}, x =>
       x.setRepresentation('EDITING', ({ data }: any) => ({ title: data.title })))
     const r0 = noIds(repOf(f))
@@ -272,6 +282,89 @@ describe('a view shows the state visited', () => {
     expect(shown.filter(b => b.inverse !== undefined)).toHaveLength(0)
     expect(model.length).toBeGreaterThan(0)
     expect(model.every(b => Array.isArray(b.inverse))).toBe(true)
+    expect(errors).toEqual([])
+  })
+})
+
+/** `removeTodo(0)`, the todo put back under its id, `setTitle('x')`; the transformation counted, the model batches kept. */
+async function removedAndPutBack(): Promise<any> {
+  const runs = newRuns()
+  const inner = standard(runs)
+  const transformed = { n: 0 }
+  const { f, errors } = timed((args: any) => { transformed.n++; return inner(args) }, {}, putTodo)
+  const kept = batchesOf(f.container)
+  const idA = f.idOf(f.model.todos.at(0))
+  const r: any[] = [noIds(repOf(f))]
+  const acts: Array<() => Promise<void>> = [
+    () => f.actions.removeTodo(0),
+    () => f.actions.all({ type: 'putTodo', payload: { $id: idA, text: 'a2', done: false, due: 9 } }),
+    () => f.actions.setTitle('x'),
+  ]
+  for (const act of acts) {
+    await act()
+    r.push(noIds(repOf(f)))
+  }
+  return { f, errors, runs, transformed, kept, r }
+}
+
+describe('a walk that fails, with views', () => {
+  it('TV-T39 [TV3; TL10] (a) refused after a cut: put back on the step it left, nothing of the views runs, no batch', async () => {
+    const { f, errors, runs, transformed, kept, r } = await removedAndPutBack()
+    kept[0].inverse.push(nope())
+    clear(runs)
+    const before = repOf(f)
+    const batch = f.container.batchId
+    const shown = batchesOf(f.representationContainer)
+    const ran = transformed.n
+
+    expect(code(() => f.rewindTo(0))).toBe('BAD_PATCH')
+    expect(f.stepId).toBe(3)
+    expect(f.detached).toBe(false)
+    expect(f.container.batchId).toBe(batch + 2)
+    expect(shown).toHaveLength(0)
+    expect(transformed.n).toBe(ran)
+    expect(runs).toEqual({ where: [], map: [], count: [] })
+    expect(repOf(f)).toEqual(before)
+    expect(errors).toEqual([])
+
+    kept[0].inverse.pop()
+    f.rewindTo(0)
+    expect(noIds(repOf(f))).toEqual(r[0])
+    expect(shown).toHaveLength(1)
+    f.fastForward()
+    expect(noIds(repOf(f))).toEqual(r[3])
+    expect(errors).toEqual([])
+  })
+
+  it('TV-T39 [TV3; TL10] (b) the walk back fails too: its error is told, the views show the step the model stands on', async () => {
+    const { f, errors, kept, r } = await removedAndPutBack()
+    kept[0].inverse.push(nope())
+    kept[1].patches.push(nope())
+    const shown = batchesOf(f.representationContainer)
+
+    expect(code(() => f.rewindTo(0))).toBe('BAD_PATCH')
+    expect(errors.map((e: any) => e.code)).toEqual(['BAD_PATCH'])
+    expect(f.stepId).toBe(1)
+    expect(f.detached).toBe(true)
+    expect(noIds(repOf(f))).toEqual(r[1])
+    expect(shown).toHaveLength(1)
+  })
+})
+
+describe('history off, with views', () => {
+  it('TV-T40 [TV15; TL2] the calls of the history are refused, a step lands as with no history and carries no inverse', async () => {
+    const { f, errors } = timed(standard(), { history: false })
+    expect(f.history).toBeUndefined()
+    expect(f.detached).toBe(false)
+    expect(code(() => f.rewindTo(0))).toBe('HISTORY_DISABLED')
+    expect(code(() => f.fastForward())).toBe('HISTORY_DISABLED')
+    const model = batchesOf(f.container)
+    const shown = batchesOf(f.representationContainer)
+    await f.actions.toggle(0)
+    expect(textsOf(f.representation.open)).toEqual(['b', 'c'])
+    expect(shown).toHaveLength(1)
+    expect(model).toHaveLength(1)
+    expect(model[0].inverse).toBeUndefined()
     expect(errors).toEqual([])
   })
 })

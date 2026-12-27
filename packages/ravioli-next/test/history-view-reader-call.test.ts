@@ -1,5 +1,6 @@
 /**
- * Time travel and the views: a reader's call in the past (spec/TIME-TRAVEL-VIEWS.md, TV11 to TV13; tests TV-T23 to TV-T28).
+ * Time travel and the views: a reader's call in the past (spec/TIME-TRAVEL-VIEWS.md, TV11 to TV13; tests TV-T23 to TV-T28,
+ * TV-T36 and TV-T37).
  * The contract expects them green with no change of `src`: a red one is a finding.
  */
 import { noIds, settle, timed, unmoved, wakeOnce } from './history-view-rig'
@@ -151,5 +152,49 @@ describe('a reader at the head, and a reader that navigates', () => {
     expect(probe.runs).toBe(0)
     expect(noIds(repOf(f))).toEqual(r[2])
     expect(batches).toHaveLength(1)
+  })
+
+  it.each(READERS)('TV-T36 [TV13, TV10; DV25, 4] rewindTo(2) called by a reader (%s) that a landing which waited woke: allowed, two batches', async kind => {
+    const { f, errors, r } = await fiveSteps()
+    let wokenOn: unknown
+    const reader = wakeOnce(f, kind, () => {
+      wokenOn = f.representation.title
+      f.rewindTo(2)
+    })
+    const batches = batchesOf(f.representationContainer)
+    reader.arm()
+    let made = false
+    f.representationContainer.autorun(() => {
+      void f.representation.title
+      if (!made) {
+        made = true
+        void f.actions.setTitle('x')
+      }
+    })
+    // the premise: the landing that woke the reader is the one that waited
+    expect(wokenOn).toBe('x')
+    expect(errors).toEqual([])
+    expect(f.stepId).toBe(2)
+    expect(f.detached).toBe(true)
+    expect(f.history.tip).toBe(6)
+    expect(noIds(repOf(f))).toEqual(r[2])
+    expect(batches).toHaveLength(2)
+  })
+
+  it('TV-T37 [TV13; DV25, 3] a pin of what is: rewindTo from a computed of the representation moves the model, the landing fails', async () => {
+    const { f, errors, r } = await fiveSteps()
+    const batches = batchesOf(f.representationContainer)
+    f.representationContainer.computed(() => { f.rewindTo(2); return 1 }).get()
+    await settle()
+    expect(f.stepId).toBe(2)
+    expect(f.detached).toBe(true)
+    expect(errors.map(e => e.code)).toEqual(['TRANSACTION_IN_COMPUTED'])
+    expect(noIds(repOf(f))).toEqual(r[5])
+    expect(batches).toHaveLength(0)
+
+    f.rewindTo(0)
+    expect(noIds(repOf(f))).toEqual(r[0])
+    expect(batches).toHaveLength(1)
+    expect(errors).toHaveLength(1)
   })
 })
