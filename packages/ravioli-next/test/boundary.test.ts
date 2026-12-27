@@ -56,6 +56,17 @@ describe('boundary: Crafter is imported by its public entry only', () => {
     expect(walk(join(__dirname, '..', 'src')).filter(f => /PROJECTION_[A-Z]/.test(code(f)))).toEqual([])
   })
 
+  it('choice 104 each @warfog package named in dependencies has the version of its package in this repository', () => {
+    const manifest = (dir: string): any => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    const packages = join(__dirname, '..', '..')
+    const named: Array<[string, string]> = Object.entries<string>(manifest(join(__dirname, '..')).dependencies ?? {})
+      .filter(([name]) => name.startsWith('@warfog/'))
+    expect(named.length).toBeGreaterThan(0)
+    for (const [name, version] of named) {
+      expect([name, version]).toEqual([name, manifest(join(packages, name.slice('@warfog/'.length))).version])
+    }
+  })
+
   it('does not import Ravioli 1.9 (@warfog/ravioli) nor mobx', () => {
     for (const f of files) for (const s of specifiers(f)) {
       expect(s).not.toBe('@warfog/ravioli')

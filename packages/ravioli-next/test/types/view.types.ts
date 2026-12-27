@@ -5,6 +5,7 @@
 import { bool, createFreeContainer, list, model, num, reference, str } from '@warfog/crafter'
 import type { InputOf, Instance } from '@warfog/crafter'
 import { createContainer, view } from '../../src'
+import type { ViewBelowTheRoot } from '../../src'
 import { Equal, Expect } from './helpers'
 
 const Prefab = model('Prefab', { name: str, weight: num })
@@ -74,6 +75,16 @@ declare const rows: Array<{ inner: typeof byName }>
 const inRow = shownOf({ rows })
 // @ts-expect-error VW12, VW1 (M7): a chain in a row has an error type, even if the array is empty
 inRow.rows.at(0)?.inner.at(0)
+
+// VW12 AM13 a chain under an object of a recursive result type: an error type at every level, and the compiler ends
+interface Tree { readonly inner: typeof byName; readonly next: Tree | null }
+declare const tree: Tree
+const recursive = shownOf({ tree })
+// no `@ts-expect-error` on the next two lines: it would swallow an error of depth (TS2589)
+const threeDown = recursive.tree.next!.next!.next!.inner
+export type ThreeDown = Expect<Equal<typeof threeDown, ViewBelowTheRoot>>
+// @ts-expect-error VW12, VW1 (M7): the chain three objects further down has an error type, not a list
+threeDown.at(0)
 
 // ---- VW12 AM13: a list with no map whose item holds a reference -----------------------------------------------------
 

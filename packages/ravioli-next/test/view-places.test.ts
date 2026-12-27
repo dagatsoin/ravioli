@@ -38,6 +38,8 @@ describe('a view is a value of the result, at a key of its root (VW1)', () => {
     ['in an array', data => ({ all: [view(data.todos).count()] })],
     ['in a row', data => ({ rows: data.todos.toArray().map((t: any) => ({ inner: view(data.units).count() })) })],
     ['in a Map', data => ({ byName: new Map([['k', view(data.todos).count()]]) })],
+    // deeper than the depth the types walk (B8): refused at run time all the same
+    ['nine objects down', data => ({ a: { b: { c: { d: { e: { f: { g: { h: { i: { inner: view(data.todos).count() } } } } } } } } } })],
   ]
 
   it.each(below)('VW1 VW15 a chain %s: create throws PROJECTION_BAD_PLACE', (_name, result) => {
@@ -70,6 +72,13 @@ describe('a view is a value of the result, at a key of its root (VW1)', () => {
   it('VW1 V4 a static representation that gives a chain: create throws PROJECTION_BAD_PLACE', () => {
     const factory = gameBase().setStaticRepresentation(({ data }: any) => ({ open: view(data.todos) }))
     expectError(thrown(() => factory.create(gameInput())), 'PROJECTION_BAD_PLACE', Sentence.place)
+  })
+
+  it('VW1 V4 a static representation that gives a chain at a key that holds a slash: the message names the place as a pointer', () => {
+    const factory = gameBase().setStaticRepresentation(({ data }: any) => ({ 'a/b': view(data.todos) }))
+    const error = thrown(() => factory.create(gameInput()))
+    expectError(error, 'PROJECTION_BAD_PLACE', Sentence.place)
+    expect(error.message).toContain('`/a~1b`')
   })
 
   it('VW3 isChain: a plain object with head and terminal returned beside a view is plain data', () => {

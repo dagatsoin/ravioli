@@ -4,7 +4,8 @@
  * is asserted, for the four faults of a view.
  */
 import {
-  batchesOf, expectError, FaultSentence, game, gameBase, gameInput, quiet, repOf, rowsOf, Sentence, textsOf, thrown, view,
+  batchesOf, expectError, FaultSentence, game, gameBase, gameInput, quiet, repOf, rowsOf, Sentence, standard, textsOf, thrown,
+  view,
 } from './view-rig'
 
 beforeEach(quiet)
@@ -282,5 +283,183 @@ describe('never the developer\'s (DV26, DV31)', () => {
     } finally {
       jest.dontMock('@warfog/crafter')
     }
+  })
+
+  /**
+   * The rig loaded with `@warfog/projections/owner` mocked: while `flag.up`, the next flush answers the real report with
+   * one internal fault added at the head, of the first projection defined. The caller does `jest.dontMock`.
+   * The registry is isolated: the transformations must use `rig.view`, and the errors are not `instanceof` our class.
+   */
+  function faultingFeed(): { rig: any; flag: { up: boolean } } {
+    const flag = { up: false }
+    let rig: any
+    jest.isolateModules(() => {
+      jest.doMock('@warfog/projections/owner', () => {
+        const actual = jest.requireActual('@warfog/projections/owner') as any
+        return {
+          ...actual,
+          attachContainer: (...args: any[]) => {
+            const feed = actual.attachContainer(...args)
+            const defined: any[] = []
+            return {
+              ...feed,
+              define: (...given: any[]) => { const p = feed.define(...given); defined.push(p); return p },
+              flush: (date: unknown) => {
+                const report = feed.flush(date)
+                if (!flag.up) return report
+                flag.up = false
+                const fault = {
+                  projection: defined[0], internal: true, swap: false, kind: 'route', stage: null, key: null,
+                  error: new Error('an internal error of the test'),
+                }
+                return { ...report, faults: [fault, ...report.faults] }
+              },
+            }
+          },
+        }
+      })
+      rig = require('./view-rig')
+    })
+    return { rig, flag }
+  }
+
+  const endsWithInternal = (e: any): void => {
+    expect(e.code).toBe('PROJECTION_INTERNAL')
+    expect(String(e.message).slice(-FaultSentence.PROJECTION_INTERNAL.length)).toBe(FaultSentence.PROJECTION_INTERNAL)
+  }
+
+  it('DV31 an internal error of the engine in a flush where no view faults: PROJECTION_INTERNAL is told once, and the chain lands', async () => {
+    try {
+      const { rig, flag } = faultingFeed()
+      const { f, errors } = rig.game()
+      const batches = rig.batchesOf(f.representationContainer)
+      flag.up = true
+      await f.actions.all({ type: 'setTitle', payload: 'after' }, { type: 'setText', payload: [0, 'A'] })
+      expect(flag.up).toBe(false)
+      expect(errors).toHaveLength(1)
+      endsWithInternal(errors[0])
+      expect(f.representation.title).toBe('after')
+      expect(textsOf(f.representation.open)).toEqual(['A', 'b', 'c'])
+      expect(batches).toHaveLength(1)
+    } finally {
+      jest.dontMock('@warfog/projections/owner')
+    }
+  })
+
+  it('DV31 a landing that the output refuses for another reason than a patch: PROJECTION_INTERNAL is told once, nothing of the chain is shown, and the next chain shows both in one batch', async () => {
+    let skipNext = false
+    let rig: any
+    try {
+      jest.isolateModules(() => {
+        jest.doMock('@warfog/crafter', () => {
+          const actual = jest.requireActual('@warfog/crafter') as any
+          return {
+            ...actual,
+            createFreeContainer: (options: any) => {
+              const owner = actual.createFreeContainer(options)
+              return {
+                container: owner.container,
+                reconcile: (entry: any) => owner.reconcile(entry),
+                applyBatch: (batch: any) => owner.applyBatch(batch),
+                writeStep: (patches: any, entry: any) => {
+                  // to the output, a step that never ran
+                  if (skipNext && patches.length > 0) { skipNext = false; return }
+                  owner.writeStep(patches, entry)
+                },
+              }
+            },
+          }
+        })
+        rig = require('./view-rig')
+      })
+      const { f, errors } = rig.game()
+      const before = rig.repOf(f)
+      const batches = rig.batchesOf(f.representationContainer)
+      skipNext = true
+      await f.actions.all({ type: 'setTitle', payload: 'after' }, { type: 'setText', payload: [0, 'A'] })
+      expect(skipNext).toBe(false)
+      expect(errors).toHaveLength(1)
+      endsWithInternal(errors[0])
+      expect(rig.repOf(f)).toEqual(before)
+      expect(batches).toHaveLength(0)
+
+      await f.actions.setTitle('next')
+      expect(f.representation.title).toBe('next')
+      expect(textsOf(f.representation.open)).toEqual(['A', 'b', 'c'])
+      expect(f.representation.openCount).toBe(3)
+      expect(batches).toHaveLength(1)
+      expect(errors).toHaveLength(1)
+    } finally {
+      jest.dontMock('@warfog/crafter')
+    }
+  })
+
+  it('DV31 VW11 an internal error of the engine and a view that faults in the same flush: both are told, nothing of the step is shown', async () => {
+    try {
+      const { rig, flag } = faultingFeed()
+      // `shows(faults[0][2])`, written with the `view` of the isolated registry
+      const { f, errors } = rig.game(({ data }: any) => ({
+        title: data.title,
+        open: rig.view(data.todos).map((t: any) => { if (t.text === 'boom') throw boom; return { text: t.text } }),
+      }))
+      const before = rig.repOf(f)
+      flag.up = true
+      await f.actions.setText(0, 'boom')
+      expect(flag.up).toBe(false)
+      expect(errors.map((e: any) => e.code).sort()).toEqual(['PROJECTION_FUNCTION_THREW', 'PROJECTION_INTERNAL'])
+      expect(rig.repOf(f)).toEqual(before)
+    } finally {
+      jest.dontMock('@warfog/projections/owner')
+    }
+  })
+})
+
+describe('a result that is not a plain object (V10, VW9, VW15)', () => {
+  const invalid: Array<[string, (data: any) => unknown]> = [
+    ['undefined', () => undefined],
+    ['null', () => null],
+    ['an array', () => []],
+    ['a text', () => 'bad'],
+    ['a Map', () => new Map([['title', 'bad']])],
+    ['an instance of a class', () => new (class Shown { readonly title = 'bad' })()],
+    ['the model itself', data => data],
+  ]
+
+  it.each(invalid)('V10 VW9 a later result that is %s: refused as on an instance with no view, nothing of the run is shown; the next chain lands', async (_name, value) => {
+    const make = standard()
+    const { f, errors } = game(({ data }: any) => (data.title === 'bad' ? value(data) : make({ data })))
+    const twin = game(({ data }: any) => (data.title === 'bad' ? value(data) : { title: data.title }))
+    const before = repOf(f)
+    const batches = batchesOf(f.representationContainer)
+    await f.actions.setTitle('bad')
+    await twin.f.actions.setTitle('bad')
+    expect(errors).toHaveLength(1)
+    expect(twin.errors).toHaveLength(1)
+    expect(errors[0].code).toBeDefined()
+    expect(errors[0].code).toBe(twin.errors[0].code)
+    expect(repOf(f)).toEqual(before)
+    expect(batches).toHaveLength(0)
+
+    await f.actions.all({ type: 'setTitle', payload: 'after' }, { type: 'toggle', payload: 0 })
+    expect(f.representation.title).toBe('after')
+    expect(textsOf(f.representation.open)).toEqual(['b', 'c'])
+    expect(batches).toHaveLength(1)
+    expect(errors).toHaveLength(1)
+  })
+
+  it('VW15 a later result that is the root of the representation itself: PROJECTION_VIEWS_CHANGED, nothing is shown stale in silence', async () => {
+    const make = standard()
+    let inst: any
+    const built = game(({ data }: any) => (data.title === 'root' ? inst.representation : make({ data })))
+    inst = built.f
+    const before = repOf(inst)
+    await inst.actions.all({ type: 'setTitle', payload: 'root' }, { type: 'toggle', payload: 0 })
+    expect(built.errors).toHaveLength(1)
+    expectError(built.errors[0], 'PROJECTION_VIEWS_CHANGED', Sentence.changed)
+    expect(repOf(inst)).toEqual(before)
+
+    await inst.actions.setTitle('after')
+    expect(inst.representation.title).toBe('after')
+    expect(textsOf(inst.representation.open)).toEqual(['b', 'c'])
   })
 })

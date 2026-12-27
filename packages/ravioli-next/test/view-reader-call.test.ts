@@ -2,7 +2,7 @@
  * A call started by a reader of the representation never meets a landing (spec/VIEWS.md, lot V1b: DV25). Written before
  * any code. The rows come from a view; every case asks that nothing be told to `onError` (never `reentrant`).
  */
-import { batchesOf, game, quiet, standard, textsOf, wireOf } from './view-rig'
+import { batchesOf, game, gameBase, gameInput, quiet, repOf, standard, textsOf, view, wireOf } from './view-rig'
 
 beforeEach(quiet)
 afterEach(() => { jest.restoreAllMocks() })
@@ -139,5 +139,75 @@ describe('from a computed of the representation (DV25, 3: a pin of what is)', ()
     await f.actions.setTitle('after')
     expect(textsOf(f.representation.open)).toEqual(['b', 'c'])
     expect(f.representation.title).toBe('after')
+  })
+})
+
+describe('a chain that fails while a landing waits (DV25, VW11)', () => {
+  it('DV25 VW11 a view that faults while a landing waits: nothing of that wake phase is shown, told once; the next chain that lands shows all of it in one batch', async () => {
+    const { f, errors } = game(({ data }: any) => ({
+      title: data.title,
+      open: view(data.todos).map((t: any) => { if (t.text === 'boom') throw new Error('boom'); return { text: t.text } }),
+      openCount: view(data.todos).where((t: any) => !t.done).count(),
+    }))
+    const before = repOf(f)
+    const batches = batchesOf(f.representationContainer)
+    let called = false
+    f.representationContainer.autorun(() => {
+      void f.representation.title
+      if (!called) {
+        called = true
+        void f.actions.setTitle('x')
+        void f.actions.all({ type: 'toggle', payload: 1 }, { type: 'setText', payload: [0, 'boom'] })
+      }
+    })
+    expect(repOf(f)).toEqual(before)
+    expect(batches).toHaveLength(0)
+    expect(f.model.title).toBe('x')
+    expect(errors.map(e => e.code)).toEqual(['PROJECTION_FUNCTION_THREW'])
+
+    await f.actions.setText(0, 'mended')
+    expect(f.representation.title).toBe('x')
+    expect(textsOf(f.representation.open)).toEqual(['mended', 'b', 'c'])
+    expect(f.representation.openCount).toBe(2)
+    expect(batches).toHaveLength(1)
+    expect(errors).toHaveLength(1)
+  })
+
+  it('DV25 DV26 a result that is invalid while a landing waits: both promises resolve, the refusal goes to console.error, nothing of that wake phase is shown; the next chain that lands shows all of it in one batch', async () => {
+    const make = standard()
+    const transformation = ({ data }: any): any => {
+      const result = make({ data })
+      return data.title === 'bad' ? { ...result, fn: () => 1 } : result
+    }
+    const create = (): any => gameBase().setRepresentation(transformation).create(gameInput(), { journal: () => {} })
+    // the code of the refusal: the same call on a twin at rest, outside any reader
+    const code = await create().actions.setTitle('bad').then(() => undefined, (e: any) => e.code)
+    expect(code).toBeDefined()
+
+    const f = create()
+    const reported = console.error as jest.Mock
+    reported.mockClear()
+    const before = repOf(f)
+    const batches = batchesOf(f.representationContainer)
+    let a: Promise<void> | undefined
+    let b: Promise<void> | undefined
+    f.representationContainer.autorun(() => {
+      void f.representation.title
+      if (a === undefined) {
+        a = f.actions.toggle(0)
+        b = f.actions.setTitle('bad')
+      }
+    })
+    expect(repOf(f)).toEqual(before)
+    expect(batches).toHaveLength(0)
+    await expect(a).resolves.toBeUndefined()
+    await expect(b).resolves.toBeUndefined()
+    expect(reported.mock.calls).toHaveLength(1)
+    expect(reported.mock.calls[0][0].code).toBe(code)
+
+    await f.actions.setTitle('after')
+    expect(f.representation.title).toBe('after')
+    expect(textsOf(f.representation.open)).toEqual(['b', 'c'])
+    expect(batches).toHaveLength(1)
   })
 })

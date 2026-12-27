@@ -369,6 +369,33 @@ describe('SK38 SK28: while commitWith runs entry, a call that writes or lands is
     r.output.commitWith(entryOf('after', { open }))
     expect(r.c.getSnapshot()).toEqual({ title: 'after', open: [{ n: 10 }, { n: 2 }] })
   })
+
+  it('SK38 SK28 commitWith inside a transaction of the container is reentrant: entry not called, the patches pending, the sink anchored; the outer step undone, the next commitWith lands them', () => {
+    const { r, open } = two()
+    const t1 = rowNode(r, '/open', 't1')
+    open.patch([rep('t1', { n: 10 })])
+    const pending = r.output.pending
+    const number = r.c.batchId
+    const undone = new Error('undone')
+    let calls = 0
+    const counted = (): any => { calls++; return entryOf('after', { open })() }
+    let thrown: any
+    expect(thrownBy(() => r.owner.writeStep([], () => {
+      thrown = thrownBy(() => r.output.commitWith(counted))
+      throw undone
+    }))).toBe(undone)
+
+    isReentrant(thrown)
+    expect(calls).toBe(0)
+    expect([r.c.batchId, r.batches.length]).toEqual([number, 0])
+    expect([r.output.pending, open.state]).toEqual([pending, 'anchored'])
+    expect(snapAt(r, '/open')).toEqual([{ n: 1 }, { n: 2 }])
+
+    r.output.commitWith(entryOf('after', { open }))
+    expect([r.batches.length, r.c.root.title, r.output.pending]).toEqual([1, 'after', 0])
+    expect(snapAt(r, '/open')).toEqual([{ n: 10 }, { n: 2 }])
+    expect(rowNode(r, '/open', 't1')).toBe(t1)
+  })
 })
 
 // ---- SK39 ------------------------------------------------------------------------------------------------------------
