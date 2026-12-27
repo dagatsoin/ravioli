@@ -23,8 +23,7 @@ async function twoSteps(factory: any = base()): Promise<any> {
   return f
 }
 
-// needs alpha.6 guards (fix/guards-compose); unskip when rebased
-describe.skip('the guards at a position of the past', () => {
+describe('the guards at a position of the past', () => {
   it('H47 [TL10, G8, G9] the tag follows the position, and its readers are told', async () => {
     const f = await twoSteps()
     expect(f.actions.big.enabled).toBe(false)

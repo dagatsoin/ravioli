@@ -2,7 +2,11 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
-    "paths": { "@warfog/crafter": ["../crafter/dist/index"] },
+    "paths": {
+      "@warfog/crafter": ["../crafter/dist/index"],
+      "@warfog/projections": ["../projections/dist/index"],
+      "@warfog/projections/owner": ["../projections/dist/owner"]
+    },
     "types": []
   },
   "include": ["src"]

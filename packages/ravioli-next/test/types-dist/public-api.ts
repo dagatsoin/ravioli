@@ -11,6 +11,7 @@ import {
 import type {
   Factory, RavioliInstance, Proposal, ProposalOutcome, UndoneOutcome, Reason, ReadContainer, Refusal,
 } from '@warfog/ravioli-next'
+import { view } from '@warfog/ravioli-next/views'
 import { getSnapshot } from '@warfog/crafter'
 
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends (<T>() => T extends Y ? 1 : 2) ? true : false
@@ -53,6 +54,16 @@ export const ravioliCode: string = RavioliCode.reactionsDidNotSettle
 
 // the read container is exported
 export type Read = ReadContainer<typeof Player>
+
+// VE-T14 (spec/VIEWS-ENTRY.md): `view` is typed from the views entry
+const Team = model('Team', { players: list(Player) })
+declare const teamInput: { players: { gold: number; inventory: string[] }[] }
+const shown = createContainer(Team)
+  .setRepresentation(({ data }) => ({ size: view(data.players).count() }))
+  .create(teamInput).representation
+export const size: number = shown.size
+// @ts-expect-error a count is a number
+export const badSize: string = shown.size
 
 // a wrong member is an error, so the declarations are typed, not `any`
 // @ts-expect-error `gold` is a number

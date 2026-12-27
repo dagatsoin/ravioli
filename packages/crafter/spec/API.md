@@ -602,8 +602,11 @@ interface Container<M> { readonly activity: 'rest' | 'computed' | 'waking' | 'tr
 - **AC4. Of this container only.** A transaction, a wake phase or a computed of another container does not show.
 - **AC5. Not specified**: the answer between the return of the root function and the wake phase (the commit: the
   release of a `custom` object, `hydrate`), where it is `'transaction'` or `'rest'`. Not in this lot: the member on
-  an `observable()` container; on the container of `createFreeContainer` it comes with C68b or after it, and is a
-  condition of neither.
+  an `observable()` container. **On the container of `createFreeContainer`** (since 2.0, provisional; asked by DV25
+  of `packages/ravioli-next/spec/VIEWS.md`, ruling I8): the same member, read-only, of the same type, answered from
+  the free container's own kernel by AC1 to AC4. A free container has no `transaction` of its own: the call AC1
+  judges is `reconcile` or `writeStep` of its owner (RC13, RC31: `'computed'` it throws, `'waking'` it is queued,
+  else it runs at once).
 - **Cost: none on a write.** The member is a getter of the facade (`index.ts`) that reads three fields the kernel
   already keeps (the count of computed functions running, the wake flag, the depth). No field is added and no line
   changes in a write, in `rootStep`, in `nested` or in `wake`: the diff of the lot is the getter and its type, the
@@ -2764,11 +2767,16 @@ interface FreeOwner<T> {       // what the creator keeps: the only way to write 
   readonly container: FreeContainer<T>
   reconcile(entry: T): void    // one root transaction: the root takes the content of the entry (RC13)
   applyBatch(batch: Batch): void
+  writeStep(patches: Batch['patches'], entry: () => T): void  // one root transaction: patches, then the entry (RC31)
 }
 interface FreeContainer<T> {   // what the creator may hand out: no member writes
   readonly root: Free<T>
   readonly batchId: number
   readonly lastBatch: Batch | undefined
+  readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'   // as on `Container` (AC1 to AC4), of this container:
+                                                                      // what `reconcile` or `writeStep` of the owner
+                                                                      // called now would do (`'waking'`: queued, as
+                                                                      // `applyBatch` is too). Since 2.0, provisional
   getSnapshot(): unknown
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
@@ -2860,13 +2868,13 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
   `hydration` (ids kept, `batchId` is its `batch`). Both given, or an `input` that is not a plain object, is
   `INVALID_VALUE`; a hydration that is not the wire form of RC23 is `BAD_PATCH`. `container.root` is the same
   object for the life of the container.
-- **RC12. Written by its owner only** (the request K3 of Ravioli, for this container). `owner.reconcile` and
-  `owner.applyBatch` are the only writes. A `FreeContainer` has no `transaction`, `hold`, `held`, `create`,
-  `applyBatch`, `update`, `observable`, `reconcile`, `hasNetChange` nor `createAtom`; nothing reaches the owner from
-  the container or from one of its objects. So every write made otherwise throws `WRITE_OUTSIDE_STEP` and changes
-  nothing: a key assigned (present or absent), `remove(obj, key)`, a mutator of a list, a `Map` or a `Set`
-  (`destroy(obj)` is `INVALID_VALUE`: it takes a top-level object of an `observable()` container). The owner hands
-  the container out and keeps itself. No check is made and no flag is read: there is no entry to refuse. **It is a
+- **RC12. Written by its owner only** (the request K3 of Ravioli, for this container). `owner.reconcile`,
+  `owner.applyBatch` and `owner.writeStep` (RC31) are the only writes. A `FreeContainer` has no `transaction`, `hold`,
+  `held`, `create`, `applyBatch`, `update`, `observable`, `reconcile`, `hasNetChange` nor `createAtom`; nothing reaches
+  the owner from the container or from one of its objects. So every write made otherwise throws `WRITE_OUTSIDE_STEP`
+  and changes nothing: a key assigned (present or absent), `remove(obj, key)`, a mutator of a list, a `Map` or a
+  `Set` (`destroy(obj)` is `INVALID_VALUE`: it takes a top-level object of an `observable()` container). The owner
+  hands the container out and keeps itself. No check is made and no flag is read: there is no entry to refuse. **It is a
   rule of the API, not a wall** (ruled after the review of C68b, choice 68): the members of an object whose name
   starts with `$` (`$c`, `$id`, ...) and the private members of the container are the engine's, here as on every
   container of this document, and what is done through them is outside the contract.
@@ -3024,6 +3032,30 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
   `frozen`, `opaque` and `custom` values. **A container with a schema whose transactions are opened by its owner
   only** (the other half of the request K3) is not in this choice: it keeps a choice of its own (choice 68, "K3").
   That choice is choice 74 (the option `owned`; coded in 86de1d1).
+
+**The joint write** (asked by `SK37` of `packages/ravioli-next/spec/VIEWS.md`; the name is provisional).
+
+- **RC31. `owner.writeStep(patches, entry)` is one root transaction: first the patches, then the root takes the
+  content of what `entry()` answers**, as by `reconcile` (RC13 in all that this rule does not name; it returns
+  nothing). The patches are judged in order as `applyBatch` judges those of a batch: the forms of RC25, and the
+  applier-side rule of section 3: no node id is removed and added again, and no patch is placed at or under a node that
+  a patch of the same call added. The limbo is empty at the end of the patches. `patches` that is not an array is
+  `BAD_PATCH`. They carry no `id` and no `epoch`, the step takes the next number of the container. **An empty list is
+  allowed**: the step is then the entry alone. `entry` is called once, inside the transaction, and reads the content as
+  the patches left it. One batch, built by RC24 from the net change of the whole step (it is not the patches given),
+  one wake phase; a net change of nothing gives no batch and no number. A node a patch adds has the ids of its wire; a
+  node the entry makes is minted with the key of this step, `batchId + 1`, its ranks from 0. A kind of keys that the
+  patches fix and that the entry empties in the same step is not fixed ("Pending types": fixed by what the commit
+  keeps): the map carries no `$keys`, where `applyBatch` then `reconcile` would leave it; and the inverse of a joint
+  step, as of any step, does not unfix a kind.
+  **All or nothing.** A refused patch, an `entry` that throws, an entry that is refused: the step is undone whole, no
+  batch, no number, nobody woken. A refused patch is `BAD_PATCH`, and `entry` is then not called. **What `entry` throws
+  is thrown as it is**, whatever it is, a `CrafterError` of code `BAD_PATCH` included; the refusal of its content is
+  thrown as by `reconcile`, never `BAD_PATCH`. So a patch was refused when the code is `BAD_PATCH` and `entry` was not
+  called.
+  **A queued call that is refused** (called while the observers wake) goes to `onError` (T26), with what a direct
+  call would have thrown; its caller got `undefined`. A write of the owner made from inside `entry` (`reconcile`,
+  `applyBatch`, `writeStep`) is not specified.
 
 ## 6. Wire form, patches, batches
 

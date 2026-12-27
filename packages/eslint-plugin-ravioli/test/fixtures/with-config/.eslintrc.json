@@ -1,0 +1,4 @@
+{
+  "root": true,
+  "rules": { "@warfog/ravioli/pure-view-function": "off" }
+}

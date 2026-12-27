@@ -310,13 +310,19 @@ export class Core {
    * O(slots touched). All are emptied at commit and after a rollback.
    */
   chansTouched: Chan[] = []
-  /** Flat log of the inverse-index changes: (target, slot, added) triples. */
+  /**
+   * Flat log of the inverse-index changes: (target, slot, added) triples. A store kept from step to step, as `modelsTouched`
+   * is: its entries are the `refN` first words (never read its `length`), the words above are cleared.
+   */
   refLog: any[] = []
+  refN = 0
   compLog: Array<{ comp: Computed; has: boolean; value: any; clock: number; srcs: Array<Chan | Computed>; seen: any[]; cstep: number }> = []
   keepStamp: Chan[] = []
   linkTouched: ModelNode[] = []
   collsTouched: Coll[] = []
+  /** A store: its entries are the `modelsN` first (never read its `length`), the words above are cleared. */
   modelsTouched: ModelNode[] = []
+  modelsN = 0
   born: ModelNode[] = []
   /** Open shape (open.ts): nodes that got a private layout in the step, nodes whose keys or collection slots changed, ... */
   layoutTouched: ModelNode[] = []
@@ -580,7 +586,7 @@ export class Core {
     f.dropMark = this.dropLog.length
     f.fixMark = this.fixLog.length
     f.cmpMark = this.cmpLog.length
-    f.refMark = this.refLog.length
+    f.refMark = this.refN
     f.compMark = this.compLog.length
     f.linkMark = this.linkTouched.length
     f.bornMark = this.born.length
@@ -667,11 +673,14 @@ export class Core {
     let lost: Coll[] | null = null
     // inverse index of the references
     const refLog = this.refLog
-    for (let i = refLog.length - 3; i >= f.refMark; i -= 3) {
+    for (let i = this.refN - 3; i >= f.refMark; i -= 3) {
       if (refLog[i + 2]) refLog[i].$refs.delete(refLog[i + 1])
       else refLog[i].$refs.add(refLog[i + 1])
     }
-    if (refLog.length > f.refMark) refLog.length = f.refMark
+    if (this.refN > f.refMark) {
+      clearWords(refLog, f.refMark, this.refN)
+      this.refN = f.refMark
+    }
     // fields
     const fl = this.fLog
     for (let i = this.fTop - 4; i >= f.fMark; i -= 4) {
@@ -689,7 +698,7 @@ export class Core {
         n.$touched[n.$tn + 1] = undefined
         if (n.$tn === 0) {
           n.$vstep = -1
-          this.modelsTouched.pop()
+          ;(this.modelsTouched as any[])[--this.modelsN] = undefined
         }
       }
     }
@@ -896,10 +905,17 @@ export class Core {
       this.collsTouched.length = 0
     }
     if (this.linkTouched.length > 0) this.linkTouched.length = 0
-    if (this.modelsTouched.length > 0) this.modelsTouched.length = 0
+    // kept stores (`emptiedStore`): an abandon may leave one long with no entry, so its length is looked at too
+    if (this.modelsN > 0 || this.modelsTouched.length > KEEP_WORDS) {
+      this.modelsTouched = emptiedStore(this.modelsTouched, this.modelsN)
+      this.modelsN = 0
+    }
     if (this.born.length > 0) this.born.length = 0
     if (this.chansTouched.length > 0) this.chansTouched.length = 0
-    if (this.refLog.length > 0) this.refLog.length = 0
+    if (this.refN > 0 || this.refLog.length > KEEP_WORDS) {
+      this.refLog = emptiedStore(this.refLog, this.refN)
+      this.refN = 0
+    }
     if (this.compLog.length > 0) this.compLog.length = 0
     if (this.keepStamp.length > 0) this.keepStamp.length = 0
     if (this.lvUsed) {
@@ -914,7 +930,7 @@ export class Core {
   /** Gives every slot its old state, from what it kept at its first write: O(slots touched). */
   rollback(): void {
     const refLog = this.refLog
-    for (let i = refLog.length - 3; i >= 0; i -= 3) {
+    for (let i = this.refN - 3; i >= 0; i -= 3) {
       if (refLog[i + 2]) refLog[i].$refs.delete(refLog[i + 1])
       else refLog[i].$refs.add(refLog[i + 1])
     }
@@ -930,7 +946,8 @@ export class Core {
       n.$linkStep = -1
     }
     let lost: Coll[] | null = null
-    for (const n of this.modelsTouched) {
+    for (let m = 0; m < this.modelsN; m++) {
+      const n = this.modelsTouched[m]
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
         const prop: string = tl[i]
@@ -994,7 +1011,8 @@ export class Core {
     // No bump of the stamps of the custom fields after `hydrate` here (unlike an abandoned nested level, see
     // `giveBackCustom`): a refused root step must leave every computed as it was (the replay oracle "a computed was
     // recomputed after a refused step"), and the caches given back above are not touched by a recomputation in `hydrate`.
-    for (const n of this.modelsTouched) {
+    for (let m = 0; m < this.modelsN; m++) {
+      const n = this.modelsTouched[m]
       if (bornSet !== null && bornSet.has(n)) continue
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
@@ -1060,7 +1078,8 @@ export class Core {
 
   /** Commit checks, emission, deaths. May throw: the caller rolls back. */
   prepare(received?: Batch): Batch | null {
-    for (const n of this.modelsTouched) {
+    for (let m = 0; m < this.modelsN; m++) {
+      const n = this.modelsTouched[m]
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
         const prop: string = tl[i]
@@ -1091,7 +1110,7 @@ export class Core {
       for (const ch of this.keepStamp) ch.stamp = ++this.clock
     }
     let batch: Batch | null = received ?? null
-    if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsTouched.length > 0)) {
+    if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsN > 0)) {
       if (this.subscribers.length > 0 || this.alwaysEmit) {
         const patches = this.emit(this.beforeView, this.afterView)
         if (patches.length > 0) {

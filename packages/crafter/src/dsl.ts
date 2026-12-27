@@ -7,7 +7,7 @@ import { CrafterError } from './schema'
 import { CrafterDate } from './date'
 import { assertPlain, BOOL, DATE, EXTERN, Field, FieldSpec, JSON_SLOT, LIST, LOCAL, MAP, NODE, NUM, REF, SET, shape, STR } from './shape'
 import {
-  AnyType, CustomObject, DeepReadonly, IdentifiedType, Json, List, ModelType, PrimitiveType, Props, StateOf, Type,
+  AnyType, CustomObject, DeepReadonly, IdentifiedType, Json, List, ModelType, PrimitiveType, Props, Ref, StateOf, Type,
 } from './types'
 
 const typed = <T>(f: Field): T => ({ $f: f }) as unknown as T
@@ -107,11 +107,11 @@ export function custom<N extends string, C extends CustomObject<StateOf<C>>>(
 
 export function reference<T extends IdentifiedType<any, any, any>>(
   target: T,
-): Type<T['$value'], { $ref: string }, { $ref: string }>
+): Type<Ref<T['$value']>, { $ref: string }, { $ref: string }>
 export function reference<T extends IdentifiedType<any, any, any>>(
   target: T,
   options: { onDelete: 'nullify' },
-): Type<T['$value'] | null, { $ref: string } | null, { $ref: string } | null, true>
+): Type<Ref<T['$value']> | null, { $ref: string } | null, { $ref: string } | null, true>
 export function reference(target: any, options?: any): any {
   const nullify = options?.onDelete === 'nullify'
   return typed(lift(target, s => ({ slot: REF, shape: s.shape, nullable: nullify, nullify })))

@@ -114,6 +114,10 @@ export interface Atom {
   reportChanged(): void
 }
 
+/** The order `transaction` judges a call (AC1), over three fields the kernel already keeps: both containers read it. */
+const activityOf = (k: Core): Container<any>['activity'] =>
+  k.computing > 0 ? 'computed' : k.waking ? 'waking' : k.depth > 0 ? 'transaction' : 'rest'
+
 class ContainerImpl {
   core: Core
   /** The held step (src/hold.ts), made at the first `hold`: a container that never holds carries `null`. */
@@ -170,10 +174,7 @@ class ContainerImpl {
   hold(fn: (root: any) => any, options?: TransactionOptions): any { return (this.hs ??= new Hold(this.core)).hold(fn, options) }
   get held(): HeldStep | undefined { return this.hs === null ? undefined : this.hs.held }
   /** @implements choice 70 (lot C67c): the order `transaction` judges a call, over three fields the kernel already keeps. */
-  get activity(): 'rest' | 'computed' | 'waking' | 'transaction' {
-    const k = this.core
-    return k.computing > 0 ? 'computed' : k.waking ? 'waking' : k.depth > 0 ? 'transaction' : 'rest'
-  }
+  get activity(): 'rest' | 'computed' | 'waking' | 'transaction' { return activityOf(this.core) }
   applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
   /**
    * The kernel's own `applyPatches` in a nested transaction, so that a list that fails leaves nothing behind (AP4).
@@ -256,7 +257,8 @@ class ContainerImpl {
     // slots the commit will write back to null: a nullify field of a carrier in the tree before and after, null before,
     // holding a node that is out of the tree at the call
     let count = 0
-    for (const n of k.modelsTouched) {
+    for (let m = 0; m < k.modelsN; m++) {
+      const n = k.modelsTouched[m]
       const tl = n.$touched
       for (let i = 0; i < n.$tn; i += 2) {
         const prop: string = tl[i]
@@ -295,6 +297,8 @@ export interface FreeOwner<T> {
   /** One root transaction: the root takes the content of the entry (RC13). */
   reconcile(entry: T): void
   applyBatch(batch: Batch): void
+  /** One root transaction: the patches, then the root takes the content of what `entry` answers (RC31). */
+  writeStep(patches: Batch['patches'], entry: () => T): void
 }
 
 /** What the creator may hand out: reads and observers, no write. */
@@ -303,6 +307,12 @@ export interface FreeContainer<T> {
   readonly batchId: number
   readonly epoch: number
   readonly lastBatch: Batch | undefined
+  /**
+   * Where the container is, as on `Container` (AC1 to AC4): what `reconcile` or `writeStep` of the owner called now would
+   * do (`'waking'`: queued, as `applyBatch` is too). A read without effect. Since 2.0, provisional.
+   * @implements choice 70
+   */
+  readonly activity: Container<any>['activity']
   getSnapshot(): unknown
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
@@ -336,6 +346,7 @@ class FreeContainerImpl {
   get batchId(): number { return freeCores.get(this)!.batchId }
   get epoch(): number { return freeCores.get(this)!.epoch }
   get lastBatch(): Batch | undefined { return freeCores.get(this)!.lastBatch }
+  get activity(): Container<any>['activity'] { return activityOf(freeCores.get(this)!) }
   getSnapshot(): any {
     const core = freeCores.get(this)!
     return core.snapshot(core.root)
@@ -371,6 +382,20 @@ class FreeOwnerImpl {
     })
   }
   applyBatch(batch: Batch): void { freeCores.get(this)!.applyBatch(batch) }
+  writeStep(patches: Batch['patches'], entry: () => any): void {
+    const core = freeCores.get(this)!
+    core.transaction(() => {
+      // the wrap is around the patches alone: what `entry` throws, and the refusal of its content, come out as they are
+      try {
+        if (!Array.isArray(patches)) throw new CrafterError('BAD_PATCH', 'the patches of a step are an array')
+        core.applyPatches(patches)
+      } catch (e) {
+        if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
+        throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
+      }
+      core.freeReconcile(entry())
+    })
+  }
 }
 
 /**

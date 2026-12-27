@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "paths": { "@warfog/crafter": ["../crafter/dist/index"] },
+    "types": []
+  },
+  "include": ["src"]
+}

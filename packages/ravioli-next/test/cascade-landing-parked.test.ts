@@ -13,9 +13,13 @@
  *   - the awaited landing resumes from `hook`, always a microtask, never inside a wake;
  *   - a wake that a reaction's `do` starts (a raw write) ends inside that `do`, before `runPass` returns.
  * So at the moment the first batch is stepped, `activity` is never `waking`: it is never parked. The tests below try it (the hostile
- * ones) and prove it by counting `isAllowed`: a parked entry is `waited`, so it is asked again at its turn; a count above the number
- * of calls would show a park. They are green: there is nothing red to write. The guard pins the one chain that IS parked and must
- * keep its full limit of 50 (it starts with a call, the call's step is not a reaction step).
+ * ones) and see it in the cut itself: a first batch of a landing that was parked would not be cut at 50 (the engine refuses it,
+ * `PARKED_PAST_LIMIT`). The guard pins the one chain that IS parked and must keep its full limit of 50 (it starts with a call, the
+ * call's step is not a reaction step); its park is seen at the call: made while Crafter wakes, nothing is stepped nor recorded
+ * until the wake is over.
+ *
+ * The counts of `isAllowed` prove no park: the guard is asked when the control states change, never by a call (GUARDS-CONTRACT.md,
+ * C16), and this fixture declares none.
  */
 import { createContainer, model, num, ReasonCode, settle } from './queue-rig'
 import { bool } from './step-rig'
@@ -40,7 +44,7 @@ const codes = (errors: any[]): string[] => errors.map(e => e?.code)
 
 interface Counts { asked: number; called: number; startAsked: number }
 
-/** `inc` has a gate, counted: a parked call is asked again at its turn (`waited`), so `asked` exceeds `called`. */
+/** `inc` and `start` have a gate, counted. */
 const gauge = (v: Variant, counts: Counts, limit = Infinity, onDo?: (f: any) => void): any => {
   const holder: { f?: any } = {}
   const factory = createContainer(Gauge)
@@ -66,26 +70,38 @@ const gauge = (v: Variant, counts: Counts, limit = Infinity, onDo?: (f: any) => 
 
 describe.each(variants)('[S13][T26] a chain started by a parked call keeps its limit of 50, $name', v => {
   /** A raw write (not a step) wakes an autorun that calls `start`: Crafter queued the step, the call is parked and resumed. */
-  const parkedStart = async (limit: number | undefined): Promise<{ f: any; counts: Counts; errors: any[] }> => {
+  const parkedStart = async (limit: number | undefined): Promise<{ f: any; counts: Counts; errors: any[]; journal: any[]; atCall: any }> => {
     const counts: Counts = { asked: 0, called: 0, startAsked: 0 }
     const { errors, onError } = told()
+    const journal: any[] = []
     const { factory } = gauge(v, counts, limit)
-    const f = factory.create({ n: 0, on: false, tick: 0 }, { onError })
+    const f = factory.create({ n: 0, on: false, tick: 0 }, { onError, journal: (o: any) => { journal.push(o) } })
     let asked = false
-    f.container.autorun(() => { if (f.model.tick === 1 && !asked) { asked = true; drop(f.actions.start()) } })
+    let atCall: any
+    f.container.autorun(() => {
+      if (f.model.tick === 1 && !asked) {
+        asked = true
+        drop(f.actions.start())
+        // what the call left behind it, seen before the wake of the raw write is over
+        atCall = f.container.untracked(() => ({ activity: f.container.activity, stepId: f.stepId, on: f.model.on, records: journal.length }))
+      }
+    })
     rawContainer(f).transaction(() => { f.model.tick = 1 })
     await settle()
     await settle()
-    return { f, counts, errors }
+    return { f, counts, errors, journal, atCall }
   }
 
-  // guard (green): the call IS parked (its gate is asked twice: at the call and at its turn), then the chain gets 50 steps, not 49
+  // guard (green): the call IS parked (not stepped at the call, its record is the first one after the wake), then the chain gets 50 steps, not 49
   it('[S13] a runaway chain after a parked call is cut at n = 50, with REACTIONS_DID_NOT_SETTLE', async () => {
-    const { f, counts, errors } = await parkedStart(undefined)
-    expect(counts.startAsked).toBe(2) // `start`: at the call, again at its turn after the park
+    const { f, counts, errors, journal, atCall } = await parkedStart(undefined)
+    expect(atCall).toEqual({ activity: 'waking', stepId: 0, on: false, records: 0 })
+    expect(journal[0]).toMatchObject({ seq: 1, step: 1, status: 'stepped' })
+    expect(journal[0].accepted.map((a: any) => a.mutation.type)).toEqual(['start'])
     expect(f.model.n).toBe(50)
     expect(f.stepId).toBe(51) // `start`, then 50 steps of the reactions
     expect(codes(errors)).toEqual([ReasonCode.reactionsDidNotSettle])
+    expect(counts.startAsked).toBe(1) // C16: once, the control states never change
   })
 
   it('[S13] a chain that settles after exactly 50 steps after a parked call is not cut', async () => {
@@ -103,7 +119,7 @@ describe.each(variants)('[S13][T26] a chain started by a parked call keeps its l
 
 describe.each(variants)('[S13][RS10][T26] the first batch of a landing is never parked, $name', v => {
   // The same three outcomes at creation: no handle on the container exists before `create` returns, so nothing can wake it
-  it('[S13] creation: runaway cut at 50, exactly 50 not cut, 51 cut at 50, and no call was asked twice', async () => {
+  it('[S13] creation: runaway cut at 50, exactly 50 not cut, 51 cut at 50, and the guard is asked once (C16)', async () => {
     for (const [limit, cut] of [[undefined, true], [50, false], [51, true]] as const) {
       const counts: Counts = { asked: 0, called: 0, startAsked: 0 }
       const { errors, onError } = told()
@@ -111,7 +127,8 @@ describe.each(variants)('[S13][RS10][T26] the first batch of a landing is never 
       if (v.wait) await settle()
       expect(f.model.n).toBe(50)
       expect(codes(errors)).toEqual(cut ? [ReasonCode.reactionsDidNotSettle] : [])
-      expect(counts.asked).toBe(counts.called)
+      expect(counts.called).toBeGreaterThanOrEqual(50)
+      expect(counts.asked).toBe(1)
     }
   })
 
@@ -135,7 +152,8 @@ describe.each(variants)('[S13][RS10][T26] the first batch of a landing is never 
         expect(wakes).toBeGreaterThan(before) // observers did wake, on the landing and inside the reactions
         expect(f.model.n).toBe(50)
         expect(codes(errors)).toEqual(cut ? [ReasonCode.reactionsDidNotSettle] : [])
-        expect(counts.asked).toBe(counts.called) // no entry was parked: none was asked again at its turn
+        expect(counts.called).toBeGreaterThanOrEqual(50)
+        expect(counts.asked).toBe(1) // C16: once, at the first read of the tag
       }
     })
   }

@@ -4,4 +4,5 @@
  * these nodes.
  */
 export * from './index'
+export * from './views'
 export * as crafter from '@warfog/crafter'

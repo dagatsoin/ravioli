@@ -10,8 +10,9 @@
  *    `lastProposal` and the journal.
  *  - [N20b] an asynchronous action that throws rejects the promise with that error: it is never swallowed.
  *  - [a refused / unchanged / stale proposal makes no step] a dropped cancelable action moves neither number.
- *  - [compose] `instance.compose(...)` of 1.9 is gone (row 38 is the pure `compose` / `all` of the contract, tested in
- *    proposal-tree.test.ts and actions.test.ts; here only what composition adds to the queue).
+ *  - [compose, G15, Daniel 2026-12-25] `instance.compose` takes one function, handed the actions (rulings C24 to C31 of the
+ *    guards contract, tested in guards-contract.test.ts). The pure `compose` / `all` of row 38 are tested in proposal-tree.test.ts
+ *    and actions.test.ts.
  * Not covered: the cancel by undo, restore and reset (R4/R5), the awaited write while an action resolves (R4).
  * R3 arbitration: a dropped action (stale, not allowed, locked) is a `discarded` record (S17), journaled and `lastProposal`
  * [Q 1]; an action function runs at the call (S1.4), the gate is asked at the call and at the turn (S2).
@@ -99,9 +100,18 @@ describe('[rows 40, 41][N20] there is no attempt: the bound action returns a pro
 })
 
 describe('[row 38] composition and the queue', () => {
-  it('[row 38][compose is pure] `instance.compose` of 1.9 is gone: an action composes inside its body, a reaction through its calls', () => {
+  // G15 (GUARDS-CONTRACT.md), Daniel's decision of 2026-12-25 ("Effectivement. Je valide."):
+  // `Player.compose(({ hit, heal }) => [hit(), heal()])`. It replaces the earlier rule that `instance.compose` of 1.9 was gone.
+  it('[row 38][G15] `instance.compose` takes one function: an action composes inside its body, a reaction through its calls', async () => {
     const { f } = build()
-    expect(f.compose).toBeUndefined()
+    expect(typeof f.compose).toBe('function')
+    await f.compose(({ hit, heal }: any) => [hit(3), heal(1)])
+    expect([f.model.hp, f.stepId]).toEqual([8, 1])
+    const make = ({ hit }: any): any[] => [hit(1)]
+    for (const given of [[], [[]], [make, make]] as any[][]) {
+      expect(() => f.compose(...given)).toThrow('`compose` takes a function')
+    }
+    expect([f.model.hp, f.stepId]).toEqual([8, 1])
   })
 })
 

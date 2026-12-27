@@ -130,12 +130,12 @@ export class Hold {
     }
     this.j = {
       stepNo: k.stepNo,
-      models: k.modelsTouched.slice(),
+      models: k.modelsTouched.slice(0, k.modelsN),
       colls,
       cells: colls.map(c => c.$cells.slice()), // a copy: `clearTouched` empties the live arrays in place
       links: k.linkTouched.slice(),
       born: k.born.slice(),
-      refs: k.refLog.slice(),
+      refs: k.refLog.slice(0, k.refN),
       killed: k.killed.slice(0, k.killN),
       owners: k.toRelease.slice(0, k.relN),
       blind: k.layoutTouched.length > 0 || k.opn.length > 0 || k.typedFields.length > 0 || k.typedColls.length > 0 ||
@@ -197,14 +197,14 @@ export class Hold {
     this.waiting = []
     this.held = undefined
     // the journal goes back to the lists of the kernel, where `rollback` reads it (the commit emptied them)
-    for (const n of j.models) k.modelsTouched.push(n)
+    for (const n of j.models) k.modelsTouched[k.modelsN++] = n
     for (let i = 0; i < j.colls.length; i++) {
       j.colls[i].$cells = j.cells[i]
       k.collsTouched.push(j.colls[i])
     }
     for (const n of j.links) k.linkTouched.push(n)
     for (const n of j.born) k.born.push(n)
-    for (const x of j.refs) k.refLog.push(x)
+    for (const x of j.refs) k.refLog[k.refN++] = x
     for (const n of j.killed) k.killed[k.killN++] = n
     // HS13 d: an undo is never cut. An `onError` that rethrows is called through a wrapper that keeps what it throws; the
     // undo runs to its end (state given back, at rest, observers woken) and the error(s) come out after

@@ -1,6 +1,6 @@
 {
   "name": "@warfog/ravioli-next",
-  "version": "2.0.0-alpha.5",
+  "version": "2.0.0-alpha.6",
   "private": true,
   "license": "MIT",
   "author": "dagatsoin",
@@ -11,6 +11,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./views": {
+      "types": "./dist/views.d.ts",
+      "default": "./dist/views.js"
     },
     "./standalone": {
       "types": "./dist/ravioli-next.d.ts",
@@ -23,12 +27,22 @@
     "./dist/*.ts": "./dist/*.ts",
     "./dist/*.map": "./dist/*.map"
   },
+  "typesVersions": {
+    "*": {
+      "views": [
+        "dist/views.d.ts"
+      ]
+    }
+  },
   "scripts": {
-    "build": "yarn --cwd ../crafter build && tsc -p tsconfig.build.json",
+    "build": "yarn --cwd ../projections build && tsc -p tsconfig.build.json",
     "build:declarations": "yarn build",
-    "build:esm": "yarn build && tsc -p ../crafter/tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/crafter && tsc -p tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/ravioli-next && esbuild dist/esm/ravioli-next/standalone.js --bundle --format=esm --target=es2019 --platform=neutral --alias:@warfog/crafter=./dist/esm/crafter/index.js \"--banner:js=// @ts-self-types=\\\"./ravioli-next.d.ts\\\"\" --outfile=dist/ravioli-next.mjs && rollup -c rollup.dts.config.mjs",
+    "build:esm": "yarn build && tsc -p ../crafter/tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/crafter && tsc -p ../projections/tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/projections && tsc -p tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/ravioli-next && esbuild dist/esm/ravioli-next/standalone.js --bundle --format=esm --target=es2019 --platform=neutral --alias:@warfog/crafter=./dist/esm/crafter/index.js --alias:@warfog/projections=./dist/esm/projections/index.js --alias:@warfog/projections/owner=./dist/esm/projections/owner.js \"--banner:js=// @ts-self-types=\\\"./ravioli-next.d.ts\\\"\" --outfile=dist/ravioli-next.mjs && rollup -c rollup.dts.config.mjs",
     "test": "jest && tsc --noEmit -p test/types",
     "test:types": "tsc --noEmit -p test/types"
+  },
+  "dependencies": {
+    "@warfog/projections": "2.0.0-alpha.4"
   },
   "devDependencies": {
     "@types/jest": "^27.5.1",
