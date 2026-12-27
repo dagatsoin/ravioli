@@ -523,6 +523,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM12 | **what reads a view again has a third case**: the collection, or an object above it, is replaced by an action (M2). An instance that has a view lands by `commitWith` for its whole life (M5) | `VW5`, `VW10` |
 | AM13 | **the types say the form of an item, field by field, and refuse two writings**: a chain below the root, and a list with no `map` whose item holds a reference (B2, M1, M7) | `VW1`, `VW12`; `VIEWS-JOIN.md`, `JN-T8` |
 | AM14 | **the lint reports what it can recognise and cannot verify** (the relay's ruling; B3), and can be run by one command where no ESLint is set up (S5) | `VIEWS-LINT.md`, `LN1`, `LN7`, `LN11` |
+| AM15 | **the rulings on the review of the tests of V1a** (2026-12-27, the arbiter's; nothing run): a chain keeps its words as data, `shape`, and Ravioli recognises it by `isChain` of the owner's entry, which is open; the two type refusals of AM13 are V1b's; the sentences that end the messages of the minimum version, proposed for Daniel; the first entry is a pinned list, the adapter keeps its `rowId` and `rowKey`, one helper makes the errors | `NM1`, `VW3`, `VW12`, `VW15`, choice 104, `RP3`, `RP4`; the lots |
 
 # Part "Engine" (lot L2)
 
@@ -549,6 +550,19 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
   from that module only; no other file of `src` spells a public name, in an export or in a message (a message takes
   the names from that module). A rename is a change of that file and of this table. A test of L4 pins it. The name
   of the package itself is in the table too; this contract writes its directory as `packages/projections`.
+  **Ruled 2026-12-27, on the review of the tests of V1a, three points.** (1) *The first entry exports `view`,
+  `rowId` and `rowKey` at run time, each the very function of `names.ts`, and nothing else*: the test pins that
+  list, not the keys of `names.ts`, which may also export, for the other files of the package, what carries the
+  codes and the sentences (the maker of an error, choice 104). (2) *One exception to "no other file spells a
+  public name"*: the adapter `src/adapters/representation.ts` keeps its own `rowId` and `rowKey` (`SK9`, lot
+  L3a, whose tests are written against them). They take the pointer of a place, of any number of segments
+  (`/open`, `/a/b`); the public pair takes the name of a key of the root, and calls them with `/` and that name
+  escaped as one segment. No other file exports that pair, the owner's entry included; a rename of the public
+  pair changes `names.ts` and this table, not the adapter. (3) *An error a developer sees is a `CrafterError`
+  made by one helper, outside `src/core`*, as `ravioliError` is (`ravioli-next/src/errors.ts:33-35`): Crafter
+  types its codes as its own, so the helper casts the code, and nothing is asked of Crafter. No other file of
+  `src` constructs a `CrafterError`; the class joins the entry points of `AR6`, and the first entry then loads
+  Crafter at run time.
 - **NM2. Internal names are neutral.** The engine uses the names of the left column. None is a candidate public
   name. (The first version called the row-making stage `project`; it is `shape` now, since `project` became a
   candidate for the entry.)
@@ -4939,6 +4953,22 @@ views are kept.
   `with`; the words of its head, in order; its end, with the name of the field and the direction of an
   `orderBy`, the names and kinds of the aggregates of a `groupBy`. Otherwise the chain is a view that appears
   (`VW5`), and the view that stood there, if any, disappears (`VW6`).
+  **How Ravioli reads it** (ruling of 2026-12-27, on the review of the tests of V1a). At run time a view is a
+  frozen object that is a `Chain` of section 3 (`head`, `terminal`: `define` takes it as it is, `LC2`) and
+  carries beside it `source` (the collection given to `view`), `context` (the value of `with`, `undefined` with
+  none) and **`shape`, a text: the words of the chain kept as data**, since the compiled chain loses them (the
+  field name of an `orderBy` is inside `sortKey`). Two chains have the same `shape` when they have the same
+  words, in the same order, with the same arguments that are not functions: a `with` or none; the stages; the
+  end, and for an `orderBy` its field name, or that it was given a function, and its direction (`'asc'` written
+  or not is one direction). No function is in it, nor the value of `with`, nor the collection. Its format is
+  the package's own, written with the engine's kinds (`NM2`) and never with a public word; **Ravioli compares
+  it with `===` and reads nothing in it**. So the same view is: the same transformation, the same place, the
+  same path (`pathOf(source)`, read by Ravioli) and the same `shape`; the lot V2 puts the name of each join in
+  `shape`, and Ravioli reads the path of each joined collection (`JN8`). **Ravioli recognises a view by
+  `isChain(value)`**, of the owner's entry (choice 104), never by its members: true for the objects that `view`
+  and the words of a chain answered, and for nothing else, so a plain object `{ head, terminal }` returned by
+  a transformation is plain data. These five members are internal names; the public type of a chain shows its
+  words only, and `isChain` types them for an owner.
 - **VW4. The functions are trusted** (D14). **The functions of a view are those of the run in which it
   appeared** (`LC2`: the functions kept are those given to `define`). A transformation makes its functions again
   at each run; for a view that is kept, Ravioli neither compares them with those in place, nor calls them, nor
@@ -5064,7 +5094,13 @@ views are kept.
   the root (the type of the representation gives an error type there: M7), and a list with no `map` whose
   item holds a reference (M1: such a row cannot be written, `S3`, and at run time it would fault by the data,
   at the first item whose reference is set; an `opaque` in the item is the same at run time and is not seen
-  by the types).
+  by the types). **Both refusals show in the type of the representation, which is Ravioli's, and are V1b's**
+  (ruling of 2026-12-27: `RepOf` and `Free<R>`, `factory.ts:110`, `:288`). A chain alone is neither right nor
+  wrong: `view(data.entities).where(f)` is a list at a key, a number after `count()`, and the start of a longer
+  chain. So they are tested in `ravioli-next/test/types/view.types.ts`, not in the type tests of V1a, and the
+  type that maps a result to what is shown is not exported by the first entry of the projections (`NM1`). V1b
+  adds to `packages/projections` the mark, at the type level only, by which that mapping reads a chain (its
+  rows, its end), exported as a type: a type is no key of an entry.
 - **VW13. Cost, and what does not change** (`DV32`, reworded). An app that writes no view pays one test per
   key of the root of each result, and nothing else: no engine, no output, no listener on the model, the same
   `owner.reconcile`. From the first view on: the model's container has one listener more, so it builds a batch
@@ -5104,12 +5140,38 @@ views are kept.
 | in the minimum version | refused meanwhile, and how | the later lot |
 |---|---|---|
 | **the views of an instance are those of its creation** (R1): each run of the default transformation gives the same views, at the same keys, with the same shapes; they are defined once, in `create` | a run whose result gives a view that was not there at creation, lacks one that was, or gives one with another shape or collection; a view in a transformation bound to a control state: a failure of the transformation (V21), `PROJECTION_VIEWS_CHANGED` (new), "the views of an instance are fixed at its creation in this version: write this list as a plain array". So `cond ? view(…) : null` is refused, loudly | **V1d**: `VW6`, `VW7`, the second half of `VW3`, "absent at creation" of `VW8`, the three points "not verified" below, objections M4 and M6, and S1 with them |
-| `view`, `with(object)`, `where`, `map`, `orderBy`, `count`; in the lot V2, `join` | `sum`, `groupBy`: the methods throw `PROJECTION_BAD_CHAIN`, "not in this version" (R5; `OPEN(Q8)` is not answered) | a small lot, with Daniel's answer |
+| `view`, `with(object)`, `where`, `map`, `orderBy`, `count`; in the lot V2, `join` | `sum`, `groupBy`: the methods throw `PROJECTION_BAD_CHAIN`, "not in this version" (R5; `OPEN(Q8)` is not answered) | **V1e** (named 2026-12-27): a small lot, with Daniel's answer |
 | every refusal thrown as a `CrafterError` with its code and a message that ends with the remedy (R2) | the structured `report` of `RP2` for the codes of this part | with the lot of the reports |
 | the Crafter mark `Ref` and the types of `VW12` (**R4 is refused**: the example joins on a reference field, and without the mark `e.prefab.name` compiles and reads `undefined`) | | |
 | the lint rules on one parser and one configuration format, with their command (`VIEWS-LINT.md`, `LN1`) | the option `entries`; a chain kept in a variable is reported, not followed | V1L, second part |
 | the join on lists, found by `$id`, several joins, a list joined to itself (`VIEWS-JOIN.md`, `JN16`) | a `Map` as the joined collection (`PROJECTION_BAD_SOURCE`); a join found by a field (question B1) | `VIEWS-JOIN.md` |
 | | the grid of `VW13` and the measures of the join: **before any publication**, not before the first use from a vendored copy (R6, R10) | one session on the PC of `ME0` |
+
+  **The messages of the minimum version** (ruling of 2026-12-27, on the review of the tests of V1a; R2).
+  *"Names the later lot"* is read: the message says `in this version`. It never carries the code of a lot,
+  which a developer does not know; the lot is named in the table above. A message says first what was given
+  (the word, and the kind of value: "`where` was given a number"), in words that are not pinned, **and ends
+  with its sentence below, which is pinned**; the backticks are in the message, as in the messages of the lint
+  (`VIEWS-LINT.md`, `LN8`). The sentence of `RP3` for `PROJECTION_BAD_CHAIN` ("see `obtained`") waits for the
+  reports of `RP2`, which this version does not build. **The wording is a proposal: a developer reads these
+  sentences, so they are Daniel's to change.** The tests are built on them meanwhile; a change is one edit of
+  `names.ts`, of this table and of the tests.
+
+| code | case | lot | the message ends with |
+|---|---|---|---|
+| `PROJECTION_BAD_CHAIN` | `where`, `map` given what is not a function | V1a | "`where` takes a function: give the function itself, not its result." (and the same with `map`) |
+| `PROJECTION_BAD_CHAIN` | `orderBy` given neither a function nor a text | V1a | "`orderBy` takes the name of a field of the row, or a function of the row: give one of the two." |
+| `PROJECTION_BAD_CHAIN` | a direction that is neither `'asc'` nor `'desc'` | V1a | "The direction of `orderBy` is 'asc' or 'desc': give one of the two, or none for 'asc'." |
+| `PROJECTION_BAD_CHAIN` | `sum` | V1a | "`sum` is not in this version: compute the total in the transformation and return it as a plain value." |
+| `PROJECTION_BAD_CHAIN` | `groupBy` | V1a | "`groupBy` is not in this version: compute the groups in the transformation and return them as a plain array." |
+| `PROJECTION_BAD_CONTEXT` | a `with` given what is not a plain object of plain data | V1a | "`with` takes a plain object whose values are plain data: give the fields you need, not the object itself." (the sentence of `RP3` says "the context", a word no developer writes, and does not say that `with(7)` wants an object) |
+| `PROJECTION_BAD_PLACE` | a chain below the root; a static representation that gives a chain | V1b | "A view stands at a key of the root of the representation in this version: move it there, or write this list as a plain array." |
+| `PROJECTION_BAD_SOURCE` | the source (`VW8`) | V1b | "A view reads a list or a Map of models of this instance: give that collection, or write this list as a plain array." |
+| `PROJECTION_VIEWS_CHANGED` | R1 | V1b | "The views of an instance are fixed at its creation in this version: write this list as a plain array." |
+
+  Not written yet: the sentences of the faults of the flush (`VW11`: `PROJECTION_FUNCTION_THREW` and the others
+  of `DV29`'s list; those of `RP3` say "projection" and point at `obtained`), which the arbiter gives when the
+  tests of `view-errors` are written; and those of the join (`JN9`), with the lot V2.
 
 ### What each clause of this part becomes
 
@@ -5195,9 +5257,9 @@ the engine clauses of the join). Days are a judgement; the contradictor reads th
 |---|---|---|---|
 | **V0** | the rulings on the contradiction, the three contracts amended (done with this commit) | none | 0.5 |
 | **Crafter's types** | the mark `Ref` (as in the table below; R4 is refused) | Crafter's `test/types` | 1 to 2 |
-| **V1a**, the chain | `names.ts`; `view`, `with(object)`, `where`, `map`, `orderBy`, `count`; the refusals thrown by the methods; the types of `VW12` with its forms and its two refusals; `rowId`, `rowKey`; the second entry | `api-chain`, `api-names`, `types/api.types` | 1 to 1.5 |
-| **V1b**, in the representation, with its errors (R1, R2) | `VW1`, `VW4`, `VW5`, `VW8` to `VW11`, on a fixed set of views: the chains taken out of the first result and defined in `create`; at each run, the same set or `PROJECTION_VIEWS_CHANGED`; the context; the flush; `commitWith`; the held step and the jumps (`DV24`); the landing that waits (`DV25`); what does not land (`DV26`, and a view that faults, `VW11`) | `view-joint` (the twin of `SK40` first), `view-places`, `view-fixed`, `view-context`, `view-reader-call`, `view-equivalence`, `view-errors`, `types/view.types` | 2.5 to 3.5 |
-| **V1L**, the lint rules, first part (R3) | `VIEWS-LINT.md`: the two rules, the messages, one parser, one configuration format, the command; the cases of the join | `pure-view-function`, `unverified-view-function`, `names` | 2.5 to 3 |
+| **V1a**, the chain | `names.ts`; `view`, `with(object)`, `where`, `map`, `orderBy`, `count`; the refusals thrown by the methods, each ending with its sentence (`VW15`); the types of `VW12` with its forms (**its two refusals are V1b's**: ruling of 2026-12-27, `VW12`); `rowId`, `rowKey`; the second entry, with `isChain` and the `shape` of a chain (`VW3`, choice 104) | `api-chain`, `api-names`, `types/api.types` | 1 to 1.5 |
+| **V1b**, in the representation, with its errors (R1, R2) | `VW1`, `VW4`, `VW5`, `VW8` to `VW11`, on a fixed set of views: the chains taken out of the first result and defined in `create`; at each run, the same set or `PROJECTION_VIEWS_CHANGED`; the context; the flush; `commitWith`; the held step and the jumps (`DV24`); the landing that waits (`DV25`); what does not land (`DV26`, and a view that faults, `VW11`); **the two type refusals of AM13**, in the type of the representation (`VW12`); the two entries of the projections wired into `ravioli-next` and the maker of the errors (choice 104) | `view-joint` (the twin of `SK40` first), `view-places`, `view-fixed`, `view-context`, `view-reader-call`, `view-equivalence`, `view-errors`, `types/view.types` | 2.5 to 3.5 |
+| **V1L**, the lint rules, first part (R3) | `VIEWS-LINT.md`: the two rules, the messages, one parser, one configuration format, the command; the cases of the join | `pure-view-function`, `unverified-view-function`, `names`, `command` | 2.5 to 3 |
 | | **lot 1, minimum** | | **7.5 to 10.5** |
 | **V2**, the join, minimum (`VIEWS-JOIN.md`, `JN15`) | J0 (the engine clauses rewritten), J1 (the engine), J2 (the word, the types, Ravioli); lists only, found by `$id` | `join`, `view-join`, `types/view-join.types` | **4.5 to 6.5** |
 | | **both lots, minimum** | | **12 to 17** |
@@ -5850,6 +5912,21 @@ and Crafter's read (`DV25`, 2).
 104. *The package gains a second entry, for an owner* (`@warfog/projections/owner`: `attachContainer`,
      `attachRepresentation`, their types). Its first entry exports the public names only (`NM1`), and Ravioli
      needs the adapters; the boundary test of `ravioli-next` allows these two entries and nothing deeper.
+     **Ruled 2026-12-27 (review of the tests of V1a): the owner's entry is open, under one rule: it exports what
+     an owner needs, and no key of the first entry** (`NM1`; so not the adapter's `rowId` and `rowKey` either).
+     With V1a: `attachContainer`, `attachRepresentation`, `isChain` (`VW3`), and their types. With V1b, as its
+     tests ask: the maker of the errors a developer sees. **Ravioli spells no code and no sentence** (choice
+     103): a fault of the flush (`Fault`), an error thrown by a landing, and Ravioli's own refusals (`VW9`, step
+     2; named by neutral kinds, as the faults of section 3 are) are turned into the `CrafterError` of `VW11` by
+     one function of the package, outside the core (`RP1`), with the codes and the sentences of `names.ts`; its
+     signature is pinned by the first tests of `view-errors`. So `ProjectionOutputError` is not exported for
+     `SK25` (`unwritable` read as `PROJECTION_ROW_NOT_WRITABLE`): that reading is made inside the package, and
+     neither error class is exported until a test of V1b needs one. **How the entry resolves**: `package.json`
+     has `exports` (`.` to `dist/index`, `./owner` to `dist/owner`, each with its `types`), and `typesVersions`
+     (`owner` to `dist/owner.d.ts`), because TypeScript 4.7 under `moduleResolution: node` does not read
+     `exports`. Inside the repository a consumer maps both specifiers as it maps Crafter (`paths` in its
+     tsconfig files, to `src` and to `dist` for the build; `moduleNameMapper` in jest): that wiring is the first
+     commit of V1b.
 105. *`entry` is a closure of Ravioli's over a result it already holds* (`DV21`). It closes the open point of
      ruling P34 with no test owed for a call from inside `entry`.
 106. *A chain whose transformation failed is not flushed* (`DV26`). The engine holds the changes at no cost;
@@ -5989,7 +6066,7 @@ interface Report {
 | `PROJECTION_SUM_NOT_FINITE` | `OP-S2`, `not-finite` | a finite number / the value (the contribution, with its item; or the total, with none) | "A sum takes finite numbers and this value is not one (a missing field, a division by zero): give a number, or leave the item out with a `<where>` before the sum." |
 | `PROJECTION_BAD_CONTEXT` | `LC5`, `OPEN(Q12)` | plain data / the kind of value found | "The context holds plain data: give the fields you need, not the object itself." |
 | `PROJECTION_BAD_SOURCE` | `LC2`, `AD1`, `OPEN(Q19)` | a list or a Map of a model / what was given | "A projection reads a list or a Map of a model: give the collection; for anything else use a classic computed." |
-| `PROJECTION_BAD_CHAIN` | `LC2`, `RM2` | none / the operator | "This chain is malformed at this operator: see `obtained`." |
+| `PROJECTION_BAD_CHAIN` | `LC2`, `RM2` | none / the operator | "This chain is malformed at this operator: see `obtained`." (with the reports; in the minimum version, the sentences of `VW15`: ruling of 2026-12-27) |
 | `PROJECTION_SOURCE_GONE` | `LC1`, `lost` | none / the path | "No collection is at this path any more: define the projection on the collection where it is now." |
 | `PROJECTION_ROW_NOT_WRITABLE` | `SK6`, `SK7`: a fault of kind `sink` whose error is `unwritable` (`SK25`) | what a row of the representation may hold (`SK5`) / the value at `at`, with the key of the row and the `reason` | "A row written into the representation holds text, finite numbers, booleans, null, dates, plain objects and lists of one kind: change what this projection gives at `<at>`." |
 | `PROJECTION_INTERNAL` | section 13, a sink that throws anything else; a batch that does not land (`SK27`) | none / the kind | "This is not an error of your code: the projection was rebuilt; send this report to the maintainers." |
@@ -6007,7 +6084,11 @@ interface Report {
   source>#<rank among the projections of that path>` (the rank is the number of `define` calls the engine took for
   that path before this one, from 0, a disposed projection counted: two projections never share a derived name;
   the container adapter passes the `name` it is given, `AD1`; `lifecycle.test.ts` pins both forms); for an
-  operator, `<its public word>[<its index>]`, as `where[1]`. **What the rank counts** (ruling X2): the projections
+  operator, `<its public word>[<its index>]`, as `where[1]`. **In such a name the index of an end is the number
+  of stages before it** (`view(c).where(f).orderBy(g)`: `orderBy[1]`): the position of the word in the chain,
+  `with` not counted, as the lint writes it (`VIEWS-LINT.md`, `LN8`; ruling of 2026-12-27); `operator.index` of
+  `RP2` stays `'terminal'`, and whether a `join` counts is the lot V2's to say, once for both.
+  **What the rank counts** (ruling X2): the projections
   the engine registered at that path before this one, named or not, disposed or not. A `define` that throws
   registered nothing (`LC2`) and is not counted. The count is the path's and lasts as long as the engine: it goes
   on when the source was dropped with its last projection and the path is defined again (`LC7`), and `reset()`

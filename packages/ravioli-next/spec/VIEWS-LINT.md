@@ -18,6 +18,13 @@ and the reduction R3; the rulings are `_perf-ravioli/VIEWS-SETREP-RULINGS.md`). 
 is renamed `unverified-view-function`. A first part is built with the minimum version (`VW15`): one parser, one
 configuration format, and a command that runs the rules where no ESLint is set up (`LN1`).
 
+**Amended 2026-12-27 on the review of the tests of V1L** (Opus; the session's decisions and two questions of the
+test author, written here by the arbiter, who objects to none): the parser and the ranges (`LN1`); `sum`, the key
+of `groupBy` and the functions given to `g.sum` are judged from the first part on (`LN2`); `Date` and what a
+literal is (`LN3`); `module-variable` and `clock` widened (`LN4`); a local function that is called is followed
+(`LN5`); one limit more (`LN7`, 6); the index of a word (`LN8`); the names compared in both directions (`LN9`);
+`unknown-order-key` (`LN11`). Nothing was run.
+
 ## What it is for
 
 A transformation makes the functions of its views again at each run, and the engine keeps those of the run in which
@@ -45,8 +52,12 @@ are visible in the text of the function.
   (`NM1`): that table is the one thing it shares with them. The repository has no ESLint today; this lot lints
   nothing of it but the plugin's own fixtures.
   **The first part (R3)**: ESLint 8.57 and later, the flat configuration format only, and one parser,
-  `@typescript-eslint/parser`, which reads JavaScript files too. The second part adds the older configuration
-  format, `espree` alone, and the option `entries`.
+  `@typescript-eslint/parser`, which reads JavaScript files too. **The ranges** (2026-12-27): the parser is a
+  dependency of the plugin, `^8`; ESLint is a peer, `^8.57.0 || ^9.0.0 || ^10.0.0`; that parser needs TypeScript
+  4.8.4 or later, so the plugin's own `typescript` range is `^4.8.4` (the other packages keep `^4.7.4`; the
+  lockfile resolves both to 4.9.5, the first version that parses `satisfies`). The tests run on ESLint 8.57, the
+  plugin's devDependency: 9 and 10 are declared, not run. The second part adds the older configuration
+  format (which only ESLint 8 and 9 still read), `espree` alone, and the option `entries`.
   **The command (S5)**: `npx ravioli-lint-views <files or globs>`, a `bin` of the package. It runs ESLint with
   the plugin's `recommended` configuration and no other (the app's own ESLint configuration, if any, is not
   read), prints the reports, and exits 1 on a report of `pure-view-function`; with `--strict`, on a report of
@@ -55,9 +66,15 @@ are visible in the text of the function.
 - **LN2. What a view function is.** A *view chain* is a chain of calls whose first call is `view(…)`, where `view`
   is a binding imported from `@warfog/ravioli-next` or `@warfog/projections`, under whatever local name
   (`import { view as v }`, `import * as R` then `R.view`). Its *view functions* are the functions given to `where`,
-  `map`, `orderBy`, and to `join` (its `key`; `VIEWS-JOIN.md`, lot V2); and, when their lot comes, to `sum`, to
-  `groupBy` as its key function, and to `g.sum`. **The aggregates function of `groupBy` is not one** (S3): it
-  runs when the chain is made, in the run, as the value of `with` does, and may read anything. The rule does not
+  `map`, `orderBy`, to `sum`, to `groupBy` as its key function, to `g.sum` in the aggregates of a `groupBy`, and
+  to `join` (its `key`; `VIEWS-JOIN.md`, lot V2). **`sum` and `groupBy` are judged from the first part on**
+  (2026-12-27): their methods throw in the minimum version (`VW15`), but the rule reads a text, and its table
+  holds every method of a chain (`LN9`). **The aggregates function of `groupBy` is not one** (S3): its own body
+  runs when the chain is made, in the run, as the value of `with` does, and may read anything. **A function
+  given to `g.sum` inside it is one** (2026-12-27): it is kept and runs later, per item, as the key does. `g` is
+  the first parameter of the aggregates function, by its name or destructured (`({ sum }) => ({ hp: sum(fn) })`).
+  So the aggregates function is found as the function of a word is (written in place, or followed, `LN5`; if
+  not, `which-function`): the rule must read it to find the functions it gives to `g.sum`. The rule does not
   ask where the chain stands: inside `setRepresentation` or not, it is judged. **What is given to `with` is not
   a view function**: it is a value, computed by the transformation at each run, and it may read anything. The
   collection given to `view` and to `join` is not one either.
@@ -69,34 +86,40 @@ are visible in the text of the function.
      (`(e, { prefab }) => prefab?.name`);
   2. a binding of the top level of its module that is never assigned after its declaration: an import, a `const`,
      a function or a class declaration, a TypeScript `enum` or `namespace` (m2). Of a `const` that holds an
-     object, it may read the members when the initialiser is a literal (`LN11` otherwise);
+     object, it may read the members when the initialiser is a literal (`LN11` otherwise). **A literal**
+     (2026-12-27) is an object or an array written in place (`{ … }`, `[ … ]`), also under `as`, `as const` or
+     `satisfies`; not a `new …`, and not a call, `Object.freeze({ … })` included;
   3. the globals of this list: `undefined`, `NaN`, `Infinity`, `Math` (but `Math.random`), `Number`, `String`,
      `Boolean`, `BigInt`, `Object`, `Array`, `JSON`, `Map`, `Set`, `RegExp`, `Intl`, `Symbol`, `URL`, `Error`,
      `TypeError`, `RangeError`, `isNaN`, `isFinite`, `parseInt`, `parseFloat`, `encodeURIComponent`,
-     `decodeURIComponent`, `console`; and `Date` when it is called or constructed **with an argument**,
-     `Date.parse` and `Date.UTC`;
+     `decodeURIComponent`, `console`; and `Date` in three uses only (2026-12-27): constructed **with an
+     argument** (`new Date(arg)`), `Date.parse` and `Date.UTC`, and as the right side of `instanceof`. Called
+     without `new` it is the clock, whatever it is given; any other use of it is `global` (`LN4`);
   4. any member or method of its parameters, of what it declares, and of those globals.
 - **LN4. What `pure-view-function` reports.** One report per reference, at the reference.
 
 | id | what | the remedy the message ends with |
 |---|---|---|
-| `outer-variable` | a parameter or a variable of an enclosing function, read: `data`, `controlStates`, a `const` computed above the `return` | "Pass the value with `.with({ … })` and read it from the second argument; if it is an object of another collection, use `.join(…)`." |
+| `outer-variable` | a parameter or a variable of an enclosing function, read: `data`, `controlStates`, a `const` computed above the `return` (a local function is followed instead, `LN5`) | "Pass the value with `.with({ … })` and read it from the second argument; if it is an object of another collection, use `.join(…)`." |
 | `outer-write` | an assignment, an update (`++`) or a `delete` whose target is anything the function did not declare itself: a variable around it, a member of a `const` of the module (`counter.n++`, `cache[k] = v`) | "A view function writes nothing: compute the value in an action and store it in the model." |
-| `module-variable` | a `let` or a `var` of the top level of the module | "Declare it `const`, or pass its value with `.with({ … })`." |
-| `clock` | `Date.now()`, `new Date()` and `Date()` with no argument, `performance.now()` | "Pass the time with `.with({ now })`." |
+| `module-variable` | a binding of the top level of the module that can change: a `let` or a `var`, assigned again or not; a function or a class declaration that is assigned after its declaration (`label = other`), read, called or given to a word (2026-12-27: it is not followed, `LN5`) | "Declare it `const`, or pass its value with `.with({ … })`." |
+| `clock` | `Date.now()`; `new Date()` with no argument; `Date(…)` called without `new`, **whatever its arguments** (it ignores them and answers the present time); `performance.now()` | "Pass the time with `.with({ now })`." |
 | `random` | `Math.random()`, `crypto.getRandomValues`, `crypto.randomUUID` | "Draw the value in an action and store it in the model." |
-| `global` | any global that is not in the list of `LN3` (`window`, `document`, `globalThis`, `process`, `localStorage`, `navigator`, `fetch`, …): an unknown global is reported | "Pass what you read with `.with({ … })`, or add the global to `allowGlobals` if it never changes." |
+| `global` | any global that is not in the list of `LN3` (`window`, `document`, `globalThis`, `process`, `localStorage`, `navigator`, `fetch`, …): an unknown global is reported; and `Date` in any use that `LN3` and `clock` do not name (`u.kind === Date`) | "Pass what you read with `.with({ … })`, or add the global to `allowGlobals` if it never changes." |
 | `this` | `this` | "A view function has no `this`: pass the value with `.with({ … })`." |
 | `dynamic` | `eval`, `new Function` | "Write the function in place." |
-| `which-function` | the argument of a word of the chain is not a function the rule can find: a call (`makeFilter(me)`, `fn.bind(x)`), a conditional (`a ? f : g`), a member (`filters.alive`), a parameter | "Write the function in place, or name a function declared with `const` or `function`: the rule cannot tell which function this is." |
+| `which-function` | the argument of a word of the chain is not a function the rule can find: a call (`makeFilter(me)`, `fn.bind(x)`), a conditional (`a ? f : g`), a member (`filters.alive`), a parameter. Not for `orderBy`, whose argument may be a field name: `unknown-order-key` (`LN11`) | "Write the function in place, or name a function declared with `const` or `function`: the rule cannot tell which function this is." |
 | `same-key-chains` | in one function, two view chains given to the same key, of the same shape (`VW3`) and of different texts: in two branches of a conditional expression, an `if` and its `else`, two cases of a `switch`, two `return` | "The engine takes these two for one view and keeps the functions of the first: pass the condition with `.with({ … })` and write one chain." |
 
 - **LN5. What is followed.** (1) A function declared at the top level of the same file (`LN3`, 2), called in a
   view function or given to a word: its body is judged by the same rules, where it is declared, once, to any
-  depth inside the file; a cycle stops. (2) **A `const` of the enclosing function initialised by a function, and
-  given to a word** (S2: `const alive = u => u.hp > 0`, then `.where(alive)`): it is a view function written a
-  few lines higher, judged as one. (3) A global function of `LN3` given to a word (`where(Boolean)`). Nothing
-  else is followed: the rest is reported (`LN11`).
+  depth inside the file; a cycle stops. (2) **A `const` of an enclosing function initialised by a function, or a
+  function declaration of an enclosing function, given to a word or called in a view function** (S2: `const
+  alive = u => u.hp > 0`, then `.where(alive)`; 2026-12-27: a declaration too, and a call too): it is a view
+  function written a few lines higher, judged as one, where it is declared, once; what it reads of the function
+  around it is reported there (`outer-variable`). *Reason for the call*: the remedy of `outer-variable` is
+  `with`, and `with` cannot carry a function (`VW2`). (3) A global function of `LN3` given to a word
+  (`where(Boolean)`). Nothing else is followed: the rest is reported (`LN11`).
 - **LN6. Options.** Of `pure-view-function`: `allowGlobals: string[]`, added to the list of `LN3`. Of
   `unverified-view-function`: `verified` (`LN11`). In the second part: `entries: string[]`, modules whose export
   `view` is the entry too (an app that re-exports it). A report of `pure-view-function` is silenced by ESLint's
@@ -107,7 +130,8 @@ are visible in the text of the function.
   run time will say it (D17).
   **Recognised, and reported** (`LN11`): a function of another module that is called or given to a word; a
   method called on a `const` of the module, and a member read of a `const` whose content the rule cannot know;
-  a chain that leaves the expression in which it is written; the entry `view` given another name.
+  a chain that leaves the expression in which it is written; the entry `view` given another name; an argument
+  of `orderBy` that may be a field name or a function.
   **Not recognisable, so not reported: the limits left**, each wrong in silence if it happens.
   1. **A file that is not linted**, a comment that silences a rule, code evaluated at run time.
   2. **An imported value that changes**: an import is a live binding, so an `export let` of another module, or
@@ -118,7 +142,9 @@ are visible in the text of the function.
      known to be one.
   5. **A helper listed in `verified`, or tagged in a file nobody lints, that was changed since.**
   6. **What an allowed value reads of its environment**: `toLocaleString()` and `Intl` read the locale and the
-     time zone of the process. They do not change while it runs; a server and a client may differ.
+     time zone of the process. They do not change while it runs; a server and a client may differ. **And the
+     clock, through an allowed global** (2026-12-27): `new Intl.DateTimeFormat(…).format()` called with no
+     argument formats the present time.
   7. **A computed name**: `Reflect.get(…)`, a member read by a text built at run time.
   It never needs to see a read through the item: there is none (`FN2`).
 - **LN8. The format of a message: three sentences, in plain words, for the agent that reviews** (D10, D17).
@@ -126,6 +152,13 @@ are visible in the text of the function.
      global), and in which word of the chain (`where[0]`, as `RP4`);
   2. **why it is dangerous**: what the screen will show, not how the engine works;
   3. **the remedy**: `with` for a value, `join` for an object of another collection, or the one of the table.
+
+  **The index of a word** (2026-12-27) is its position among the words of the chain, from 0, `with` not counted
+  (`view(c).with(v).where(f)`: `where[0]`). It is the index of `RP4`: a stage has its index in the head, and an
+  end comes after the stages (`view(c).where(f).orderBy(g)`: `orderBy[1]`). A function given to `g.sum` is named
+  by its `groupBy`. **Whether a `join` counts** in the index of the words after it, and what a second join is
+  called, is the lot V2's to say, once for these messages and for the reports at run time (`VIEWS-JOIN.md`):
+  until then the tests pin `join[0]` for a first join, and no index after a join.
 
   No word of the engine in it (no "flush", "fold", "closure"). ESLint also gets the id of `LN4` and the names as
   data, so a tool can sort the reports; the ids are stable. Three messages, as they are printed:
@@ -147,7 +180,8 @@ are visible in the text of the function.
 |---|---|---|
 | `imported-call` | inside a view function, or a function it leads to (`LN5`), a call whose callee is an import: a named or default import (`nomDe(doc)`, `formatDate(e.at)`), a member of a namespace or of a default import (`_.sortBy(…)`) | the option `verified`, or the tag |
 | `imported-word` | an imported function given as a word of the chain (`.where(isOpen)`) | the same |
-| `const-member` | a method called on a `const` of the module (`cache.get(k)`, `francais.compare(a, b)`), and a member read of a `const` whose initialiser is not a literal | ESLint's comment, with its reason |
+| `const-member` | a method called on a `const` of the module, whatever its initialiser (`cache.get(k)`, `francais.compare(a, b)`, and `KINDS.includes(k)` on a literal: a literal may hold a function, and the rule keeps no list of the methods that are pure), and a member read of a `const` whose initialiser is not a literal (`LN3`, 2) | ESLint's comment, with its reason |
+| `unknown-order-key` | the argument of `orderBy` when it is neither a text written in place, nor a function the rule finds (`LN5`), nor an import (`imported-word`): a member, a call, a conditional, a parameter (`orderBy(data.sortKey)`). It may be a field name, which is no function to judge, or a function nobody read (2026-12-27; its direction is never judged) | write the field name or the function in place |
 | `chain-escapes` | a view chain that does not end in the expression where it starts: kept in a variable and continued, given to a function, returned by a helper | write the chain in one expression (the second part follows a `const`) |
 | `entry-renamed` | the entry `view` named without being called (`const v = view`, `[view]`) | call `view` directly |
 
@@ -224,7 +258,17 @@ setRepresentation(({ data, controlStates }) => {
   module, and the same name from another module still reported; a call under ESLint's comment; an import called
   in the value of `with`; a member read of a literal `const`.
   **The limits, pinned with the title "LN7"**: one valid case per line 2 to 4 of `LN7`, so that a change of what
-  the rule sees is a change of this contract. `names.test.ts`: the table of names equals `names.ts`.
+  the rule sees is a change of this contract. `names.test.ts`: the table of names equals `names.ts`, **in both
+  directions** (2026-12-27): every word of the table is the entry or a method of the chain that `view([])`
+  answers (`join` once its lot lands), and every member of that chain that is a function is a word of the
+  table, but those of a list written in the test (none today: the parts a chain carries, `VW3`, are data).
+  **Cases added on the review** (2026-12-27): `Date(arg)` without `new` is `clock`, `x instanceof Date` is
+  valid, `u.kind === Date` is `global`; a top-level function assigned again is `module-variable`; a local
+  `const` function and a local function declaration, given to a word and called, valid, and judged when they
+  read the clock; the key of `groupBy`, the function of `sum` and a function given to `g.sum` judged, the
+  aggregates function itself valid; `with` not counted in an index, and the index of an end; a literal under
+  `as`, `as const` and `satisfies` valid, a `new`, a call and `Object.freeze` reported, `KINDS.includes(…)`
+  reported; `unknown-order-key`, and the same line valid for `pure-view-function`.
   `command.test.ts`: the command on a fixture with one fault exits 1 and prints the message; on a fixture with
   one request to look, exits 0, and 1 with `--strict`; it does not read a configuration of the fixture's folder.
 - **LN10. The lot V1L.** Beside the lots V1a and V1b, not after them: another package, another tool, and it
