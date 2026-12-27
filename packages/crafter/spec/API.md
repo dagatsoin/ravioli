@@ -8490,8 +8490,16 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     - **EP15. What Crafter does not do.** It does not order, buffer nor ask again; it does not turn a gap into a
       hydration; it does not drop a batch of an older branch in silence; it does not compare origins. All of it
       is the link package's, which reads `container.epoch`, `container.batchId`, the batch, and the code. A
-      replica that wrote locally, by a step or by a fork, is no longer at a pair the batches of its source expect:
-      `BATCH_GAP`, as today (section 3, "A replica"). **Limit, stated:** two writers that each open the epoch e + 1
+      replica that wrote locally, by a step or by a fork, moved its pair by itself: **the batch its source sends
+      next** is `BATCH_GAP`, as today (section 3, "A replica"; test 27). **[lot 2, amended on 2026-12-27]** (against
+      "is no longer at a pair the batches of its source expect") **Nothing more is promised: the pair counts, it
+      does not compare contents.** A replica that stepped once by itself from (0, 2) to (0, 3) refuses the source's
+      batch (0, 3), and would take the source's batch (0, 4), or a fork batch whose base is (0, 3), on a state the
+      source never had; it is so today for an ordinary batch, and a fork batch adds nothing to it. Crafter does not
+      detect it and no test asks it to. A replica that is fed is not written by its holder: that rule is the
+      holder's (the link package's; in Ravioli the mirrors are fed only, and the container of an instance is
+      `owned`). Telling two states at one pair apart is the signed hash, whose name EP22 keeps and which this lot
+      does not build. **Limit, stated:** two writers that each open the epoch e + 1
       from the same base build batches that the pair alone does not tell apart; the tie-break by origin
       (`ROADMAP.md`, use case 1) and the signed hash are the link package's, and peer-to-peer is not in 2.0.
 

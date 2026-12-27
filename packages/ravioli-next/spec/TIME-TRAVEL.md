@@ -1036,12 +1036,15 @@ In order. Each lot is tested and shipped alone; none is started before the one b
 (`~/dev/_perf-ravioli/TT-LOT1-GOFF.md`, `GOFF`), its guard G-off-1 is not met at `5eccadb` (three tests
 where the rule allows one: `GOFF` 1.3) and is owed the change of `GOFF` 1.4 (the read-only gate leaves
 `Engine` for a subclass, `TimedEngine`, chosen at `create`); none of its eight verdict lines is read
-(`GOFF` 3.8). **Nothing of lot 2 starts, no test and no code, in Crafter or in Ravioli, before:**
+(`GOFF` 3.8). **No code of lot 2 starts and no test of lot 2 is run, in Crafter or in Ravioli, before:**
 (a) the change of `GOFF` 1.4 and the bench commit of `GOFF` 3.2 are committed; (b) the report of `GOFF` 3.8
 is written and its eight lines are read by the session; (c) that report says "no loss off", and neither
 M-on-1 nor M-on-2 sends lot 1 back to the arbiter. M-on-3 to M-on-5 decide the default of `history` and do
 not hold lot 2. A lot 1 that comes back to the arbiter (a `LOSS`, a `MORE`, a `LOSS` on arm M) keeps lot 2
-closed until it is ruled.
+closed until it is ruled. (Amended on 2026-12-27: the first writing also closed the writing of the tests.
+The tests of both halves were written and committed ahead, `31e4630` then `7c943d7`, with nothing run. It is
+accepted after the fact, on the two conditions of "Lot 2: the tests to write"; the risk taken is that a lot 1
+that comes back with another layout sends some of them back to their author.)
 **No waiver for the Crafter half.** Its source is not touched by `GOFF`, but its parent is the same commit,
 its measures need the same machine alone, and a `LOSS` on arm M would bring back to the arbiter the very
 class layout that G2-off-1 is written on.
@@ -1354,17 +1357,34 @@ construction. Of the 62 of choice 71 (its "Tests to write", with its rig):
 `test/named/epoch-format.test.ts` 12 (a batch that carries `forkFrom` or `base` is judged by EP11: the
 malformed ones of the test are `BAD_PATCH`; `hash` still travels and changes nothing), 15 (at (3, 7) the key
 of the next step is `3.8`; in epoch 0 it is `8`, as today), 16 (the stated limit is gone: the step passes
-and mints `o:1.1:0`); `test/types/free-container.ts` (`ContainerKeys` gains `fork` and `forkFrom`);
+and mints `o:1.1:0`);
 `test/replay/epoch-format-replay.test.ts` where it compares states with their ids between epoch 0 and epoch
 5 (the ids differ from the first node minted). In epoch 0 nothing a test can read differs: every other test
-of Crafter passes as it is.
+of Crafter passes as it is. **`test/types/free-container.ts` is not among them** (corrected on 2026-12-27:
+the first writing had its `ContainerKeys` gain `fork` and `forkFrom`). That type is
+`keyof FreeContainer<Doc>` (its lines 93-96), and a free container has neither member (EP18; test 60): the
+file stays as it is. The members of the container with a schema are read by test 60, in
+`test/types/epoch.ts`.
+**EP15 is amended in `API.md`** (same day, on the test author's reading): a replica that wrote locally
+refuses the batch its source sends next, and nothing more is promised, because the pair counts and does not
+compare contents; test 27 pins exactly that, and Crafter is asked nothing more.
 
 ## Lot 2: the tests to write
 
 A test author who is not the author of the code; committed alone, before the code; red by construction.
-None is written before the gate of "Lots" opens. **Crafter first** (the 51 tests above, then its code,
+None is run before the gate of "Lots" opens. **Crafter first** (the 51 tests above, then its code,
 reviewed). **Then Ravioli: 43 tests**, F1 to F43 (42 on the branch as it is; F34 needs alpha.6), and the
-tests of the parent read again. F37 to F43 and the amendments of F9, F20, F22, F23, F25, F30 and F36 come
+tests of the parent read again.
+**The order they were written in** (2026-12-27): Ravioli's first (`31e4630`), Crafter's after (`7c943d7`),
+both ahead of the gate, nothing run. **The order of the work does not change**: Crafter's tests red, its
+code, its review, and only then Ravioli's. What the early writing changes is two checks, both conditions:
+(1) when the gate opens, both sets are rebased on `LOT1` and each author confirms that they compile against
+its rigs (lot 1's change alters no test: `GOFF` 1.4, item 6); (2) Ravioli's tests were written on the
+contract's reading of Crafter, not on its code, so they are run for the first time once the Crafter half is
+green, and their author then confirms that each is red for its own reason (a member or a behaviour of
+Ravioli that is missing), not because the rig fails on Crafter, and carries into them whatever the Crafter
+half amended meanwhile (EP15 changes none of them). That pass is a commit of tests alone, before any code
+of the Ravioli half. F37 to F43 and the amendments of F9, F20, F22, F23, F25, F30 and F36 come
 from the arbitration of 2026-12-27 (L2-13). Each title starts with its number and the clauses it pins.
 
 **The rig, `test/history-rig.ts`**: four functions are added; those of lot 1 are unchanged.
