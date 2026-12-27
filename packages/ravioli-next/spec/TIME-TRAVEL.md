@@ -1715,6 +1715,15 @@ history is off is a plain `Engine`; one whose history is on is a `TimedEngine`, 
     `base`, and the fields `epoch`, `forkFrom` and `base` of its batch); per step made after a landing, the
     allowance of M-fork-3; above, `MORE`. Without that ruling the cases that jump read `MORE` and the lot
     comes back by `GOFF` 3.8: the ruling is owed before the measures, not before the code.
+    **Ruled (relay, 2026-12-27, before any figure) — a declared departure from "the bytes allocated per step
+    equal".** Per landing (a step that jumps in time: `restore`, `reset`, `fork()`, and the jumps of case C),
+    at most 64 bytes more than `LOT1`; above, `MORE`. Reason: TL20 makes every landing a Crafter fork, which
+    must build the object `base` and the fields `epoch`, `forkFrom` and `base` of its batch; no lot that
+    follows TL20 can build them for nothing. **The allowance is for landings only.** An ordinary step, history
+    off or on, with no jump, stays held to "equal" (`EQUAL` or `LESS`), the steps made after a landing
+    included: the proposed "allowance of M-fork-3" for those steps is **not** granted. If a step after a
+    landing reads `MORE` (for instance by the `epoch` field of its batch), the case comes back to the relay
+    with its figures; it is not read as a pass.
   - One case changes its count and is read apart: a `restore` to the state and the number the instance has
     (G5.11) now leaves one batch without a patch, where `LOT1` builds none. Its time is not held to the
     ratio against `LOT1`; it stays under G5.12 as written (not above a `restore` in which every leaf
