@@ -6,6 +6,23 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
+// spec/VIEWS-ENTRY.md, VE1, VE3. Stays the first case of the file: it reads what the process has loaded so far.
+test('VE-T14: the main entry loads nothing of the projections, the views entry does and shows rows', () => {
+  const ofProjections = () => Object.keys(require.cache).filter((key) => key.includes('/projections/dist/'));
+  const main = require('@warfog/ravioli-next');
+  assert.deepEqual(ofProjections(), []);
+
+  const { view } = require('@warfog/ravioli-next/views');
+  assert.notDeepEqual(ofProjections(), []);
+
+  const { model, list, str } = main;
+  const Todo = model('Todo', { text: str });
+  const instance = main.createContainer(model('Game', { todos: list(Todo) }))
+    .setRepresentation(({ data }) => ({ open: view(data.todos) }))
+    .create({ todos: [{ text: 'a' }, { text: 'b' }] }, { onError: () => {} });
+  assert.deepEqual(Array.from(instance.representation.open, (row) => row.text), ['a', 'b']);
+});
+
 // Design §2 M1: Crafter knows its nodes by class, and the ES module holds its own copy: take Crafter from `crafter` only.
 test('M1, documented behaviour: mixing the "." and "./standalone" entries makes two copies of Crafter', async () => {
   const commonjs = require('@warfog/ravioli-next');

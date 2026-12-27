@@ -18,6 +18,17 @@ export interface Type<V, S, I, O extends boolean = false> {
 
 export type AnyType = Type<any, any, any, any>
 
+/** Type level only, never emitted. Not named `REF`: `shape.ts` exports a runtime `REF`, and the bundled ravioli-next .d.ts holds both. */
+declare const REF_TARGET: unique symbol
+
+/** The type-level mark of a reference. The function type makes it invariant in the target (under strictFunctionTypes). */
+export interface RefMark<V> {
+  readonly [REF_TARGET]?: (v: V) => V
+}
+
+/** The value type of a reference field: the target itself, marked. A plain target stays assignable to it. */
+export type Ref<V> = V & RefMark<V>
+
 /** A type whose instances have an identifier: what `model` returns. */
 export interface IdentifiedType<V, S, I> extends Type<V, S, I, false> {
   readonly $identified: true

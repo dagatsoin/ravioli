@@ -26,6 +26,9 @@ import {
 } from './parts'
 import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
+import type { Shown } from './shown'
+import type { Views } from './view-engine'
+import { engine, LAND, refuseStrayRoot, segment, strayChain } from './view-slot'
 
 /** The mutation an acceptor takes: the payload is required when the acceptor declares one, optional when it declares none. */
 type MutationOf<K extends string, P> = unknown extends P ? Mutation<K, P> : { type: K; payload: P }
@@ -304,11 +307,11 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
    */
   setRepresentation<R extends object>(
     transformation: Transformation<M, CS, R, Act>,
-  ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
+  ): Factory<M, Acc, Act, CS, AddRep<Rep, Shown<R>>>
   setRepresentation<S extends CS, R extends object>(
     controlState: S,
     transformation: Transformation<M, CS, R, Act>,
-  ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
+  ): Factory<M, Acc, Act, CS, AddRep<Rep, Shown<R>>>
   setRepresentation(first: unknown, second?: unknown): Factory<M, Acc, Act, CS, any> {
     const bound = typeof first === 'string'
     const fn = bound ? second : first
@@ -535,6 +538,10 @@ class Engine {
   private standing = 0
   /** The errors of the readers of the representation woken by the run in progress (V23); null outside one. */
   private repErrors: unknown[] | null = null
+  /** The views of the instance, fixed at its creation; undefined when there is none: nothing of them is then made (VW13). */
+  private views: Views | undefined
+  /** True when the transformation that ran last is bound to a control state. */
+  private bound = false
   // ---- time travel, lot 1
   /** The buffer of the steps (src/history.ts), fixed at `create`: `undefined` when the history is off (TL2). */
   private readonly timeline: Timeline | undefined
@@ -582,10 +589,14 @@ class Engine {
     if (def.staticTransformation !== undefined) {
       this.representation = this.quiet(() => def.staticTransformation!({ data: this.raw.root, actions: this.actions }))
       this.representationContainer = this.container // V4: the same facade, never the raw container
+      // VW1: a static result is not a container, a chain in it would show nothing
+      if (engine === undefined) refuseStrayRoot(this.representation)
+      else {
+        const chains = engine.rootChains(this.representation)
+        if (chains !== undefined) throw engine.viewError({ kind: 'place', at: `/${segment(chains[0][0])}` })
+      }
     } else if (def.transformations.length > 0) {
-      const first = this.quiet(() => this.transform())
-      if (first === undefined) throw new CrafterError('INVALID_VALUE', 'a transformation returns a plain object')
-      this.repOwner = createFreeContainer<any>({ input: first, onError: e => this.repError(e) })
+      this.repOwner = this.quiet(() => this.createRepresentation())
       this.representationContainer = this.repOwner.container
       this.representation = this.repOwner.container.root
     } else {
@@ -626,13 +637,56 @@ class Engine {
       if (name !== undefined && states.includes(name)) { chosen = declared[i]; break }
     }
     if (chosen === undefined) chosen = declared.find(d => d[0] === undefined)!
+    this.bound = chosen[0] !== undefined
     return chosen[1]({ data: this.raw.root, controlStates: states, enabled: this.enabledView })
+  }
+
+  /**
+   * V8, DV23: the container of the representation, made from the first result without its chains; the views of the
+   * instance are those of that result, and their rows land by the first landing.
+   */
+  private createRepresentation(): FreeOwner<any> {
+    const first = this.transform()
+    if (first === undefined) throw new CrafterError('INVALID_VALUE', 'a transformation returns a plain object')
+    const onError = (e: unknown): void => this.repError(e)
+    if (engine === undefined) { // VE6: no key of the result is tested
+      try { return createFreeContainer<any>({ input: first as object, onError }) } catch (error) {
+        throw strayChain(first, error) ?? error
+      }
+    }
+    const chains = engine.rootChains(first)
+    const judged = chains === undefined ? undefined : engine.judge(this.raw.root, chains)
+    if (judged !== undefined && this.bound) throw engine.viewError({ kind: 'changed', place: judged[0].key })
+    let owner: FreeOwner<any>
+    try {
+      owner = createFreeContainer<any>({
+        input: judged === undefined ? first as object : engine.withoutChains(first, judged), onError,
+      })
+    } catch (error) {
+      throw engine.belowRoot(first) ?? error
+    }
+    if (judged !== undefined) {
+      this.views = engine.views(this.raw, owner, judged, () => [this.state.epoch, this.state.peekStep()])
+      this.views.create(first)
+    }
+    return owner
   }
 
   /** An error of a reader of the representation (V23): an error of the chain being told, else of the instance. */
   private repError(e: unknown): void {
-    if (this.repErrors !== null) this.repErrors.push(e)
+    if (e === LAND) this.landWaiting()
+    else if (this.repErrors !== null) this.repErrors.push(e)
     else this.report(e)
+  }
+
+  /**
+   * DV25: the landing that waited for the end of a wake of the representation. The promises of its calls have settled:
+   * what it throws goes where the error of a queued reconcile goes. The instance is not held busy.
+   */
+  private landWaiting(): void {
+    const errors: unknown[] = []
+    try { this.quiet(() => this.views!.landQueued(errors)) } catch (e) { errors.push(e) }
+    for (const e of errors) this.report(e)
   }
 
   /**
@@ -646,8 +700,24 @@ class Engine {
     if (owner === undefined) return soft // no declaration, or a static one: nothing runs (V3, V4)
     const errors: unknown[] = []
     this.repErrors = errors
-    try { owner.reconcile(this.transform()) } catch (e) { errors.push(e) } finally { this.repErrors = null }
+    try { this.show(owner, errors) } catch (e) { errors.push(e) } finally { this.repErrors = null }
     return errors.length === 0 ? soft : cat(soft, errors)
+  }
+
+  /** VW9, VW10: the transformation runs; with views its result lands with their rows, without it is reconciled. */
+  private show(owner: FreeOwner<any>, errors: unknown[]): void {
+    const result = this.transform()
+    if (engine === undefined) { // VE6: no key of the result is tested
+      try { owner.reconcile(result) } catch (e) { throw strayChain(result, e) ?? e }
+      return
+    }
+    if (this.views !== undefined) return this.views.show(result, this.bound, errors)
+    const chains = engine.rootChains(result)
+    if (chains !== undefined) { // VW15: the instance was created with no view
+      engine.judge(this.raw.root, chains)
+      throw engine.viewError({ kind: 'changed', place: chains[0][0] })
+    }
+    try { owner.reconcile(result) } catch (e) { throw engine.belowRoot(result) ?? e }
   }
   get checksProposals(): boolean { return this.check }
   get stepId(): number { return this.state.step }
@@ -874,8 +944,9 @@ class Engine {
     const at = this.currentStep // read before the function runs, as 1.9 (S2, question 10)
     const clock = this.clock
     const proposal = fn(...args)
-    // a step that overtook the proposal while the function ran makes the call wait: the tag and the stamp are asked again (S2)
-    return this.enqueue({ name, args, proposal, strict, enabled, stamp: cancelable ? at : undefined, clock: cancelable ? clock : undefined, waited: this.currentStep !== at })
+    // a step, a jump or an undone step that overtook the proposal while the function ran makes the call wait: the tag and the stamp
+    // are asked again (S2, U13, RS14: the counter is compared, the number can be back where it was)
+    return this.enqueue({ name, args, proposal, strict, enabled, stamp: cancelable ? at : undefined, clock: cancelable ? clock : undefined, waited: this.currentStep !== at || this.clock !== clock })
   }
 
   /** An asynchronous action: its function runs now; the proposal it resolves with takes its turn then (rows 34, 35). */
@@ -1465,7 +1536,8 @@ class Engine {
 
   /**
    * The turn of an entry: why it is not presented, or undefined. A call that waited is asked again: `isAllowed`, then the step number
-   * of a cancelable one (S2). A refusal moves nothing, so only a step makes a proposal stale.
+   * of a cancelable one (S2). A refusal moves nothing, so only a step, an undone step (U13) or a jump (`restore`, `reset`) makes a
+   * proposal stale: each moves the counter (RS14).
    */
   private whyNot(entry: Entry): Reason | undefined {
     if (entry.discard !== undefined) return entry.discard

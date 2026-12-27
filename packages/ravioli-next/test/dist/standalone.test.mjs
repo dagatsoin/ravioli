@@ -9,6 +9,7 @@ import ts from 'typescript';
 
 const MODULE = new URL('../../dist/ravioli-next.mjs', import.meta.url);
 const COMMONJS = new URL('../../dist/index.js', import.meta.url);
+const VIEWS = new URL('../../dist/views.js', import.meta.url);
 
 /** Every test asks first: an absent build is a failed assertion, not a crash of the runner. */
 function built() {
@@ -80,9 +81,23 @@ test('19: Crafter and ravioli-next share one crafter instance (a snapshot read t
   assert.equal(C.isNode(instance.model), true);
 });
 
-test('20: the exports are those of the CommonJS dist/index.js, plus crafter', async () => {
+test('VE-T15 20: the exports are those of the CommonJS dist/index.js and dist/views.js, plus crafter', async () => {
   const N = await load();
   assert.ok(existsSync(COMMONJS), 'dist/index.js is missing: run yarn build');
-  const commonjs = createRequire(import.meta.url)(fileURLToPath(COMMONJS));
-  assert.deepEqual(Object.keys(N).sort(), [...Object.keys(commonjs), 'crafter'].sort());
+  assert.ok(existsSync(VIEWS), 'dist/views.js is missing: run yarn build');
+  const require = createRequire(import.meta.url);
+  const commonjs = require(fileURLToPath(COMMONJS));
+  const views = require(fileURLToPath(VIEWS));
+  assert.deepEqual(Object.keys(N).sort(), [...Object.keys(commonjs), ...Object.keys(views), 'crafter'].sort());
+});
+
+// spec/VIEWS-ENTRY.md, VE14: the slot of the bundle is filled at load.
+test('VE-T15: an instance with a view made from the bundle shows its rows', async () => {
+  const N = await load();
+  const C = N.crafter;
+  const Todo = C.model('Todo', { text: C.str });
+  const instance = N.createContainer(C.model('Game', { todos: C.list(Todo) }))
+    .setRepresentation(({ data }) => ({ open: N.view(data.todos) }))
+    .create({ todos: [{ text: 'a' }, { text: 'b' }] }, { onError: () => {} });
+  assert.deepEqual(Array.from(instance.representation.open, (row) => row.text), ['a', 'b']);
 });

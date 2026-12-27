@@ -557,7 +557,7 @@ export const FreeOps = {
     if (v instanceof ModelNode) {
       if (v.$parent === n) this.setLink(v, null, null)
     } else if (v instanceof Coll) {
-      if (v.$owner === n && v.$bs !== this.stepNo) this.dropColl(v)
+      if (v.$owner === n) this.dropColl(v)
     }
   },
 
@@ -626,7 +626,8 @@ export const FreeOps = {
   freeCollKey(this: Core, ctx: RCtx, n: ModelNode, k: string, cur: any, v: any): void {
     if (v instanceof Coll) {
       if (cur === v) return
-      if (cur instanceof Coll) this.freeRelease(n, cur)
+      // at a collection key `props[k].kc === kcOf(n.$v[k])`: the relayout released `cur` exactly when the two codes differ
+      if (cur instanceof Coll && kcOf(cur) === kcOf(v)) this.freeRelease(n, cur)
       this.putSlot(n, k, this.freeMoveColl(n, k, v))
       return
     }
@@ -635,7 +636,8 @@ export const FreeOps = {
       this.freeColl(ctx, cur, v)
       return
     }
-    if (cur instanceof Coll) this.freeRelease(n, cur)
+    // at a collection key `props[k].kc === kcOf(n.$v[k])`: the relayout released `cur` exactly when the two codes differ
+    if (cur instanceof Coll && kcOf(cur) === kcOf(v)) this.freeRelease(n, cur)
     const c = this.newColl(KRT[kcOf(v)], n, k)
     this.freeFix(c, v)
     this.freeColl(ctx, c, v)
