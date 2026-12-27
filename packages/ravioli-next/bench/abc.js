@@ -12,6 +12,12 @@
 //   --bytes             the figure is bytes allocated per step or jump (run node with --expose-gc); creations go to `creationMs`
 //   --slots             no timing: per case, `slots` (patches per call) and `stepsPerOp` (move of stepId per call), over 20 calls
 // Each step case checks, once after its warm-up, the status of `lastProposal`: the bench fails when it is not the expected one.
+//
+// TT-LOT1-SITTING1-RULING 5.1:
+//   --jump-warm N       warm-up of each jump case, in jumps (default 3)
+//   --jump-x K          multiplies the repetitions of the jump cases (default 1)
+//   With --bytes the JSON also holds `windows` (per case, the figure of each kept window, in order) and `young` (per case, the
+//   median over the kept windows of the bytes allocated in the young generation per operation). Neither feeds a verdict.
 const path = require("path");
 const fs = require("fs");
 const v8 = require("v8");
@@ -22,6 +28,8 @@ const NODES = Number(opt("--nodes", 2000));
 const STEPS = Number(opt("--steps", 200));
 const WARM = Number(opt("--warm", 20));
 const WINDOWS = Number(opt("--windows", 5));
+const JUMP_WARM = Number(opt("--jump-warm", 3));
+const JUMP_X = Number(opt("--jump-x", 1));
 const JSON_OUT = opt("--json");
 const ONLY = opt("--only", undefined) ? opt("--only").split(opt("--only").includes("|") ? "|" : ",") : undefined;
 const HISTORY_ARG = opt("--history", undefined);
@@ -46,6 +54,10 @@ const results = {};
 const creations = {};
 const stepsUsed = {};
 const gcTainted = {}; // per case, the bytes windows run again because a GC ran inside them
+const windows = {}; // per case, the bytes figure of each kept window
+const young = {}; // per case, the median of the young-generation bytes per operation; no verdict reads it
+const youngUsed = () => v8.getHeapSpaceStatistics()
+  .reduce((sum, s) => (s.space_name === "new_space" || s.space_name === "new_large_object_space" ? sum + s.space_used_size : sum), 0);
 if (BYTES && typeof v8.GCProfiler !== "function") throw new Error("--bytes needs v8.GCProfiler (node 18.15 or later)");
 // cases that --only selected (the two creations always run)
 let ran = ONLY && ["B creation, no transformation", "B creation, with transformation"].some((n) => ONLY.includes(n)) ? 1 : 0;
@@ -134,10 +146,12 @@ async function bytesWindow(name, run, count) {
   for (;;) {
     global.gc();
     const profiler = startProfiler();
+    const y0 = youngUsed();
     const h0 = process.memoryUsage().heapUsed;
     await run(n);
     const delta = process.memoryUsage().heapUsed - h0;
-    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n };
+    const y1 = youngUsed();
+    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n, young: (y1 - y0) / n };
     n = Math.floor(n / 2);
   }
 }
@@ -147,15 +161,19 @@ function bytesWindowSync(name, run, count) {
   for (;;) {
     global.gc();
     const profiler = startProfiler();
+    const y0 = youngUsed();
     const h0 = process.memoryUsage().heapUsed;
     run(n);
     const delta = process.memoryUsage().heapUsed - h0;
-    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n };
+    const y1 = youngUsed();
+    if (kept(name, profiler, delta, n)) return { bytes: delta / n, n, young: (y1 - y0) / n };
     n = Math.floor(n / 2);
   }
 }
-function sayBytes(name, ws, used) {
+function sayBytes(name, ws, used, ys) {
   results[name] = med(ws);
+  windows[name] = ws;
+  young[name] = med(ys);
   stepsUsed[name] = Math.min(...used); // the smallest of the windows
   console.log(name, results[name].toFixed(0), "B", `(${stepsUsed[name]} per window)`);
 }
@@ -179,15 +197,16 @@ async function step(name, hero, act, steps = STEPS, status = "stepped") {
   }
   const ws = [];
   if (BYTES) {
-    const used = [];
+    const used = [], ys = [];
     let next = WARM;
     const run = async (n) => { for (const end = next + n; next < end; next++) await hero.actions[act](next); };
     for (let w = 0; w < WINDOWS; w++) {
       const r = await bytesWindow(name, run, steps);
       ws.push(r.bytes);
       used.push(r.n);
+      ys.push(r.young);
     }
-    sayBytes(name, ws, used);
+    sayBytes(name, ws, used, ys);
     return;
   }
   for (let w = 0; w < WINDOWS; w++) {
@@ -202,7 +221,7 @@ async function step(name, hero, act, steps = STEPS, status = "stepped") {
 function jump(name, hero, fn, reps) {
   if (!selected(name)) return;
   ran++;
-  for (let i = 0; i < 3; i++) fn(i);
+  for (let i = 0; i < JUMP_WARM; i++) fn(i);
   if (SLOTS) {
     let patches = 0;
     const off = hero.container.subscribe((b) => { patches += b.patches.length; });
@@ -214,14 +233,15 @@ function jump(name, hero, fn, reps) {
   }
   const ws = [];
   if (BYTES) {
-    const used = [];
+    const used = [], ys = [];
     const run = (n) => { for (let i = 0; i < n; i++) fn(i); };
     for (let w = 0; w < WINDOWS; w++) {
       const r = bytesWindowSync(name, run, reps);
       ws.push(r.bytes);
       used.push(r.n);
+      ys.push(r.young);
     }
-    sayBytes(name, ws, used);
+    sayBytes(name, ws, used, ys);
     return;
   }
   for (let w = 0; w < WINDOWS; w++) {
@@ -258,7 +278,7 @@ function jump(name, hero, fn, reps) {
       if (selected(name)) await step(name, factory(withRep), "go", STEPS, status);
     }
   }
-  const reps = NODES > 10000 ? 20 : 100;
+  const reps = (NODES > 10000 ? 20 : 100) * JUMP_X;
   for (const [label, withRep] of [["no transformation", false], ["with transformation", true]]) {
     const hero = make(withRep);
     const snap = () => getSnapshot(hero.model);
@@ -274,6 +294,7 @@ function jump(name, hero, fn, reps) {
       pkg: PKG, node: process.version, nodes: NODES, steps: STEPS,
       history: HISTORY === undefined ? null : HISTORY, bytes: BYTES, slots: SLOTS,
       stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs: BYTES || SLOTS ? creations : undefined, results,
+      windows: BYTES ? windows : undefined, young: BYTES ? young : undefined,
     }, null, 2));
   }
   if (ONLY && ran === 0) {
