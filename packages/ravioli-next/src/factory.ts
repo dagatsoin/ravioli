@@ -187,8 +187,8 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
   /**
    * Makes the position the instance stands on the head of a new epoch, with the state, the step number and the control
    * states it shows (TL11): the one way to write from a step of the past. The steps above are dropped, the path below is
-   * kept, and the reactions run as after a `restore`, given no outcome. At the head it is a fork too (it opens an epoch):
-   * write `if (instance.detached) instance.fork()` to fork from the past only. Throws `HISTORY_DISABLED`,
+   * kept, and the reactions run as after a `restore`; the `outcome` they are given is `FORK_OUTCOME`, and whether a call at
+   * the head forks too is `FORKS_AT_THE_HEAD` (both in this file). Throws `HISTORY_DISABLED`,
    * `TRANSACTION_IN_COMPUTED`, `INSTANCE_BUSY`, `INVALID_VALUE` (an argument).
    */
   fork(): void

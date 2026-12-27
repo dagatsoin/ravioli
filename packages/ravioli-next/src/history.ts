@@ -54,6 +54,8 @@ export class Timeline {
   private beforeStates: ReadonlyArray<string> = NO_STATES
   /** `beforeStates` before the last `push` that moved the base, or before the last `cut`, to give back. */
   private underBefore: ReadonlyArray<string> = NO_STATES
+  /** `under` before the last `drop`, to give back. */
+  private underDropped: ReadonlyArray<string> | undefined
   private lastStepBatch: number | undefined
   private readonly lengthAtom: Atom
   private readonly oldestAtom: Atom
@@ -181,6 +183,7 @@ export class Timeline {
   drop(step: number): Entry[] | undefined {
     if (step === this.tip) return undefined
     const dropped = this.entries.splice(this.start + step - this.base)
+    this.underDropped = this.under
     this.under = undefined
     this.lengthAtom.reportChanged()
     this.tipAtom.reportChanged()
@@ -190,6 +193,7 @@ export class Timeline {
 
   undrop(dropped: Entry[]): void {
     for (const entry of dropped) this.entries.push(entry)
+    this.under = this.underDropped
   }
 
   /** A navigation step moved the instance from `from` to `to`. */
