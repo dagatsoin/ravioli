@@ -653,7 +653,8 @@ it, without their `key`s (`LK6`, 2): that is case 40. "No other" is said of an i
 
 ### J2: `packages/ravioli-next/test/view-join.test.ts`
 
-**The rig** (in the file; it uses `view-rig.ts` for what is there: `view` read from the entry through `any`,
+**The rig** (in the file; it uses `view-rig.ts` for what is there: `view` read through `any` from the views
+entry, `../src/views`, since `VIEWS-ENTRY.md` (case 12; it was the main entry: an import, no assertion changed),
 `thrown`, `expectError`, `onRep`, `batchesOf`, `rowsOf`). The model: `Prefab { name: str, archived: bool }`;
 `Entity { name: str, tag: str, prefab: reference(Prefab, { onDelete: 'nullify' }), inside:
 reference(lazy(() => Entity), { onDelete: 'nullify' }) }`; `Fixture { name: str, prefab: reference(Prefab) }`

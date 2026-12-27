@@ -549,6 +549,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM17 | **the lot J0 of the join: the clauses of the part "Engine" that a join changes, rewritten for the minimum version** (2026-12-27, the arbiter's; nothing run; read for it: `packages/projections/src` at `c760fae`, and the code of V1b, read before its commit `02458cf`). (1) In the engine a join is a *link*, `{ name, path, key }` in `chain.links`, an internal word (`NM2`); six clauses are added, `LK1` to `LK6`. (2) The list of `JN10` is rewritten, **and ten places it did not name**: section 3, `SR3` and `LC6` (through `LC1`), `OP-H1`, `FL2`, `FL4`, `LC5`, `IE3`, `RC4`, `VW3`. The one that matters: the dirty set of a source is now read by projections of other sources, so it is emptied when every projection that reads it has run (`FL4`). (3) A fault of a link is `stage: 'link'` with one member more, `link`; two kinds are added, `bad-link-key` and `bad-link-source`. (4) A target that a `move` took out and put back derives the rows that name it, which come out equal; only a `reorder` is nothing (`JN5` said "nothing" for both). (5) `join` after a `where` or a `map`, and `with` after a `join`, are not methods, as V1a ruled for `with`: `JN9` listed them as `PROJECTION_BAD_CHAIN`. (6) **A `join` counts in the index of a word**, once for the lint and for the run time. (7) The sentences of the join, proposed for Daniel, who has not seen them. (8) The test lists of J1 and J2, case by case. (9) **Nothing closes the door on a fourth argument of `join`** (`LK3`; the relay's constraint: Daniel has not chosen between A and B) | `LK1` to `LK6`; section 3; `SR2`, `FN1`, `OP-H1`, `OP-H6`, `FD1`, `FD4`, `FL2` to `FL4`, `FB1` to `FB3`, `LC1`, `LC2`, `LC5`, `LC7`, `AT1` to `AT3`, `IE3`, `RC1` to `RC4`, `AD1`, `AD3`, `RP2` to `RP4`, `VW3`, `VW15`; `VIEWS-JOIN.md`, `JN5`, `JN9`, `JN10`, `JN13`, `JN15`, `JN17`, `JN18` |
 | AM18 | **the rulings on the review of the code of V1b** (2026-12-27, the arbiter's, on the review by Opus of `7efaca0` and `02458cf`: PASS with changes; nothing run by the arbiter; written first as `_perf-ravioli/VIEWS-V1B-RULINGS.md`, which keeps the step-by-step of each test; built since: tests `6e6ab64`, code `f15e8c3`). **B1** the chains that end during one wake phase of the representation land together or not at all: when one of them fails once its flush has begun (a view that faults; a result that is invalid at the landing), nothing of the phase is shown, and everything lands with the next chain that lands. `VW11` wins over the sentence of `DV25` "the developer sees what he sees today", which gains this exception. **The one point a developer can see: a proposal for Daniel, in `DV25`; the code is what is recommended and nothing waits for his answer.** **B2** `commitWith` called while a transaction of the container is open is `reentrant`, at once, nothing read or changed: ruling P35 read "`entry` was called, so the step ran", which is true of a root step only. **B3** three paths gain a pin, no change of `src`. **B4** an internal error of the engine is told even when a view faults in the same flush. **B5** Ravioli reads the `name` and the `kind` of an error of the output: a documented choice. **B6** on an instance that has views, a result that is the root of its own representation is `PROJECTION_VIEWS_CHANGED`; any other result that is not a plain object is refused by the container, as with no view. **B7** the place of a chain given by a static representation is a pointer, its key escaped. **B8** the limits of the types of a result: a chain more than eight objects down is not seen by the types and is refused at run time all the same; the mark of a chain in two builds. **B9** the exact version of `@warfog/projections` in `package.json` stays, a test keeps it in step; `@warfog/crafter` is declared with the lot of the publication. Twelve tests, two mutants (37, 38) | `DV25` (2, 4), `DV26`, `DV31`, `VW1`, `VW9`, `VW11`, `VW12`, `VW15`; `SK2`, `SK28`, `SK37` (8), `SK38`, `SK39` (5), ruling P35; choice 104; the lots (the tests of AM18, mutants 37 and 38) |
 | AM19 | **the rulings on the premises the test authors of the join doubted** (2026-12-27, the arbiter's; the tests of J1 and J2 read unrun and uncommitted; nothing run). Eleven premises, each with its reading and what the test does: `VIEWS-JOIN.md`, "The rulings on the tests of J1 and J2". The author's reading stands in ten; one test changes (a step refused by Crafter rejects the call and tells nothing to `onError`). **Corrected in the contracts**: an array assigned to a joined collection is read patch by patch, as `VW5`, 3, says of the main one (`JN5` had it as a load); **`derived` counts the element whose `key` faulted** (`FL3`: with links an element is started at its first `key`); the message of a bad joined collection holds the name of the join (`VW15`); the model of the tests of J2 gains a list that can die. **A `key` called with two arguments is pinned, and closes nothing on a fourth argument of `join`** | `FL3`, `AT3`, section 3, `VW15`; `VIEWS-JOIN.md`, `JN5`, `JN17`, `JN18` |
+| AM20 | **the views have their own entry, `@warfog/ravioli-next/views`** (2026-12-27, the relay's decision, reversible; the arbiter's contract is `VIEWS-ENTRY.md`, VE1 to VE14; nothing run by the arbiter; built: tests `1fe55fd`, code `126ed86`, reviewed by Opus: PASS). `view`, `rowId`, `rowKey` and the five types of a chain leave the main entry, which loads no module of the projections any more. *Reason*: an app with no view ran slower only because the main entry loaded them. **What a developer sees: two imports**, and, where a chain arrives while the views are not loaded, an error that names its place and the import to write; **its sentence is proposed for Daniel**. While the entry is not loaded no key of a result is tested. The lint reads `view` from the views entry and from the projections, and no longer from the main entry. The standalone bundle keeps `view`. **Nothing reads, counts or wraps the arguments of `join`** (`JN18`) | `VIEWS-ENTRY.md`; the example of "What a developer writes"; `VW12` (3), `VW13`; choice 103; `VIEWS-LINT.md`, `LN2`, `LN12`; `VIEWS-JOIN.md`, the rig of J2 |
 
 # Part "Engine" (lot L2)
 
@@ -5242,7 +5243,8 @@ whole source of a view is read again in two cases only: the view appears, or the
 ### What a developer writes
 
 ```ts
-import { createContainer, view } from '@warfog/ravioli-next'
+import { createContainer } from '@warfog/ravioli-next'
+import { view } from '@warfog/ravioli-next/views'       // the views have their own entry (AM20, `VIEWS-ENTRY.md`)
 
 // the model: { title, todos: a list of { text, done, due }, player: { x, y }, units: a list of { name, x, y, hp, team } }
 // `due` is a number, a time in milliseconds: a sort key is a text or a number (`OP-L3`), not a date
@@ -5497,12 +5499,26 @@ views are kept.
   (3) *The mark of a chain is one symbol per build.* An app that takes `view` from a separate
   `@warfog/projections` and `createContainer` from the standalone bundle has two symbols, and two sets of
   chains at run time: the chain is not recognised, and the result is refused by the container (a function in
-  it), loudly. It is outside choice 103 (an app has one import; Ravioli re-exports `view`). One sentence in
-  the README when a version is published: "import `view` from the package you import `createContainer`
-  from". Nothing now.
-- **VW13. Cost, and what does not change** (`DV32`, reworded). An app that writes no view pays one test per
-  key of the root of each result, and nothing else: no engine, no output, no listener on the model, the same
-  `owner.reconcile`. From the first view on: the model's container has one listener more, so it builds a batch
+  it), loudly. It is outside choice 103 (`view` is taken from Ravioli: its views entry, or the standalone
+  bundle). **Since the views entry (AM20; `VIEWS-ENTRY.md`, VE7 to VE10; this point ended "Nothing now").**
+  Every chain also carries a mark that is the same in every build: an own property, not enumerable, whose key
+  is a `Symbol.for` (VE7). `isChain` does not read it, and it is looked for only while the views are not
+  loaded (the main entry imported alone; `view` taken from the projections, or from another copy of the
+  package). There, a result that the container refused and that holds a marked chain gives an error that
+  names the place of the chain and the import to write, the container's error as its `cause` (VE8); a static
+  representation is tested at its root keys (VE9). Two limits stay, with no code (VE10): a `count()` with no
+  `where` and no `map`, on a source that is no collection of a model, lands as plain data while the views are
+  not loaded; and where they are loaded, a chain of another copy of the projections is refused by the
+  container, as above. The sentence of the README, when a version is published: "import `view` from
+  `@warfog/ravioli-next/views`" (it read "from the package you import `createContainer` from").
+- **VW13. Cost, and what does not change** (`DV32`, reworded). **An app that does not load the views entry
+  pays nothing** (AM20; `VIEWS-ENTRY.md`, VE3, VE6): no module of the projections is loaded, no key of a
+  result is tested, a step is the `owner.reconcile` of before the views. Once the entry is loaded, by any
+  module of the program (the slot is one per copy of the package, VE4), an instance that has no view pays one
+  test per key of the root of each result, and nothing else: no engine, no output, no listener on the model,
+  the same `owner.reconcile` (this clause read "an app that writes no view pays one test per key": the test
+  was not what it paid, the load of the projections by the main entry was; the head of `VIEWS-ENTRY.md`).
+  From the first view on: the model's container has one listener more, so it builds a batch
   at each step; and each run costs, per view, the few objects of its chain, one `pathOf`, the comparison of
   its shape and the comparison by content of the value of its `with`. The transformation still runs in full:
   what a view shows is no longer computed there. **The functions kept hold the whole scope of the run in
@@ -6486,6 +6502,17 @@ and Crafter's read (`DV25`, 2).
 103. *The chain is built in `packages/projections`, outside the core, and Ravioli re-exports the entry of that
      package.* A client builds chains with the same words and no Ravioli (`AD5`); an app has one import; no
      public name of the projections is spelt in Ravioli but `addProjection`, which is Ravioli's.
+     **Amended 2026-12-27 (AM20; `VIEWS-ENTRY.md`; the relay's decision, reversible): the re-export is made
+     by a second entry of Ravioli, `@warfog/ravioli-next/views`, and no longer by the main one.** "An app has
+     one import" is no longer true: an app that uses views writes two, `createContainer` from the main entry
+     and `view` (with `rowId`, `rowKey` and the types of a chain) from the views entry; the main entry loads
+     no module of the projections (VE1 to VE3). An app on the standalone bundle still has one (VE14). What
+     stands: the chain is built outside the core, and an app takes `view` from Ravioli (`VW12`, 3). **Beside
+     the three names of the re-export (VE1), two things of the projections are spelt in Ravioli, in
+     `view-slot.ts`, because they are needed when nothing of the projections is loaded**: the key of the mark
+     of a chain (VE7; a test pins that the two spellings agree) and, in the one sentence of VE8, the word
+     `view`. That sentence is Ravioli's, under the code the container gives such a result (`INVALID_VALUE`):
+     no code and no sentence of `names.ts` is spelt (choice 104).
 104. *The package gains a second entry, for an owner* (`@warfog/projections/owner`: `attachContainer`,
      `attachRepresentation`, their types). Its first entry exports the public names only (`NM1`), and Ravioli
      needs the adapters; the boundary test of `ravioli-next` allows these two entries and nothing deeper.

@@ -39,6 +39,11 @@ command installs what it runs on (M4); the rest is a limit written in `LN7`. Eac
 not imported (`LN2`, `LN11`); the exit code 2 and the dependencies of the command (`LN1`); the limits 2, 3, 4,
 8 and 9 (`LN7`). Nothing was run.
 
+**Amended 2026-12-27 by the views entry** (`VIEWS-ENTRY.md`, VE12; the relay's decision, reversible; `VIEWS.md`,
+AM20): the two modules a `view` is read from are `@warfog/ravioli-next/views` and `@warfog/projections`; the main
+entry `@warfog/ravioli-next` is no source of `view` any more (`LN2`). Three cases of `LN12` change their module
+and two are added. Nothing was run by the arbiter.
+
 ## What it is for
 
 A transformation makes the functions of its views again at each run, and the engine keeps those of the run in which
@@ -98,7 +103,7 @@ are visible in the text of the function.
   No `--json` and no `--version` either: a line of the output already holds the place, the level, the message
   and the rule.
 - **LN2. What a view function is.** A *view chain* is a chain of calls whose first call is `view(…)`, where `view`
-  is a binding imported from `@warfog/ravioli-next` or `@warfog/projections`, under whatever local name
+  is a binding imported from `@warfog/ravioli-next/views` or `@warfog/projections`, under whatever local name
   (`import { view as v }`, `import * as R` then `R.view`). Its *view functions* are the functions given to `where`,
   `map`, `orderBy`, to `sum`, to `groupBy` as its key function, to `g.sum` in the aggregates of a `groupBy`, and
   to `join` (its `key`; `VIEWS-JOIN.md`, lot V2). **`sum` and `groupBy` are judged from the first part on**
@@ -119,6 +124,12 @@ are visible in the text of the function.
   name written in place, is `entry-not-imported`, and a namespace import of the two modules **used as a whole**
   (`const P = R`, `f(R)`) is `entry-renamed` (`LN11`): each is one line of code, and the file then says that
   its chains were not read. `import R = require('…')` is a limit (`LN7`, 4).
+  **The two modules are the views entry of Ravioli and the projections; the main entry `@warfog/ravioli-next`
+  is not one of them any more** (2026-12-27, `VIEWS-ENTRY.md`, VE12: this clause named it where it now names
+  `@warfog/ravioli-next/views`). It exports no `view`: a chain whose `view` is imported from it is not read
+  (TypeScript refuses that import; plain JS fails at the call, "view is not a function"), and a namespace
+  import of it used as a whole is no `entry-renamed`. `MODULES` of the plugin's `names.ts` is exactly these
+  two, pinned by `names.test.ts`.
 - **LN3. What a view function may name.**
   1. its own parameters and what it declares itself. **The second parameter is the context and the joined
      objects** (`JN3`): every read of it is allowed, a field of a joined object as a field of the item
@@ -530,11 +541,11 @@ L4-2 imported-word at `helpers.isOpen`; `where[0]`, `helpers`, `./h`
 L8-1 chain-escapes at `view(data.units)`     view(data.units)[data.word](u => u.x < data.max)
 L8-2 chain-escapes at `view(data.units)`     view(data.units).where(u => u.hp).tap(log)
 M2-1 entry-renamed at the `R` of line 2
-     code   "import * as R from '@warfog/ravioli-next'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n"
+     code   "import * as R from '@warfog/ravioli-next/views'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n"
 M2-2 entry-renamed at `R,`
      code   "import * as R from '@warfog/projections'\nexport const q = data => start(R, data)\n"
-M2-3 entry-not-imported at `import(`; `import('@warfog/ravioli-next')`
-     code   "export async function q(data) {\n  const { view } = await import('@warfog/ravioli-next')\n  return view(data.units).where(u => u.x < data.max)\n}\n"
+M2-3 entry-not-imported at `import(`; `import('@warfog/ravioli-next/views')`
+     code   "export async function q(data) {\n  const { view } = await import('@warfog/ravioli-next/views')\n  return view(data.units).where(u => u.x < data.max)\n}\n"
 M2-4 entry-not-imported at `require(`; `require('@warfog/projections')`; the file is named `views.js`
      code   "const R = require('@warfog/projections')\nexports.q = data => ({ a: R.view(data.units).where(u => u.x < data.max) })\n"
 M2-5 the whole message of M2-4, word for word (`LN8`)
@@ -555,7 +566,7 @@ LN7 2 an imported function kept in a variable is not seen
 LN7 3 a literal kept in a variable and written through it is not seen
      head   const counter = { n: 0 }      chain  view(data.units).map(u => { const c = counter; c.n++; return u.x })
 LN7 4 import R = require is not known to be the entry
-     code   "import R = require('@warfog/ravioli-next')\nexport const q = (data: any) => ({ a: R.view(data.units).where((u: any) => u.x < data.max) })\n"
+     code   "import R = require('@warfog/ravioli-next/views')\nexport const q = (data: any) => ({ a: R.view(data.units).where((u: any) => u.x < data.max) })\n"
 LN7 8 a getter in a literal runs unread
      head   const T = { get now() { return Date.now() } }      chain  view(data.units).map(u => T.now - u.at)
 LN7 8 a static field of a class is read freely
@@ -566,6 +577,11 @@ LN7 8 a let exported by a namespace is read freely
      head   namespace N { export let x = 1 }      chain  view(data.units).where(u => u.hp > N.x)
 LN7 9 import() inside a view function is not seen
      chain  view(data.units).map(u => import('./late'))
+VE12  a faulty function in a chain of a view imported from the main entry is not reported     (added by `VIEWS-ENTRY.md`, case 16)
+     imports import { view } from '@warfog/ravioli-next' ⏎ import { nomDe } from '@wizar/model'
+     chain   view(data.units).where(u => u.x < data.max).map(u => nomDe(u))
+VE12  a namespace import of the main entry used whole gives no entry-renamed                  (added by `VIEWS-ENTRY.md`, case 16)
+     code   "import * as R from '@warfog/ravioli-next'\nconst P = R\n"
 ```
 
 `command.test.ts` (a new fixture `screen.vue`, one line of any text) and `package.test.ts`, new:

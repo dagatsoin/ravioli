@@ -23,8 +23,12 @@ arguments of `join`: the room for a fourth one is untouched (`JN18`).
   variable, the engine, empty at load, and what is free of the projections: `LAND`, `segment`, the mark of VE7, the
   error of VE8. Today's `src/views.ts` becomes `src/view-engine.ts` (`git mv`): it alone imports
   `@warfog/projections/owner`. Loading `src/views.ts` fills the slot with that engine (`rootChains`, `judge`,
-  `belowRoot`, `withoutChains`, `viewError`, the maker of `Views`); filling it again changes nothing.
-- **VE5.** `factory.ts` imports `./view-slot` only and reads the slot at each use, never a copy kept at creation.
+  `belowRoot`, `withoutChains`, `viewError`, the maker of `Views`); filling it again changes nothing. **Nothing
+  empties it**: it goes from empty to filled once, and no function takes the engine out or puts another in, not
+  for a test either (a test that needs it empty has a module registry of its own, as `views-entry.test.ts`).
+- **VE5.** `factory.ts` takes every value of the views from `./view-slot`, and from no other file, and reads the
+  slot at each use, never a copy kept at creation. An `import type` from `./view-engine` is allowed (today `Views`,
+  the type of one field): it is erased and loads nothing, and VE3 and case 10 judge value imports only.
   Slot filled: today's code path, clause for clause (`VW1` to `VW15`, `JN1` to `JN18`, one test per key: `VW13`).
 - **VE6.** Slot empty: no key of a result is tested. Creation: `createFreeContainer({ input: first })`. Step:
   `owner.reconcile(result)`. This is the path of `d49665e`: no walk, no allocation, one read of a module variable.
@@ -45,7 +49,10 @@ loaded in another copy of the package)
 - **VE10.** Accepted limits, no code. (a) A marked chain the container accepts lands as plain data: only a `count()`
   with no `where`, no `map`, on a source that is no collection of a model (any other chain holds a function or a
   collection of another container, which the container refuses). (b) Slot filled and a chain of another copy of the
-  projections: as today, refused by the container (`VW12` (3)).
+  projections: as today, refused by the container (`VW12` (3)). (c) A Proxy in a result: the mark is an own
+  property, so its test runs the `getOwnPropertyDescriptor` trap of a Proxy (slot filled, `isChain` asks a `WeakSet`
+  and runs none). Only where VE8 and VE9 look. A trap that throws: in VE8 the walk ends and the container's error
+  stands; in VE9 nothing catches it, `create` throws it.
 
 **Types, lint, builds**
 - **VE11.** `Shown`, `Factory` and `shown.ts` do not change. A program that imports the main entry alone compiles
@@ -103,14 +110,27 @@ Elsewhere:
     two new cases: a faulty function in a chain of a `view` imported from the main entry is not reported, and
     `import * as R from '@warfog/ravioli-next'; const P = R` gives no `entry-renamed`.
 
-## What the contracts must say after this (the arbiter's; not edited here)
+## The review of the code (`126ed86`, Opus: PASS; its three lows, ruled 2026-12-27 by the arbiter; nothing run)
+
+1. *`factory.ts:29` has `import type { Views } from './view-engine'`, and VE5 said "imports `./view-slot` only".*
+   The import stays and VE5 is reworded: its rule is on values, as VE3 and case 10 already read.
+2. *`isMarked` uses `hasOwnProperty`, which runs a trap of a Proxy.* Accepted, no change of `src`, no test: VE10 (c).
+   A mark is a property, so any way of reading it runs a trap (a plain read runs `get`), and the walk already runs
+   others (`getPrototypeOf`, `ownKeys`), as `belowRoot` does. **Not in the review**: `refuseStrayRoot` (VE9) has no
+   `catch`, so a trap that throws there is thrown by `create`; read in the code, not pinned.
+3. *`show` tests the slot before the views of the instance* (`factory.ts:677`, `:681`). Right while a filled slot is
+   never emptied: an instance that has views was created with the slot filled and never finds it empty. The
+   invariant is now in VE4; whoever writes a function that empties the slot changes `show` first.
+
+## What the contracts must say after this (the arbiter's; made 2026-12-27 on `126ed86`; the lines are those of `320af5f`)
 
 - `VIEWS.md`: line 5245 (the example: two import lines); 5497 to 5502 (`VW12` (3): VE7 to VE10 replace "nothing
   now"); 5503 to 5504 (`VW13`: nothing paid while the entry is not loaded, one test per key once it is); 6486 to 6488
   (choice 103: "an app has one import" is no longer true); a row AM20 after line 551 naming this file.
 - `VIEWS-LINT.md`: 100 to 101 and 118 to 119 (`LN2`, the two modules); the texts of the cases at 533, 537, 558.
+  Added beside them: a paragraph in its head, and the two new cases of case 16 in the list of `LN12`.
 - `VIEWS-JOIN.md`: line 656 only ("the entry" is now `./views`). `_perf-ravioli/VIEWS-V1B-RULINGS.md`, B8, third point.
-- `test/view-rig.ts`, lines 4 to 5 of its header (it cites choice 103).
+- `test/view-rig.ts`, lines 4 to 5 of its header (it cites choice 103): made with the tests, `1fe55fd`.
 
 ## For Daniel (visible to a developer)
 
