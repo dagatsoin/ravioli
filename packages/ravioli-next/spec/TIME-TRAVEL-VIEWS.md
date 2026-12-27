@@ -702,7 +702,8 @@ by its `id` and by Crafter's epoch", which stays true of a navigation batch: it 
 TV8, 1, take a pointer to TV18 and TV20.
 
 **The order of the work.** The Crafter half green; then the adapter (AF1 to AF6 red, its code, its review
-under G2-view-1); then the Ravioli half, F1 to F43 with TV-T41 to TV-T58.
+under G2-view-1; the first case of AF4 turns green as soon as Crafter's `fork` exists, since today's adapter
+rebuilds on any number that is not the next: the second case, `n + 1`, is the one that tells the rules apart); then the Ravioli half, F1 to F43 with TV-T41 to TV-T58.
 
 ### The tests to write
 
