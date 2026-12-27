@@ -1,5 +1,5 @@
 // `VIEWS-LINT.md`: the rule `@warfog/ravioli/pure-view-function`. Each title starts with its clause.
-import { IMPORT, PURE, at, holds, lint, plugin, rep, ruleTester } from './support'
+import { IMPORT, PURE, UNVERIFIED, at, holds, lint, plugin, rep, ruleTester } from './support'
 
 const R_OUTER =
   'Pass the value with `.with({ … })` and read it from the second argument; if it is an object of another collection, use `.join(…)`.'

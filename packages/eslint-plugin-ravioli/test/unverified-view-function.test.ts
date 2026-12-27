@@ -88,7 +88,14 @@ const invalid: any[] = [
     { id: 'const-member', where: 'LIMITS.max', parts: ['where[0]', 'LIMITS'] },
   ]),
 
-  ...reported('LN11 unknown-order-key: orderBy given what may be a field name or a function', rep(`view(data.units).orderBy(data.sortKey)`), [
+  ...reported('LN11 const-member: a method of a const that holds a regex literal', rep(`view(data.units).where(u => RE.test(u.name))`, { head: 'const RE = /a/g\n' }), [
+    { id: 'const-member', where: 'RE.test', parts: ['where[0]', 'RE'] },
+  ]),
+  ...reported('LN11 const-member: a member read of a const that holds a regex literal, not an object or array literal', rep(`view(data.units).map(u => RE.source)`, { head: 'const RE = /a/g\n' }), [
+    { id: 'const-member', where: 'RE.source', parts: ['map[0]', 'RE'] },
+  ]),
+
+  ...reported('LN11 unknown-order-key:orderBy given what may be a field name or a function', rep(`view(data.units).orderBy(data.sortKey)`), [
     { id: 'unknown-order-key', where: 'data.sortKey', parts: ['orderBy[0]', 'sortKey'] },
   ]),
 
