@@ -8740,7 +8740,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       bytes more than in epoch 0, which reads `MORE` wherever 0.001 × med is below that. It is then not a pass:
       the case comes back to the relay with its figures, and the relay alone may grant it. The lot can not avoid
       it by code: the ids include the epoch by Daniel's decision (decision 6, EP19). Nobody in the lot reads "a
-      few characters longer" as a threshold. New cases in the permanent bench: `root field, fork`; `root field,
+      few characters longer" as a threshold. **Granted by the relay the same day, before any figure:** a step
+      that creates nodes after a landing holds with at most 24 bytes more per node created (`TIME-TRAVEL.md`,
+      M-fork-3); every other step stays "equal". New cases in the permanent bench: `root field, fork`; `root field,
       epoch 1`; `push, epoch 1`.
     - **[lot 2] G4 is withdrawn** (A2-B3: `epoch` is left out at 0).
     - **What is a condition.** G1 is checked on the diff and is a condition of the lot. G2 and G3 are read once,

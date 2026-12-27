@@ -1743,7 +1743,8 @@ history is off is a plain `Engine`; one whose history is on is a `TimedEngine`, 
     off or on, with no jump, stays held to "equal" (`EQUAL` or `LESS`), the steps made after a landing
     included: the proposed "allowance of M-fork-3" for those steps is **not** granted. If a step after a
     landing reads `MORE` (for instance by the `epoch` field of its batch), the case comes back to the relay
-    with its figures; it is not read as a pass.
+    with its figures; it is not read as a pass. One exception, ruled later the same day before any figure: a
+    step that creates nodes after a landing has at most 24 bytes per node created (M-fork-3).
   - One case changes its count and is read apart: a `restore` to the state and the number the instance has
     (G5.11) now leaves one batch without a patch, where `LOT1` builds none. Its time is not held to the
     ratio against `LOT1`; it stays under G5.12 as written (not above a `restore` in which every leaf
@@ -1787,6 +1788,12 @@ figure of a case anchors nothing that is written.
   **`push` is expected to read `MORE`** wherever `0.001 × med(E0)` is below its forecast: the ids include
   the epoch by Daniel's decision (EP19), so no code of the lot avoids it. A case that reads `MORE` is not a
   pass: it comes back to the relay with its figures, and the relay alone may grant it.
+  **Ruled (relay, 2026-12-27, before any figure) — a second declared departure, for steps that mint after a
+  landing only.** A step in an epoch above 0 that creates nodes holds when `extra <= 24 × n` bytes, n being
+  the count of nodes it creates (`push`: 24); above, `MORE`. Reason: the id of a node carries the epoch, by
+  Daniel's decision (decision 6, EP19), so each node minted after a landing has a longer id. **Everything
+  else stays "equal"**: a step that creates no node after a landing (`root field, epoch 1`) is held to
+  `extra <= tol`, and so is every step in epoch 0.
 - **(M-fork-4) The heap.** `history: 16`, at 2 000 and at 50 000 nodes. Arm on: rounds of ten root-field
   steps, `rewindTo(tip − 5)`, `fork()`. Arm off: rounds of ten root-field steps. After round 100 and after
   round 1 000: `global.gc()` twice, then `heapUsed`; `growth` is the difference;
