@@ -4,11 +4,13 @@
 //                               [--nodes 2000] [--json out.json]
 //
 //   kept  (M-on-1) bytes kept per step; with the history on, the JSON size and the patches of the batch of a step
-//   heap  (M-on-5) the collected heap after 1 000 and after 10 000 steps
+//   heap  (M-on-5) the collected heap after 1 000 and after 10 000 steps (`all`: after 300 and after 600)
 //   nav   (the lot's cases) a step, rewindTo, fastForward and a walk, in us; --history true
 //
-// The model and the six writes are COPIED from gate.js (`plainModel`, the rig of `adapterNext().make` with no extra, and the
+// The model and the first six writes are COPIED from gate.js (`plainModel`, the rig of `adapterNext().make` with no extra, and the
 // bodies of the cases "root field", "element field", "push / pop", "map value", "set member of 1000 (toggle 7)", "list sort").
+// The seventh, `all` (TT-LOT1-SITTING2-RULING 7), writes the `name` of every item of the list and of the map. It has its own
+// step counts, and in mode `kept` with the history on the bench fails unless its batch holds one patch per item.
 // Each case has its own instance.
 const path = require("path");
 const fs = require("fs");
@@ -92,6 +94,12 @@ const WRITES = {
   "list sort": (data, step) => {
     data.list.sort((a, b) => (step % 2 ? a.id - b.id : b.id - a.id));
   },
+  // not from gate.js: every leaf `name`, the string built per item as in the `all` of abc.js
+  "all": (data, step) => {
+    const l = data.list;
+    for (let i = 0; i < l.length; i++) l.at(i).name = "a" + step;
+    for (const item of data.byId.values()) item.name = "a" + step;
+  },
 };
 
 // one instance and its step counter: `play(n)` runs the next n steps of the body
@@ -117,8 +125,9 @@ function guard(what, hero) {
 
 async function kept(what) {
   const d = driver(WRITES[what]);
-  const count = what === "list sort" ? 100 : 2000;
-  await d.play(200);
+  const all = what === "all";
+  const count = all ? 50 : what === "list sort" ? 100 : 2000;
+  await d.play(all ? 20 : 200);
   guard(what, d.hero);
   gc2();
   const h0 = heapUsed();
@@ -129,26 +138,32 @@ async function kept(what) {
   if (HISTORY !== undefined) {
     let batches = 0, json = 0, slots = 0;
     const off = d.hero.container.subscribe((b) => { batches++; json += JSON.stringify(b).length; slots += b.patches.length; });
-    await d.play(50);
+    const watched = all ? 5 : 50;
+    await d.play(watched);
     off();
-    if (batches === 0) throw new Error(`case "${what}": no batch in 50 steps`);
+    if (batches === 0) throw new Error(`case "${what}": no batch in ${watched} steps`);
     figures.json = json / batches;
     figures.slots = slots / batches;
+    if (all) {
+      const leaves = d.hero.model.list.length + d.hero.model.byId.size;
+      if (figures.slots !== leaves) throw new Error(`case "${what}": ${figures.slots} slots per batch, ${leaves} expected`);
+    }
   }
   return figures;
 }
 
 async function heap(what) {
   const d = driver(WRITES[what]);
-  await d.play(1000);
+  const all = what === "all";
+  await d.play(all ? 300 : 1000);
   guard(what, d.hero);
   gc2();
   const a = heapUsed();
-  await d.play(9000);
+  await d.play(all ? 300 : 9000);
   gc2();
   const b = heapUsed();
   guard(what, d.hero);
-  return { h1000: a, h10000: b, growth: b - a };
+  return all ? { h300: a, h600: b, growth: b - a } : { h1000: a, h10000: b, growth: b - a };
 }
 
 // ---- nav
