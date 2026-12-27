@@ -4,6 +4,7 @@
  */
 import type { Chain, Delta, Key, Terminal } from './index'
 import { itemValue } from './item'
+import type { LinkIndex } from './links'
 import { isSortKey } from './order'
 import { sameContent } from './same'
 import type { Slot, Source } from './source'
@@ -23,15 +24,19 @@ export interface Member {
 /** What one flush counts for one projection. */
 export interface Count {
   derived: number
+  /** the link index of the projection, which the passes keep (LK5); `null` for a chain with no link */
+  links: LinkIndex | null
 }
 
 /** A fault of a function or of a guard (AT2), on its way out of a pass. */
 export class Raised {
   constructor(
     readonly kind: string,
-    readonly stage: number | 'terminal' | null,
+    readonly stage: number | 'terminal' | 'link' | null,
     readonly key: Key | null,
     readonly error: unknown,
+    /** for a fault of a link only: its index in `chain.links` */
+    readonly link?: number,
   ) {}
 }
 
@@ -75,15 +80,22 @@ function memberOf(terminal: Terminal, key: Key, slot: string, x: unknown): Membe
   return { key, slot, x, k: k as number | string | undefined, c }
 }
 
-/** The head on the item of a slot, then the terminal's functions on its result: a member, or "no row". */
-function derive(chain: Chain, context: unknown, key: Key, slot: Slot): Member | null {
-  const head = chain.head
-  // the value of a whole item is found on its slot while the slot holds the wire it was made from
+/** The item value of a slot, found on the slot while it holds the wire the value was made from. */
+export function slotValue(slot: Slot): unknown {
   if (slot.valueWire !== slot.wire) {
     slot.value = itemValue(slot.wire)
     slot.valueWire = slot.wire
   }
-  let x = slot.value
+  return slot.value
+}
+
+/**
+ * The head on the item of a slot, then the terminal's functions on its result: a member, or "no row". `context` is the
+ * second argument of the stages: the context, or with links the record (LK4).
+ */
+function derive(chain: Chain, context: unknown, key: Key, slot: Slot): Member | null {
+  const head = chain.head
+  let x = slotValue(slot)
   for (let i = 0; i < head.length; i++) {
     const stage = head[i]
     const kind = stage.kind
@@ -122,10 +134,11 @@ export function inSourceOrder(source: Source, members: Map<Key, Member>): Member
 export function buildCut(source: Source, chain: Chain, context: unknown, count: Count): Map<Key, Member> {
   const members = new Map<Key, Member>()
   const map = source.isMap
+  const links = count.links
   for (let s = source.first; s !== null; s = s.next) {
     const key = map ? idOf(s) : s.id
     count.derived++
-    const m = derive(chain, context, key, s)
+    const m = derive(chain, links === null ? context : links.run(key, s, context), key, s)
     if (m !== null) members.set(key, m)
   }
   return members
@@ -199,17 +212,38 @@ export type Pass = <A>(
 
 /** A dirty key derived again, "no row" when no slot holds it. */
 function rederive(chain: Chain, context: unknown, key: Key, slot: Slot | undefined, count: Count): Member | null {
-  if (slot === undefined) return null
+  const links = count.links
+  if (slot === undefined) {
+    if (links !== null) links.drop(key)
+    return null
+  }
   count.derived++
-  return derive(chain, context, key, slot)
+  return derive(chain, links === null ? context : links.run(key, slot, context), key, slot)
+}
+
+/** LK6, 2: the keys dirty through a link only, derived without their `key`s. */
+function cutLinked<A>(
+  links: LinkIndex, mainDirty: { has(key: Key): boolean }, chain: Chain, context: unknown, members: Map<Key, Member>,
+  count: Count, deltas: Delta<unknown>[], visit: Visit<A>, into: A,
+): void {
+  // no linked source was touched: no set nor closure is made
+  if (!links.touched()) return
+  for (const key of links.named(k => mainDirty.has(k))) {
+    const slot = links.slotOf(key)
+    count.derived++
+    settle(members, key, derive(chain, links.recall(key, context), key, slot), false, deltas, visit, into)
+  }
 }
 
 /** The delta path over the dirty keys (OP-H5). */
 export const cutDirty: Pass = (source, chain, context, members, count, deltas, visit, into) => {
+  const links = count.links
   if (source.isMap) {
-    for (const [key, { slot, moved }] of mapDirty(source)) {
+    const dirty = mapDirty(source)
+    for (const [key, { slot, moved }] of dirty) {
       settle(members, key, rederive(chain, context, key, slot, count), moved, deltas, visit, into)
     }
+    if (links !== null) cutLinked(links, dirty, chain, context, members, count, deltas, visit, into)
     return
   }
   for (const id of source.dirty.keys()) {
@@ -218,6 +252,7 @@ export const cutDirty: Pass = (source, chain, context, members, count, deltas, v
     const next = rederive(chain, context, id, source.find(id), count)
     settle(members, id, next, moved, deltas, visit, into)
   }
+  if (links !== null) cutLinked(links, source.dirty, chain, context, members, count, deltas, visit, into)
 }
 
 /**
@@ -226,18 +261,24 @@ export const cutDirty: Pass = (source, chain, context, members, count, deltas, v
  */
 export const cutAll: Pass = (source, chain, context, members, count, deltas, visit, into) => {
   const map = source.isMap
+  const links = count.links
   for (let s = source.first; s !== null; s = s.next) {
     const key = map ? idOf(s) : s.id
     count.derived++
-    settle(members, key, derive(chain, context, key, s), false, deltas, visit, into)
+    const next = derive(chain, links === null ? context : links.run(key, s, context), key, s)
+    settle(members, key, next, false, deltas, visit, into)
   }
   if (map) {
     for (const [key, { slot }] of mapDirty(source)) {
-      if (slot === undefined) settle(members, key, null, false, deltas, visit, into)
+      if (slot !== undefined) continue
+      settle(members, key, null, false, deltas, visit, into)
+      if (links !== null) links.drop(key)
     }
     return
   }
   for (const id of source.dirty.keys()) {
-    if (source.find(id) === undefined) settle(members, id, null, false, deltas, visit, into)
+    if (source.find(id) !== undefined) continue
+    settle(members, id, null, false, deltas, visit, into)
+    if (links !== null) links.drop(id)
   }
 }

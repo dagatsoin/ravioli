@@ -2,12 +2,14 @@
  * A projection, its life and its turn in a flush (spec/VIEWS.md, sections 8, 10, 11 and 12). The check and the chain
  * swap are lot L2c's.
  */
-import { copyContext } from './chain'
+import { checkContext, copyContext } from './chain'
 import { Raised } from './cut'
 import type { Count } from './cut'
 import { ProjectionInternalError } from './errors'
 import { GroupState } from './group'
 import type { Chain, Content, EngineOptions, Fault, FlushReport, Projection, Sink } from './index'
+import { LinkIndex } from './links'
+import type { Linking } from './links'
 import { ListState } from './list'
 import { sameContent } from './same'
 import { ScalarState } from './scalar'
@@ -48,6 +50,8 @@ export class ProjectionImpl implements Projection {
   private kept: Held | null = null
   /** LC5: the context changed since this projection's last fold or build that succeeded */
   private contextChanged = false
+  /** LK5: made by the build, dropped with the state; `null` for a chain with no link */
+  private index: LinkIndex | null = null
   readonly probation = 0
 
   constructor(
@@ -58,6 +62,7 @@ export class ProjectionImpl implements Projection {
     private readonly sink: Sink,
     private readonly options: EngineOptions | undefined,
     private readonly host: Host,
+    readonly linking: Linking | null,
   ) {}
 
   get path(): string {
@@ -76,6 +81,7 @@ export class ProjectionImpl implements Projection {
   setContext(context: unknown): void {
     this.host.idle()
     if (this.state === 'disposed') throw new ProjectionInternalError('lifecycle', 'setContext on a disposed projection')
+    if (this.linking !== null) checkContext(context, this.linking.names)
     if (sameContent(context, this.context)) return
     this.context = copyContext(context)
     this.contextChanged = true
@@ -99,6 +105,7 @@ export class ProjectionImpl implements Projection {
   /** The one way out of `live`: the state is dropped. */
   private leave(state: 'invalid' | 'lost' | 'disposed'): void {
     this.kept = null
+    this.index = null
     this.state = state
   }
 
@@ -113,32 +120,48 @@ export class ProjectionImpl implements Projection {
   /** What this projection does in a flush (FL3); `null` when it has no line in the report. */
   turn(date: unknown, faults: Fault[]): Entry | null {
     const source = this.source
-    if (source.state === 'unloaded') return this.entry('wait', 0, 0)
-    if (source.state === 'absent') {
+    const state = this.linking === null ? source.state : this.sourcesState(this.linking)
+    if (state === 'unloaded') return this.entry('wait', 0, 0)
+    if (state === 'absent') {
       if (this.state === 'lost') return null
       this.leave('lost')
       return this.entry('lost', 0, 0)
     }
-    const count: Count = { derived: 0 }
+    const count: Count = { derived: 0, links: this.index }
     try {
       const kept = this.kept
       if (kept === null) return this.build(count, date)
       if (this.contextChanged) return this.advance('fold', kept.fold(source, this.chain, this.context, count), count, date)
-      if (source.dirty.size === 0 && !source.reordered) return this.entry('idle', 0, 0)
+      if (source.dirty.size === 0 && !source.reordered && (this.index === null || !this.index.touched())) {
+        return this.entry('idle', 0, 0)
+      }
       return this.advance('delta', kept.delta(source, this.chain, this.context, count), count, date)
     } catch (e) {
       if (!(e instanceof Raised)) throw e
       this.leave('invalid')
-      this.report(faults, false, e.kind, e.stage, e.key, e.error)
+      this.report(faults, false, e.kind, e.stage, e.key, e.error, e.link)
       return this.entry('fault', count.derived, 0)
     }
+  }
+
+  /** FL3 over every source: one `unloaded` first, else one `absent`, else `present`. */
+  private sourcesState({ others }: Linking): Source['state'] {
+    let state = this.source.state
+    for (const source of others) {
+      if (source.state === 'unloaded') return 'unloaded'
+      if (source.state === 'absent' && state === 'present') state = 'absent'
+    }
+    return state
   }
 
   /** A fault of this projection, to the report and to `onFault` (AT3, ruling W1). */
   report(
     faults: Fault[], internal: boolean, kind: string, stage: Fault['stage'], key: Fault['key'], error: unknown,
+    link?: number,
   ): void {
-    const fault: Fault = { projection: this, internal, swap: false, kind, stage, key, error }
+    const made: Fault = { projection: this, internal, swap: false, kind, stage, key, error }
+    // AT3: no other fault has the member, not even as `undefined`
+    const fault: Fault = link === undefined ? made : { ...made, link }
     faults.push(fault)
     this.host.observe(() => this.options?.onFault?.(fault))
   }
@@ -148,6 +171,13 @@ export class ProjectionImpl implements Projection {
   }
 
   private build(count: Count, date: unknown): Entry {
+    const linking = this.linking
+    if (linking !== null) {
+      // FB3, LK3: judged before any element is derived
+      const map = linking.sources.findIndex(s => s.isMap)
+      if (map >= 0) throw new Raised('bad-link-source', 'link', null, new TypeError('a linked source is a map: only a list can be linked'), map)
+      this.index = count.links = new LinkIndex(linking, this.source)
+    }
     const made = buildState(this.source, this.chain, this.context, count)
     // RC10: a second computation comes here, between the state made and the sink
     this.kept = made

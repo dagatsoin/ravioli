@@ -5,6 +5,7 @@
  */
 import type { Chain, Content, GroupKey, Terminal } from './index'
 import { itemValue } from './item'
+import { NOT_A_KEY, readKey, recordOf, targetSlot } from './links'
 import { compareKeys, isSortKey } from './order'
 import type { Source } from './source'
 
@@ -19,15 +20,29 @@ interface Item {
   readonly x: unknown
 }
 
+/** The second argument of the stages for one item of a chain with links: every `key`, every target looked for anew. */
+function record(chain: Chain, context: unknown, item: unknown, linked: readonly Source[]): unknown {
+  const out = recordOf(context)
+  chain.links!.forEach((link, i) => {
+    const fn = link.key
+    const value = readKey(fn(item, context))
+    if (value === undefined) throw new TypeError(NOT_A_KEY)
+    const slot = targetSlot(linked[i], value)
+    out[link.name] = slot === undefined ? undefined : itemValue(slot.wire)
+  })
+  return Object.freeze(out)
+}
+
 /** The head stage by stage over the item values, in source order. */
-function members(source: Source, chain: Chain, context: unknown): Item[] {
+function members(source: Source, chain: Chain, context: unknown, linked: readonly Source[]): Item[] {
   const out: Item[] = []
   for (let s = source.first; s !== null; s = s.next) {
     let x: unknown = itemValue(s.wire)
     let kept = true
+    const second = linked.length === 0 ? context : record(chain, context, x, linked)
     for (const stage of chain.head) {
       const fn = stage.fn
-      const result = fn(x, context)
+      const result = fn(x, second)
       if (stage.kind === 'keep') {
         if (!result) {
           kept = false
@@ -110,8 +125,9 @@ function group({ by, aggs, sortKey, dir }: Extract<Terminal, { kind: 'group' }>,
   return { kind: 'list', entries: rows.map(({ key, row }) => ({ key, row })) }
 }
 
-export function recomputeContent(source: Source, chain: Chain, context: unknown): Content {
-  const items = members(source, chain, context)
+/** `linked` holds the source of each link of `chain`, in order. */
+export function recomputeContent(source: Source, chain: Chain, context: unknown, linked: readonly Source[]): Content {
+  const items = members(source, chain, context, linked)
   const terminal = chain.terminal
   switch (terminal.kind) {
     case 'list':

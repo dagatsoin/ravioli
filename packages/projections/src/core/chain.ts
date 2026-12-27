@@ -31,9 +31,32 @@ function isTerminal(t: unknown): boolean {
   }
 }
 
+const isLink = (l: unknown): boolean =>
+  isObject(l) && typeof l.name === 'string' && l.name !== '__proto__' && typeof l.path === 'string' && typeof l.key === 'function'
+
+/** LC2, 7: `links` absent, or links of the type, no two of one name. */
+function areLinks(links: unknown): boolean {
+  if (links === undefined) return true
+  if (!Array.isArray(links) || !Array.from(links).every(isLink)) return false
+  return new Set(links.map(l => (l as { name: string }).name)).size === links.length
+}
+
 export function checkChain(chain: unknown): void {
-  if (!isObject(chain) || !Array.isArray(chain.head) || !Array.from(chain.head).every(isStage) || !isTerminal(chain.terminal)) {
+  if (
+    !isObject(chain) || !Array.isArray(chain.head) || !Array.from(chain.head).every(isStage) ||
+    !isTerminal(chain.terminal) || !areLinks(chain.links)
+  ) {
     throw new ProjectionInternalError('bad-chain', 'the chain is not of the type Chain')
+  }
+}
+
+/** LC5: with links the context is `undefined` or a plain object none of whose keys is the name of a link. */
+export function checkContext(context: unknown, names: readonly string[]): void {
+  if (context === undefined) return
+  const proto = isObject(context) ? Object.getPrototypeOf(context) : undefined
+  const plain = proto === Object.prototype || proto === null
+  if (!plain || Object.keys(context as object).some(k => names.indexOf(k) >= 0)) {
+    throw new ProjectionInternalError('bad-chain', 'the context of a chain with links is a plain object that names no link')
   }
 }
 

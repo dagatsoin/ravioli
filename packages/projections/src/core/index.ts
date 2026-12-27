@@ -7,9 +7,10 @@
  * STUB of section 19: it changes nothing and answers an empty value of its type; `rechain` and `verify` only refuse to
  * be called while a flush or a feed runs (FL6).
  */
-import { checkChain, copyContext } from './chain'
+import { checkChain, checkContext, copyContext } from './chain'
 import { ProjectionInternalError } from './errors'
 import { feedSources } from './feed'
+import type { Linking } from './links'
 import { ProjectionImpl } from './projection'
 import type { Entry, Host } from './projection'
 import { recomputeContent } from './recompute'
@@ -46,7 +47,16 @@ export type Terminal =
       readonly kind: 'group'; readonly by: (x: any) => GroupKey; readonly aggs: readonly Agg[]
       readonly sortKey?: (key: GroupKey, values: readonly number[]) => SortKey; readonly dir?: 1 | -1; readonly name?: string
     }
-export interface Chain { readonly head: readonly Stage[]; readonly terminal: Terminal }
+/** LK1: a join, under the engine's word. */
+export interface Link {
+  /** the member of the second argument of a stage that holds the joined object (LK4) */
+  readonly name: string
+  /** the path of the linked source (SR1) */
+  readonly path: string
+  /** LK2: gives a reference, a text, `null` or `undefined` */
+  readonly key: (item: any, context: any) => unknown
+}
+export interface Chain { readonly head: readonly Stage[]; readonly terminal: Terminal; readonly links?: readonly Link[] }
 
 export type Content =
   | { readonly kind: 'list'; readonly entries: ReadonlyArray<{ readonly key: Key | GroupKey; readonly row: unknown }> }
@@ -64,7 +74,9 @@ export interface Fault {
   readonly internal: boolean
   readonly swap: boolean
   readonly kind: string
-  readonly stage: number | 'terminal' | null
+  readonly stage: number | 'terminal' | 'link' | null
+  /** on a fault of a link only: its index in `chain.links`; no other fault has the member (AT3) */
+  readonly link?: number
   readonly key: Key | null
   readonly error: unknown
 }
@@ -128,6 +140,9 @@ export interface Projection {
   dispose(): void
 }
 
+/** the linked sources of a chain with no link */
+const NO_SOURCES: readonly Source[] = Object.freeze([])
+
 export function createEngine(options?: EngineOptions): Engine {
   /** by path, in the order first read (FL2) */
   const sources = new Map<string, Source>()
@@ -154,16 +169,48 @@ export function createEngine(options?: EngineOptions): Engine {
       if (running) throw new ProjectionInternalError('reentrant', 'a call while a flush or a feed runs')
     },
     release(projection) {
-      const { source } = projection
+      const { source, linking } = projection
       const defined = readers.get(source)!
       defined.splice(defined.indexOf(projection), 1)
-      if (defined.length > 0) return
-      // a source that nothing reads goes with its copy (LC7)
-      source.unload()
-      readers.delete(source)
-      sources.delete(source.path)
-      walked = Array.from(sources.values())
+      if (linking !== null) {
+        for (const other of linking.others) {
+          const linkers = other.linkers!
+          linkers.splice(linkers.indexOf(projection), 1)
+          if (linkers.length === 0) other.linkers = null
+          drop(other)
+        }
+      }
+      drop(source)
     },
+  }
+
+  /** A source that nothing reads, as a main source or through a link, goes with its copy (LC7). */
+  function drop(source: Source): void {
+    if (readers.get(source)!.length > 0 || source.linkers !== null) return
+    source.unload()
+    readers.delete(source)
+    sources.delete(source.path)
+    walked = Array.from(sources.values())
+  }
+
+  /** The source at a path, made and put last in the order of FL2 when no projection read it yet. */
+  function sourceAt(path: string): Source {
+    let source = sources.get(path)
+    if (source === undefined) {
+      source = new Source(path)
+      sources.set(path, source)
+      walked = Array.from(sources.values())
+      readers.set(source, [])
+    }
+    return source
+  }
+
+  const isPointer = (path: unknown): boolean => typeof path === 'string' && (path === '' || path[0] === '/')
+
+  /** IE3: the internal error of a source, told to one projection that reads it (ruling W1). */
+  function tellFailure(projection: ProjectionImpl, source: Source, faults: Fault[]): void {
+    const failure = source.failure
+    if (failure !== null) projection.report(faults, true, failure.kind, null, null, failure.error)
   }
 
   /** Ruling V2: what `load`, `feed` and `reset` installed or dropped is told to the projections before they return. */
@@ -172,6 +219,7 @@ export function createEngine(options?: EngineOptions): Engine {
       if (!source.replaced) return
       source.replaced = false
       for (const projection of defined) projection.copyGone(source.state === 'unloaded')
+      if (source.linkers !== null) for (const linker of source.linkers) linker.copyGone(source.state === 'unloaded')
     })
   }
 
@@ -181,22 +229,32 @@ export function createEngine(options?: EngineOptions): Engine {
     define(path, chain, sink, context, name) {
       host.idle()
       // the path is judged first, then the chain; a define that throws registers nothing (LC2)
-      if (typeof path !== 'string' || (path !== '' && path[0] !== '/')) {
-        throw new ProjectionInternalError('bad-source', 'the path is not a JSON Pointer')
-      }
+      if (!isPointer(path)) throw new ProjectionInternalError('bad-source', 'the path is not a JSON Pointer')
       checkChain(chain)
+      const links = chain.links !== undefined && chain.links.length > 0 ? chain.links : null
+      if (links !== null) {
+        if (!links.every(l => isPointer(l.path))) {
+          throw new ProjectionInternalError('bad-source', 'the path of a link is not a JSON Pointer')
+        }
+        checkContext(context, links.map(l => l.name))
+      }
       const held = copyContext(context)
-      let source = sources.get(path)
-      if (source === undefined) {
-        source = new Source(path)
-        sources.set(path, source)
-        walked = Array.from(sources.values())
-        readers.set(source, [])
+      const source = sourceAt(path)
+      let linking: Linking | null = null
+      if (links !== null) {
+        const linked = links.map(l => sourceAt(l.path))
+        linking = {
+          names: links.map(l => l.name),
+          keys: links.map(l => l.key),
+          sources: linked,
+          others: linked.filter((s, i) => s !== source && linked.indexOf(s) === i),
+        }
       }
       const rank = ranks.get(path) ?? 0
       ranks.set(path, rank + 1)
-      const projection = new ProjectionImpl(name ?? `${path}#${rank}`, source, chain, held, sink, options, host)
+      const projection = new ProjectionImpl(name ?? `${path}#${rank}`, source, chain, held, sink, options, host, linking)
       readers.get(source)!.push(projection)
+      if (linking !== null) for (const other of linking.others) (other.linkers ?? (other.linkers = [])).push(projection)
       return projection
     },
 
@@ -238,18 +296,31 @@ export function createEngine(options?: EngineOptions): Engine {
       observed = null
       try {
         // FL2: sources in the order first read, projections in the order defined
+        /** a source is read through a link: its dirty set waits for the last turn (FL4) */
+        let linked = false
         readers.forEach((defined, source) => {
-          const failure = source.failure
-          source.failure = null
           for (const projection of defined) {
             // ruling W1: told whatever its state; its line says what it does now
-            if (failure !== null) projection.report(faults, true, failure.kind, null, null, failure.error)
+            tellFailure(projection, source, faults)
+            if (projection.linking !== null) {
+              for (const other of projection.linking.others) tellFailure(projection, other, faults)
+            }
             const entry = projection.turn(date, faults)
             if (entry !== null) projections.push(entry)
           }
-          source.clearDirty()
+          if (source.linkers === null) {
+            source.failure = null
+            source.clearDirty()
+          } else linked = true
           if (source.state === 'unloaded') stale.push(source.path)
         })
+        if (linked) {
+          for (const source of walked) {
+            if (source.linkers === null) continue
+            source.failure = null
+            source.clearDirty()
+          }
+        }
       } finally {
         running = false
       }
@@ -261,10 +332,22 @@ export function createEngine(options?: EngineOptions): Engine {
     },
 
     recompute(projection, chain) {
-      const { state, source, context, chain: own } = projection as ProjectionImpl
+      const { state, source, context, chain: own, linking } = projection as ProjectionImpl
       if (state === 'disposed') throw new ProjectionInternalError('lifecycle', 'recompute of a disposed projection')
       if (source.state !== 'present') throw new ProjectionInternalError('lifecycle', 'the source is not present')
-      return recomputeContent(source, chain ?? own, context)
+      const linked = linking === null ? NO_SOURCES : linking.sources
+      if (linked.some(s => s.state !== 'present' || s.isMap)) {
+        throw new ProjectionInternalError('lifecycle', 'a linked source is not present, or is not a list')
+      }
+      // RC2: a chain given has the links of the projection, by number and by path
+      if (chain !== undefined && (linking !== null || chain.links !== undefined)) {
+        checkChain(chain)
+        const links = chain.links ?? []
+        if (links.length !== linked.length || links.some((l, i) => l.path !== linked[i].path)) {
+          throw new ProjectionInternalError('bad-chain', 'the links are not those of the projection')
+        }
+      }
+      return recomputeContent(source, chain ?? own, context, linked)
     },
 
     // lot L2c: only the refusal of FL6 is in place (ruling X1)

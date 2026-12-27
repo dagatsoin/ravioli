@@ -19,6 +19,11 @@ export interface Slot {
   next: Slot | null
 }
 
+/** What a source tells a projection that links to it (ruling V2). */
+export interface Linker {
+  copyGone(unloaded: boolean): void
+}
+
 /** Every slot is made here, with one shape. */
 const newSlot = (id: string, wire: unknown): Slot =>
   ({ id, wire, value: undefined, valueWire: undefined, rank: 0, prev: null, next: null })
@@ -93,6 +98,8 @@ export class Source {
   replaced = false
   /** ruling W1: the first internal error since the last flush, for that flush to report */
   failure: { readonly kind: 'unknown-key' | 'route'; readonly error: unknown } | null = null
+  /** SR2: the projections that read the source through a link and not as their main source; `null` for none */
+  linkers: Linker[] | null = null
   /** what starts every path under the source (FD2), made once */
   readonly prefix: string
 

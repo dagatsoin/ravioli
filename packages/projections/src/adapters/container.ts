@@ -6,7 +6,7 @@
 import { pathOf } from '@warfog/crafter'
 import type { Batch, Hydration } from '@warfog/crafter'
 import { createEngine, ProjectionInternalError, wireAt } from '../core'
-import type { Chain, Content, Divergence, Engine, EngineOptions, FlushReport, Projection, Sink } from '../core'
+import type { Chain, Content, Divergence, Engine, EngineOptions, FlushReport, Link, Projection, Sink, Stage, Terminal } from '../core'
 import { isCollectionWire } from '../core/wire'
 
 export interface ContainerSurface {
@@ -16,10 +16,22 @@ export interface ContainerSurface {
   untracked<R>(fn: () => R): R
 }
 
+/** A link that names its collection as `define` names the main one (AD1). */
+export interface CollectionLink {
+  readonly name: string
+  readonly source: object
+  readonly key: Link['key']
+}
+export interface CollectionChain {
+  readonly head: readonly Stage[]
+  readonly terminal: Terminal
+  readonly links?: readonly CollectionLink[]
+}
+
 export interface ContainerFeed {
   readonly engine: Engine
   readonly fullThreshold: number
-  define(collection: object, chain: Chain, sink: Sink, context?: unknown, name?: string): Projection
+  define(collection: object, chain: Chain | CollectionChain, sink: Sink, context?: unknown, name?: string): Projection
   feed(batch: Batch): void
   reset(): void
   flush(date?: unknown): FlushReport
@@ -48,6 +60,28 @@ export function isOfModel(value: object): boolean {
     return true
   } catch (e) {
     return (e as { code?: unknown } | null)?.code === 'DEAD_INSTANCE'
+  }
+}
+
+/**
+ * AD1: the chain the engine takes, each link that names a collection given its path. What has no such link, or is no
+ * chain, goes as it is: the engine judges it.
+ */
+function pathChain(chain: Chain | CollectionChain): Chain {
+  const links: unknown = (chain as { links?: unknown } | null | undefined)?.links
+  if (!Array.isArray(links) || !links.every(l => l !== null && typeof l === 'object') || !links.some(l => l.source !== undefined)) {
+    return chain as Chain
+  }
+  const { head, terminal } = chain
+  return {
+    head,
+    terminal,
+    // any other member of a link stays with it
+    links: links.map(l => {
+      if (l.source === undefined) return l
+      const { source, ...rest } = l
+      return { ...rest, path: pathOfSource(source) }
+    }),
   }
 }
 
@@ -115,8 +149,10 @@ export function attachContainer(container: ContainerSurface, options?: EngineOpt
 
     define(collection, chain, sink, context, name) {
       const path = pathOfSource(collection)
-      const projection = engine.define(path, chain, sink, context, name)
+      const projection = engine.define(path, pathChain(chain), sink, context, name)
       paths.add(path)
+      const links = projection.chain.links
+      if (links !== undefined) for (const link of links) paths.add(link.path)
       return projection
     },
 
