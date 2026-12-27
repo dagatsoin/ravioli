@@ -285,7 +285,7 @@ describe('the pair and the fork (choice 71, EP1 to EP8)', () => {
     r.c.autorun(() => { runs++; void r.c.epoch; void r.c.forkFrom; void r.c.batchId })
     run(r, 2)
     r.c.fork(() => undefined, { step: 1 })
-    run(r, 1)
+    nameStep(r, 'after')
     expect(pair(r.c)).toEqual([1, 2])
     expect(runs).toBe(1)
   })

@@ -44,6 +44,7 @@ function withoutIds(wire: any): any {
   const strip = (v: any): any => {
     if (Array.isArray(v)) return v.map(strip)
     if (v === null || typeof v !== 'object') return v
+    if (Array.isArray(v.$list)) return v.$list.map((x: any) => strip(x.value))
     const out: any = {}
     for (const k of Object.keys(v)) if (k !== '$id') out[k] = strip(v[k])
     return out
