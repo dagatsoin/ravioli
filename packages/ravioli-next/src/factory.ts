@@ -289,7 +289,10 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
   }
 
   create(input: InputOf<M>, options: CreateOptions = {}): RavioliInstance<M, Acc, Act, CS, Rep> {
-    return new Engine(this.def, input, options) as any
+    // G-off-1: the class is the setting. An instance whose history is off is a plain Engine and runs no gate.
+    // A refused value gives `undefined`: a plain Engine, whose constructor throws INVALID_VALUE where it does today.
+    const Kind = (historySize(options.history) ?? 0) > 0 ? TimedEngine : Engine
+    return new Kind(this.def, input, options) as any
   }
 }
 
@@ -422,10 +425,11 @@ class DrainState {
 
 class Engine {
   /**
-   * The Crafter container the engine keeps and writes through (A2-F1). `private` is the whole wall (A2-F5): it is not part of
-   * the public type, and a `#private` field would cost a `WeakMap` read per step at the ES2019 target.
+   * The Crafter container the engine keeps and writes through (A2-F1). It is not part of the public type (A2-F5): `Engine`
+   * is not exported and `create` returns the interface; `protected` lets `TimedEngine` read it (G-off-1). A `#private` field
+   * would cost a `WeakMap` read per step at the ES2019 target.
    */
-  private readonly raw: Container<any>
+  protected readonly raw: Container<any>
   /** What `instance.container` is (A2-F1): the one frozen read facade of `raw`. */
   readonly container: ReadContainer<any>
   private seq = 0
@@ -439,13 +443,13 @@ class Engine {
   private readonly state: RunState<ProposalOutcome<any>>
   readonly actions: Record<string, (...args: any[]) => Promise<void>> = {}
   // ---- lot R3: the lock, the intent queue, the NAP buffer (src/queue.ts)
-  private phase: Phase = 'idle'
+  protected phase: Phase = 'idle'
   /** The actions that wait for their turn, in the order they were called (rows 46, 50). */
   private readonly queue: Entry[] = []
   /** The calls a reaction makes while the reactions of a step run: composed in one next step (row 47). Null outside them. */
   private nap: Entry[] | null = null
   /** True while Crafter wakes observers of a write that was not a step and the first step is parked: calls only append to the queue. */
-  private parked = false
+  protected parked = false
   /** Records of calls discarded under the lock: journaled once the step is committed, before its own outcome (S18). */
   private deferred: ProposalOutcome<any>[] = []
   private readonly reactions: Reaction[]
@@ -685,13 +689,12 @@ class Engine {
    * entry and the function is not run; the action function at the call, in whatever phase, what it throws thrown by the call;
    * then the proposal takes its turn (`submit`). No lock covers the gate or the function (S4, S5b).
    */
-  private call(name: string, decl: ActionDecl<any, string, string>, args: unknown[]): Promise<void> {
+  protected call(name: string, decl: ActionDecl<any, string, string>, args: unknown[]): Promise<void> {
     const activity = this.raw.activity
     // S1.1, judged up front: the function of a computed is running, whatever else is (nothing is recorded, nothing is queued)
     if (activity === 'computed') {
       throw ravioliError(RavioliCode.transactionInComputed, 'an action is not called from the function of a computed value')
     }
-    if (this.timeline !== undefined && this.past()) throw this.readOnlyPast() // TL10b: before everything else
     // S5c: a transaction that Ravioli did not open is open (Ravioli is idle and nobody wakes): the call is discarded STEP_LOCKED, now
     if (this.phase === 'idle' && !this.parked && activity === 'transaction') {
       this.discardLocked(name)
@@ -750,14 +753,12 @@ class Engine {
   }
 
   /** Its callers (`enqueue` from `bind`, `callAsync`, `resume`) already run untracked: `drain` does not wrap again. */
-  private submit(entry: Entry): void {
+  protected submit(entry: Entry): void {
     if (this.phase !== 'idle' || this.parked) { // while the observers wake: a reaction's calls are the NAP, the others wait (rows 46, 47, 50)
       if (this.nap !== null) this.nap.push(entry)
       else { entry.waited = true; this.queue.push(entry) }
       return
     }
-    // TL10b: a proposal that reaches its turn while the instance is detached is not presented, and no record is made
-    if (this.timeline !== undefined && this.past()) { entry.settle?.reject(this.readOnlyPast()); return }
     this.drain(entry, [entry])
   }
 
@@ -1180,9 +1181,9 @@ class Engine {
   // ---- time travel, lot 1 (spec/TIME-TRAVEL.md, TL10, TL10b, TL11) ----------------------------------------------------------------
 
   /** The history is on (the caller tested it) and the instance stands below its head; not tracked. */
-  private past(): boolean { return this.state.peekStep() !== this.timeline!.tip }
+  protected past(): boolean { return this.state.peekStep() !== this.timeline!.tip }
 
-  private readOnlyPast(): Error {
+  protected readOnlyPast(): Error {
     return ravioliError(RavioliCode.detachedReadonly,
       `this instance is detached at (epoch ${this.state.peekEpoch()}, step ${this.state.peekStep()}) and read-only: fastForward() goes back to the head`)
   }
@@ -1787,5 +1788,23 @@ class Engine {
       entry.settle?.resolve()
     }
     return { fatal: [], secondary: [], soft: [error, ...errors], nap: NONE as Entry[] }
+  }
+}
+
+/** An instance whose history is on (TL1): the read-only gate of TL10b, which a plain Engine never runs (TL2, G-off-1). */
+class TimedEngine extends Engine {
+  /** TL10b: at the head of the call, after the check of a computed (S1.1) and before everything else. */
+  protected call(name: string, decl: ActionDecl<any, string, string>, args: unknown[]): Promise<void> {
+    if (this.raw.activity === 'computed') {
+      throw ravioliError(RavioliCode.transactionInComputed, 'an action is not called from the function of a computed value')
+    }
+    if (this.past()) throw this.readOnlyPast()
+    return super.call(name, decl, args)
+  }
+
+  /** TL10b: a proposal that reaches its turn while the instance is detached is not presented, and no record is made. */
+  protected submit(entry: Entry): void {
+    if (this.phase === 'idle' && !this.parked && this.past()) { entry.settle?.reject(this.readOnlyPast()); return }
+    super.submit(entry)
   }
 }
