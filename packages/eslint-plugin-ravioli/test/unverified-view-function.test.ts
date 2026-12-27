@@ -229,6 +229,16 @@ invalid.push(
   ], undefined, 'views.js'),
 )
 
+// the fourth argument of join (VIEWS-JOIN, JK10)
+invalid.push(
+  ...reported('LN11 imported-call in a by', rep(
+    `view(data.entities).join('p', data.prefabs, e => e.k, p => idDe(p))`, imports("import { idDe } from '@wizar/model'"),
+  ), [{ id: 'imported-call', where: 'idDe(p)', parts: ['join[0]', 'idDe'] }]),
+  ...reported('LN11 imported-word: an imported function given as the fourth argument', rep(
+    `view(data.entities).join('p', data.prefabs, e => e.k, idDe)`, imports("import { idDe } from './keys'"),
+  ), [{ id: 'imported-word', where: 'idDe)', parts: ['join[0]'] }]),
+)
+
 ruleTester().run('unverified-view-function', plugin.rules['unverified-view-function'], { valid, invalid })
 
 describe('unverified-view-function, the pass on the review of the code (LN12)', () => {

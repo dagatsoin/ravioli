@@ -163,7 +163,9 @@ function shape(sourceCode: SourceCode, chain: Chain): string {
       const key = args[0] && writtenText(args[0])
       parts.push(`${name}(${key === undefined ? 'function' : `'${key}'`},${written(args[1], 'asc')})`)
     } else if (name === WORDS.join) {
-      parts.push(`${name}(${written(args[0], '')},${args[1] ? text(sourceCode, args[1]) : ''})`)
+      // a `join` with a fourth argument is another shape (VIEWS-JOIN, JK8, JK10); `undefined` is none
+      const by = args[3] && text(sourceCode, args[3]) !== 'undefined' ? ',by' : ''
+      parts.push(`${name}(${written(args[0], '')},${args[1] ? text(sourceCode, args[1]) : ''}${by})`)
     } else if (name === WORDS.groupBy) {
       parts.push(`${name}(${aggregates(sourceCode, args[1])})`)
     } else parts.push(name)
