@@ -210,6 +210,31 @@ describe('the shape of a chain, its words kept as data (VW3)', () => {
   })
 })
 
+describe('the mark of a chain (VIEWS-ENTRY.md, VE7)', () => {
+  it('VE-T11 VE7 every chain carries the mark, own and not enumerable; Object.keys of a chain is unchanged', () => {
+    const w = world({ units: 1 })
+    const mark = Symbol.for('@warfog/projections/chain')
+    const yes = (): boolean => true
+    const base = view(w.root.units)
+    const data = ['head', 'terminal', 'source', 'context', 'shape']
+    const open = ['where', 'map', 'orderBy', 'count', 'sum', 'groupBy']
+    const chains: Array<[any, string[]]> = [
+      [base, [...data, 'with', ...open, 'join']],
+      [base.with({ a: 1 }), [...data, ...open, 'join']],
+      [base.join('other', w.root.others, () => null), [...data, ...open, 'join', 'links']],
+      [base.where(yes), [...data, ...open]],
+      [base.map(() => 1), [...data, ...open]],
+      [base.orderBy('name'), data],
+      [base.count(), data],
+    ]
+    for (const [chain, keys] of chains) {
+      expect(Object.getOwnPropertyDescriptor(chain, mark)).toMatchObject({ value: true, enumerable: false })
+      expect(Object.keys(chain).sort()).toEqual([...keys].sort())
+    }
+    expect(Object.getOwnPropertyDescriptor({}, mark)).toBeUndefined()
+  })
+})
+
 describe('isChain, of the owner entry (VW3, choice 104)', () => {
   const isChain = (value: unknown): boolean => require('../src/owner').isChain(value)
 

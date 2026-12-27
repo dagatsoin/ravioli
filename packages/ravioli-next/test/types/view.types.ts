@@ -4,7 +4,8 @@
  */
 import { bool, createFreeContainer, list, model, num, reference, str } from '@warfog/crafter'
 import type { InputOf, Instance } from '@warfog/crafter'
-import { createContainer, view } from '../../src'
+import { createContainer } from '../../src'
+import { view } from '../../src/views'
 import type { ViewBelowTheRoot } from '../../src'
 import { Equal, Expect } from './helpers'
 

@@ -1,4 +1,4 @@
-import { view } from '@warfog/ravioli-next'
+import { view } from '@warfog/ravioli-next/views'
 
 setRepresentation(({ data }) => {
   const me = data.player

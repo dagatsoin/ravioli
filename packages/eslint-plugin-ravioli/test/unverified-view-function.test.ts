@@ -115,7 +115,7 @@ const invalid: any[] = [
   ...reported('LN11 entry-renamed: put in an array', IMPORT + 'export const words = [view]\n', [
     { id: 'entry-renamed', where: 'view]' },
   ]),
-  ...reported('LN11 entry-renamed: the member of a namespace import', "import * as R from '@warfog/ravioli-next'\nconst v = R.view\n", [
+  ...reported('LN11 entry-renamed: the member of a namespace import', "import * as R from '@warfog/ravioli-next/views'\nconst v = R.view\n", [
     { id: 'entry-renamed', where: 'R.view' },
   ]),
 ]
@@ -156,7 +156,7 @@ const LODASH = imports("import _ from 'lodash'")
 const H5_1 = rep('view(data.units).map(u => u.tags.map(formatTag))', TAGS)
 const L4_1 = rep('view(data.units).where(_.isEmpty)', LODASH)
 const M2_3 =
-  "export async function q(data) {\n  const { view } = await import('@warfog/ravioli-next')\n  return view(data.units).where(u => u.x < data.max)\n}\n"
+  "export async function q(data) {\n  const { view } = await import('@warfog/ravioli-next/views')\n  return view(data.units).where(u => u.x < data.max)\n}\n"
 const M2_4 = "const R = require('@warfog/projections')\nexports.q = data => ({ a: R.view(data.units).where(u => u.x < data.max) })\n"
 
 invalid.push(
@@ -210,7 +210,7 @@ invalid.push(
   ]),
 
   ...reported('LN11 M2-1 entry-renamed: a namespace import kept under another name',
-    "import * as R from '@warfog/ravioli-next'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n",
+    "import * as R from '@warfog/ravioli-next/views'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n",
     [{ id: 'entry-renamed', where: 'R\n' }],
   ),
   ...reported('LN11 M2-2 entry-renamed: a namespace import given to a function',
@@ -218,11 +218,11 @@ invalid.push(
     [{ id: 'entry-renamed', where: 'R,' }],
   ),
   ...reported('LN11 entry-renamed: the entry taken from a namespace import by a quoted key',
-    "import * as R from '@warfog/ravioli-next'\nconst { 'view': v } = R\nexport const q = data => ({ a: v(data.units).where(u => u.x < data.max) })\n",
+    "import * as R from '@warfog/ravioli-next/views'\nconst { 'view': v } = R\nexport const q = data => ({ a: v(data.units).where(u => u.x < data.max) })\n",
     [{ id: 'entry-renamed', where: 'R\n' }],
   ),
   ...reported('LN11 M2-3 entry-not-imported: import()',M2_3, [
-    { id: 'entry-not-imported', where: 'import(', parts: ["`import('@warfog/ravioli-next')`"] },
+    { id: 'entry-not-imported', where: 'import(', parts: ["`import('@warfog/ravioli-next/views')`"] },
   ]),
   ...reported('LN11 M2-4 entry-not-imported: require()', M2_4, [
     { id: 'entry-not-imported', where: 'require(', parts: ["`require('@warfog/projections')`"] },
@@ -271,7 +271,7 @@ describe('unverified-view-function, the pass on the review of the code (LN12)', 
       'view(data.units).map(u => { const c = counter; c.n++; return u.x })', 'const counter = { n: 0 }\n',
     )],
     ['LN7 4 import R = require is not known to be the entry',
-      "import R = require('@warfog/ravioli-next')\nexport const q = (data: any) => ({ a: R.view(data.units).where((u: any) => u.x < data.max) })\n"],
+      "import R = require('@warfog/ravioli-next/views')\nexport const q = (data: any) => ({ a: R.view(data.units).where((u: any) => u.x < data.max) })\n"],
     ['LN7 8 a getter in a literal runs unread', chainOn(
       'view(data.units).map(u => T.now - u.at)', 'const T = { get now() { return Date.now() } }\n',
     )],
@@ -288,6 +288,20 @@ describe('unverified-view-function, the pass on the review of the code (LN12)', 
   ]
   it.each(accepted)('%s', (_name, code) => {
     expect(lint(code)).toEqual([])
+  })
+})
+
+// VIEWS-ENTRY.md, VE12: the main entry is no source of `view` any more.
+describe('the main entry is no source of view (VE12)', () => {
+  it('VE-T16 VE12 a faulty function in a chain of a view imported from the main entry is not reported', () => {
+    const code = rep(`view(data.units).where(u => u.x < data.max).map(u => nomDe(u))`, {
+      imports: "import { view } from '@warfog/ravioli-next'\nimport { nomDe } from '@wizar/model'\n",
+    })
+    expect(lint(code)).toEqual([])
+  })
+
+  it('VE-T16 VE12 a namespace import of the main entry used whole gives no entry-renamed', () => {
+    expect(lint("import * as R from '@warfog/ravioli-next'\nconst P = R\n")).toEqual([])
   })
 })
 

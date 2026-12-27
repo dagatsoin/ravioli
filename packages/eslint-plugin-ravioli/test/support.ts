@@ -8,7 +8,7 @@ export const parser: any = require('@typescript-eslint/parser')
 export const PURE = '@warfog/ravioli/pure-view-function'
 export const UNVERIFIED = '@warfog/ravioli/unverified-view-function'
 
-export const IMPORT = "import { view } from '@warfog/ravioli-next'\n"
+export const IMPORT = "import { view } from '@warfog/ravioli-next/views'\n"
 
 /** A file with one transformation: `list` is the chain, `inside` the statements above the `return`. */
 export function rep(chain: string, opts: { head?: string; inside?: string; imports?: string } = {}): string {

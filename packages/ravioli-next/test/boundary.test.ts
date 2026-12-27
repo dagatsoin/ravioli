@@ -2,8 +2,8 @@
  * Boundary of the package (IVM-2.0-PLAN P0, SPLIT-LOTS B2): Ravioli 2.0 imports Crafter by its public entry
  * '@warfog/crafter' only, never by a relative path into packages/crafter nor by a deep path.
  */
-import { readdirSync, readFileSync, statSync } from 'fs'
-import { join } from 'path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
+import { dirname, join } from 'path'
 import { RAVIOLI_NEXT } from '../src'
 
 const walk = (dir: string): string[] =>
@@ -21,6 +21,45 @@ const specifiers = (file: string): string[] => {
   while ((m = re.exec(text))) out.push(m[1])
   return out
 }
+
+/** The specifiers of the `import` and `export … from` lines that stay at run time: not `import type`, not `export type`. */
+const valueSpecifiers = (file: string): string[] => {
+  const out: string[] = []
+  const re = /^(?:import|export)\s+(?!type\b)(?:(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\}|[\w$]+(?:\s*,\s*\{[^}]*\})?)\s*from\s*)?['"]([^'"]+)['"]/gm
+  const text = readFileSync(file, 'utf8')
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) out.push(m[1])
+  return out
+}
+
+/** Every file reached from `entry` by the relative specifiers of the value lines. */
+const reachedFrom = (entry: string): string[] => {
+  const seen = [entry]
+  for (let i = 0; i < seen.length; i++) {
+    for (const s of valueSpecifiers(seen[i])) {
+      if (!s.startsWith('.')) continue
+      const target = join(dirname(seen[i]), s)
+      const file = existsSync(`${target}.ts`) ? `${target}.ts` : join(target, 'index.ts')
+      if (!seen.includes(file)) seen.push(file)
+    }
+  }
+  return seen
+}
+
+describe('boundary: the main entry loads nothing of the projections (VIEWS-ENTRY.md, VE3)', () => {
+  const src = join(__dirname, '..', 'src')
+
+  it('VE-T10 VE3 no file reached from src/index.ts by a value import names the projections', () => {
+    const reached = reachedFrom(join(src, 'index.ts'))
+    const names = reached.map(file => file.slice(src.length + 1))
+    expect(names).toEqual(expect.arrayContaining(['factory.ts', 'view-slot.ts']))
+    expect(names.filter(name => name === 'views.ts' || name === 'view-engine.ts')).toEqual([])
+    const naming = reached.flatMap(file => valueSpecifiers(file)
+      .filter(s => s.startsWith('@warfog/projections'))
+      .map(s => [file.slice(src.length + 1), s]))
+    expect(naming).toEqual([])
+  })
+})
 
 describe('boundary: Crafter is imported by its public entry only', () => {
   const roots = [join(__dirname, '..', 'src'), __dirname]

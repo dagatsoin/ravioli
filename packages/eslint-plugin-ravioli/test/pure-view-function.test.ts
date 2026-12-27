@@ -166,7 +166,7 @@ const valid: Valid[] = [
   })),
   ok('LN2 a chain outside setRepresentation that reads its item only', IMPORT + `export const q = data => ({ a: view(data.units).where(u => u.hp) })\n`),
   ok('LN2 a renamed import, functions that read their item only', rep(`v(data.units).where(u => u.hp)`, {
-    imports: "import { view as v } from '@warfog/ravioli-next'\n",
+    imports: "import { view as v } from '@warfog/ravioli-next/views'\n",
   })),
   ok('LN2 a namespace import, functions that read their item only', rep(`R.view(data.units).where(u => u.hp)`, {
     imports: "import * as R from '@warfog/projections'\n",
@@ -246,7 +246,7 @@ const invalid: any[] = [
     `view(data.entities).map(e => data.prefabs.getById(e.prefab.$ref)?.name)`,
   ), [{ id: 'outer-variable', where: 'data.prefabs', word: 'map[0]', ident: 'data', remedy: R_OUTER }]),
   ...refused('LN2 a renamed import is the entry', rep(`v(data.units).where(u => u.x < data.max)`, {
-    imports: "import { view as v } from '@warfog/ravioli-next'\n",
+    imports: "import { view as v } from '@warfog/ravioli-next/views'\n",
   }), [{ id: 'outer-variable', where: 'data.max', ident: 'data', remedy: R_OUTER }]),
   ...refused('LN2 a namespace import is the entry', rep(`R.view(data.units).where(u => u.x < data.max)`, {
     imports: "import * as R from '@warfog/projections'\n",
@@ -509,7 +509,7 @@ valid.push(
   ok('LN6 M1-v2 allowGlobals Math allows Math handed to a function', chainOn(pickChain, pickHead), allowMath),
   ok(
     'LN2 M2-v a namespace used whole: the chain is not read by this rule',
-    "import * as R from '@warfog/ravioli-next'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n",
+    "import * as R from '@warfog/ravioli-next/views'\nconst P = R\nexport const q = data => ({ a: P.view(data.units).where(u => u.x < data.max) })\n",
   ),
   ok('LN3 L1-v the arguments of the view function itself', near('function (u) { return arguments.length > 0 && u.hp > 0 }')),
   ok('LN2 L2-v a renamed sum of the aggregates is read', rep(

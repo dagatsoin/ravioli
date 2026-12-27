@@ -1,12 +1,12 @@
 /**
  * The rig of the view tests (spec/VIEWS.md, lot V1b, minimum version VW15). Written before any code.
  *
- * `view`, `rowId` and `rowKey` are read from the entry of the package through `any` (VIEWS.md, choice 103: Ravioli re-exports
- * the entry of the projections): a name that is missing is a failure of its own test, not of the whole file.
+ * `view`, `rowId` and `rowKey` are read from the views entry of the package through `any` (VIEWS-ENTRY.md, VE1; VE-T12: Ravioli
+ * re-exports the entry of the projections): a name that is missing is a failure of its own test, not of the whole file.
  */
 import { bool, CrafterError, getSnapshot, list, map, model, num, set, str } from '@warfog/crafter'
-import * as entry from '../src'
 import { createContainer } from '../src'
+import * as entry from '../src/views'
 
 export { getSnapshot }
 export { accepted, persist, rejected } from './awaited-rig'

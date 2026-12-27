@@ -5,7 +5,7 @@
 import {
   batchesOf, clear, expectError, game, gameBase, gameInput, newRuns, onRep, quiet, repOf, rowsOf, Sentence, standard, textsOf, thrown, view, wireOf,
 } from './view-rig'
-import { rootChains } from '../src/views'
+import { rootChains } from '../src/view-engine'
 
 beforeEach(quiet)
 afterEach(() => { jest.restoreAllMocks() })

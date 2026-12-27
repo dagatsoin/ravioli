@@ -10,6 +10,7 @@
     "baseUrl": ".",
     "paths": {
       "@warfog/ravioli-next": ["../../dist/index"],
+      "@warfog/ravioli-next/views": ["../../dist/views"],
       "@warfog/crafter": ["../../../crafter/dist/index"],
       "@warfog/projections": ["../../../projections/dist/index"],
       "@warfog/projections/owner": ["../../../projections/dist/owner"]

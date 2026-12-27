@@ -1,4 +1,4 @@
-import { view } from '@warfog/ravioli-next'
+import { view } from '@warfog/ravioli-next/views'
 import { nomDe } from '@wizar/model'
 
 setRepresentation(({ data }) => ({

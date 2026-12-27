@@ -19,9 +19,15 @@ function sources(dir: string): string[] {
 }
 
 describe('names', () => {
-  it('LN1 the table of the plugin holds the words of the chain and the two entry modules', () => {
+  it('VE-T16 LN1 the table of the plugin holds the words of the chain and the two entry modules', () => {
     const own = texts({ ...require('../src/names') })
-    for (const word of [...WORDS, '@warfog/ravioli-next', '@warfog/projections']) expect(own).toContain(word)
+    for (const word of [...WORDS, '@warfog/ravioli-next/views', '@warfog/projections']) expect(own).toContain(word)
+  })
+
+  it('VE-T16 VE12 MODULES is the views entry and the projections, not the main entry', () => {
+    const { MODULES } = require('../src/names')
+    expect(MODULES).toEqual(['@warfog/ravioli-next/views', '@warfog/projections'])
+    expect(MODULES).not.toContain('@warfog/ravioli-next')
   })
 
   // `names.ts` of the projections exports the entry itself; the words of a chain are the methods it answers.

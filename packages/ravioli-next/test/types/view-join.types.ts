@@ -6,7 +6,8 @@
 import { bool, lazy, list, map, model, reference, str } from '@warfog/crafter'
 import type { Free, IdentifiedType, InputOf, Instance, List, Ref } from '@warfog/crafter'
 import type { Item } from '@warfog/projections'
-import { createContainer, view } from '../../src'
+import { createContainer } from '../../src'
+import { view } from '../../src/views'
 import type { ViewRowHoldsAReference } from '../../src'
 import { Equal, Expect, Mutual } from './helpers'
 
