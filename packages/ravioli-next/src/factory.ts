@@ -839,8 +839,9 @@ class Engine {
     const at = this.currentStep // read before the function runs, as 1.9 (S2, question 10)
     const clock = this.clock
     const proposal = fn(...args)
-    // a step that overtook the proposal while the function ran makes the call wait: the tag and the stamp are asked again (S2)
-    return this.enqueue({ name, args, proposal, strict, enabled, stamp: cancelable ? at : undefined, clock: cancelable ? clock : undefined, waited: this.currentStep !== at })
+    // a step, a jump or an undone step that overtook the proposal while the function ran makes the call wait: the tag and the stamp
+    // are asked again (S2, U13, RS14: the counter is compared, the number can be back where it was)
+    return this.enqueue({ name, args, proposal, strict, enabled, stamp: cancelable ? at : undefined, clock: cancelable ? clock : undefined, waited: this.currentStep !== at || this.clock !== clock })
   }
 
   /** An asynchronous action: its function runs now; the proposal it resolves with takes its turn then (rows 34, 35). */
@@ -1297,7 +1298,8 @@ class Engine {
 
   /**
    * The turn of an entry: why it is not presented, or undefined. A call that waited is asked again: `isAllowed`, then the step number
-   * of a cancelable one (S2). A refusal moves nothing, so only a step makes a proposal stale.
+   * of a cancelable one (S2). A refusal moves nothing, so only a step, an undone step (U13) or a jump (`restore`, `reset`) makes a
+   * proposal stale: each moves the counter (RS14).
    */
   private whyNot(entry: Entry): Reason | undefined {
     if (entry.discard !== undefined) return entry.discard
