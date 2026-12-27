@@ -22,6 +22,14 @@ version is built first (`JN16`): **the example above, whole, on a model whose `p
 Daniel's own lists still lack after it is said below, and one question is his: how a join finds its target when
 the model names it by a field ("The question for Daniel", at the end).
 
+**Amended the same day by the lot J0** (`JN10`, `JN15`; `VIEWS.md`, row AM17; nothing run). The clauses of the
+part "Engine" of `VIEWS.md` that a join changes are rewritten there for the minimum version, with six new ones,
+`LK1` to `LK6`; in the engine a join is a *link*. This file gains the exact test lists of J1 and J2 (`JN17`),
+where the lint cases stand and how room is kept for a fourth argument (`JN18`), and three corrections: a `move`
+of a target (`JN5`), what is a method and what is not (`JN9`), the days (`JN15`). **The relay's constraint:
+Daniel has not chosen between the answers A and B of the question at the end; the minimum version is built and
+tested by the id only, and nothing in it makes a fourth argument impossible to add.**
+
 Read for it: `VIEWS.md` (the scope E8, `SR1`, `SR2`, `SR5`, `SR8`, `FN1` to `FN3`, `OP-H6`, `EQ2`, `FB1`, `DV5`
 to `DV13`, `VW1` to `VW14`); `IVM-FRAMEWORK.md`, section 2 (the `join` of the prototype, measured, not ported);
 `IVM-2.0-PLAN.md` (question 25, "no `join` in 2.0": answered the other way by D16); and Daniel's own lists, read
@@ -123,7 +131,8 @@ setRepresentation(({ data }) => ({
 | **the target is deleted** | the rows that named it | the joined object is `undefined`. **It happens for a text key and for a reference declared `onDelete: 'nullify'`**, which the model empties in the same step: the row is still computed once. A target that a plain `reference` still names cannot be deleted: Crafter refuses the step (`DANGLING_REFERENCE`, `API.md:1849`, `:3467`) |
 | **the joined collection, or an object above it, is replaced by an action** | the joined source is loaded again (`FD5`); every row of the view, once | as `VW5`, 3 |
 | **the target comes back**, or arrives after the rows that name it | the rows that named that id | the joined object is there again |
-| the order of the joined collection changes | nothing | |
+| the order of the joined collection changes, by a `reorder` (a `sort`, a `reverse` of many items) | nothing | |
+| a target is taken out and put back at another place (a `move`, a `swap`, a `sort` of few items) | the rows that named it run; they are equal (**corrected by J0**: it read "nothing"; `VIEWS.md`, `FB2`, `LK6`: the engine knows that the target was touched, not how) | nothing is written, nobody wakes |
 | the value of `with` changes | the whole view, once (`FB1`): keys, joins, rows | |
 | a list joined to itself: an item that is also a target changes | its own row, and the rows that named it | |
 
@@ -156,6 +165,17 @@ setRepresentation(({ data }) => ({
   this instance, `null` and `undefined` included: `PROJECTION_BAD_SOURCE` (`VW11`): **a joined collection must
   be there**; in the minimum version a chain cannot be written with and without its join by a condition
   (`VW15`), so a model whose joined collection may be absent keeps a plain array for that list.
+  **Corrected by J0, on what V1a built.** *A join after a `where` or a `map`, and a `with` after a join, are
+  not `PROJECTION_BAD_CHAIN`: they are not methods.* The chain that `where`, `map` and `join` answer has no
+  such member, as a chain has no `with` after a `where` since V1a; the types refuse both, and at run time the
+  call is JavaScript's `TypeError`, a failure of the transformation as any other. *The other refusals of the
+  method stand*, each with its sentence, and so do `PROJECTION_BAD_SOURCE` for the collection (judged by
+  Ravioli at step 2 of `VW9`, not by the method: `view` does not judge its source either) and
+  `PROJECTION_BAD_JOIN_KEY` (the fault `bad-link-key` of the engine, `LK2`). **The sentences are in
+  `VIEWS.md`, `VW15`, "The sentences of the join": a proposal, Daniel has not seen them.** A name is an
+  identifier name of JavaScript, a reserved word included, and not `__proto__`. In a message a join is named
+  `join[i]`, `i` its position among the words of the chain, and **a join counts in the index of the words
+  after it** (`VIEWS.md`, `RP4`): after one join the first `where` is `where[1]`.
 - **JN10. What the engine holds** (internal). A joined collection is a source like another: a path, a copy kept
   from the patches, shared with every view that reads that path (`SR1`, `SR2`); the main collection joined to
   itself is one copy. **The join index**, per join: for each element of the main source, the id its `key` last
@@ -178,6 +198,17 @@ setRepresentation(({ data }) => ({
   (the adapter loads the joined sources); `RP2` and `RP4` (`projection.source` stays the main path; a join is
   an operator, named `join[0]`). Nothing of the part "Output" changes: a join changes what a row holds, not
   how it is written.
+  **Done by J0 (2026-12-27; `VIEWS.md`, row AM17).** Each clause of that list carries a paragraph "With
+  links", or was reworded; what the engine holds and does for a join is `LK1` to `LK6` there, which replace
+  the first half of this clause as the text to build on. **The list was short of ten places**, rewritten
+  with it: the internal surface (section 3: `Link`, `Chain.links`, the member `link` of a fault, the adapter's
+  `CollectionLink`); `SR3`, `LC6` and `IE3` (the projections of a source are those that read it either way);
+  `OP-H1` (the second argument); `FL2` (a projection runs in the turn of its main source); **`FL4`** (the
+  dirty set of a source is emptied when every projection that reads it has run: emptied after the
+  projections of its own path, as the code does today, it would lose the change of a target for a projection
+  whose main source comes later); `LC5` (the context of a chain with links is a plain object); `RC4`; and
+  `VW3` (what a view carries for its joins). Two kinds of fault are added, `bad-link-key` and
+  `bad-link-source`.
 - **JN11. Cost, said before it is measured.** A change of a main item costs what it costs today, plus one read
   of the joined copy per join. A change of a target costs its fan-out: **one prefab renamed whose 500 entities
   are shown computes 500 rows in that step**, of the 5 000 of the list. Memory: the index, one entry per element
@@ -319,7 +350,8 @@ model.
 
 ## Tests, measures, lots
 
-- **JN13. Tests**, written first by a test author, each naming its clause. In `packages/projections`,
+- **JN13. Tests**, written first by a test author, each naming its clause. **The exact list, case by case, is
+  `JN17`** (lot J0); what follows is the first writing, kept for what it asked. In `packages/projections`,
   `join.test.ts`: one case per line of the table of `JN5`, each counting the runs of every function and reading
   the patches; several joins in one view; a list joined to itself, an item joined to itself; an empty
   reference; a target deleted then back under the same id; a target that arrives after the rows that name it;
@@ -352,6 +384,16 @@ model.
 | J1 | the join in the engine (`packages/projections/src/core`): the index, kept for an id that no item has; the dirty keys; several joins; a list joined to itself; the second argument; `recompute`; tests, code, review | 3 to 4 |
 | J2 | the word and its types (`names.ts`, the chain; `JN-T1` to `JN-T8` from the second mock-up), Ravioli (the shape, the sources of a view), the errors. The lint cases are V1L's (R10) | 1 to 1.5 |
 
+  **After J0 (2026-12-27), the arbiter's judgement, nothing measured.** J0 is done. **J1: 3.5 to 4.5 days**
+  (its tests, about 60 cases, 1 to 1.25; its code, 1.5 to 2; the review on the uncommitted diff and its
+  fixes, 1 to 1.25). It is half a day above the first figure for what J0 found: a projection now has several
+  sources, so the states (`LC1`, `FL3`), the internal errors (`IE3`) and the emptying of the dirty sets
+  (`FL4`) are touched, in `core/index.ts` and `core/projection.ts`, beside the head (`core/cut.ts`) and
+  `recompute`; the adapter gains a few lines. **J2: 1.5 to 2 days** (the word and its types from the second
+  mock-up, with the two parameters of `key` and the chain that has no `join` after a `where`, 0.5 to 0.75;
+  Ravioli, 0.5: the joined collections judged and matched, the sentences, the index of a word in a message;
+  its tests, about 30 cases and 25 type cases, and the review, 0.5 to 0.75). **The minimum version: 5.5 to
+  7.5 days with J0, 5 to 6.5 left.** The sentence below is the first writing.
   **The minimum version: 4.5 to 6.5 days.** J1 touches the core alone and its tests need nothing of Ravioli.
   **The full version: 5.5 to 8** (a `Map` as the joined collection, 0.25 to 0.5; the sweep of `JN14`, 0.5 to
   1), and 1 to 1.5 more if a join is found by a field. R9 (dropping `JN-T5` from the first types) is not
@@ -362,6 +404,341 @@ model.
   order on the joined object; the types of the second mock-up. Refused with a message, and later: a `Map` as
   the joined collection; a join found by a field; a chain whose join is under a condition. **Its proof of use
   is the example shown to Daniel**, the first test of `view-join.test.ts`.
+- **JN17. The tests of J1 and J2, case by case** (lot J0, 2026-12-27; for a test author who is not the coder).
+  The rules of `VIEWS.md`, section 19, hold: each `it` names its clauses first in its title; no test stops
+  its suite from compiling; each test commit is run on the code of its parent, one file at a time, and a
+  test that is green there is listed in the author's report with the assertion a wrong engine would break.
+  The clauses `LK`, `LC`, `FL`, `FB`, `AT`, `RC`, `AD`, `IE`, `SR`, `OP` are those of `VIEWS.md`, part
+  "Engine", under "With links"; `JN` and `JN-T` are this file's. The lists are below, after `JN18`.
+- **JN18. Two things the relay asked to be said.**
+  **Where the lint's join cases stand: done, with V1L** (R10; code `c01f2dc`, `47c4e87`). The contract is
+  `VIEWS-LINT.md`: `LN2` (the `key` of a `join` is a view function; the collection of a `join` is not), `LN3`,
+  1 (every read of the second parameter is allowed, a joined object as the context), `LN8` (the word
+  `join[0]`), `LN9` and `LN11` (the cases). In the code: `join` is a word of the table (`src/names.ts`); its
+  third argument is judged (`src/analysis.ts`); its collection is not a chain that escapes, and its name and
+  collection are in the shape of `same-key-chains` (`src/chains.ts`). In the tests: three valid cases and
+  three refused in `pure-view-function.test.ts` (a joined object destructured and not, after a `with`; the
+  collections of `view` and `join` free to read anything; a `key` that reads an outer variable; a joined
+  collection read inside a function; a `key` the rule cannot find), two reported and two not in
+  `unverified-view-function.test.ts`; `names.test.ts` holds `join` and skips it while the chain has no such
+  method, so it starts to bite when J2 lands, with no edit. **One case is left, an `it.todo`**: *"LN8 the
+  index of a where that follows a join"*. It is ruled now (`VIEWS.md`, `RP4`: a join counts, `where[1]`), the
+  lint code already prints that, and the test author of J2 writes the case. Nothing else of the lint waits
+  for the join.
+  **How the contracts keep room for a fourth argument, in one line**: a target is known everywhere by the
+  value its `key` gave, and only `LK3` says how that value finds a slot; no clause counts the members of a
+  link or the arguments of `join`, and no test gives, refuses or ignores a fourth.
+
+## The tests of the minimum version, case by case (`JN17`)
+
+**Forbidden in both lots** (the relay's constraint; `LK3`, `JN18`): a test that gives `join`, or a `Link`, a
+fourth argument or a fourth member, whether to see it refused, ignored or used; a test that reads the number
+of parameters of `join` (`join.length`, `Parameters<…>`), or that compares the type of `join` exactly; a type
+case that an optional fourth parameter, or a second overload, would turn red. A test that a `key` giving a
+number is refused is allowed: it is about a join of three arguments.
+
+### J1: `packages/projections/test/join.test.ts`
+
+**The rig** (in the file, or beside it in `join-rig.ts`; it imports `../src/core`, `../src/adapters/container`
+and the existing `rig.ts`, nothing else of `src`). The model: `Prefab { name: str, archived: bool, weight:
+num }`; `Entity { name: str, tag: str, score: num, prefab: reference(Prefab, { onDelete: 'nullify' }), inside:
+reference(lazy(() => Entity), { onDelete: 'nullify' }) }`, with the hand-written interface a model that refers
+to itself needs (`API.md`, section 8); `Box { prefabs: list(Prefab) }`; `Root { entities: list(Entity),
+prefabs: list(Prefab), spares: list(Prefab), byId: map(Entity), byKey: map(Prefab), box: Box }`. `tag` is a
+text that holds the id of a prefab, or anything. **The input of a creation cannot name a target** (ids are
+minted there: the facts of the question at the end), so the references are set by steps, and a target that
+needs a chosen id is pushed in a step with its `$id`. The world is that of `rig.ts` on this model (a real
+container, `attachContainer`, the batches fed from `subscribe`, a recording sink); the cases marked **(bare)**
+run on `createEngine()` alone, with wires and patches written by hand, as `source.test.ts` does. Until the
+code lands the type `Chain` has no `links` and `Fault` no `link`: the rig makes its chains through one
+helper that casts, and reads `link` through `any`. Every function pushes the name of its item into a
+record of runs, per function (`key` of each link, each stage, the sort key); **each case that advances a
+projection ends with `expectCoherent`** (`RC5`: the sink, `content()` and `recompute` agree) and with the
+equality against a plain oracle written in the rig (plain arrays, the target found by `find` on the item
+values of the document), and asserts the runs of every function and the patches the sink received.
+The default chain, called *the list* below: two links, `prefab` on `root.prefabs` by `e => e.prefab` and
+`inside` on `root.entities` by `e => e.inside`; a `keep` `(e, { prefab }) => prefab?.archived !== true`; a
+`shape` `(e, { prefab, inside }) => ({ name: e.name, prefab: prefab?.name ?? null, inside: inside?.name ??
+null })`; the terminal a `list` in source order.
+
+*The chain and `define`*
+
+1. *"LC2 LK1 a chain with no links member, and one with an empty list, is the projection of before: the same
+   content, the same calls, the context as the second argument"*.
+2. *"LC2 a malformed link is bad-chain, and registers nothing"*: a table: `links` an object, a string; a link
+   that is `null`, a number; a `name` that is a number, absent, `__proto__`; a `path` that is a number, absent;
+   a `key` that is absent, a string; two links of one name. Each: `ProjectionInternalError`, kind `bad-chain`;
+   `sourceState` of the main and of the linked path is `undefined`. **(bare)**
+3. *"LC2 a link path that is not a JSON Pointer is bad-source, judged after the shape of the chain; the main
+   path is judged before both"*: three throws, read in that order. **(bare)**
+4. *"LC2 accepted: a link named with the empty text, two links on one path, a link on the main path"*. **(bare)**
+5. *"LC2 LC5 a context that is not undefined nor a plain object, or that has a key named as a link: define
+   throws bad-chain and registers nothing"*: `7`, `null`, an array, `{ prefab: 1 }`. **(bare)**
+6. *"LC5 setContext with such a context throws bad-chain and changes nothing: no flag, the next flush is
+   idle"*.
+7. *"LC2 SR2 define registers the linked source: unloaded, in the order of FL2 after the main path; a second
+   projection that links the same path shares it"* (`sourceState`, and `stale` of the first flush). **(bare)**
+8. *"AD1 the adapter reads the path of each link's collection: projection.chain has links with paths, the head
+   and the terminal are the objects given"*.
+9. *"AD1 a link given with a path is taken as it is; a link source that has no path in the container is
+   bad-source, and nothing is registered"*.
+10. *"AD3 the adapter loads the linked sources with the main one, from one hydration"*: `getHydration` counted
+    on a surface of four members; the first flush builds, no `stale`.
+
+*The build, the record, the target*
+
+11. *"FB3 LK2 a build runs each key once per element, in the order of the links, all before the first stage"*:
+    the order of the calls recorded for one element; a `keep` that rejects does not spare the `key`s.
+12. *"LK2 a key receives the item value and the context alone: not the record, never the row of a shape"*:
+    its arguments recorded, with and without a context.
+13. *"LK2 a key gives a reference, a text, the empty text, null, undefined: the target is found by that id, or
+    there is nothing to find"*: one chain per form (`e => e.prefab`, `e => e.prefab?.$ref`, `e => e.tag`).
+14. *"LK3 SR5 the joined object is the frozen item value of the target, its $id kept, a reference inside it as
+    { $ref }; the same object for two rows that name one target, and at the next flush while the target did
+    not change"*.
+15. *"LK4 the second argument of a stage is a frozen record: each joined object under its name; with a context,
+    its fields beside them; a write into it or into a joined object is a fault threw"* (`FN1`).
+16. *"LK3 JN4 nothing found: the joined object is undefined and the row is still computed"*: an empty
+    reference, a text that no prefab has.
+17. *"LK1 several links in one chain, two of them on one collection: each under its own name, each with its
+    own key"*.
+18. *"LK3 a list linked to itself: an element finds another, and one finds itself"*.
+19. *"LK3 M8 a target that the head of this projection rejects is still found"*: the container of an entity
+    is left out by the `keep` of the chain, and the row that names it still reads its name.
+20. *"LK1 SR8 the main source may be a Map: the keys are the ids of its items, the link finds in a list"*
+    (`root.byId`).
+21. *"FL3 a projection waits while a linked source is unloaded: the line wait, stale holds that path, no
+    function runs; loaded, it is built once"*. **(bare)**
+22. *"FL3 LC1 JN9 a linked source that is absent: lost, the sink not called, not in the next report; a list
+    lands at the path: built"*. **(bare)**
+23. *"FL3 one source unloaded and another absent: wait first, then lost"*. **(bare)**
+24. *"LK3 FB3 AT3 a linked source that is a map: fault bad-link-source, stage link, link the index, key null,
+    derived 0, the sink not called; again at the next flush"* (`root.byKey` through the adapter, which judges
+    no kind).
+
+*The delta path: the table of `JN5`, one case per line, the runs counted, the patches read*
+
+25. *"JN5 LK6 an item of the main collection changes: its keys and its row, no other"*.
+26. *"JN5 LK5 the reference changes: the row reads the new target; then the old target changes and nothing
+    runs, the new one changes and the row runs"*.
+27. *"JN5 LK5 the reference is emptied: the joined object is undefined; then the old target changes and
+    nothing runs"*.
+28. *"JN5 LK6 OP-H6 the target changes: the head runs once for each row that named it and for no other, no key
+    runs, one replace per row that reads the field"*: a prefab that three entities of eight name is renamed.
+29. *"JN5 EQ2 the target changes a field no row reads: the same rows run, the line is delta with patches 0,
+    the sink is not called"* (`weight`).
+30. *"JN5 LK5 the target is deleted, named by a text: the rows that named it run once without their key, and
+    read undefined"*.
+31. *"JN5 the target is deleted, named by a nullify reference: the model empties the reference in the same
+    step; the row is derived once, its key runs once"*.
+32. *"JN5 JN4 LK5 the target comes back under the same id: the rows that named that id run, no key runs"*
+    (a text key; the prefab is pushed again with its `$id`).
+33. *"JN4 LK5 a target that arrives after the rows that name it"*: built with `undefined`, then the prefab
+    is pushed with the id the tags hold.
+34. *"JN5 FD6 an array assigned to the linked collection: only the rows that name a target that changed,
+    left or arrived run"*.
+35. *"JN5 LC1 an object above the linked collection is replaced: invalid when the feed returns, then one
+    build, every row once, the keys again, one assign"* (`root.box`, with a fresh `$id`).
+36. *"FB2 LK6 a reorder of the linked source: no function runs, the line is idle, reranked is false"*.
+    **(bare)**: one `reorder` patch at the linked path.
+37. *"FB2 LK6 a target moved in its list: the rows that named it run, nothing is written"* (`move` of one
+    prefab on a real container).
+38. *"FB1 LC5 the context changes: every key and every row once, in the order of the main source, one patch
+    call; a key that reads the context names another target, and the index follows"*: then the old target
+    changes and nothing runs.
+39. *"FB1 a fold with no real change: the keys and the head run, no delta, the sink is not called"*.
+40. *"JN5 LK6 a list linked to itself: an element that is also a target changes: its own row once with its
+    keys, the rows that named it once without theirs"*.
+41. *"OP-H6 IN1 a key dirty in both ways, its item and its target changed in one step: derived once, its keys
+    run once, one delta"* (with `trace`).
+42. *"OP-H6 LK1 two links on one collection and a row that names one target by both: derived once"*.
+43. *"FL5 LK6 a target written by three batches before one flush: each row that names it derived once"*.
+44. *"FL3 LK6 a dirty slot of the linked source that no row names: the line is delta, derived 0, no function
+    runs, the sink is not called"*.
+45. *"FL3 a projection of the same main source with no link is idle when only a target changed"*.
+46. *"LK5 an element that leaves the main source drops its entries: its former target changes and nothing
+    runs; an element that arrives runs its keys and then follows its target"*.
+47. *"LK5 JN6 an element that the head rejects keeps its entry: its target changes and the row enters; it
+    changes back and the row leaves"*: the `keep` on `archived`; one `add`, then one `remove`.
+48. *"JN6 an order through the row: the target is renamed and the rows that named it move"*: a `list` with a
+    sort key on the field `prefab` of the row; the content in the new order; `OUT3` holds (`economyErrors`).
+49. *"LK6 a count with a keep on the joined object moves when a target changes; a sum and a group over a
+    field of the joined object put in the row follow it"*: one projection per terminal, each coherent.
+50. *"FL4 FL2 a projection that links to a source whose own projections run before it still sees the change
+    of a target; and in the other order of definition"*: a projection on `/prefabs` defined first, then the
+    list; and the reverse.
+51. *"LC3 defining a projection that links to a present source builds no other projection"*.
+
+*Faults*
+
+52. *"AT2 AT3 LK2 a key that gives a number, a boolean, an array, an object that is not a reference, a
+    reference whose $ref is not a text: fault bad-link-key, stage link, link the index, key the item, the
+    error a TypeError; the projection invalid, the sink not called"*: in a build.
+53. *"AT2 AT3 a key that throws: kind threw, stage link, link the index, the very value thrown: in a build, on
+    the delta path, in a fold"*: three cases; the line `fault`, `patches: 0`, `derived` the elements started.
+54. *"AT3 AT5 after a fault of a link the next flush builds, the index anew: a target then changes and the
+    rows follow"*.
+55. *"AT2 a stage that throws for a key derived through a link: stage its index in the head, key the item of
+    the main source, no member link"*.
+56. *"AT3 a fault of a chain with no link has no member link, not even undefined"* (`'link' in fault`).
+57. *"AT4 the other projections of the main source and of the linked source receive what they would have
+    without the fault"*.
+58. *"IE3 an internal error of a linked source: the projection that links to it is invalid, one Fault with
+    internal true in its own turn, the line wait; loaded again, it is built"*. **(bare)**: a `remove` of a
+    slot the linked copy does not hold.
+
+*The life of a projection*
+
+59. *"LC1 a load of the linked source makes the projection invalid when the call returns: held 0, content
+    throws lifecycle; one build at the next flush, however many loads"*. **(bare)**
+60. *"LC1 a linked source that becomes absent in a batch: the state is unchanged until the flush, which gives
+    lost"* (the parent of the linked list removed). **(bare)**
+61. *"LC6 after reset: wait, then one build once every source is loaded, the index anew"*. **(bare)**
+62. *"LC7 dispose leaves the linked source: with no other reader its copy is dropped, sourceState is
+    undefined; with another reader, by a link or as its main source, it stays"*. **(bare)**
+
+*The recomputation*
+
+63. *"RC1 RC4 recompute with links on an unbuilt and on an invalid projection answers the content and changes
+    no state; with a linked source that is not present, or that is a map: lifecycle"*.
+64. *"RC1 recompute reads no dirty set and no index: called between a feed and its flush it answers the
+    content as the copies are, and the flush still emits its patches"*.
+65. *"RC2 a chain given: its keys are the ones called, not the projection's; links that differ by number or
+    by path: bad-chain"*.
+66. *"RC4 a key that gives a number throws a TypeError to the caller, and a key that throws is thrown as it
+    comes: no fault, no state changed"*.
+
+*The differential*
+
+67. *"RC5 on random steps, with links: held content == recomputation == oracle, the mirror == content, after
+    each flush"*: fixed seeds; three projections (the list sorted through the row; a `count` with the `keep`
+    on the joined object; a list on `/entities` linked to itself by a text key) and a projection with no
+    link on `/prefabs` defined first (`FL4`). The steps drawn: a field of an entity, of a prefab; a reference
+    set, changed, emptied; an entity pushed, removed, moved; a prefab pushed (with a chosen id, sometimes one
+    that tags already hold), removed, moved; an array assigned to `prefabs`; `box` replaced; a context
+    changed; two steps before one flush. The oracle is the rig's, on plain arrays.
+
+### J2: `packages/ravioli-next/test/view-join.test.ts`
+
+**The rig** (in the file; it uses `view-rig.ts` for what is there: `view` read from the entry through `any`,
+`thrown`, `expectError`, `onRep`, `batchesOf`, `rowsOf`). The model: `Prefab { name: str, archived: bool }`;
+`Entity { name: str, tag: str, prefab: reference(Prefab, { onDelete: 'nullify' }), inside:
+reference(lazy(() => Entity), { onDelete: 'nullify' }) }`; `Fixture { name: str, prefab: reference(Prefab) }`
+(a plain reference); `World { title: str, entities: list(Entity), prefabs: list(Prefab), fixtures:
+list(Fixture), byKey: map(Prefab), tags: set(str) }`; acceptors and actions as `gameBase` writes them
+(`setPrefab`, `renamePrefab`, `removePrefab`, `addPrefab` with a chosen id, `addEntity`, `setInside`,
+`setTitle`, `archive`). The entities are created with no prefab: the references are set by steps. Every
+function counts its runs by the name of its item. A missing word (`join` is not a method until the code
+lands) fails its own test, as in V1a.
+
+1. **First, the example shown to Daniel, word for word** (AM16, `JN16`, `VW15`): *"JN16 VW15 the example shown
+   to Daniel: an entity, the name of its prefab; a prefab that is absent, then set, then renamed, then
+   deleted"*. The transformation is `({ data }) => ({ entities: view(data.entities).join('prefab',
+   data.prefabs, e => e.prefab).map((e, { prefab }) => ({ name: e.name, prefab: prefab?.name ?? '…' })) })`.
+   At creation, two entities with no prefab: both rows read `'…'`. A step sets the prefab of the first: its
+   row reads the name, `map` ran for it alone. A step renames that prefab: the row follows, `map` ran for it
+   alone, the `key` did not run, one batch of the representation, a reader of the other row did not wake. A
+   step removes the prefab: the row reads `'…'` again. Each step: one batch, and the snapshot of the
+   representation equals the plain computation.
+2. *"JN1 JN3 several joins, one of them on the main collection: the prefab of an entity and the entity that
+   contains it, each under its name"* (the example of "What a developer writes", without its `orderBy`).
+3. *"JN2 the key gives the id as a text: e.prefab?.$ref, and a text field"*.
+4. *"JN4 a target that arrives after the rows that name it, and one that comes back under the same id"*
+   (the text field; `addPrefab` with the id).
+5. *"JN5 a target renamed: one batch, the readers of the rows that name it wake once, the others do not"*.
+6. *"JN6 a where on the joined object: a row leaves when its prefab is archived and enters when it is not"*.
+7. *"JN6 orderBy through the row: the rows move when their prefab is renamed"*.
+8. *"JN3 VW5 with and join: the fields of with and the joined objects in one second argument; a changed value
+   of with reads the view once, the keys again, in one batch"*; and *"JN2 a key reads the value of with"*
+   (`(e, c) => c.on ? e.prefab : null`).
+9. *"JN5 a plain reference whose target is removed: the step is refused by Crafter, nothing changes, no
+   function runs, no batch"* (`fixtures`; `DANGLING_REFERENCE`).
+10. *"JN5 VW5 an action replaces the joined collection by an array: only the rows whose target changed, left
+    or arrived are computed"*.
+11. *"DV24 after a restore and after a reset, with a join: one landing, the rows right, a row whose item is
+    in both states the same object"*.
+12. *"VW4 the key of a later run is never called: the key kept is that of the creation"*.
+13. *"JN8 DV16 the id of a row is its place and the id of its main item: a join changes neither, nor the
+    order of the rows"* (`rowId`).
+14. *"JN13 on random steps the list of entities with its prefab and its container equals a twin written with
+    plain arrays, the ids apart; one batch per chain at most"* (as `view-equivalence`; fixed seeds).
+
+*The chain as a value* (the methods; no instance needed)
+
+15. *"VW1 VW3 a chain with joins is a frozen chain, isChain is true, its links are a frozen list of frozen {
+    name, source, key }, the collection as it was given"*.
+16. *"VW3 JN8 the names of the joins are in the shape, in order: the same joins give one shape; another name,
+    another order, a join more give another; neither the key nor the collection is in it"*.
+17. *"DV5 join answers a new chain and changes none; any number of joins"*.
+18. *"JN9 join is a method of view and of the chain after with and after join; it is not one after a where or
+    a map, and with is not one after a join"* (the member is `undefined`).
+19. *"JN9 VW15 the name of a join: PROJECTION_BAD_CHAIN with its sentence"*: `''`, `'a b'`, `'1a'`, `'a-b'`,
+    `'__proto__'`, a number, `undefined` refused; `'prefab'`, `'_p'`, `'$p'`, `'p2'` accepted.
+20. *"JN9 VW15 two joins under one name: PROJECTION_BAD_CHAIN with its sentence"*.
+21. *"JN9 VW15 a join named as a key of with: PROJECTION_BAD_CHAIN with its sentence"*; a key of `with` given
+    as `undefined` is absent, and its name is free (`VW2`).
+22. *"JN9 VW15 a third argument that is not a function: PROJECTION_BAD_CHAIN with its sentence"*.
+23. *"VW8 join does not judge its collection: a bad collection is a failure of the run, not a throw of join"*.
+
+*In an instance: the errors*
+
+24. *"JN9 VW8 VW15 the collection of a join is judged at step 2: null, undefined, a plain array, a Set, a Map
+    (in this version), a collection of the representation, of another instance: PROJECTION_BAD_SOURCE with
+    the sentence of the join; create throws, and the message holds the key of the view"*: a table.
+25. *"JN9 a collection of a join that becomes bad in a later run: nothing of the run is shown, the views are
+    as they were"* (a dead collection, as the case of `VW8` in `view-errors`).
+26. *"JN9 LK2 a key that gives a number: PROJECTION_BAD_JOIN_KEY with its sentence, the message holds the key
+    of the view; nothing of the step is shown; mended by the data, the next chain lands"*; and at creation,
+    `create` throws.
+27. *"VW11 DV27 a key that throws: PROJECTION_FUNCTION_THREW with its sentence, the value thrown as its
+    cause"*.
+28. *"RP4 the word in a message is its position in the chain, a join counted: join[1] for the second join,
+    map[2] after two joins"* (a `key` and a `map` that throw).
+29. *"VW15 JN8 a later run whose join has another name, another collection, or is missing:
+    PROJECTION_VIEWS_CHANGED with its sentence, nothing of the run is shown, and the next run that gives the
+    same set lands"*.
+30. `it.todo('JN8 a join renamed, or pointed at another collection, is another view, built once (V1d)')`.
+
+**Three edits of files that exist**, in the same test commit: in `packages/projections/test/api-names.test.ts`,
+`join` joins the words that no other file of `src` exports; in `view-joint.test.ts` the `it.todo` that points
+at the example leaves; in `packages/eslint-plugin-ravioli/test/pure-view-function.test.ts` the `it.todo` *"LN8
+the index of a where that follows a join"* becomes a test: `view(data.entities).join('p', data.prefabs, e =>
+e.prefab).where(e => e.x < data.max)` reports `where[1]`.
+
+### J2: `packages/ravioli-next/test/types/view-join.types.ts`
+
+In the form of `types/view.types.ts`; the model of the rig above, typed, with the interface of `Entity`
+written by hand and its two reference fields as `Ref<…>`; a second model `Quest { title: str }`, a model `Tag {
+name: str }` (a subset of the fields of `Prefab`). Positive cases compile and compare a type exactly; a
+negative case is one `@ts-expect-error` on the line at fault.
+
+1. `JN-T1` no annotation: the item of `key`, of `where` and of `map` is inferred from the collection of `view`;
+   `prefab` from the collection of `join`; the row of the example is `{ name: string; prefab: string }`.
+2. `JN-T2` a joined object is `Item<Prefab> | undefined`: `prefab.name` without `?` does not compile.
+3. `JN-T3` `prefab?.colour` does not compile.
+4. `JN-T4` `{ quest }`, a name that no join of the chain declares, does not compile.
+5. `JN-T5` `join('prefab', data.quests, e => e.prefab)` does not compile; nor on a list of `Tag`.
+6. `JN-T5` a `key` that gives a text is accepted for any list (`e => e.tag`, `e => e.prefab?.$ref`); `null` and
+   `undefined` are accepted.
+7. `JN-T5` a `key` that gives a number, or an object that is no reference, does not compile.
+8. `JN-T6` two joins add up: the second argument has both names, each with its type.
+9. `JN-T6` with a `with`: the fields of its value and the joined objects in one second argument.
+10. `JN-T6` a list joined to itself: `inside?.name` compiles.
+11. `JN-T8` `e.prefab.name` does not compile; `e.prefab` is given to `join`; `e.prefab?.$ref` is a `string`.
+12. `JN-T8` a joined object is a copy: `inside?.inside?.name` does not compile; `prefab?.$id` is a `string`;
+    a write into a joined object does not compile.
+13. the rulings under `JN-T8`: the second parameter of a `key` is the value of `with`: `(e, c) => c.on ?
+    e.prefab : null` compiles after a `with`; `(e, { prefab }) => …` in the `key` of a second join does not.
+14. the rulings: `join` after a `where` and after a `map` does not compile; `with` after a `join` does not;
+    `join` after a `with` and after a `join` does.
+15. `JN16` a `Map` as the collection of a `join` does not compile in this version.
+16. `JN-T7` the type of the representation: at the key of the example, a `List` of `{ name: string; prefab:
+    string }`; a chain with joins that ends in `count()` is a `number`.
+17. `JN6` `VW12` a chain with a join and no `map` whose item holds a reference has the error type of AM13 at
+    its key.
+18. `JN2` `JN-T4` the name is a text written in place: a name given as a variable typed `string` does not
+    compile. (Asked of the types by J0: with a name that is any `string` every member of the second argument
+    would read as the joined object, and `JN-T4` would not hold. Not in the mock-ups.)
 
 ## Announced, not in this lot
 

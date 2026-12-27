@@ -28,6 +28,11 @@ group: `RC7` to `RC10`, the check at run time, withdrawn the same day by a fourt
 **Ruled the same day after the contradiction** (`_perf-ravioli/VIEWS-SETREP-ATTACK.md`, 26 objections; the
 rulings are `_perf-ravioli/VIEWS-SETREP-RULINGS.md`, and the rows AM10 to AM14 below): a minimum version is built
 first (`VW15`), and a view that faults is a failure of the transformation (`VW11`).
+**Amended the same day by the lot J0 of the join** (`VIEWS-JOIN.md`, `JN10`, `JN15`; row AM17 below; nothing run):
+the clauses of the part "Engine" that a join changes are rewritten for the minimum version (a joined collection
+is a list, a target is found by its id). Each carries a paragraph "With links", or is reworded where its sentence
+became false; six clauses are added, `LK1` to `LK6` (section 6). In the engine a join is a *link* (`NM2`). A
+chain with no link is, call for call, what it was before this lot.
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
 exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
@@ -533,6 +538,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM14 | **the lint reports what it can recognise and cannot verify** (the relay's ruling; B3), and can be run by one command where no ESLint is set up (S5) | `VIEWS-LINT.md`, `LN1`, `LN7`, `LN11` |
 | AM15 | **the rulings on the review of the tests of V1a** (2026-12-27, the arbiter's; nothing run): a chain keeps its words as data, `shape`, and Ravioli recognises it by `isChain` of the owner's entry, which is open; the two type refusals of AM13 are V1b's; the sentences that end the messages of the minimum version, proposed for Daniel; the first entry is a pinned list, the adapter keeps its `rowId` and `rowKey`, one helper makes the errors | `NM1`, `VW3`, `VW12`, `VW15`, choice 104, `RP3`, `RP4`; the lots |
 | AM16 | **the rulings on the review of the tests of V1b** (2026-12-27, the arbiter's; nothing run): the sentences that end the messages of the five faults of the flush, proposed for Daniel, who has not seen them; the maker of the errors is internal and no test pins its signature, one case of the boundary test keeps the codes out of Ravioli; the cases of V1d in the files of V1b are `it.todo` lines, not refusal tests; `view-errors` is V1b's in the minimum version; the example shown to Daniel is the first case of `view-join` (V2), and the minimum version is shown when both lots have landed | `VW11`, `VW15`, choice 104, `RP3`; the lots; `VIEWS-JOIN.md`, `JN13`, `JN16` |
+| AM17 | **the lot J0 of the join: the clauses of the part "Engine" that a join changes, rewritten for the minimum version** (2026-12-27, the arbiter's; nothing run; read for it: `packages/projections/src` at `c760fae`, and the code of V1b, read before its commit `02458cf`). (1) In the engine a join is a *link*, `{ name, path, key }` in `chain.links`, an internal word (`NM2`); six clauses are added, `LK1` to `LK6`. (2) The list of `JN10` is rewritten, **and ten places it did not name**: section 3, `SR3` and `LC6` (through `LC1`), `OP-H1`, `FL2`, `FL4`, `LC5`, `IE3`, `RC4`, `VW3`. The one that matters: the dirty set of a source is now read by projections of other sources, so it is emptied when every projection that reads it has run (`FL4`). (3) A fault of a link is `stage: 'link'` with one member more, `link`; two kinds are added, `bad-link-key` and `bad-link-source`. (4) A target that a `move` took out and put back derives the rows that name it, which come out equal; only a `reorder` is nothing (`JN5` said "nothing" for both). (5) `join` after a `where` or a `map`, and `with` after a `join`, are not methods, as V1a ruled for `with`: `JN9` listed them as `PROJECTION_BAD_CHAIN`. (6) **A `join` counts in the index of a word**, once for the lint and for the run time. (7) The sentences of the join, proposed for Daniel, who has not seen them. (8) The test lists of J1 and J2, case by case. (9) **Nothing closes the door on a fourth argument of `join`** (`LK3`; the relay's constraint: Daniel has not chosen between A and B) | `LK1` to `LK6`; section 3; `SR2`, `FN1`, `OP-H1`, `OP-H6`, `FD1`, `FD4`, `FL2` to `FL4`, `FB1` to `FB3`, `LC1`, `LC2`, `LC5`, `LC7`, `AT1` to `AT3`, `IE3`, `RC1` to `RC4`, `AD1`, `AD3`, `RP2` to `RP4`, `VW3`, `VW15`; `VIEWS-JOIN.md`, `JN5`, `JN9`, `JN10`, `JN13`, `JN15`, `JN17`, `JN18` |
 
 # Part "Engine" (lot L2)
 
@@ -592,7 +598,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | fault kinds of section 3 | the codes of question 23 | `OPEN(Q23)` |
 | `rowId(place, key)`, `rowKey(place, id)` (`SK9`, part "Output") | `rowId(place, id)`, `rowKey(place, id)`, the place given by its declared name (`DV16`) | Daniel (the part "Declaration") |
 | the declaration of a projection on Ravioli's factory (part "Declaration") | none: a view is a value of the result of `setRepresentation` (`VW1`, D13; it was `addProjection(place, declare)`, `DV1`) | closed by D13 |
-| a join (`VIEWS-JOIN.md`, lot V2) | `join(name, collection, key)` (D16) | Daniel saw the form |
+| a *link* of a chain: `chain.links`, `Link` (`LK1`; the join of `VIEWS-JOIN.md`, lot V2). The kinds `bad-link-key`, `bad-link-source` | `join(name, collection, key)` (D16); `PROJECTION_BAD_JOIN_KEY`, `PROJECTION_BAD_SOURCE` | Daniel saw the form; how a join finds its target is his (`VIEWS-JOIN.md`, question B1); the code is `OPEN(Q23)` |
 | the lint rules (`VIEWS-LINT.md`, lot V1L) | `@warfog/eslint-plugin-ravioli`, rules `@warfog/ravioli/pure-view-function` and `@warfog/ravioli/unverified-view-function`; the command `ravioli-lint-views` | internal choice of the arbiter |
 | the code of the minimum version (`VW15`) | `PROJECTION_VIEWS_CHANGED` | `OPEN(Q23)` |
 | the aggregates of a `group` | `g.count()`, `g.sum(fn)`, in the record given to `groupBy` (`DV11`) | `OPEN(Q8)` |
@@ -602,8 +608,11 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 **Scope (E8).** One linear chain per projection: a head of `keep` and `shape` stages, then one terminal among `list`
 (in source order, or by a sort key with ties in source order), `count`, `sum` on finite numbers, decimals included
 (D12, `OP-S1`), and `group` with `count` and `sum` aggregates. **Amended by D16 (2026-12-27), for one word: a
-chain may name other collections by `join`, in the form and within the limits of `VIEWS-JOIN.md` (lot V2); until
-that lot lands the engine has none.** Not in 2.0: any other `join`, `free`, `min`, `max`, nested
+chain may name other collections by `join`, in the form and within the limits of `VIEWS-JOIN.md` (lot V2).** So
+"one linear chain per projection" reads: **one main source, whose elements are the keys of the projection, and
+the sources its links name** (`LK1` to `LK6`, written by the lot J0; until J1 lands the engine reads no link).
+Not in 2.0: any other `join` (a row per pair, a link found by anything but the id, a map as a linked source, a
+link through a link: `VIEWS-JOIN.md`, `JN12`), `free`, `min`, `max`, nested
 projections, a projection on a projection (`OUT5` says what the revision makes free and what it does not), a tracked
 production mode, a balanced tree for very large sorted projections. Also not in L2, by this contract: a whole
 re-sort on the delta path (`OUT3`). After the projections (roadmap): an optimiser that reorders the operators of a
@@ -621,7 +630,11 @@ that runs an arbitrary function over a whole collection, and none is to be added
 - **Feeder**: whoever gives the engine snapshots and batches. A **container adapter** (section 15) on the model
   side; a **network receiver** on the client side. The engine cannot tell them apart.
 - **Source**: a collection of the document that at least one projection reads, **named by its path** (`SR1`): a
-  list, or a Map (`SR8`, `OPEN(Q19)`). The engine keeps a copy of it (`SR2`).
+  list, or a Map (`SR8`, `OPEN(Q19)`). The engine keeps a copy of it (`SR2`). A projection has one **main
+  source**, whose elements are its keys, and the **linked sources** that the links of its chain name; **the
+  sources of a projection** are these, and **the projections of a source** are those that read it, either way.
+- **Link** (lot V2): the engine's word for a join (`NM2`): for each element of the main source, at most one
+  element of a linked source, the **target**, handed to the functions as the **joined object** (`LK1` to `LK6`).
 - **Slot**: the path segment that names an element under its collection (`API.md`, section 6, "Paths"): in a list
   the element id; in a map the map key.
 - **Item wire**: the wire form of one element of a source, as the engine holds it. **Item value**: the plain frozen
@@ -636,7 +649,7 @@ that runs an arbitrary function over a whole collection, and none is to be added
   computing the projections, once, when the step is over (section 10).
 - **Sink**: where a projection delivers its result (section 8). In L2 a plain object of the tests; in L3 the writer
   into the representation container; on a client, whatever holds the perception.
-- **Developer function**: any function of a chain (`fn` of a stage, `sortKey`, `of`, `by`).
+- **Developer function**: any function of a chain (`fn` of a stage, `sortKey`, `of`, `by`, the `key` of a link).
 
 ## 2. Architecture: one engine, fed by patches only (D2)
 
@@ -712,8 +725,14 @@ type Terminal =
   | { readonly kind: 'sum';   readonly of: (x: any) => number }
   | { readonly kind: 'group'; readonly by: (x: any) => GroupKey; readonly aggs: readonly Agg[]
       readonly sortKey?: (key: GroupKey, values: readonly number[]) => SortKey; readonly dir?: 1 | -1 }
-interface Chain { readonly head: readonly Stage[]; readonly terminal: Terminal }
+interface Link {                               // LK1 (lot V2, J0): a join, under the engine's word (NM2)
+  readonly name: string                        // the member of the second argument that holds the joined object (LK4)
+  readonly path: string                        // the path of the linked source (SR1)
+  readonly key: (item: any, context: any) => unknown   // LK2: a reference, a text, null or undefined
+}
+interface Chain { readonly head: readonly Stage[]; readonly terminal: Terminal; readonly links?: readonly Link[] }
 // A Stage and a Terminal may also carry `readonly name?: string`: read by the reports only (RP4), never by the engine.
+// `links` absent or empty: no link (LC2). The tests give a link these three members and no other (LK3).
 
 type Content =                                 // what a projection holds, keys typed (inspection, RC5)
   | { readonly kind: 'list';   readonly entries: ReadonlyArray<{ readonly key: Key | GroupKey; readonly row: unknown }> }
@@ -731,8 +750,11 @@ interface Fault {
   readonly internal: boolean                 // true: section 13; false: section 12
   readonly swap: boolean                     // true: raised while a new chain was tried (RM7)
   readonly kind: string                      // 'threw' | 'bad-row' | 'bad-sort-key' | 'bad-group-key' |
-                                             // 'not-finite' | 'sink' | 'unknown-key' | 'route'
-  readonly stage: number | 'terminal' | null // index in chain.head, or the terminal
+                                             // 'not-finite' | 'sink' | 'unknown-key' | 'route' |
+                                             // 'bad-link-key' | 'bad-link-source' (LK2, LK3)
+  readonly stage: number | 'terminal' | 'link' | null   // index in chain.head, the terminal, or a link
+  readonly link?: number                     // on a fault of a link only: its index in chain.links (AT3). No other
+                                             // fault has this member: the faults of before J0 are what they were
   readonly key: Key | null                   // the item being derived, when there is one
   readonly error: unknown
 }
@@ -775,14 +797,15 @@ interface Engine {
   flush(date?: unknown): FlushReport         // section 10; `date` is handed to every sink call, unread (DS3)
   recompute(projection: Projection, chain?: Chain): Content                       // section 14
   verify(projection: Projection, chain?: Chain): Divergence | null                // RC7: the development check
-  sourceState(path: string): 'unloaded' | 'present' | 'absent' | undefined        // undefined: no projection reads it
+  sourceState(path: string): 'unloaded' | 'present' | 'absent' | undefined        // undefined: no projection reads it,
+                                             // as its main source nor through a link (SR2)
   sourceWire(path: string): unknown          // the copy read back, for the tests (O(N)): the engine's own item wires (below)
 }
 interface Divergence { readonly expected: Content; readonly obtained: Content }   // RC7
 interface Projection {
   readonly name: string                      // the name given to `define`, else `<path>#<rank>`: the number of `define` calls
                                              // the engine took for that path before this one, from 0, disposed ones counted (RP4)
-  readonly path: string                      // the path of its source
+  readonly path: string                      // the path of its main source; the linked paths are in chain.links
   readonly state: 'unbuilt' | 'live' | 'invalid' | 'lost' | 'disposed'            // LC1
   readonly held: number                      // number of members; 0 unless 'live'
   readonly chain: Chain                      // the chain in place (RM1)
@@ -807,10 +830,18 @@ interface ContainerSurface {                 // AD1: all the adapter reads of a 
   getHydration(): Hydration                  // may throw STEP_HELD (AD3)
   untracked<R>(fn: () => R): R
 }
+interface CollectionLink {                   // AD1 (J0): a link that names its collection as `define` names the main one
+  readonly name: string
+  readonly source: object                    // a live collection: the adapter reads its path
+  readonly key: (item: any, context: any) => unknown
+}
+interface CollectionChain {
+  readonly head: readonly Stage[]; readonly terminal: Terminal; readonly links?: readonly CollectionLink[]
+}
 interface ContainerFeed {
   readonly engine: Engine
   readonly fullThreshold: number
-  define(collection: object, chain: Chain, sink: Sink, context?: unknown, name?: string): Projection   // AD1, RP4
+  define(collection: object, chain: Chain | CollectionChain, sink: Sink, context?: unknown, name?: string): Projection   // AD1, RP4
   feed(batch: Batch): void                   // AD2
   reset(): void                              // AD3; the engine's reset(), and the container's number is taken (AD2, ruling J1)
   flush(date?: unknown): FlushReport         // AD3, AD4
@@ -890,6 +921,15 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   *This replaces E1 of the plan (the engine reads the live items and keeps no copy), which D2 rules out: a leaf
   patch carries one leaf, and a function needs the whole item. It is the former `EN1-ALT`, made from patch values
   instead of reads of the nodes.*
+  **With links (lot V2, J0).** A linked source is a source like another: a path, one copy kept from the patches,
+  **shared by every projection that reads that path, as its main source or through a link** (`SR1`); a main
+  source that a chain links to itself is one copy, and two links of one chain to one path read one copy. A
+  source lives as long as one projection reads it, either way (`LC7`). Wherever this part says "the projections
+  of a source", it means those that read it either way, and "its source", for a projection, means each of its
+  sources; the clauses that need more than that say so under "With links". Per projection, beside its held
+  rows: **the link index of each of its links** (`LK5`); it is the one thing kept for an element that the head
+  rejects. A joined object is the item value of the linked copy (`SR5`), so no value of before is kept for a
+  target either.
 - **SR3. The snapshot.** `load(path, wire)` gives a source its content: `wire` is the wire form of the collection,
   `{ $list: [{ $id, value }, ...] }` or `{ $map: [{ $key, value }, ...] }` (with `$keys` when it has one): the
   source is `present`; or `null`: it is `absent`. Anything else throws a `ProjectionInternalError` of kind
@@ -969,7 +1009,10 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   `TypeError` in strict code) and is a fault of the projection (`AT2`, kind `threw`). What it cannot enforce (a
   function that reads a variable of an enclosing function, or a node it captured) is the oracle of L4 and the
   tracked runs of L5. (**Since D17, 2026-12-27: neither is built; what the engine cannot enforce is the lint
-  rule's, `VIEWS-LINT.md`.**)
+  rule's, `VIEWS-LINT.md`.**) **With links (J0; `VIEWS-JOIN.md`, `JN7`): the rule gains one word.** A stage
+  receives its input, the context, **and the objects its links found** (`LK4`); the `key` of a link receives
+  the item value and the context (`LK2`). The record and each joined object are deep-frozen as the item value
+  is.
 - **FN2. The item value** (`OPEN(N4)`, question 2 of those asked of Daniel on 2026-12-25: whether the value keeps
   `$id`; provisional recommendation, which is the default here: yes. This settles question 14 of the plan: a plain
   value, since D2 leaves no other). It is **what `getSnapshot(item)` gives (`API.md`, "User snapshot"), plus the
@@ -1036,6 +1079,9 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
 - **OP-H1. Inputs.** The first stage receives the item value (`FN2`); a stage that follows a `shape` receives the
   result of the nearest `shape` before it. Every stage function receives `(input, context)`; the context is the
   projection's (`LC5`), `undefined` when none was given. `keep` and `shape` may come in any number and any order.
+  **With links (J0)** the second argument of every stage is the record of `LK4`: the joined objects, and the
+  fields of the context beside them. The links are not stages: they come before the head, whatever it holds,
+  and a `key` receives the item value, never the result of a `shape` (`LK2`).
 - **OP-H2. `keep`.** The item passes when the function's result is truthy, as `Array.prototype.filter`
   (`OPEN(N1)`: the alternative is `true` only). When it does not pass, the later stages do not run and the head's
   result is "no row".
@@ -1067,10 +1113,99 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
 - **OP-H6. Calls.** In one flush and for one projection, a developer function is called at most once per key. On
   the delta path the dirty keys are derived in the order the feed first recorded them; in a full pass, in source
   order. A key that is not dirty is not derived on the delta path.
+  **With links (J0).** The `key` of a link is a developer function: at most once per key, per projection and per
+  flush. **The head still runs once per dirty key**, and a key is now dirty in two ways (`LK6`): its own item
+  was touched in the main source, or the target one of its links named was touched in a linked source. A key
+  dirty in both ways, or through two links, is derived once. On the delta path the dirty keys of the main
+  source come first, in the order the feed first recorded them; then those the link index names, in an order
+  that is not specified; a full pass is in the order of the main source. **A `key` runs for a dirty key of the
+  main source and in a full pass, and never for a key that is dirty through a link only**: its head runs with
+  the values the index holds (`LK5`). In the report `derived` counts each key derived, whichever way it became
+  dirty.
 - **OP-H7. A `list` may have no `shape`.** The row is then the item value itself, which is plain and frozen. (The
   first version refused it because a live node is never a row; that reason is gone. Whether the API still asks for
   a `shape` is `OPEN(Q18)`.) `define` refuses a malformed chain with a `ProjectionInternalError` of kind
   `bad-chain`: `LC2` gives the list of what is malformed.
+
+### The links of a chain (lot V2; `VIEWS-JOIN.md`)
+
+**Written 2026-12-27 by the lot J0, for the minimum version** (`VIEWS-JOIN.md`, `JN16`): **a linked source is a
+list, and a target is found by its id.** A *link* is the engine's word for a join (`NM2`); what a developer
+writes and sees is `VIEWS-JOIN.md`, `JN1` to `JN9`. Nothing run. The lot J1 builds these six clauses and the
+paragraphs "With links" of this part; its tests are `join.test.ts`, listed case by case in `VIEWS-JOIN.md`,
+`JN17`, and run red on the engine of before, which reads no link (`LC2`: a member it does not read).
+
+- **LK1. A link.** `chain.links` is a list of `{ name, path, key }` (section 3), in the order the joins were
+  written. Absent or empty, the chain has no link, nothing of this section applies, and the projection is what
+  it was before this lot, call for call. A link finds, for each element of the main source, **at most one
+  element of another source**, the *linked source*, named by `path` as any source is (`SR1`, `SR2`); it may be
+  the main path itself, and two links may name one path. **A link adds no row and removes none**: the keys of
+  the projection are those of its main source (`KY1`), its order is the main source's or the sort key's, and
+  the main source may be a list or a Map, as before.
+- **LK2. The `key` of a link** is a developer function (`OP-H6`, `AT2`). It receives `(item value, context)`:
+  the item value of the element of the main source (`FN2`), never the result of a `shape`, and **the context
+  of the projection as `LC5` holds it** (`undefined` when none), never the record of `LK4`: a `key` does not
+  see what another link found (`JN2`, `JN12`). What it may give follows from how a target is found (`LK3`).
+  Found by the id, it is:
+  - a *reference*: an object whose own members are `$ref` alone, a text (the form of `FN2`): that text is the
+    value;
+  - a text, the empty one included: itself;
+  - `null` or `undefined`: there is nothing to find, and the element has no value for this link;
+  - anything else (a number, a boolean, an array, a function, an object of any other shape): a fault of kind
+    `bad-link-key` (`AT2`).
+
+  **When it runs**: for a dirty key of the main source and in a full pass (a build, a fold); once per element,
+  the links in the order of `chain.links`, **all of them before the first stage of the head**, whether a
+  `keep` then rejects the element or not; and never for a key that is dirty through a link only (`LK6`).
+- **LK3. Finding the target.** The value a `key` gave is looked for in the copy of the linked source: **the
+  target is the slot whose id is that value** (in a list the slot is the `$id` of the entry, `KY1`). The
+  *joined object* is the item value of that slot (`SR5`: the same object for every row that names the target,
+  and from one flush to the next while its item wire is the same), or `undefined` when the copy holds no such
+  slot. **It is found in the copy, not among the members of a projection** (M8): in a main source linked to
+  itself, an element that the head of this projection rejects is still found, and an element may find itself.
+  **In the minimum version a linked source is a list.** A linked source that is `present` as a map is a fault
+  of the projection, kind `bad-link-source`, raised by the build before any element is derived (`FB3`): its
+  slot is the map key (`SR8`), and finding by the id there asks an index from id to key that this lot does
+  not build (`JN12`). Which source is a list is the owner's to judge before it defines (`VW8`, `JN9`); the
+  fault is what an owner that did not judge gets, in place of rows that find nothing.
+  **Room for another way to find** (the relay's constraint, 2026-12-27: Daniel has not chosen between the two
+  answers of `VIEWS-JOIN.md`, question B1). Everything outside this clause knows a target by the value its
+  `key` gave, and by nothing else: `LK5` indexes by that value, and `LK6` asks which values a dirty slot of
+  the linked copy answers to, which today is its id alone. A link that finds by a field of the target
+  changes this clause, widens what a `key` may give under that link (`LK2`), and adds one optional member to
+  `Link`; it rebuilds nothing. **So no clause and no test closes a link**: `LC2` already accepts members that
+  the engine does not read, the tests give a link its three members and no other, and none pins their number
+  or what a fourth would do.
+- **LK4. The second argument of a stage.** With no link it is the context, as before (`OP-H1`). With links it
+  is **one frozen record, made for each element derived**: each joined object under the `name` of its link
+  (`undefined` when nothing was found, or when the `key` gave `null` or `undefined`), and the fields of the
+  context beside them. The context of such a projection is `undefined` or a plain object none of whose keys is
+  the name of a link (`LC5`). **How the record is made is internal** (M9): it need not copy the fields of the
+  context, which are the same for every element. The tests read its members by name, and that it is frozen;
+  they read neither its list of keys, nor its prototype, nor whether it is the same object from one call to
+  the next. A function of the terminal still receives the row alone (`OP-H4`).
+- **LK5. The link index** (per projection and per link; state of the projection, as its held rows are).
+  (a) For each element of the main source: the value its `key` last gave, when it gave one. (b) From a value
+  to the keys that gave it. **An entry is kept for a value that no slot of the linked copy answers to**
+  (`JN4`: the target may arrive, or come back), **and for an element that the head rejects** (`JN6`: it may
+  enter). An entry leaves when its element leaves the main source, or gives another value. The index is made
+  by the build, brought up to date in place on the delta path and in a fold, and dropped with the state of
+  the projection (a fault, a load of one of its sources, `reset()`, `lost`, `dispose`). `recompute` does not
+  read it (`RC1`).
+- **LK6. The dirty keys of a projection**, on the delta path:
+  1. the dirty slots of its main source (`FD4`), as before: for each one that the copy still holds, its `key`s
+     run, its entries of the index move, its joined objects are found, and the head runs; one that the copy
+     holds no more gives `cur: null`, and its entries leave;
+  2. then, for each link in the order of `chain.links`, and each dirty slot of its linked source, **whatever
+     the patches did to that slot** (written, arrived, left, taken out and put back by a `move`): the keys the
+     index names for the value that slot answers to. Each is derived **without its `key`s**: for every link
+     of the chain the joined object is found again from the value the index holds, and the head runs.
+
+  A key is derived once per flush and per projection, whichever of these made it dirty and however many
+  (`OP-H6`, `IN1`), and what leaves the cut is one delta per key as on any path (`OP-H5`, `EQ2`): a row equal
+  to the held one emits nothing. A `reorder` of a linked source makes no key dirty (`FB2`). In a main source
+  linked to itself an element that changed is dirty by point 1, and the elements that named it by point 2.
+  The cost of a change of a target is its fan-out: one head run per element that names it (`JN11`).
 
 ## 7. The terminals
 
@@ -1334,6 +1469,11 @@ patch is applied to a source is that source's internal error (`IE2`).
   sources they concern, in order, and records the dirty slots. It calls no developer function and no sink, derives
   no item value and no row, and returns. Its cost is that of the patches: the objects of one branch per patch under
   an item (`SR4`), a change of order per structural patch (`SR6`).
+  **With links (J0).** A linked source is fed as any source: the same route, the same tables, the same dirty
+  set, once, however many projections read it and whichever way. **`feed` runs no `key` and touches no link
+  index**: the index is a projection's, and moves at the flush (`LK5`). So the dirty keys of a projection are
+  not known when `feed` returns: they come at the flush, from the dirty set of its main source and, through
+  the index, from the dirty sets of its linked sources (`FD4`, `LK6`).
 - **FD2. The route.** The route `P` of a source is its path (`SR1`). A path concerns a source when it is `P`, starts
   with `P + '/'`, or is a strict prefix of `P` (`P` starts with it followed by `/`; the root `''` is a strict prefix
   of every other route).
@@ -1362,6 +1502,13 @@ patch is applied to a source is that source's internal error (`IE2`).
   slot held at the last flush (`SR8`). Per source: reordered. A slot recorded several times between two flushes is
   one entry; the order of the first recordings is kept (`OP-H6`). At the flush a dirty slot that the copy holds is
   derived from its current item wire; one that it does not hold any more gives `cur: null` for its key.
+  **With links (J0): the dirty set of a source is read by every projection of that source.** A projection whose
+  main source it is reads it as above. A projection that links to it takes from it, for each dirty slot, the
+  keys its index names for the value that slot answers to (`LK6`): to such a reader a dirty slot says "the
+  target of this id changed, arrived or left", and nothing more: `rank-dirty`, the key a map slot held, and
+  the flag reordered are not read. **So the dirty keys of a projection come from its main source and, through
+  the index, from its linked sources.** What the set holds does not change, and no source keeps anything per
+  projection.
 - **FD5. At the path of the source, and above it.** The source is its path (`SR1`), so the question is always what
   sits at `P` once the patch is applied:
 
@@ -1413,19 +1560,31 @@ patch is applied to a source is that source's internal error (`IE2`).
 - **FL2. Order.** Sources in the order they were first read; within a source, projections in the order they were
   defined. **A path that was dropped and is defined again is a new source** (ruling X6; `LC7`): it is read for the
   first time then, and comes last. The lines of the report, the faults and `stale` follow this one order.
+  **With links (J0): a projection runs in the turn of its main source**, and has one line. A source is first
+  read when a projection is first defined on it or first links to it (for one `define`: the main path, then
+  the linked paths in the order of the links); a source that is read through links only has its place in the
+  order, for `stale`, and no projection runs in its turn.
 - **FL3. What a projection does**, first case that applies:
 
 | the projection is | it does | `path` |
 |---|---|---|
 | `disposed` | nothing; it is not in the report | |
-| in any other state, and its source is `unloaded` | nothing; a `live` one was made `invalid` when the source lost its copy; the sink is not called | `wait` |
-| `lost`, and its source is still `absent` | nothing; it is not in the report | |
-| in any other state, and its source is `absent` | it becomes `lost`; the sink is not called | `lost` |
-| `unbuilt`, `invalid` or `lost`, and its source is `present` | the build (`FB3`) | `build` |
+| in any other state, and one of its sources is `unloaded` | nothing; a `live` one was made `invalid` when that source lost its copy; the sink is not called | `wait` |
+| `lost`, and one of its sources is `absent` | nothing; it is not in the report | |
+| in any other state, and one of its sources is `absent` | it becomes `lost`; the sink is not called | `lost` |
+| `unbuilt`, `invalid` or `lost`, and every one of its sources is `present` | the build (`FB3`) | `build` |
 | `live`, another chain waits (`rechain`) | the swap (section 21); if it is refused, the cases below, with the chain in place | `swap` |
 | `live`, its context flag is up | the fold (`FB1`); the dirty keys are covered by the pass | `fold` |
-| `live`, its source has dirty slots or is reordered | the delta path on the dirty keys; the re-rank too when the source is reordered (`FB2`) | `delta` |
+| `live`, its main source has dirty slots or is reordered, or one of its linked sources has dirty slots | the delta path on the dirty keys (`LK6`); the re-rank too when the main source is reordered (`FB2`) | `delta` |
 | `live`, none of the above | nothing: no function runs, the sink is not called | `idle` |
+
+  **The table as the lot J0 words it** (2026-12-27): "its source" became "one of its sources", the main one or
+  a linked one (`SR2`); for a projection with no link the two read the same. **A projection waits while any of
+  its sources is `unloaded`, and is `lost` when any is `absent`**; with one `unloaded` and another `absent` it
+  waits (the first case that applies), and is `lost` once the first is loaded. The line `delta` is decided on
+  the dirty sets alone, without a read of the index: a projection one of whose linked sources has dirty slots
+  that none of its rows names reports `delta` with `derived: 0` and `patches: 0`, and its sink is not called.
+  A linked source that is reordered and nothing else is `idle` (`FB2`).
 
   A projection that faults reports `fault` (section 12). **`stale`** (ruling W4) holds the path of each source
   that is `unloaded` when the flush ends, once, in the order of `FL2`.
@@ -1439,6 +1598,12 @@ patch is applied to a source is that source's internal error (`IE2`).
 - **FL4. The dirty set is the source's, not a projection's.** Each projection of a source derives the dirty keys for
   itself, from the copy and its own held rows. When every projection of the source has run, faulted or not, the
   dirty set and the flag reordered are emptied.
+  **With links (J0): "every projection of the source" is every projection that reads it, as its main source or
+  through a link** (`SR2`). A projection reads the dirty set of a linked source in its own turn, which is the
+  turn of its main source (`FL2`) and may come after the turn of the linked one: **a dirty set emptied when
+  the projections defined on its own path have run would lose the change of a target for the projections that
+  link to it from a later source.** *(informative)* Emptying every dirty set and every flag when the last
+  projection of the flush has run does it: nothing can be fed meanwhile (`FL6`).
 - **FL5. Once per chain of steps.** A key recorded by three batches is derived once per projection. A step that was
   undone by a later batch leaves dirty keys whose rows come out equal: no delta, the sink is not called.
 - **FL6. No reentrancy.** `feed`, `load`, `define`, `reset`, `flush`, `setContext`, `rechain` and `dispose` called
@@ -1507,6 +1672,15 @@ patch is applied to a source is that source's internal error (`IE2`).
   changed in place, and the comparison of `RM6` itself reads two orders and copies neither. *(informative)* A
   member that the pass did not meet is one whose key is dirty and that no slot holds now (`FD1`, `FD4`): the dirty
   set names them, and no set of the members met is needed.
+  **With links (J0): a fold runs the `key`s and reads the linked copies.** For each element of the main source,
+  in its order: its key, its item value, **each `key` of its links** on that value and the new context
+  (`LK2`), the joined objects from the linked copies (`LK3`), the record (`LK4`), the head once, the cut. A
+  `key` may read the context, so the value it gives may change in a fold, and the row with it. The pass covers
+  every dirty key, those of `LK6`, point 2, included: a target that changed in the same flush is read as it is
+  now. **The link index is brought up to date in place** (`LK5`): an element whose `key` gives another value
+  moves, an element that the pass did not meet leaves; the fold makes no second index, and the sentence "not
+  allowed" of ruling Y2 holds for it as for the members (the index is state kept from flush to flush, not a
+  Map made for the flush).
 - **FB2. The source was reordered: the re-rank.** For `list` projections only (`count`, `sum` and `group` ignore
   it). The dirty keys are derived as on the delta path, then the order of the whole projection is made again by one
   sort (sort key, then source order). **No developer function runs for a key that is not dirty.** What leaves
@@ -1519,11 +1693,27 @@ patch is applied to a source is that source's internal error (`IE2`).
   that the order of a `list` was made again for a reordered source, whether a `reorder` left or not; it is false
   on a fold and on a build, whose pass makes the order anyway (`OP-L6`), and for a `count`, a `sum` and a `group`,
   which take the line `delta` and do nothing of the order.
+  **With links (J0): the re-rank is the main source's, and a reorder of a linked source is nothing.** When the
+  main source is reordered, the dirty keys derived before the sort are those of `LK6`, both points; no `key`
+  and no stage runs for a key that is dirty in neither way. **The flag reordered of a linked source is not
+  read by the projections that link to it**: a link finds by a value, not by a place, so no key is dirty, no
+  function runs, nothing is written, `reranked` is false, and a projection to which nothing else happened
+  reports `idle` (`FL3`). In a main source linked to itself the one flag is read once, as the main source's.
+  **A `move` is not a `reorder`**: a target that a `move` took out and put back is a dirty slot of the linked
+  source (`FD3`, `FD6`: a `move`, a `swap`, a `sort` of few elements), the rows that name it are derived
+  (`LK6`), they come out equal, and nothing is written. (`VIEWS-JOIN.md`, `JN5`, said "nothing" for both;
+  telling the two apart would ask the dirty set to say what a patch did to a slot, which `FD4` does not keep.)
 - **FB3. The build.** For a projection that is `unbuilt`, `invalid` or `lost` on a present source (after a load,
   `reset()`, a fault): one pass over the copy in source order, the head once per element, the state made anew (held
   rows, order, accumulators), then `sink.assign(state)`. Nothing is compared with a previous state. The context used
   is the projection's current one, and its flag is lowered (`LC5`). In L3 the content is assigned to the
   projection's place and Crafter reconciles it by `$id`.
+  **With links (J0): a build runs the `key`s and reads the linked copies.** It runs when every source of the
+  projection is `present` (`FL3`). One pass over the copy of the main source, in its order; for each element
+  its `key`s, the joined objects, the record, the head once; **the link index is made anew with the rest of
+  the state** (`LK5`), entries kept for the elements the head rejects and for the values that find nothing.
+  **A linked source that is a map faults the build at once** (`LK3`): kind `bad-link-source`, before any
+  element is derived (`derived: 0`), and again at each flush (`AT5`).
 - **FB4. A large batch: there is no threshold.** `engine.fullThreshold` is `Infinity` and no option sets it. A batch
   that touches every item of the source stays on the delta path (`path` is `delta`, `derived` is N). **No threshold
   constant enters the code without a cost comparison measured at three points at least** (`ME4`); this covers the
@@ -1572,6 +1762,22 @@ patch is applied to a source is that source's internal error (`IE2`).
   that comes back), and the projection is then built again, by `assign`. **There is no "checking" state**: a
   projection that was just built is `live` and on probation (`RC10`), an attribute beside the state, so that no
   reader waits for a check.
+  **With links (lot V2, J0): "its source" reads "one of its sources"**, in the table and in the rulings V2, X3
+  and Y3 above, and in `SR3`, `LC6` and `IE3`. A projection reads its main source and the linked sources of its
+  chain (`LK1`), and what happens to the copy of any of them happens to the projection:
+  - **an installation** of the copy of one of its sources (a `load`, a value that arrives at that path or above
+    it: `JN5`, "the joined collection, or an object above it, is replaced by an action") makes a `live`
+    projection `invalid` when the call returns; the next flush builds it, once: every row, the `key`s again,
+    the link index anew (`FB3`), one `assign`, no fault. The dirty entries dropped are those of the source
+    installed; those of the other sources stay, for the other projections;
+  - **a copy that is lost** (one of its sources becomes `unloaded`) makes a `live` and a `lost` projection
+    `invalid` when the call returns; the flush gives `wait` until that source is loaded;
+  - **a source that becomes `absent`**, a linked one as the main one, changes no state before the flush, which
+    gives `lost` (`FL3`): **a linked collection must be there** (`JN9`). The sink holds what it held. A
+    projection that is `lost` for a linked source is built again when every one of its sources is present.
+
+  A main source that a chain links to itself is one source: each of these happens once. Every way out of
+  `live` drops the link index with the held rows (`LK5`).
 - **LC2. Defined.** `define(path, chain, sink, context?)` returns an `unbuilt` projection and computes nothing. It
   throws a `ProjectionInternalError`: kind `bad-source` when `path` is not a JSON Pointer (a string that is empty or
   starts with `/`); kind `bad-chain` for a malformed chain (`OP-H7`). **The functions kept are those given to
@@ -1587,13 +1793,27 @@ patch is applied to a source is that source's internal error (`IE2`).
      engine would ignore is not accepted);
   5. on a `sum`: an `of` that is not a function;
   6. on a `group`: a `by` that is not a function; `aggs` that is not an array; an aggregate that is not an object,
-     whose `kind` is neither `count` nor `sum`, or a `sum` aggregate whose `of` is not a function.
+     whose `kind` is neither `count` nor `sum`, or a `sum` aggregate whose `of` is not a function;
+  7. (lot V2, J0) `links` that is present and is not an array; a link that is not an object, whose `name` is not
+     a text or is `__proto__`, whose `path` is not a text, or whose `key` is not a function; two links of one
+     `name`.
 
   Accepted, and never a `bad-chain`: an empty head; an empty `aggs` (the row of each group is an empty array); a
   `group` with a `dir` and no `sortKey` (`OP-G6`); a `name` of any kind and any other property, which the engine
   does not read. The engine calls no function to judge a chain. **The path is judged first** (`bad-source`), then
   the chain; **a `define` that throws registers nothing**: no projection, and no source for a path that nobody else
   reads. `rechain` judges by the same list (`RM2`).
+  **With links (J0): the chain holds its links, each with the path of its source** (`LK1`; section 3). `links`
+  absent, or an empty array, is a chain with no link. Accepted too: a link `name` that is any other text, the
+  empty one included (that a name is an identifier is the method's to judge, `VIEWS-JOIN.md`, `JN9`: the engine
+  only needs a member name that cannot reach a prototype); two links with one `path`; a link whose `path` is
+  the main path; and, as for a stage, any other member of a link, which the engine does not read (`LK3`).
+  **The order of the judgements**: the main path (`bad-source`); the shape of the chain, its links included
+  (`bad-chain`); the path of each link, in order: one that is not a JSON Pointer is `bad-source`; last, the
+  context against the links (`LC5`, `bad-chain`). **`define` registers the linked sources with the projection**:
+  a path that no projection read yet becomes a source, `unloaded`, in the order of `FL2`; and a `define` that
+  throws registers none of them. The functions kept are those given to `define`, the `key`s included. A swap
+  of a chain that has links (`rechain`, section 21) is L2c's to say; nothing of this lot swaps a chain.
 - **LC3. Built once.** A projection is built by the first flush that finds its source present, and by nothing else
   while it is `live`. Defining another projection on the same path, building another projection, or a flush with
   nothing dirty never makes a `live` projection push its rows again. A projection defined on a source that is
@@ -1609,6 +1829,13 @@ patch is applied to a source is that source's internal error (`IE2`).
   where a classic computed meets a projection (D4)**: the owner gives the computed's value, a plain one, and a
   change of that value folds the projection. What a context may hold is `OPEN(Q12)`; in L2 a value that is not
   plain data is kept by reference.
+  **With links (J0).** The stages of a chain that has links receive the record of `LK4`, where the fields of the
+  context stand beside the joined objects. So the context of such a projection is **`undefined`, or a plain
+  object** (its prototype is `Object.prototype` or `null`) **none of whose own keys is the name of a link**.
+  Any other context is a misuse (`IE4`), kind `bad-chain`: thrown by `define`, which then registers nothing
+  (`LC2`), and by `setContext`, which then changes nothing and raises no flag. The check is made before the
+  comparison by content. A `key` receives the context itself, not the record (`LK2`). A context that changed
+  is a fold, in which the `key`s run again (`FB1`).
 - **LC6. Rebuilt.** `reset()` drops every copy: every source is `unloaded`, every dirty set is emptied, every `live`
   or `lost` projection is `invalid` (an `unbuilt` one stays `unbuilt`). The feeder then loads each source again
   (`SR3`), and the next flush builds: `assign`, never patches. A path that holds no collection after the reset is
@@ -1618,6 +1845,11 @@ patch is applied to a source is that source's internal error (`IE2`).
   route; a projection defined later on that path needs a snapshot). `dispose()` on a disposed projection does
   nothing. `setContext` on a disposed projection, and `content` on a projection that is not `live`, throw a
   `ProjectionInternalError` of kind `lifecycle`. (`setContext` on a `lost` projection is kept for its next build.)
+  **With links (J0): a disposed projection leaves every source it reads**, its main one and each linked one,
+  and its link index is dropped with its state. **A source is dropped with its copy when no projection reads
+  it any more, as its main source or through a link**: a linked source that another projection still reads,
+  either way, stays, with its copy and its dirty set; one that nobody reads is dropped (`sourceState` answers
+  `undefined`, `feed` ignores its route), and a projection that links to that path later needs a snapshot.
 - **LC8. What the engine does not decide (E4).** Whether the transformation function runs, whether a projection "at
   the same place" is the same projection, when a projection is defined or disposed: these are its owner's (part
   "API"). The engine keeps the state of a projection between two flushes for as long as its handle lives, and
@@ -1644,12 +1876,18 @@ patch is applied to a source is that source's internal error (`IE2`).
 
 - **AT1. All or nothing, per projection and per flush.** The sink of a projection receives the whole result of the
   flush in one call, or it is not called. The engine computes every patch of the projection before it calls the
-  sink.
+  sink. **With links (J0)** the result of a flush holds the keys derived through the links with the others
+  (`LK6`): one call of the sink for all of them, or none.
 - **AT2. A fault** is any of: an exception thrown by a developer function (kind `threw`), whatever it is (the
   `TypeError` of a write into a frozen value included, `FN1`); `bad-row` (`OP-H3`); `bad-sort-key` (`OP-L3`);
   `bad-group-key` (`OP-G1`); `not-finite` (`OP-S2`: a contribution, with the key, or a total, with none); an
   exception thrown by the sink (kind `sink`). It may
   come on the delta path, in a fold, in a re-rank or in a build, on the first, a middle or the last item derived.
+  **With links (J0), three more**: an exception thrown by the `key` of a link (kind `threw`; a write into its
+  frozen item or context included); a `key` that gives what it may not (`bad-link-key`, `LK2`); a linked source
+  that is a map (`bad-link-source`, `LK3`, in a build only). A `key` runs in a build, in a fold and for a dirty
+  key of the main source, so its faults come there; a stage or a function of the terminal may fault as before
+  for a key derived through a link, where no `key` runs.
 - **AT3. Effect.** For that projection and that flush: the sink is not called (when the sink threw: L3 rolls its
   nested transaction back; in L2 the sink of the tests is responsible for its own half-written state), the state of
   the projection is dropped and the projection is `invalid`, and the fault is reported: once to `options.onFault`,
@@ -1664,6 +1902,16 @@ patch is applied to a source is that source's internal error (`IE2`).
   keys (`OP-G1`), and what the `sortKey` of a group gives or throws (`OP-G6`). No item is being derived then, and
   the one that happened to come last would differ between a held projection and a fresh pass. A flush reports one
   fault per projection, the first the engine meets; when a state would raise several, which one is not specified.
+  **A fault of a link** (J0): `stage: 'link'`, and **one member more, `link`, the index of the link in
+  `chain.links`**; `internal: false`, `swap: false`. For a `key` that threw: kind `threw`, `key` the item whose
+  `key` ran, `error` the very value thrown. For `bad-link-key`: the same `key`, and as `error` a `TypeError`
+  whose message is not specified. For `bad-link-source`: `key: null`, the first link in order whose source is
+  a map, and the line `fault` with `derived: 0`. **No other fault has the member `link`**, not even as
+  `undefined`: the faults of before this lot are what they were, member for member, and the tests that
+  compare a whole fault stand. A fault of a stage or of the terminal for a key that was derived through a
+  link is the fault of that stage, with that key, as on any path. **The link index is dropped with the rest
+  of the state**; the next build makes it anew (`AT5`, `FB3`). The copies of the sources, the linked ones
+  included, are not touched by a fault.
 - **AT4. The other projections are untouched.** The other projections of the same source receive, in the same
   flush, exactly what they would have received without the fault (`FL4`).
 - **AT5. The next flush rebuilds.** An `invalid` projection whose source is present is built by the next flush,
@@ -1723,6 +1971,12 @@ it has one, is `OPEN(Q23)`.
   the type may end either way), `error` is that very value, not wrapped, and the kind of the fault is `route`:
   **the kind is `unknown-key` when the error is the engine's own of that kind, and `route` for anything else.**
   The source keeps the one error, the first (ruling W1), and every `Fault` made of it carries that same object.
+  **With links (J0).** An internal error still concerns one source, and **its projections are those that read
+  it, as their main source or through a link** (`SR2`): each `live` one becomes `invalid`, and one `Fault` is
+  reported per projection that reads the source and is not disposed. A projection is told in its own turn
+  (`FL2`): the error of its main source first, then those of its linked sources in the order of `chain.links`
+  (a source linked twice is told once), each before the fault of what its turn does. The source heals by its
+  snapshot as before, and the projection is then built, its link index anew.
 - **IE4. Misuse**, thrown at once to the caller: `reentrant` (`FL6`), `lifecycle` (`LC7`, `SR3`), `bad-source`
   (`LC2`, `SR3`, `SR8`, `AD1`) and `bad-chain` (`LC2`).
 
@@ -1732,8 +1986,14 @@ it has one, is `OPEN(Q23)`.
   with no state of the projection: it reads no held row, no order of the projection, no accumulator, no dirty set;
   it changes none; it calls no sink and makes no trace. It is the oracle's engine (L4) and the reference of the
   differential tests.
+  **With links (J0): from the copies of its sources**, the main one and the linked ones, **and with no link
+  index**: it reads none and makes none that outlives the call. It is the oracle of `join.test.ts`: after any
+  flush that left a projection with links `live`, `RC5` holds as it is written.
 - **RC2.** It uses the projection's source and current context, and the functions of `chain` when given (the oracle
   of L4 passes the functions of the current run), else the projection's own.
+  **With links (J0)**: the projection's sources, and of a `chain` given, its stages, its terminal **and the
+  `key` of each of its links**. The linked paths are the projection's own: a `chain` given whose links differ
+  from them by number or by `path` throws `bad-chain`, and one that is malformed (`LC2`) does too.
 - **RC3.** It is written as the plain function a developer would write, apart from the engine's operators: the item
   values of the source in order, the head stage by stage, then for a `list` a stable sort by sort key (`OP-L3`),
   for `count` the length, for `group` a fresh grouping with the guard of `OP-G1`, and **for `sum` and each `sum`
@@ -1743,8 +2003,18 @@ it has one, is `OPEN(Q23)`.
   `sameContent`, the comparison of sort keys, and nothing else. **It is not a classic computed (D3, D4)**: it is a
   check and a rebuild of a projection, never offered to a developer as a way to derive a value.
   Ruled by the session (2026-12-25): `recompute` may use BigInt at runtime; the engine must not (boundary test).
+  **With links (J0), written the plain way too.** For each item of the main source, in order: each `key` on
+  the item value and the context; its result read as `LK2` reads it (a value that it may not give is a
+  `TypeError`, thrown to the caller, `RC4`); **the target looked for in the copy of the linked source, by the
+  slot of that id, at each call**; the record of `LK4`; then the head, stage by stage, and the terminal as
+  above. To what it shares with the engine are added the copies of the linked sources, and the few lines
+  that read a `key`'s result and make a record, which it may share; **not the link index**: a defect of the
+  index, an entry that was not moved or not kept, is a difference between `content()` and `recompute`
+  (`RC5`).
 - **RC4.** A fault is thrown to the caller, as it comes. It may be called on a projection in any state but
   `disposed`, provided its source is present; otherwise it throws `lifecycle`.
+  **With links (J0)**: provided every one of its sources is `present`, and every linked one is a list;
+  otherwise `lifecycle`. What a `key` throws is thrown as it comes.
 - **RC5. Equality with the held projection.** After any flush that left a projection `live`: `projection.content()`
   and `recompute(projection)` have the same keys in the same order, and rows equal by content (`EQ1`); for a scalar,
   the same number. **For a `sum`, of decimals too, it is the same number bit for bit** (`Object.is`; `OP-S1`): the
@@ -1848,6 +2118,17 @@ it has one, is `OPEN(Q23)`.
   throws or answers `undefined` (what else is a bad source is `OPEN(Q19)`). It keeps no node: a collection that
   moves to another path leaves the projection `lost`, and the owner defines another at the new place (part "API":
   recognition by the place in the result and by the path).
+  **With links (J0): the adapter reads the path of each linked collection, and loads it.** The `chain` given to
+  the adapter names the collection of a link as `define` names the main one, by the live collection: a link
+  is `{ name, source, key }` (`CollectionLink`, section 3). The adapter defines at the engine a chain with
+  the same head and the same terminal, the very objects, and for each link `{ name, path: pathOf(source), key
+  }`; `projection.chain` is that chain. A link that carries a `path` and no `source` is taken as it is, so a
+  core `Chain` fits the parameter, with or without links. `bad-source` when `pathOf` of a link's `source`
+  throws or answers `undefined`, judged after the main collection and before the engine judges anything; a
+  `links` that is not an array of objects is left to the engine, which refuses it (`LC2`). The adapter keeps
+  the path of every linked source with those it loads (`AD3`). **It judges the kind of no collection**: that
+  a linked collection is a list of models of this instance is the owner's to judge before it defines (`VW8`;
+  `VIEWS-JOIN.md`, `JN9`), and a map there is the fault of `LK3`.
 - **AD2. Feeding, and the position of the feed.** The adapter does not subscribe by itself: its owner calls
   `feed(batch)` for every batch of the container, in order. **The adapter keeps the number of the last batch it
   fed**: set at the attach from `container.batchId`, then `batch.id` at each feed. (A batch is dated `(epoch, id)`,
@@ -1923,6 +2204,11 @@ it has one, is `OPEN(Q23)`.
   `getHydration()` builds the wire of the whole document** for one collection; a read of the wire of one node is a
   third small public addition to ask of Crafter (`OPEN(N5)`), needed before the measure of L3, not before the tests
   of L2. (Read in `API.md` and in `hold.ts`, not run: `adapter.test.ts` pins the five cases, section 19.)
+  **With links (J0): "every source that is `unloaded`" holds the linked sources.** They are loaded with the
+  main ones, on the same condition, from the one hydration of that flush; a linked path that holds neither a
+  list nor a map is loaded `null`, and the projections that link to it are `lost` (`FL3`). A projection whose
+  linked source waits reports `wait`, with the path of that source in `stale`, though its main source is
+  loaded. A linked source that no projection read before costs one copy more (`VIEWS-JOIN.md`, `JN11`).
 - **AD4. Nothing is tracked.** The adapter's `flush()` runs inside `container.untracked`. The core reads no node, so
   it subscribes to nothing by itself; this covers a developer function that reads a node it captured.
 - **AD5. The other feeders.** A network receiver (client side) is `HY2` and `FD0` and nothing else: in L2 the tests
@@ -1946,7 +2232,7 @@ it has one, is `OPEN(Q23)`.
 | E5 | feeding only records; one computation when the step is over | `FD1`, `FL1`, `FL5`, `FL6` | revised: feeding applies to the copy and records; it still computes nothing |
 | E6 | atomicity by invalidation | `AT1` to `AT6`, `OUT1` | settled; the nested transaction is L3 |
 | E7 | the fallbacks; no threshold | `FB1` to `FB4` | settled |
-| E8 | scope | section 0, `OUT5` | settled, with one cut of this contract (`OUT3`, 7); the cut on Map sources is lifted (`SR8`) |
+| E8 | scope | section 0, `OUT5` | settled, with one cut of this contract (`OUT3`, 7); the cut on Map sources is lifted (`SR8`); **amended by D16 for the join**: one main source and the sources its links name (`LK1` to `LK6`, lot J0) |
 
 ## 17. The nine corrections of the review, each closed by a clause
 
@@ -5003,6 +5289,15 @@ views are kept.
   and the words of a chain answered, and for nothing else, so a plain object `{ head, terminal }` returned by
   a transformation is plain data. These five members are internal names; the public type of a chain shows its
   words only, and `isChain` types them for an owner.
+  **With joins** (lot J0, 2026-12-27; owed by J2). A view carries one member more, **`links`**: a frozen list,
+  in the order written, of frozen `{ name, source, key }`, `source` being the collection given to `join`, as
+  it was given (a `CollectionLink` of section 3: the adapter's `define` takes the view as it is, and reads
+  the paths, `AD1`); a view with no join has an empty list, or none. **`shape` gains the names of the joins,
+  in order**, and nothing else of them: neither the `key`, nor the collection. **Ravioli reads the path of
+  each joined collection at each run, as it reads the main one**, and judges it by the rule of `VW8` (in
+  the minimum version: a list). So the same view is also: the same joins, under the same names, each on the
+  same path (`VIEWS-JOIN.md`, `JN8`); in the minimum version anything else is `PROJECTION_VIEWS_CHANGED`
+  (`VW15`). The `key` of a kept view is that of the run in which it appeared, as every function (`VW4`).
 - **VW4. The functions are trusted** (D14). **The functions of a view are those of the run in which it
   appeared** (`LC2`: the functions kept are those given to `define`). A transformation makes its functions again
   at each run; for a view that is kept, Ravioli neither compares them with those in place, nor calls them, nor
@@ -5228,7 +5523,35 @@ views are kept.
   the cases of the four faults of a view assert that the message holds the key of the view; nothing else of
   the first part is asserted.
 
-  Not written yet: the sentences of the join (`JN9`), with the lot V2.
+  **The sentences of the join** (ruling of 2026-12-27, lot J0; `VIEWS-JOIN.md`, `JN9`; owed by J2). The same
+  rule as the two tables above: the message says first what was given or what happened, in words that are
+  not pinned, **and ends with its sentence below, which is pinned**. **The wording is a proposal: a developer
+  reads these sentences, so they are Daniel's to change, and he has not seen them.** The tests of J2 are
+  built on them meanwhile; a change is one edit of `names.ts`, of this table and of the tests.
+
+| code | case | the message says first (not pinned) | the message ends with (pinned) |
+|---|---|---|---|
+| `PROJECTION_BAD_CHAIN` | the first argument of `join` is not a text, is not an identifier, or is `__proto__`; thrown by the method | the kind of value given, or the text | "`join` takes first the name of the joined object, an identifier such as 'prefab': the functions that follow read the object under that name." |
+| `PROJECTION_BAD_CHAIN` | two joins of one chain under one name; thrown by the second `join` | the name | "Each `join` of a view has its own name: rename one of the two." |
+| `PROJECTION_BAD_CHAIN` | the name of a `join` is a key of the value of `with`; thrown by the `join` | the name | "A `join` and a key of `with` cannot have the same name: rename one of the two." |
+| `PROJECTION_BAD_CHAIN` | the third argument of `join` is not a function; thrown by the method | the kind of value given | "`join` takes a function as its third argument, which gives the reference or the id of the object to find: give the function itself, not its result." |
+| `PROJECTION_BAD_SOURCE` | the collection of a `join` is not a list of models of this instance: `null`, `undefined`, a plain array, a `Set`, a collection of another instance or of the representation, a dead one; **and a `Map`, in this version**. Step 2 of `VW9` | the key of the view, the name of the join, the kind of value given | "A `join` reads a list of models of this instance in this version: give that list, or write this list as a plain array." |
+| `PROJECTION_BAD_JOIN_KEY` (new) | the function of a `join` gives what is neither a reference, a text, `null` nor `undefined` (`LK2`, the fault `bad-link-key`) | the key of the view, the word (`join[0]`), the item, the kind of value given | "The function of a `join` returns a reference of its item, the id of the object to find as a text, or null when there is nothing to find: return one of these." |
+| `PROJECTION_FUNCTION_THREW` | the function of a `join` throws (`AT2`) | the key of the view, the word (`join[0]`), the item, the message of what was thrown | the sentence of the table above, unchanged |
+
+  **A `join` after a `where` or a `map`, and a `with` after a `join`, are not methods** (ruling of the lot J0):
+  the chain that `where`, `map` and `join` answer has no such member, as a chain has no `with` after a `where`
+  since V1a (`VW2`; the test "with is first and once"). The types refuse both (`VIEWS-JOIN.md`, the table of
+  rulings under `JN-T8`); at run time the call is JavaScript's own `TypeError`, thrown inside the
+  transformation, so a failure of the transformation as any other (V21). `JN9` listed the two under
+  `PROJECTION_BAD_CHAIN`: one rule for the grammar is kept, the one V1a built.
+  **The name of a join is an identifier name of JavaScript** (a letter, `_` or `$`, then letters, digits, `_`
+  or `$`; a reserved word is accepted, since a member may bear one), and not `__proto__`. The tests pin
+  `'prefab'`, `'_p'`, `'$p'` and `'p2'` as accepted, and `''`, `'a b'`, `'1a'`, `'a-b'`, `'__proto__'`, a
+  number and `undefined` as refused; a letter outside ASCII is not tested.
+  **A fault `bad-link-source` cannot reach a developer through Ravioli**, which judges the collection first;
+  if it ever does, it is told as `PROJECTION_INTERNAL`.
+  **The word in a message** follows `RP4`: a `join` counts in the index of the words after it.
 
 ### What each clause of this part becomes
 
@@ -5318,8 +5641,11 @@ the engine clauses of the join). Days are a judgement; the contradictor reads th
 | **V1b**, in the representation, with its errors (R1, R2) | `VW1`, `VW4`, `VW5`, `VW8` to `VW11`, on a fixed set of views: the chains taken out of the first result and defined in `create`; at each run, the same set or `PROJECTION_VIEWS_CHANGED`; the context; the flush; `commitWith`; the held step and the jumps (`DV24`); the landing that waits (`DV25`); what does not land (`DV26`, and a view that faults, `VW11`); **the two type refusals of AM13**, in the type of the representation (`VW12`); the two entries of the projections wired into `ravioli-next` and the maker of the errors (choice 104) | `view-joint` (the twin of `SK40` first), `view-places`, `view-fixed`, `view-context`, `view-reader-call`, `view-equivalence`, `view-errors`, `types/view.types` | 2.5 to 3.5 |
 | **V1L**, the lint rules, first part (R3) | `VIEWS-LINT.md`: the two rules, the messages, one parser, one configuration format, the command; the cases of the join | `pure-view-function`, `unverified-view-function`, `names`, `command` | 2.5 to 3 |
 | | **lot 1, minimum** | | **7.5 to 10.5** |
-| **V2**, the join, minimum (`VIEWS-JOIN.md`, `JN15`) | J0 (the engine clauses rewritten), J1 (the engine), J2 (the word, the types, Ravioli); lists only, found by `$id` | `join`, `view-join`, `types/view-join.types` | **4.5 to 6.5** |
-| | **both lots, minimum** | | **12 to 17** |
+| **V2**, the join, minimum (`VIEWS-JOIN.md`, `JN15`) | J0 (the engine clauses rewritten: done, AM17), J1 (the engine), J2 (the word, the types, Ravioli); lists only, found by `$id` | `join`, `view-join`, `types/view-join.types` (the cases: `VIEWS-JOIN.md`, `JN17`) | 4.5 to 6.5 as first written; **5.5 to 7.5** after J0 (J1, 3.5 to 4.5; J2, 1.5 to 2: `JN15`) |
+| | **both lots, minimum** | | 12 to 17 as first written; **13 to 18** |
+
+*After J0* the figures of the full version below that hold the lot V2 are one day higher at both ends; they
+are not written again here.
 
 *Against the contradictor's figure for the minimum (9 to 12.5)*: his table takes R4 (1 to 1.5 days), which
 cannot be taken while the example shown to Daniel joins on a reference; and it starts from the arbiter's first
@@ -6135,6 +6461,12 @@ interface Report {
 }
 ```
 
+  **With links (lot J0, 2026-12-27).** `projection.source` stays the path of the main source. A link is an
+  operator: `kind` is `link`, `index` is its index in `chain.links`, and its `name` is derived as `RP4` says
+  (`join[0]`). `item` is the item of the main source whose `key` ran, or whose row was being derived: its
+  path is the main source's. The schema gains no member for the linked path in this lot: the reports are not
+  built in the minimum version (`VW15`), and when they are, the linked path is one member more of `operator`.
+
 - **RP3. The codes, each with its remedy.** The names are provisional (`NM3`, `OPEN(Q23)`); the list and the
   sentences are the contract. `<with>` and the operator words stand for the public names of `NM1`.
 
@@ -6148,6 +6480,7 @@ interface Report {
 | `PROJECTION_BAD_SORT_KEY` | `OP-L3` | a text or a number / the key | "A sort key is a text or a number other than NaN: compute one in the operator before the sort." |
 | `PROJECTION_BAD_GROUP_KEY` | `OP-G1` | a text or a number, all of one kind / the key | "A group key is a text or a number, and one projection uses one kind: turn the key into a text." |
 | `PROJECTION_SUM_NOT_FINITE` | `OP-S2`, `not-finite` | a finite number / the value (the contribution, with its item; or the total, with none) | "A sum takes finite numbers and this value is not one (a missing field, a division by zero): give a number, or leave the item out with a `<where>` before the sum." |
+| `PROJECTION_BAD_JOIN_KEY` (lot V2) | `LK2`, `bad-link-key` | a reference, a text, `null` or `undefined` / the value the function gave, with its item | "The function of this join gives a reference of its item, the id of the object to find, or null: return one of these." (in the minimum version, the sentence of `VW15`) |
 | `PROJECTION_BAD_CONTEXT` | `LC5`, `OPEN(Q12)` | plain data / the kind of value found | "The context holds plain data: give the fields you need, not the object itself." |
 | `PROJECTION_BAD_SOURCE` | `LC2`, `AD1`, `OPEN(Q19)` | a list or a Map of a model / what was given | "A projection reads a list or a Map of a model: give the collection; for anything else use a classic computed." |
 | `PROJECTION_BAD_CHAIN` | `LC2`, `RM2` | none / the operator | "This chain is malformed at this operator: see `obtained`." (with the reports; in the minimum version, the sentences of `VW15`: ruling of 2026-12-27) |
@@ -6176,6 +6509,18 @@ interface Report {
   of stages before it** (`view(c).where(f).orderBy(g)`: `orderBy[1]`): the position of the word in the chain,
   `with` not counted, as the lint writes it (`VIEWS-LINT.md`, `LN8`; ruling of 2026-12-27); `operator.index` of
   `RP2` stays `'terminal'`, and whether a `join` counts is the lot V2's to say, once for both.
+  **Said by the lot V2 (J0, 2026-12-27): a `join` counts.** The index of a word is its position among the words
+  of the chain, from 0, `with` not counted and every `join` counted, in the messages of the lint and in those
+  of the run time alike: `view(c).join(a).join(b).where(f).map(g).orderBy(k)` is `join[0]`, `join[1]`,
+  `where[2]`, `map[3]`, `orderBy[4]`. *Reason*: one rule, "the position of the word as it is written", which a
+  reader checks by counting on the line; and it is what the lint already prints (`chains.ts`: one counter
+  over the words, `with` skipped), so no code of the lint changes. In the facts of the engine a link is `stage:
+  'link'` with `link: i`, and a stage keeps its index in the head (`AT3`): the name is made outside the core,
+  `join[i]` for a link, the number of links plus its index for a stage, the number of links plus the number
+  of stages for an end. **The message of a fault in `names.ts` owes this index** (J2): as the code of V1b
+  stands (`02458cf`, `wordAt`), it writes the rank of a stage among the stages of its word (`map[0]` for the
+  first `map` after a `where`, and `orderBy` with no index), where this clause and the lint write `map[1]`
+  and `orderBy[2]`. No test of V1b pins that part of a message (`VW15`).
   **What the rank counts** (ruling X2): the projections
   the engine registered at that path before this one, named or not, disposed or not. A `define` that throws
   registered nothing (`LC2`) and is not counted. The count is the path's and lasts as long as the engine: it goes
