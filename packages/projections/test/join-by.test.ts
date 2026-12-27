@@ -300,6 +300,16 @@ it('JK6 LK1 two links on one collection, one with a by and one by the id, then t
   expect(byName(two).e0).toEqual({ name: 'e0', a: 'P0', b: null })
 })
 
+// The index is private to the projection: it is read through `any`, the one place where this file does so.
+it('JK12 after a build and before any step, the table of a by keeps no changed text (review of 988d05d, finding 1)', () => {
+  const w = byWorld()
+  const d = w.built(theList())
+  const table = (d.view as any).index.tables[0]
+  // the premise: this is the table of the link, and the build keyed the three records
+  expect(table.gave.size).toBe(3)
+  expect(table.changed.size).toBe(0)
+})
+
 // ---- faults ---------------------------------------------------------------------------------------------------------
 
 /** Link 0 is sound; link 1, `other`, does `bad()` for the record whose `_id` is 'p1' while the flag is up. */
