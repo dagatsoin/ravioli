@@ -5,9 +5,10 @@
  */
 import type { Chain, Content, GroupKey, Terminal } from './index'
 import { itemValue } from './item'
-import { NOT_A_KEY, readKey, recordOf, targetSlot } from './links'
+import { NOT_A_KEY, notAKeyOfRecord, readBy, readKey, recordOf, targetSlot } from './links'
+import type { Finder } from './links'
 import { compareKeys, isSortKey } from './order'
-import type { Source } from './source'
+import type { Slot, Source } from './source'
 
 /**
  * BigInt is used here at run time, by this check tool only, and is declared here rather than by a lib reference, which
@@ -20,14 +21,30 @@ interface Item {
   readonly x: unknown
 }
 
+/** Per link, what finds its slot: for a `by`, the first record of each text (JK8); `by` runs once per record. */
+function finders(chain: Chain, linked: readonly Source[]): Finder[] {
+  return (chain.links ?? []).map((link, i) => {
+    const by = link.by
+    if (by === undefined) return linked[i]
+    const first = new Map<string, Slot>()
+    for (let s = linked[i].first; s !== null; s = s.next) {
+      const given = by(itemValue(s.wire))
+      const text = readBy(given)
+      if (text === undefined) throw notAKeyOfRecord(given)
+      if (text !== null && !first.has(text)) first.set(text, s)
+    }
+    return { find: (text: string) => first.get(text) }
+  })
+}
+
 /** The second argument of the stages for one item of a chain with links: every `key`, every target looked for anew. */
-function record(chain: Chain, context: unknown, item: unknown, linked: readonly Source[]): unknown {
+function record(chain: Chain, context: unknown, item: unknown, found: readonly Finder[]): unknown {
   const out = recordOf(context)
   chain.links!.forEach((link, i) => {
     const fn = link.key
     const value = readKey(fn(item, context))
     if (value === undefined) throw new TypeError(NOT_A_KEY)
-    const slot = targetSlot(linked[i], value)
+    const slot = targetSlot(found[i], value)
     out[link.name] = slot === undefined ? undefined : itemValue(slot.wire)
   })
   return Object.freeze(out)
@@ -36,10 +53,11 @@ function record(chain: Chain, context: unknown, item: unknown, linked: readonly 
 /** The head stage by stage over the item values, in source order. */
 function members(source: Source, chain: Chain, context: unknown, linked: readonly Source[]): Item[] {
   const out: Item[] = []
+  const found = finders(chain, linked)
   for (let s = source.first; s !== null; s = s.next) {
     let x: unknown = itemValue(s.wire)
     let kept = true
-    const second = linked.length === 0 ? context : record(chain, context, x, linked)
+    const second = linked.length === 0 ? context : record(chain, context, x, found)
     for (const stage of chain.head) {
       const fn = stage.fn
       const result = fn(x, second)

@@ -2,6 +2,7 @@
  * A projection, its life and its turn in a flush (spec/VIEWS.md, sections 8, 10, 11 and 12). The check and the chain
  * swap are lot L2c's.
  */
+import { KeyedLinkIndex, KeyedState } from './by'
 import { checkContext, copyContext } from './chain'
 import { Raised } from './cut'
 import type { Count } from './cut'
@@ -139,7 +140,7 @@ export class ProjectionImpl implements Projection {
     } catch (e) {
       if (!(e instanceof Raised)) throw e
       this.leave('invalid')
-      this.report(faults, false, e.kind, e.stage, e.key, e.error, e.link)
+      this.report(faults, false, e.kind, e.stage, e.key, e.error, e.link, e.target)
       return this.entry('fault', count.derived, 0)
     }
   }
@@ -157,11 +158,11 @@ export class ProjectionImpl implements Projection {
   /** A fault of this projection, to the report and to `onFault` (AT3, ruling W1). */
   report(
     faults: Fault[], internal: boolean, kind: string, stage: Fault['stage'], key: Fault['key'], error: unknown,
-    link?: number,
+    link?: number, target?: string,
   ): void {
     const made: Fault = { projection: this, internal, swap: false, kind, stage, key, error }
-    // AT3: no other fault has the member, not even as `undefined`
-    const fault: Fault = link === undefined ? made : { ...made, link }
+    // AT3: no other fault has the members, not even as `undefined`
+    const fault: Fault = link === undefined ? made : target === undefined ? { ...made, link } : { ...made, link, target }
     faults.push(fault)
     this.host.observe(() => this.options?.onFault?.(fault))
   }
@@ -176,11 +177,12 @@ export class ProjectionImpl implements Projection {
       // FB3, LK3: judged before any element is derived
       const map = linking.sources.findIndex(s => s.isMap)
       if (map >= 0) throw new Raised('bad-link-source', 'link', null, new TypeError('a linked source is a map: only a list can be linked'), map)
-      this.index = count.links = new LinkIndex(linking, this.source)
+      this.index = count.links =
+        linking.bys === null ? new LinkIndex(linking, this.source) : new KeyedLinkIndex(linking, this.source)
     }
     const made = buildState(this.source, this.chain, this.context, count)
     // RC10: a second computation comes here, between the state made and the sink
-    this.kept = made
+    this.kept = linking === null || linking.bys === null ? made : new KeyedState(made, this.index as KeyedLinkIndex)
     this.state = 'live'
     const handed = stateOf(this.content())
     try {

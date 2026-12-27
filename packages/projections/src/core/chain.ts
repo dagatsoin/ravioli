@@ -32,7 +32,8 @@ function isTerminal(t: unknown): boolean {
 }
 
 const isLink = (l: unknown): boolean =>
-  isObject(l) && typeof l.name === 'string' && l.name !== '__proto__' && typeof l.path === 'string' && typeof l.key === 'function'
+  isObject(l) && typeof l.name === 'string' && l.name !== '__proto__' && typeof l.path === 'string' && typeof l.key === 'function' &&
+  (l.by === undefined || typeof l.by === 'function')
 
 /** LC2, 7: `links` absent, or links of the type, no two of one name. */
 function areLinks(links: unknown): boolean {
