@@ -26,14 +26,22 @@ the points Daniel never decided are listed at the end, to show him.
 (`c569440` to `5eccadb`): `fork()` in full (TL11); the landing of every jump by Crafter's fork (TL20); the pair
 across a fork (TL21); the journal across a fork (TL22); no `opener` (TL23); Crafter's choice 71 read again
 against the code of today ("Lot 2: the Crafter half"); the tests, the guards and the measures ("Lot 2: the
-tests to write"). The clauses of lot 1 are unchanged but where lot 2 extends them: "Edits of lot 2". Three
-points of this lot are Daniel's to see: "Lot 2: three points to show Daniel", at the end.
+tests to write"). The clauses of lot 1 are unchanged but where lot 2 extends them: "Edits of lot 2".
+
+**Lot 2 arbitrated on 2026-12-27**, after commit `e38b87e`, on the reading of a contradictor
+(`~/dev/_perf-ravioli/TT-LOT2-ATTACK.md`, L2-01 to L2-15; the rulings, one per objection:
+`~/dev/_perf-ravioli/TT-LOT2-RULINGS.md`) and on the relay's instruction of the same day: the arbiter rules
+whatever follows from the rules Daniel already set, and at most two points go to him. **Lot 2 is closed until
+lot 1 is green** ("Lots", the gate): lot 1 is being changed by the arbiter's ruling on its guard
+(`~/dev/_perf-ravioli/TT-LOT1-GOFF.md`, cited as `GOFF`), and lot 2's guards are written on the layout of that
+ruling. What this arbitration changed is the second table of "Edits of lot 2". Two points of this lot are
+Daniel's: "Lot 2: two points for Daniel", at the end; the others are decided: "Lot 2: decided by the arbiter".
 
 No question is put to Daniel (his standing rule). **His points are the grid**, the newer over the older:
 
 | date | point |
 |---|---|
-| 2026-12-20 | A restore at step 100 to the state of step 90 lands on (epoch 1, step 90); the next step is (1, 91); the jump takes no step number; the batch number goes on. |
+| 2026-12-20 | A restore at step 100 to the state of step 90 lands on (epoch 1, step 90); the next step is (1, 91); the jump takes no step number. ("The batch number goes on", which this row carried until 2026-12-27, was not his: "Reading of the grid", 5.) |
 | 2026-12-21 | The eleven points of the triplet: Crafter is atomic and knows no action, no history, no branch; the action id, the origin and the logical time are fields of Ravioli's state; the buffer is a tree in Ravioli; `compareTo` is in the representation; rewind, fork and fast-forward are calls of Ravioli; a detached head is read-only (`DETACHED_READONLY`); a published step is never decremented; the first proposer for a step wins it and the loser's view follows the corrected path; the link package is policy only; lay the minimum now. `history` is optional, off until a measure decides. **The container itself is the detached head: no copy.** |
 | 2026-12-21, evening | Go on the epochs contract in Crafter: the pair (epoch, step) in batches and in the hydration, `forkFrom` on the first batch of an epoch, the dated hydration, the read of who opened a root transaction (`CRAFTER-PLAN.md:1281`). See ENTORSE 1. |
 | 2026-12-22, 14:27 | **The step is the tick of the logical clock.** Two nodes with the same state have the same step. Every instance ends at the authority's step and state. A number that checks the application of patches, if one is needed, is a local counter, active only then. Example: confirmed 10, predicted 11 to 13, the winner at 11, three proposals replayed: the instance ends at 14, not 18. The rule "`stepId` never goes down" is dropped: the step goes back and forward with time travel. (Source: "Reading of the grid", 1.) |
@@ -77,6 +85,15 @@ Every open point is decided here, with its reason in one line ("Choices"). The r
    dans son historique (et, tant que le fork de Crafter n'est pas livré, tant qu'elle n'a pas restauré un
    état) ; après une navigation le tick est `instance.stepId`, et `container.batchId` est en avance jusqu'au
    fork suivant » (to place by the session; item 7, `kind`, is not concerned).
+5. **"The batch number goes on" was never Daniel's** (added on 2026-12-27; it stood in the row of 2026-12-20
+   and TL20 says the contrary). It is the second point of RS5b, "Until Crafter has the pair (provisional)"
+   (`RAVIOLI-NEXT.md:1241-1253`): the arbiter's stop-gap of lot R5, which that clause itself ends with
+   Crafter's epoch lot ("the batch number is the step number again, and RS5b goes", `:1276-1277`). What Daniel
+   decided is RS5 ("(0, 100), then a return to the state of step 90, then (1, 91)", `:1216-1221`), "the
+   number that restarts after the fork step" (choice 71, "What Daniel decided", `API.md:8278-8279` of
+   `feature/crafter-epoques`) and "step and epoch in batches and hydration" (2026-12-21 evening,
+   2026-12-22). TL20 applies them: after a `restore` the number of the batches is the step number again. No
+   sentence of his is reversed; the row is corrected.
 
 ## Words
 
@@ -88,8 +105,9 @@ is **detached** while its position is not the tip: its one container stands on a
 A step is **definitive** once no correction can replace it: every step of an instance that follows nobody, and
 the steps at or below **confirmed** on an instance that follows an authority. A step above `confirmed` is
 **provisional**. A **pending** proposal is one this node proposed and no authority confirmed. A **fork** opens an
-epoch: it is the act of an authority. A fork is **in place** when it writes nothing in the model and lands on the
-step it was made on. A **local fork** writes on a position that already had a next step, opens no epoch, and is
+epoch: it is the act of an authority. A fork is **in place** when it is made by `fork()`: it writes nothing in
+the model and lands on the step the instance stands on (a `restore` that gives the state and the number the
+instance has is not in place: it cuts the path, TL6). A **local fork** writes on a position that already had a next step, opens no epoch, and is
 allowed on provisional steps only. The **queue** holds what the link package asks for the head while the instance
 is detached.
 
@@ -119,7 +137,8 @@ corrected text of 21 to 23 December; each is read once more against the code of 
 
   **One case parts them: a navigation step.** It is a batch of the container, which a mirror must be able to
   follow, so it takes the next `id`; it is no step of the timeline. After a navigation, `batchId` runs ahead of
-  `stepId`, by one per navigation step, **until the next fork, which lands the container on the step again**
+  `stepId` (at the tip, by the count of navigation batches since the last landing; detached, by that count
+  plus the distance to the tip), **until the next fork, which lands the container on the step again**
   (a `fork()` made from a step of the past does it at once). This is the local counter of Daniel's sentence,
   "active only then": an instance that never navigates (history off, or on and not used) never has it. While
   it lasts, the step of a batch is told by `history.lastStepBatch` (TL8) and, from lot 3, by the stamp (TL3).
@@ -142,7 +161,9 @@ corrected text of 21 to 23 December; each is read once more against the code of 
   where a number that local readers saw comes again in the same epoch with another content, and it is not an
   exception to the sentence, because that step was never definitive. So **a layer that sends state outside
   takes it from the batches or from the journal, never from a read of the instance**, and, on an instance
-  whose history is on, not while `instance.detached` is true ("Who skips what").
+  whose history is on, not while `instance.detached` is true ("Who skips what"). (From lot 2 the journal
+  alone does not follow a `fork()`: it has no line for one (TL22). A layer fed by journal lines reads
+  `instance.epoch` beside each line and, when it changed, takes the state from a hydration or from a mirror.)
   **What "same content" means.** The same wire content (`getSnapshot`, the state of a hydration). Not the same
   objects: a node that a step removed and that a navigation puts back is another object under the same id, and
   an `opaque` field is not given back (`API.md`, AP5).
@@ -153,7 +174,18 @@ corrected text of 21 to 23 December; each is read once more against the code of 
   publishes from reads of the instance (a hub that sends when `stepId` changes, a commit per step) publishes
   nothing while `instance.detached` is true. A mirror fed by `applyBatch` takes every batch, navigation
   included: it mirrors what the instance shows. A layer that takes the steps of the timeline from the batches
-  skips a batch whose `id` is not `instance.history.lastStepBatch` (TL8).
+  skips a batch whose `id` is not `instance.history.lastStepBatch` (TL8). **That last sentence is lot 1's
+  and holds in lot 1 only**, where a detached instance can only return to the tip, which cancels what was
+  skipped. **From lot 2 it reads:** a layer that follows the state applies every batch, navigation included:
+  it is a mirror. `lastStepBatch` tells it which of the batches it applied the timeline made, to publish: a
+  batch whose `id` is `lastStepBatch` when it is given is a step or a landing, and among those one that
+  carries `forkFrom` is a landing, not a step; the others are navigation batches, applied and not published.
+  At a landing such a layer publishes the state its mirror holds once the fork batch is applied, under the
+  pair of that batch, not a difference: the fork batch of a `fork()` carries no patch, and the change from
+  the old tip to the state forked on is in the navigation batches. A layer that applies only the batches of
+  the timeline is on the wrong state after a `fork()` made from the past: a Crafter container fed so
+  answers `BATCH_GAP` at the fork batch, whose base it never reached, and a layer that writes the patches
+  by itself has no error at all. It is not a way to follow an instance whose history is on (test F37).
 
 ### The setting
 
@@ -199,9 +231,14 @@ corrected text of 21 to 23 December; each is read once more against the code of 
   **A `restore` or a `reset` that landed cuts the path**: the buffer is emptied and its base is the landing
   (`history.length` is 0, `oldest` and `tip` are the step landed on). No inverse of the buffer leads from a
   given state to a step of the past. A landing that is refused changes nothing of the buffer.
+  **From lot 2 the base also keeps the control states of the step before it**, by reference: an empty list
+  at creation and after a `reset`; those given to a `restore` (RS10: its `previousControlStates`, an empty
+  list when absent); and, when the oldest entry leaves the path and becomes the base, the control states of
+  the base it replaces. Nothing is allocated for it. It is what the arrival of a `fork()` made at `history.oldest` gives its reactions
+  (TL11).
   **A `fork()` that landed drops the branch ahead and keeps the path below** (lot 2; TL11). The entries above
-  the position leave the buffer in the transaction of the fork, and their batches are released; the base and
-  the entries at or below the position stay as they are. So `tip` is the position, `length` is the position
+  the position leave the buffer in the transaction of the fork, and their batches are released when it
+  commits; the base and the entries at or below the position stay as they are. So `tip` is the position, `length` is the position
   less `oldest`, `oldest` does not move, and a later `rewindTo` reaches every step the path held below the
   fork. The fork batch is no entry: Ravioli's listener keeps nothing of it but its `id` (`lastStepBatch`). A
   `fork()` whose landing does not commit gives the branch ahead back.
@@ -350,8 +387,11 @@ Instance calls, as `restore` and `reset`: never proposals, synchronous, never qu
      otherwise fork in silence where the instance is.)
 
   Every position of the path is allowed: a step of the past, the base (`history.oldest`) and the tip. A fork
-  at the tip opens an epoch on the state the instance has, as a `restore` to that state does (RS5). Being
-  detached is no refusal: it is the case the call is made for.
+  at the tip opens an epoch on the state the instance has, as a `restore` to that state does (RS5), and it
+  keeps the path, which that `restore` cuts: it sends a batch, replays the arrival and makes a cancelable
+  call in flight stale, so an application that forks before it acts writes `if (instance.detached)` first
+  (point 2 of "Lot 2: two points for Daniel"). Being detached is no refusal: it is the case the call is made
+  for.
   **The landing is one root transaction**, Crafter's `fork` on the step the instance stands on
   (`container.fork(fn, { step: stepId })`: TL20), in which Ravioli:
   1. writes no node of the model (until lot 3, where the stamp of the fork is written: TL17);
@@ -371,13 +411,15 @@ Instance calls, as `restore` and `reset`: never proposals, synchronous, never qu
   **After it**: `detached` is `false`; `history.tip` is `stepId`; `history.oldest` is as before;
   `history.length` is `stepId` less `oldest`; the pair of the container is (`epoch`, `stepId`) and its
   `forkFrom` is `stepId` (TL21).
-  **The arrival is replayed, as after a `restore`** (RS10 to RS13; Finding 5; point 2 of lot 2 to show
-  Daniel). Every reaction whose `when` says yes runs, `runOnInit: false` or not, given
+  **The arrival is replayed, as after a `restore`** (RS10 to RS13; Finding 5; the sentence Daniel validated
+  on 2026-12-26). Every reaction whose `when` says yes runs, `runOnInit: false` or not, given
   `{ data, controlStates, previousControlStates, outcome, actions, representation }`: `controlStates` are
-  those of the position; `previousControlStates` those recorded for the step before it, and an empty list
-  when the position is `history.oldest` (the buffer no longer holds that step); `outcome` is `undefined` (the
-  buffer keeps no record: a reaction that reads `outcome` sees the arrival of a fork as it sees the
-  creation). A `once` reaction that is spent is not given back. What the reactions propose is one next step,
+  those of the position; `previousControlStates` those recorded for the step before it (at `history.oldest`,
+  those the base keeps: TL6), so they are always the ones that step's own reactions were given; `outcome` is
+  `undefined`: nothing was proposed, and a jump is told by no outcome (RS8). **So a reaction whose `when` is
+  `outcome === undefined`, the house idiom for "at creation" (`test/reset.test.ts:43-57`), runs at every
+  `fork()`**, as it does at a `restore` given without an outcome; one meant for the creation alone is declared
+  `once`. (Point 1 of "Lot 2: two points for Daniel".) A `once` reaction that is spent is not given back. What the reactions propose is one next step,
   ahead of everything: step `stepId` + 1 of the new epoch; when that step is held and undone the instance is
   back on the landing, in that epoch, and the buffer is as the fork left it (RS12, TL6). An awaited reaction
   is waited for with the instance busy, and `fork()` returns at the first wait (U3); when it fails the fork
@@ -397,11 +439,17 @@ Instance calls, as `restore` and `reset`: never proposals, synchronous, never qu
   the tip and the number did not move (the counter is compared, never the number). (c) One that resolved
   while the instance was detached, before the fork, was rejected with `DETACHED_READONLY` then (TL10b): the
   fork brings nothing of it back. (d) An action function that calls `fork()` itself (no lock covers an
-  action function: S4) has its proposal judged by (b), the fork being made before the proposal exists
-  (Finding 11).
+  action function: S4): the fork lands, and the proposal the function returns is owed the judgment of (b)
+  by RS14, the fork being made after the call began: `isAllowed` asked again, and a cancelable one stale.
+  **The code of today does not give it when the step number did not move** (a `fork()` at the tip), as it
+  does not for a `restore` to the number the instance has, since lot R5: Finding 11. Lot 2 neither repairs
+  nor pins that: the repair is a line of the step path of every instance, which no lot of this contract may
+  add (G2-off-1), and it is queued apart, with its own tests (Finding 11). When the function first rewinds,
+  the number moved and (b) is applied by today's code. Not cancelable and not gated, the proposal is
+  presented on the state of the fork (test F30).
   **A landing that does not commit**: the epoch, `lastProposal`, the counter and the branch ahead are given
-  back, the pair of the container did not move (TL20), no batch leaves, nothing is replayed, and the call
-  throws. No documented call makes the landing of a `fork()` fail once the four judgments passed: nothing of
+  back (Ravioli gives back what it holds, as `factory.ts:1150-1152` does for a `restore`), the pair of the
+  container did not move (TL20), no batch leaves, nothing is replayed, and the call throws. No documented call makes the landing of a `fork()` fail once the four judgments passed: nothing of
   the application runs inside it.
   `restore` and `reset` stay refused while detached (TL10b; Choice 7): `fork()` first, or `fastForward()`.
 - **TL11, continued: `localFork(batch?)`** (lot 4). It makes the position the instance stands on the head, with
@@ -437,19 +485,34 @@ They hold on every instance, history on or off, where they speak of `restore` an
   - **A mirror follows with no `BATCH_GAP`** (A2-F7): `applyBatch` takes the fork batch on the pair of its
     `base` and lands on (e + 1, k) (EP13, EP14); it learns the epoch also when nothing changed. Finding 8 is
     closed.
-  - **`getHydration()` is dated by the pair**: `{ batch, epoch, forkFrom, state }` from the first landing
-    on. **An instance that never jumps nor forks stays in epoch 0, and its wire is the alpha's, to the
-    character**: no `epoch` key in a batch, `{ batch, state }` for the hydration (A2-B3, A2-B5).
-  - **Ids.** The default key of a root transaction carries the epoch above 0 (EP19), so a number that a
-    landing brings back never mints an id twice: the step that follows a `restore` to a lower number, whose
-    state still holds the nodes that number made, is not refused with `DUPLICATE_ID`; a node of a branch
-    that was left never shares its id with a node of the new one. The ids of what is created after the
-    first landing show the epoch; nothing parses them.
+  - **`getHydration()` is dated by the pair of the container**: `{ batch, epoch, forkFrom, state }` from the
+    first landing on. Its `batch` is the step from a landing until the first navigation that follows it;
+    **after a navigation it is ahead of the step, as the `id` of a batch is** (ENTORSE 1): five steps,
+    `rewindTo(2)`, `fastForward()` give `{ batch: 7 }` at step 5, and `{ batch: 6 }` while detached on step
+    2. For a batch a listener has `lastStepBatch`; for a hydration nothing tells the step before the stamp
+    of lot 3 (TL3). A container made from such a hydration follows all the same: the next step is the batch
+    (epoch, batch + 1), and a fork batch names that count as its `base` (test F38). **An instance that never
+    jumps nor forks stays in epoch 0, and its wire is the alpha's, to the character**: no `epoch` key in a
+    batch, `{ batch, state }` for the hydration (A2-B3, A2-B5).
+  - **Ids.** The default key of a root transaction carries the epoch above 0 (EP19), so, **in the life of
+    one container**, a number that a landing brings back never mints an id twice: the step that follows a
+    `restore` to a lower number, whose state still holds the nodes that number made, is not refused with
+    `DUPLICATE_ID`; a node of a branch that was left never shares its id with a node of the new one. The ids
+    of what is created after the first landing show the epoch; nothing parses them. **The limit, stated:**
+    the epoch tells apart the epochs of one container, not two containers. A state that carries ids minted
+    by another container under the same origin and in the same epoch (the state saved by a first life of
+    the application, restored into a second one that then reaches the same pair) may meet `DUPLICATE_ID` at
+    a later step, as it does today with the batch number (`core.ts:858`; `build.ts:67`). The ways round are
+    today's: give the `outcome` with the state, so that the number goes on from the saved one, or create
+    with another `origin`. Lot 2 does not remove it and pins it as it is (test F39).
   - **A landing that fails (RS7)**: the pair, `forkFrom` and the ids of the container did not move (EP7);
     Ravioli gives back its own values, and the buffer (TL6).
   - **RS3 stands and is judged first.** Ravioli answers `TRANSACTION_IN_COMPUTED` or `INSTANCE_BUSY` before
     it calls Crafter, so Crafter's own answers (`FORK_NOT_AT_REST`, `STEP_HELD`, a fork queued while
-    observers wake) never reach a caller of the instance. A landing is never held (RS12; EP21).
+    observers wake) never reach a caller of the instance. A landing is never held (RS12; EP21). (One state
+    is left to Crafter's answer, and no test reaches it: a step that stays held because its release threw
+    `HOLD_NOT_AT_REST`, with the chain over (`factory.ts:1731-1733`, written as a defence). A landing asked
+    then passes Ravioli's busy test (`factory.ts:1091`) and gets Crafter's `STEP_HELD`, as it is.)
   - **The facade** (A2-F2, A2-F4). `instance.container.forkFrom` is a read, plain as `epoch` and `batchId`
     are: the fork step of the epoch the container is in, `undefined` in epoch 0. `fork` joins the refused
     names: not in the type, not enumerable, a function that throws `CONTAINER_READ_ONLY`, the message naming
@@ -463,11 +526,16 @@ They hold on every instance, history on or off, where they speak of `restore` an
     (it answers `BATCH_GAP` and starts again from a hydration).
 - **TL21. The pair after a fork** (lot 2). Three sentences that a test reads:
   1. **`instance.epoch` is `instance.container.epoch`**, whenever a caller can read both (outside the
-     transaction of a landing).
+     transaction of a landing). `instance.epoch` is the observable one; the read of the facade is plain.
+     Which of the two the code counts is the code author's: RV1 has Ravioli read Crafter's and report its
+     own atom in the landing; today Ravioli counts (`run-state.ts:98`) and gives its count back when a
+     landing fails (`:110`). The contract is this sentence and "Who wakes" (TL11).
   2. **`instance.stepId` is `instance.container.batchId` from the creation, and from each landing, until the
      first navigation step that follows it**, a held step included (both read the new number during the
-     hold, and the old one after an undo). After a navigation step `batchId` is ahead, by one per navigation
-     batch, until the next landing (TL16; ENTORSE 1). So a batch of the timeline carries the pair of the
+     hold, and the old one after an undo). After a navigation step `batchId` is ahead until the next landing:
+     it is the step of the tip plus the count of navigation batches since the last landing, so at the tip it
+     is ahead of `stepId` by that count, and detached by that count plus the distance to the tip (five
+     steps, `rewindTo(2)`: 6 against 2) (TL16; ENTORSE 1). So a batch of the timeline carries the pair of the
      timeline (its `epoch`, absent read as 0, and its `id` are `instance.epoch` and `instance.stepId`) on an
      instance that did not navigate since its last landing; otherwise `lastStepBatch` tells which batch is a
      step (TL8). Inside one epoch the `id`s of the batches that left only grow (the number that the undo of
@@ -484,7 +552,7 @@ They hold on every instance, history on or off, where they speak of `restore` an
   epoch beside each step it saw). The base of a fork as a position of the timeline comes with the stamp
   (lot 3, TL17).
 - **TL22. The journal across a fork** (lot 2; it closes Finding 10 and the point RS5b left to this lot;
-  point 3 of lot 2 to show Daniel). **RS8 stands, for `fork()` too**: a landing is told by no outcome, the
+  decided by the arbiter on RS8, which is what a `restore` does today). **RS8 stands, for `fork()` too**: a landing is told by no outcome, the
   journal receives no line for it, and a record carries no epoch; `seq` goes on, `proposalId.n` goes on
   (A2-P3), `step` is counted from the landing. **The fork is told on the wire, by its batch** (TL20), and
   on the instance, by `epoch`. One guarantee is added, which costs nothing: **when the option `journal` is
@@ -495,10 +563,14 @@ They hold on every instance, history on or off, where they speak of `restore` an
   with the step number read when the call was made (`factory.ts:633`), while `instance.epoch` already reads
   the epoch the landing opened: its status says that it is no position. So a
   trace by journal lines that wants the pair on each line reads `instance.epoch` in the function it gave: a
-  change of epoch between two lines is a landing, and the state landed on is in the fork batch. *Why no
+  change of epoch between two lines is a landing. **The state landed on is not in the journal, and for a
+  `fork()` it is not in the fork batch either** (it carries no patch): it is what a mirror holds once the
+  fork batch is applied, or what `getHydration()` gives then (TL16, "Who skips what"). The
+  `meta.proposalStepId` of a proposal that a landing made stale is the step number at its call: a step of
+  the epoch before, and the record does not say so (test F28: 5, while the tip of the new epoch is 2). *Why no
   field on the record: it is one test more per record on the step path of every instance, history off
   included (G-off-1), for a number its reader can already read.*
-- **TL23. No `opener`** (lot 2; point 1 of lot 2 to show Daniel; ENTORSE 1). Choice 71 gave a caller a mark
+- **TL23. No `opener`** (lot 2; decided by the arbiter: no application can see the difference; ENTORSE 1). Choice 71 gave a caller a mark
   for the root transaction it opens and a read of it (`opener`), so that Ravioli tells its own transaction
   from another's (S5c); Daniel's go of 2026-12-21 named that read. **It is not built.** Since his order of
   2026-12-23 the container of an instance is `owned` (it opens no root transaction by itself: `API.md`,
@@ -507,7 +579,12 @@ They hold on every instance, history on or off, where they speak of `restore` an
   nodes a batch names its writer by its `origin`, which it already carries. The option and the read (WO1 to
   WO7, RV7, `container.origin`) return as they are written on `feature/crafter-epoques` the day a layer
   lets somebody else open a root transaction on that container. No lot of this contract does: lot 6 writes
-  an authority's batch through `correct`, a call of Ravioli.
+  an authority's batch through `correct`, a call of Ravioli. *What building it would cost* (corrected on
+  2026-12-27: the first writing said "half a day in Crafter; nothing else changes"): 14 tests and the option
+  in Crafter, and in Ravioli RV7 of choice 71 (`API.md:8618-8620` of `feature/crafter-epoques`): every
+  `transaction`, `hold` and `fork` Ravioli opens carries its mark, the rule of S5c is replaced, test A24 c
+  changes. That is one argument more on the root transaction of every step of every instance, which
+  G2-off-1 would have to accept: about a day in all, and a guard to pass.
 
 ### What a step carries (lot 3)
 
@@ -664,7 +741,9 @@ They hold on every instance, history on or off, where they speak of `restore` an
 
 ## Edits of lot 2 (2026-12-27)
 
-What the writing of lot 2 changed in the text above. **No clause of lot 1 lost a sentence**: each edit adds.
+What the writing of lot 2 changed in the text above. In the first table no clause of lot 1 lost a sentence:
+each edit adds. The second table is the arbitration of the same day: there, one sentence of lot 1 is bounded
+to lot 1 (TL16, "Who skips what") and two are corrected (the row of 2026-12-20; "by one per navigation step").
 
 | Clause | Edit | Reason |
 |---|---|---|
@@ -681,6 +760,31 @@ What the writing of lot 2 changed in the text above. **No clause of lot 1 lost a
 | Findings 5, 6, 8, 10 | A closing note each; Findings 11 to 13 added | |
 | "Lots", row 2 | Rewritten | The clauses and the test files of this writing |
 | "Lot 1: the tests to write" | None. H52 keeps its sentence; its literal changes (the pair of the `restore` is `[1, 1]`, it was `[7, 7]`) | TL20 |
+
+**The arbitration of 2026-12-27** (after `e38b87e`; the objection that asked for each edit is named;
+`~/dev/_perf-ravioli/TT-LOT2-RULINGS.md` has the ruling).
+
+| Place | Edit | Objection |
+|---|---|---|
+| Status; "Lots", the gate | Lot 2 is closed until lot 1 is green; the parent is `LOT1`, not `5eccadb`; no waiver for the Crafter half | L2-01 |
+| The grid, row of 2026-12-20; "Reading of the grid", 5 | "The batch number goes on" leaves the row: it was RS5b's, provisional, not Daniel's | L2-04 |
+| "Words" | "In place" is said of a `fork()` only | L2-10 |
+| TL16, the pair of the batches; TL21.2 | By how much `batchId` is ahead: the count of navigation batches, plus the distance to the tip while detached | L2-15 |
+| TL16, "Who skips what" and the sentence on a layer that sends state outside | The rule of lot 1 (skip what is not `lastStepBatch`) holds in lot 1 only; from lot 2 a follower is a mirror that applies everything and publishes by `lastStepBatch` and `forkFrom`; the journal alone does not follow a fork | L2-02 |
+| TL6 | The base keeps the control states of the step before it; the batches of the branch ahead are released at the commit | L2-11 (2), L2-15 |
+| TL11, `fork()` | The arrival gives the true `previousControlStates` at `oldest`; what `outcome` `undefined` means for a reaction written for the creation; the fork at the tip and what it costs; (d) rewritten: RS14 is owed, today's code does not give it at the tip, lot 2 neither repairs nor pins it | L2-11 (1, 2, 5), L2-03 |
+| TL20 | The `batch` of a hydration after a navigation; the limit of the ids across two lives of a container; the one state where `STEP_HELD` would reach a caller | L2-05, L2-06, L2-14 |
+| TL21.1 | Who counts `instance.epoch` | L2-15 |
+| TL22 | The state landed on is not in the fork batch of a `fork()`; `meta.proposalStepId` across a landing | L2-02, L2-11 |
+| TL23 | What `opener` would cost, corrected | L2-12 |
+| ENTORSE 1; point 4 to show Daniel | The `batch` of a hydration is in the departure | L2-05 |
+| Findings 5, 9, 11; 14 to 16 new | The hub at a fork; Finding 11 is a defect of lot R5, repaired apart; an origin that looks like an epoch (lot 3); the line references of lot 1; the creation idiom | L2-02, L2-03, L2-15, L2-11 |
+| Choices 32 and 40 reworded; 41 to 47 new | | |
+| "Lot 2: the Crafter half" | The parent; G1 names the change of `begin` and of `newId`, the three places of `apply.ts`, the batch literal; G2 and G3 with their numbers; tests 39 and 60 amended, test 65 new: 51 tests | L2-01, L2-07, L2-08, L2-09, L2-15 |
+| "Lot 2: the tests to write" | F9, F20, F22, F23, F25, F30, F36 amended; F37 to F43 new: 43 tests; "(six)" is seven; the guards rewritten on the two classes; the measures given numbers and a protocol | L2-13, L2-02, L2-05, L2-06, L2-03, L2-01, L2-09 |
+| The end of the file | "Three points to show Daniel" becomes "two points for Daniel" and "decided by the arbiter"; the estimate | L2-11, L2-04, L2-12, the relay |
+
+Not edited, and said: the line references of lot 1's own clauses (Finding 15).
 
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
@@ -700,7 +804,9 @@ EP19); AP1 of choice 72 takes "in `fork`" back.
    on `batchId`, and the `id` of every batch, run ahead of `stepId` until the next fork lands the container on
    the step again. A correction (lot 5) rewinds, so it counts: a node that predicts and is corrected stays
    ahead until a fork. While it lasts, `instance.container.batchId` is a second public number, and the step
-   of a batch is read by `history.lastStepBatch` and, from lot 3, in the stamp. *Why it is left: the step goes
+   of a batch is read by `history.lastStepBatch` and, from lot 3, in the stamp. **The `batch` of a hydration
+   is the same count** (`getHydration()` after a navigation: TL20), and until the stamp of lot 3 nothing in
+   a hydration tells its step. *Why it is left: the step goes
    back and forward with time travel and no pair of a Crafter container goes back; Daniel's own sentence
    allows "a local counter, active only then"; an instance that never navigates never has it.* Removing it
    needs a batch that takes no number, which a mirror could not check: not proposed.
@@ -726,7 +832,8 @@ No other. The return of `stepId` to the step of the timeline is not one: it is D
    lot 3, and `unchanged` stops occurring there. Stated in TL3; to repeat in the release notes.
 5. **`fork()` replays the arrival** (RS10), so a reaction that saves runs again on the state of the past. It
    is what `restore` does; whether an "undo" of an application wants it is the application's. (Lot 2: kept,
-   TL11; it is point 2 of lot 2 to show Daniel.)
+   TL11: it is the sentence Daniel validated on 2026-12-26. What the reactions are given then is point 1 of
+   "Lot 2: two points for Daniel"; see Finding 16.)
 6. **Crafter's choice 71 is to read again before lot 2.** Its contract and its 62 tests are on the branch
    `feature/crafter-epoques` (`412ca9c`), written before the step became the tick and before `owned`. What
    lot 2 takes of it: the fork that opens an epoch at a step, `forkFrom` on the first batch of an epoch, the
@@ -748,7 +855,11 @@ No other. The return of `stepId` to the step of the timeline is not one: it is D
    on, a navigation moves `stepId`: such a hub would send the past as news, with a `step` that goes down. It
    must publish nothing while `instance.detached` is true, or take its steps from the batches with
    `lastStepBatch`: work on the consumer, before an SI turns `history` on. Jared runs Ravioli 1.7 and is not
-   exposed today.
+   exposed today. **From lot 2 "publish nothing while detached" is not enough**: a `fork()` made from the
+   past wakes no reader of `stepId` (TL11, "Who wakes"), so such a hub stays on the old tip until the next
+   step, which then arrives with a number below the last one it sent. The hub watches the pair (`epoch`
+   with `stepId`) and, at a change of epoch, sends the state, not a difference; or it follows by a mirror
+   (TL16, "Who skips what"; test F37).
 10. **The trace by journal lines.** In lot 1 it stays continuous: actions run at the tip only, and the tip
     holds the same content after a walk. At a `fork()` (lot 2) the state changes with no journal line, as at a
     `restore` today (RS8): the continuity that G8 of the Jared study asks (`après(i) = avant(i+1)`) is lost
@@ -761,10 +872,25 @@ No other. The return of `stepId` to the step of the timeline is not one: it is D
     read only for a proposal that waited (`factory.ts:1314-1318`). A function that calls `fork()` at the
     tip, `restore` to the number the instance has, or `rewindTo` then `fastForward`, leaves the number as it
     was: its cancelable proposal is presented, against RS14 ("the counter is compared, never the step
-    number"). It is there since lot R5 for `restore`; `fork()` at the tip makes it a plain case. Lot 2 says
-    stale (TL11, "Proposals in flight", d) and test F30 pins it. The remedy read on the code is one
-    comparison of the counter beside the comparison of the number, in the branch of the actions that can be
-    stale: a line of the path of a call, so it comes to the arbiter with the diff (G2-off-1).
+    number"). It is there since lot R5 for `restore`; `fork()` at the tip makes it a plain case. The gate
+    is behind the same test (`factory.ts:1314-1315`): a gated action whose function restores to the number
+    it has, with other control states, is presented without `isAllowed` being asked again.
+    **Ruled on 2026-12-27 (L2-03): it is a defect of lot R5 against RS14 and S2, not a rule of lot 2, and
+    lot 2 does not carry its repair.** The repair read on the code is one comparison more at
+    `factory.ts:726`, `waited: this.currentStep !== at || this.clock !== clock` (the clock is read at 723):
+    a changed line of `Engine.call`, on the step path of every instance. G-off-1, as the arbiter read it
+    for lot 1 (`GOFF` 1.1 to 1.3), leaves no line there to a lot of this contract, and the first writing of
+    G2-off-1, which let the arbiter grant one, is withdrawn. So: (1) the rule stays RS14, stale, and S2,
+    the gate asked again (TL11, d); (2) the repair is queued apart from the time-travel lots, as a
+    correction of lot R5: its own commit, its tests first (X1: `forkThenCancelable` at the tip is discarded
+    `STALE_PROPOSAL`; X2: the same with a `restore` to the number the instance has, history off; X3: a
+    gated action whose function restores to its number with control states that close the gate is
+    discarded `UNAUTHORIZED`, history off), judged as any change of the step path by the protocol of Gate 5
+    against its parent; (3) no test of lot 2 pins either behaviour for a cancelable or gated action whose
+    function jumps onto its number (F30 keeps its first half only). *Reading declared:* G-off-1 and
+    G2-off-1 judge the diffs of the lots of this contract; a correction of an older rule, measured by its
+    own gate, is not one of them. If the session reads G-off-1 as covering it too, the repair waits for
+    Daniel's sentence on G-off-1 (`GOFF` 1.3), and nothing of lot 2 waits with it.
 12. **Tests of the parent change with the fork**, by the amendment of A2-B7, A2-B9, A2-B11, A2-B12 and
     RS5b, not by a regression: three of Crafter's alpha.2 format (`epoch-format.test.ts` 12, 15, 16) and
     the tests of Ravioli that read a batch number or the epoch of the container after a jump. They are
@@ -772,6 +898,22 @@ No other. The return of `stepId` to the step of the timeline is not one: it is D
 13. **A `fork()` asked by an observer that a navigation woke is refused** (`INSTANCE_BUSY`: TL11, point 3;
     test F12), as a `restore` asked by an observer is (T51). "Rewind, and fork as soon as the past shows"
     is two calls of the application, one after the other, not an observer of the model.
+14. **For lot 3: an origin that looks like an epoch.** The key of a step is `<origin>.<n>` there (TL4) and
+    the default key of a root transaction in an epoch above 0 is `<epoch>.<number>` (EP19): an origin named
+    `2` gives the key `2.7` to its seventh proposal, which is also the default key of the batch (2, 7). Lot
+    2 gives no key to a step, so nothing meets today; lot 3 reads it before it takes its key.
+15. **The line references of lot 1's clauses are stale** (L2-15; read by the contradictor on `5eccadb`):
+    TL11, point 3, `factory.ts:1056` is `:1091`, `:1109`, `:1204`; point 2, `1047-1051` is `1081-1085`; TL2,
+    `462-468` is `487-496`; TL10, `540-549` is `547-557` and `569-578`; TL4, `1376-1383` is `1542-1550`.
+    They are not refreshed here: the file moves again with the change of `GOFF` 1.4, and this branch is
+    rebased on lot 1. They are refreshed once, on lot 1's branch, after that change. The references lot 2
+    wrote (`factory.ts:633`, `:726`, `:1314-1318`, and Crafter's) are those of `5eccadb`.
+16. **The house idiom for "at creation" runs at every `fork()`.** A reaction whose `when` is
+    `outcome === undefined` (`test/reset.test.ts:43-57`) runs at creation, at a `reset`, at a `restore`
+    given without an outcome, and, from lot 2, at each `fork()` (TL11). With "undo, then act" a `fork()` is
+    an everyday call: a reaction that loads or initialises would run at each. One meant for the creation
+    alone is declared `once`. To say in the documentation of `fork`; it is point 1 of "Lot 2: two points
+    for Daniel".
 
 ## Choices (each open point, decided, with its reason)
 
@@ -841,8 +983,11 @@ Added with lot 2 (2026-12-27):
     rule.*
 31. With the history off `fork()` is `HISTORY_DISABLED`. *TL2: every call of this contract answers so, and
     the step path of such an instance gains nothing; it has `restore`.*
-32. The reactions of the arrival of a `fork()` are given no `outcome`. *The buffer keeps no record (M-on-1
-    bounds an entry by its batch), and a fork is told by no outcome (RS8).*
+32. The reactions of the arrival of a `fork()` are given no `outcome`. *Nothing was proposed, and a jump is
+    told by no outcome (RS8); the buffer keeps no record (M-on-1 bounds an entry by its batch); given the
+    record of the step again, a reaction that acts on what was accepted would act twice for one action.*
+    It is the one choice of the arrival that Daniel's rules do not settle: point 1 of "Lot 2: two points for
+    Daniel".
 33. The landing of a `restore` and of a `reset` is Crafter's fork on every instance, history off included.
     *"Step and epoch in batches and hydration" is Daniel's for every instance; one code for a landing.*
 34. On an instance whose history is on, a test reads the `id`, the `epoch`, the `forkFrom` and the `base` of
@@ -856,17 +1001,58 @@ Added with lot 2 (2026-12-27):
     rule for the end of a chain (RS11); what the reactions of the arrival propose lands in that run.*
 39. Nothing leads back to the branch a `fork()` left. *Daniel's "undo, then act": the steps undone are not
     part of the new epoch. Keeping them is a tree of branches, which lot 4 opens for predictions only.*
-40. A cancelable action whose function forks is stale. *RS14 compares the counter, never the number
-    (Finding 11).*
+40. A cancelable action whose function forks is stale by RS14, which compares the counter, never the number;
+    lot 2 does not repair the code that misses it when the number did not move, and does not pin it.
+    *The repair is a line of the step path of every instance; it is a correction of lot R5, queued apart
+    (Finding 11).* (Reworded on 2026-12-27: the first writing had lot 2 pin "stale" by test F30.)
+
+Added by the arbitration of lot 2 (2026-12-27):
+
+41. Lot 2 is closed until lot 1 is green, the Crafter half included. *"None is started before the one before
+    it is green"; lot 1's guard is not met at `5eccadb` and its measures are not read; lot 2's guards are
+    written on the classes that lot 1's change creates.*
+42. From lot 2, a layer that follows an instance whose history is on is a mirror that applies every batch,
+    and publishes by `lastStepBatch` and `forkFrom`. *Skipping the navigation batches loses the state at a
+    fork from the past, with no error.*
+43. The base of the buffer keeps the control states of the step before it. *The reactions of the arrival of
+    a `fork()` are then given the true ones on every position, as a `restore` gives those it was handed; it
+    is one reference, on the path of an instance whose history is on only.*
+44. The limit of the ids across two lives of a container is stated and pinned, not removed. *It exists today
+    with the batch number; removing it is a rule on origins, which is not this lot's.*
+45. In Crafter, `begin` keeps the key as it is given and `newId` builds the default one. *The only place
+    that tells a default key from a caller's key equal to it, and it builds no text for a transaction that
+    mints nothing.*
+46. The measures of lot 2 take the protocol of `TT-LOT1-GOFF.md` by name, and every blank is given its
+    number before any figure. *Lot 1 needed a ruling to read M-on-5; no written threshold is moved.*
+47. Of the points of lot 2 that an application can see, the arbiter decides those that follow from RS5,
+    RS8, RS10, RS14, the logical clock and "step and epoch in batches"; two go to Daniel. *The relay's
+    instruction of 2026-12-27.*
 
 ## Lots
 
 In order. Each lot is tested and shipped alone; none is started before the one before it is green.
 
+**The gate of lot 2 (2026-12-27; L2-01).** Lot 1 is not green. By the arbiter's ruling
+(`~/dev/_perf-ravioli/TT-LOT1-GOFF.md`, `GOFF`), its guard G-off-1 is not met at `5eccadb` (three tests
+where the rule allows one: `GOFF` 1.3) and is owed the change of `GOFF` 1.4 (the read-only gate leaves
+`Engine` for a subclass, `TimedEngine`, chosen at `create`); none of its eight verdict lines is read
+(`GOFF` 3.8). **Nothing of lot 2 starts, no test and no code, in Crafter or in Ravioli, before:**
+(a) the change of `GOFF` 1.4 and the bench commit of `GOFF` 3.2 are committed; (b) the report of `GOFF` 3.8
+is written and its eight lines are read by the session; (c) that report says "no loss off", and neither
+M-on-1 nor M-on-2 sends lot 1 back to the arbiter. M-on-3 to M-on-5 decide the default of `history` and do
+not hold lot 2. A lot 1 that comes back to the arbiter (a `LOSS`, a `MORE`, a `LOSS` on arm M) keeps lot 2
+closed until it is ruled.
+**No waiver for the Crafter half.** Its source is not touched by `GOFF`, but its parent is the same commit,
+its measures need the same machine alone, and a `LOSS` on arm M would bring back to the arbiter the very
+class layout that G2-off-1 is written on.
+**The parent of lot 2** is the head of lot 1 once green, called **`LOT1`** in this file. This contract stays
+on its branch (`spec/time-travel-lot2`, made from `5eccadb`) and is rebased on `LOT1`; where a line of code
+is cited below, it is a line of `5eccadb`, to be found again on `LOT1`.
+
 | Lot | Scope | Clauses | Needs from Crafter | Test files |
 |---|---|---|---|---|
 | **1. Looking at the past** | C72: `container.applyPatches`. Then Ravioli: the option `history`; the buffer on one path; `instance.history` (`size`, `length`, `oldest`, `tip`, `lastStepBatch`); `instance.detached`; `rewindTo`, `fastForward`; the read-only gate; `restore` and `reset` cut the path; the guards G-off and the measures M-on | `API.md` AP1 to AP8; TL1, TL2, TL6 (one path), TL7, TL8 (five reads), TL10, TL10b, TL11 (the two calls), TL16 (but "After a correction") | `applyPatches` (choice 72) | Crafter: `test/named/apply-patches.test.ts`, `test/types/apply-patches.ts`, `test/replay/apply-patches-replay.test.ts`. Ravioli: `test/history-rig.ts`, `test/history-option.test.ts`, `test/history-off.test.ts`, `test/history-rewind.test.ts`, `test/history-detach.test.ts`, `test/history-representation.test.ts`, `test/history-walk.test.ts`, `test/types/history.ts`, `test/history-guards.test.ts` (needs alpha.6) |
-| **2. Writing from the past** | C71: Crafter's `fork`, the fork batch, `forkFrom`, the dated hydration, the epoch in the default keys (choice 71 read again: "Lot 2: the Crafter half"). Then Ravioli: `fork()`; `restore`, `reset` and `fork()` land by Crafter's fork, so the pair of the batches is the pair of the timeline; the buffer across a fork; `forkFrom` and `fork` on the facade; the guards G2-off and the measures M-fork | TL11 (`fork`), TL6 (the cut of a fork), TL8 (`lastStepBatch`), TL16 (the pair of the batches), TL17 (made here, in place), TL20 to TL23; EP1 to EP22 of choice 71 as amended | `fork`, the fork batch and its `applyBatch`, `forkFrom`, the dated hydration, the epoch in the default key, `FORK_NOT_AT_REST` (choice 71, on `feature/crafter-epoques`, less `opener`) | Crafter: 50 tests ("Lot 2: the Crafter half"). Ravioli, F1 to F36: `test/history-fork.test.ts`, `test/history-fork-wire.test.ts`, `test/history-fork-arrival.test.ts`, `test/history-fork-representation.test.ts`, `test/history-fork-journal.test.ts`, `test/types/history-fork.ts`, and F34 in `test/history-guards.test.ts` (needs alpha.6); the tests of the parent read again (T43, T45, T64 of `test/restore.test.ts` and those listed with them) |
+| **2. Writing from the past** | C71: Crafter's `fork`, the fork batch, `forkFrom`, the dated hydration, the epoch in the default keys (choice 71 read again: "Lot 2: the Crafter half"). Then Ravioli: `fork()`; `restore`, `reset` and `fork()` land by Crafter's fork, so the pair of the batches is the pair of the timeline; the buffer across a fork; `forkFrom` and `fork` on the facade; the guards G2-off and the measures M-fork | TL11 (`fork`), TL6 (the cut of a fork), TL8 (`lastStepBatch`), TL16 (the pair of the batches), TL17 (made here, in place), TL20 to TL23; EP1 to EP22 of choice 71 as amended | `fork`, the fork batch and its `applyBatch`, `forkFrom`, the dated hydration, the epoch in the default key, `FORK_NOT_AT_REST` (choice 71, on `feature/crafter-epoques`, less `opener`) | Crafter: 51 tests ("Lot 2: the Crafter half"). Ravioli, F1 to F43: `test/history-fork.test.ts`, `test/history-fork-wire.test.ts`, `test/history-fork-arrival.test.ts`, `test/history-fork-representation.test.ts`, `test/history-fork-journal.test.ts`, `test/types/history-fork.ts`, and F34 in `test/history-guards.test.ts` (needs alpha.6); the tests of the parent read again (T43, T45, T64 of `test/restore.test.ts` and those listed with them) |
 | **3. The stamp** | The root model `{ model, stamp }`; the key of the step transaction; `factory.historySchema`; no `unchanged` | TL3, TL4 | nothing (public constructors, `frozen`, the transaction key) | `test/history-stamp.test.ts`, `test/history-mirror.test.ts`, `test/types/history-stamp.ts` |
 | **4. Predicting** | `history.confirmed`, `confirm`, `instance.pending`, sibling entries, `history.compareTo`, `localFork` | TL6 (siblings), TL8, TL9, TL11 (`localFork`) | nothing | `test/history-pending.test.ts`, `test/history-compare.test.ts`, `test/history-local-fork.test.ts` |
 | **5. The correction** | `correct`, the queue, `trajectory`, the race, `DUPLICATE_ACTION`, the guards at a replay; needs alpha.6 | TL5, TL10c, TL12 to TL15, TL16 (after a correction) | nothing | `test/history-correct.test.ts`, `test/history-queue.test.ts`, `test/history-trajectory.test.ts`, `test/history-replay-guards.test.ts`, `test/history-correct-walk.test.ts` |
@@ -1081,8 +1267,10 @@ The contract of choice 71 is the text of the branch `feature/crafter-epoques` at
 `packages/crafter/spec/API.md`, lines 8247 to 8889: EP1 to EP22, WO1 to WO7, RV1 to RV8, 62 tests, ten
 choices; that branch has no code and no test file for it. It was written on 2026-12-21: before alpha.2
 shipped the format (choice 73), before `owned` (choice 74), before the step became the tick. This section is
-its reading against the code of `5eccadb`. **The first act of the lot is to bring that text into `API.md` of
-this branch with the amendments below**; then the tests, red; then the code; and only then the Ravioli half.
+its reading against the code of `5eccadb` (Crafter's source there is the one lot 1 ships: `GOFF` changes
+`factory.ts` alone). The lot is built on `LOT1` and opens when the gate of "Lots" does. **The first act of
+the lot is to bring that text into `API.md` of this branch with the amendments below**; then the tests,
+red; then the code; and only then the Ravioli half.
 
 **What Crafter has today** (`packages/crafter/src`):
 - the read `epoch` on the three containers (`index.ts:50-52`, `:135-136`; `observable.ts:44-45`), which
@@ -1136,19 +1324,26 @@ builds nothing.
 | RV1 to RV6, RV8 | Taken by TL20. RV2 ("one number again") holds until a navigation (TL21) | |
 | AP1 of choice 72, from which "in `fork`" was removed | Back: a fork is a root transaction, and `applyPatches` is a write of it | Lot 6 writes the patches of an authority's fork batch inside a fork (TL18) |
 | "How it is built": line references at `b7332de` | `core.ts:1098-1099` (the batch literal), `:858` (the default key), `:368` (the prefix of the ids), `:1248` (`seal` takes the number of the batch); `apply.ts:43-45`; `hold.ts:108`, `:323`; `index.ts:126-136` | The files moved |
-| G1: a list of files identical to the parent's | The rule, not the list: no line is added to a write, to `begin`, `prepare`, `wake`, `nested`, `track` nor `record`; `fork` is in a file of its own that no engine file imports; `core.ts` may differ by the field `forkFrom` and where the prefix of the ids is built, `apply.ts` by the judgment of the pair, `hold.ts` by the pair, `index.ts` by the member, the read and the hydration. A line needed elsewhere comes back to the arbiter before the code | The files of 2026-12-21 are not today's |
-| G2, G3 | Stand, against the parent `5eccadb`, with the judge of `bench/README.md`; new cases `root field, fork`, `root field, epoch 1`, `push, epoch 1` | |
+| G1: a list of files identical to the parent's | The rule, not the list: no line is added to a write, to `begin`, `prepare`, `wake`, `nested`, `track` nor `record`; `fork` is in a file of its own that no engine file imports. What may differ from `LOT1`, and nothing else. **`core.ts`**: the field `forkFrom`; in `begin`, line 858 becomes `this.stepKey = key` (a line changed, not added: one test and one addition less per root transaction); `newId` (line 368), the only reader of `stepKey`, builds the default key when it is `undefined`: the number `batchId + 1` in epoch 0, the text `<epoch>.<batchId + 1>` above (EP19), so no text is built for a transaction that mints nothing, and a key the caller gives is never taken for the default; the place where `seal` attaches `epoch` to a batch (`:1098-1099`), so that the field can be in the literal of a batch of an epoch above 0; `seal` where it takes the number of a batch (`:1248-1253`). **`apply.ts`**: the judgment of the pair (`:43-45`); the test of what was acquired (`:47-55`), which compares the number alone and must compare the pair; the move of the epoch and of `forkFrom` of a received fork batch before the replica's listeners are called. **`hold.ts`**: the pair. **`index.ts`**: the member, the read, the hydration. A fork gives `begin` its own key, `<epoch + 1>.<step>`, built in the fork's file. The reviewer checks that `newId` is still the only reader of `stepKey`, and that `batchId` does not move between `begin` and the last `newId` of a root transaction. A line needed elsewhere comes back to the arbiter before the code | The files of 2026-12-21 are not today's. L2-07: at line 368 a default key 8 and a caller's key 8 are one number, and building the text in `begin` would be paid by every root transaction of an epoch above 0. L2-08: a fork batch made at the tip has the number the replica already has |
+| G2, G3 | Stand, against `LOT1`, with the judge of `bench/README.md` and the words of `GOFF` 3.6 and 3.9 (the range of an arm is [min, max] of all its passes; disjoint is `min(lot) > max(parent)`; bytes are equal within `max(8, 0.001 × med(parent))` per step). G2 keeps its written numbers: no ratio above 1.05 with disjoint ranges; the ranges overlap on its six named cases; a step for which no batch is built allocates no byte more. In epoch 0 a batch that is built has no field more than the parent's (`epoch` is left out at 0), so its bytes are equal. G3 gave no threshold: its two sentences on a step in an epoch above 0 take the numbers of M-fork-3 ("Lot 2: the tests to write"), fixed there before any figure; its sentence on a fork ("the same root transaction plus a constant") is M-fork-1 and the constant of G2-off-2. New cases `root field, fork`, `root field, epoch 1`, `push, epoch 1` | L2-09 |
 | G4 (the ten characters of `"epoch":0,`) | Withdrawn | A2-B3 |
 
-**The tests of the Crafter half: 50.** A test author who is not the core author; committed alone, before the
-code; red by construction. Of the 62 of choice 71 (its "Tests to write", with its rig):
-- **44 stand as written**: 1 to 14, 16 to 27, 29 to 33, 35 to 46, and 62.
-- **4 are amended**: 15 (no `epoch` key before any fork, the epoch after; an ordinary batch has neither
+**The tests of the Crafter half: 51** (50 at the first writing; test 65 and the amendment of test 39 come
+from the arbitration). A test author who is not the core author; committed alone, before the code; red by
+construction. Of the 62 of choice 71 (its "Tests to write", with its rig):
+- **43 stand as written**: 1 to 14, 16 to 27, 29 to 33, 35 to 38, 40 to 46, and 62.
+- **5 are amended**: 15 (no `epoch` key before any fork, the epoch after; an ordinary batch has neither
   `forkFrom` nor `base`); 28 (`{ batch, state }` with no `epoch` and no `forkFrom` key in epoch 0;
   `{ batch, epoch, forkFrom, state }` after a fork and steps); 34 (the free container and the observable
-  container build no `epoch` key and accept a hydration without one); 60 (the types, less `origin`).
+  container build no `epoch` key and accept a hydration without one); 39 (it gains the case "in epoch 1,
+  a key the caller gives as the very number the default would use, `batchId + 1`: the id carries no
+  epoch", `o:8:0` where the default gives `o:1.8:0`); 60 (the types, less `origin`; `epoch` stays optional
+  on `Batch` and on `Hydration`, as shipped: `core.ts:43`, `index.ts:29`; Choice 37).
 - **14 are dropped**: 47 to 59 and 61 (`opener`, `container.origin`).
-- **2 are new.** 63, in `test/named/epoch-pair.test.ts`: "on a container created with `owned: true`, `fork`
+- **3 are new.** 65, in `test/named/epoch-batches.test.ts`: "a fork batch at the number the replica has
+  (a fork made at the tip), a replica with no `onError` and a listener that throws: what `applyBatch`
+  throws is the listener's error, not `BAD_PATCH`, and the pair moved; a listener of the replica reads
+  the new pair and the new `forkFrom` on the replica when it is given the fork batch" (EP14; L2-08). 63, in `test/named/epoch-pair.test.ts`: "on a container created with `owned: true`, `fork`
   lands and gives its batch as on any container; in the new epoch the signal of a `custom` object outside a
   transaction is still refused `WRITE_OUTSIDE_STEP`" (EP4; OW1, OW4). 64, in
   `test/named/epoch-batches.test.ts`: "`applyPatches` inside a `fork`: the patches are written and the fork
@@ -1167,9 +1362,10 @@ of Crafter passes as it is.
 ## Lot 2: the tests to write
 
 A test author who is not the author of the code; committed alone, before the code; red by construction.
-**Crafter first** (the 50 tests above, then its code, reviewed). **Then Ravioli: 36 tests**, F1 to F36 (35
-on the branch as it is; F34 needs alpha.6), and the tests of the parent read again. Each title starts with
-its number and the clauses it pins.
+None is written before the gate of "Lots" opens. **Crafter first** (the 51 tests above, then its code,
+reviewed). **Then Ravioli: 43 tests**, F1 to F43 (42 on the branch as it is; F34 needs alpha.6), and the
+tests of the parent read again. F37 to F43 and the amendments of F9, F20, F22, F23, F25, F30 and F36 come
+from the arbitration of 2026-12-27 (L2-13). Each title starts with its number and the clauses it pins.
 
 **The rig, `test/history-rig.ts`**: four functions are added; those of lot 1 are unchanged.
 - `mirrorOf(f, schema = Board)`: a Crafter container made from a JSON copy of `f.container.getHydration()`,
@@ -1226,6 +1422,8 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   all. `rewindTo(2)`; then `fork()`: one run more for `epoch`, `detached`, `length`, `tip`, `lastProposal`
   and the reader of all; none for `count`, `stepId`, `controlStates`, `oldest`. On a second instance,
   `fork()` at the tip: one run more for `epoch`, `lastProposal` and the reader of all; none for the others.
+  A second `fork()` in a row there (`lastProposal` is already `undefined`): one run more for `epoch` and
+  the reader of all; none for `lastProposal` nor the others.
 - F10 [TL6] the size still bounds the path. `history: 3`, five steps (`oldest` 2); `rewindTo(3)`; `fork()`:
   `length` 1, `oldest` 2, `tip` 3. Three steps (`setCount(7)`, `setCount(8)`, `setCount(9)`): `length` 3,
   `oldest` 3, `tip` 6. `rewindTo(3)` gives `s[3]`; `rewindTo(2)` is `OUT_OF_BUFFER`.
@@ -1236,6 +1434,22 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
 - F12 [TL11; Finding 13] a fork asked by an observer of a navigation. Created with `collecting().options`;
   an autorun that, once armed, calls `f.fork()` when it reads a count of 2. Armed, then `rewindTo(2)`: it
   returns; `errors` holds one error, of code `INSTANCE_BUSY`; `epoch` 0; `detached` `true`; `tip` 5.
+- F40 [TL11; RS3] an observer that a fork woke asks for a landing or a navigation. Created with
+  `collecting().options`; an autorun that, once armed, when it reads `epoch` 1, calls `f.fork()`,
+  `f.rewindTo(0)` and `f.restore(nowOf(f))`, each in its own `try`, and keeps the three codes. Five steps;
+  `rewindTo(2)`; armed; `f.fork()`: it returns; the three codes are `INSTANCE_BUSY`; `epoch` 1; `stepId` 2;
+  `detached` `false`; `tip` 2; one fork batch left and no other.
+- F41 [TL6, TL11, TL20] a `restore`, then a `fork()`. Three steps, `given` taken after step 1 (as H11), a
+  subscriber. `f.restore(given)`: `epoch` 1, `length` 0, `oldest` 1, `tip` 1. `f.fork()`: `epoch` 2;
+  `stepId` 1; `length` 0, `oldest` 1, `tip` 1; `detached` `false`; the pair `[2, 1]`, `forkFrom` 1; its
+  batch has `id` 1, `epoch` 2, `forkFrom` 1, `base` `{ epoch: 1, id: 1 }`; `rewindTo(0)` is `OUT_OF_BUFFER`.
+  `await setCount(9)`: `stepId` 2, a batch with `id` 2 and `epoch` 2; `rewindTo(1)` lands on the given
+  state.
+- F42 [TL8, TL11, TL20] a `fork()` on an instance that never stepped. `hist(true)`, a subscriber:
+  `f.history.lastStepBatch` is `undefined`. `f.fork()`: one batch, `id` 0, `epoch` 1, `forkFrom` 0, `base`
+  `{ epoch: 0, id: 0 }`; `f.history.lastStepBatch` is 0, read with `toBe(0)` (a test of truthiness would
+  take it for "none"); `stepId` 0; `length` 0, `tip` 0; `f.container.forkFrom` is 0. `await setCount(1)`: a
+  batch with `id` 1 and `epoch` 1; `lastStepBatch` 1.
 
 **`test/history-fork-wire.test.ts`** (unless said: `hist(true)`, `m = mirrorOf(f)` made at creation,
 `s = await counts(f, 5)`)
@@ -1271,8 +1485,10 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   k after a `restore` to k, `stepId` after a `fork()`. `Object.keys(f.container)` holds `forkFrom` and not
   `fork`. `f.container.fork(() => undefined, { step: 0 })` throws `CONTAINER_READ_ONLY`, the message
   contains `fork`, on an instance whose history is off, and on one whose history is on, attached and
-  detached; nothing moved. An autorun that reads `f.container.forkFrom` and `f.container.epoch` does not
-  run again at a `fork()`.
+  detached; nothing moved. The two reads of the facade are plain, not observable: an autorun that reads
+  `f.container.forkFrom` and `f.container.epoch` and nothing else does not run again at a `fork()`, while
+  one that reads `f.epoch` does (the sentence pins "not observable" and nothing more: an autorun that reads
+  nothing tracked never runs again).
 - F21 [TL6, TL20; RV3] `restore` and `reset` with the history on. Steps 1 to 3, `given` taken after step 1
   (as H11). `f.restore(given)`: one batch, `id` 1, `epoch` 1, `forkFrom` 1, `base` `{ epoch: 0, id: 3 }`; the
   pair `[1, 1]`; `length` 0, `oldest` 1, `tip` 1; `lastStepBatch` 1.
@@ -1280,14 +1496,46 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   2, `base` `{ epoch: 1, id: 1 }`. `f.reset(boardInput())`: one batch, `id` 0, `epoch` 3, `forkFrom` 0,
   `base` `{ epoch: 2, id: 1 }`; the pair `[3, 0]`. `same(f, m)` after each.
 - F22 [TL7, TL10, TL21] a generated walk with forks (the generator of H45, three fixed seeds, `history: 16`,
-  a declared `show`, `m = mirrorOf(f)`). Three hundred moves drawn among an action (as H45), a navigation to
-  a step drawn in `[oldest, tip]`, and `fork()` (one move in ten). A record is kept per step of the path
-  (the snapshot, the sorted control states, `repOf(f)`); the records above the position are dropped at a
-  `fork()`; an action drawn while detached is expected to throw `DETACHED_READONLY`. After each move: the
+  a declared `show`, `m = mirrorOf(f)`). Three hundred moves drawn among an action (as H45, and `putBack`
+  of H51, which gives back the todo that the last `removeFirst` removed, under its id), a navigation to
+  a step drawn in `[oldest, tip]`, `fork()` (one move in ten), and, when attached, `f.restore(nowOf(f))`
+  (one move in thirty: the state it shows, given with no outcome, so it lands on step 0). A record is kept
+  per step of the path (the snapshot, the sorted control states, `repOf(f)`); the records above the position
+  are dropped at a `fork()`; at a `restore` the one record left is the state it showed, under step 0; an
+  action or a `restore` drawn while detached is expected to throw `DETACHED_READONLY`. After each move: the
   snapshot, the control states and the representation equal the record of `f.stepId`; `detached` equals
-  `stepId !== tip`; `f.epoch` equals `f.container.epoch` and the count of forks made; `same(f, m)`; after a
-  `fork()`, `f.container.batchId` equals `f.stepId`. The run fails when no fork was made from the past, none
-  at the tip, or no navigation crossed a fork step.
+  `stepId !== tip`; `f.epoch` equals `f.container.epoch` and the count of landings made (forks and
+  restores); `same(f, m)`; after a `fork()` and after a `restore`, `f.container.batchId` equals `f.stepId`.
+  The run fails when no fork was made from the past, none at the tip, no navigation crossed a fork step, no
+  navigation went back over a `putBack` (the two navigation batches of H51) before a `fork()`, or no
+  `restore` was drawn.
+- F37 [TL16, TL20; Finding 9] a follower that publishes. `m = mirrorOf(f)` applies every batch. Beside it,
+  a subscriber of `f.container`, placed after the mirror's, that reads `f.history.lastStepBatch` for each
+  batch and, when it equals `batch.id`, pushes into `published` the entry
+  `[batch.epoch ?? 0, batch.id, 'forkFrom' in batch, m.mirror.getSnapshot()]`. Five steps (`s[1]` to
+  `s[5]`), `rewindTo(2)`, `fork()`, `setCount(9)` (`t`: the snapshot after it). `published` has seven
+  entries: `[0, i, false, s[i]]` for i from 1 to 5; `[1, 2, true, s[2]]`; `[1, 3, false, t]`. The navigation
+  batch (`id` 6) is not among them, and the mirror applied it: `m.batches` has eight batches and `m.errors`
+  is empty. **The counter-case, pinned so that nobody builds on it**: a second Crafter container, made from
+  the hydration at creation, that is given only the batches whose `id` equals `lastStepBatch` throws
+  `BATCH_GAP` at the fork batch (its `base` is `{ epoch: 0, id: 6 }` and that container is at (0, 5)).
+- F38 [TL20; ENTORSE 1] the hydration after a navigation. Five steps; `rewindTo(2)`:
+  `f.container.getHydration()` has the keys `['batch', 'state']`, `batch` 6, and its `state` equals the
+  hydration state taken after step 2 on a twin instance that ran the same two steps. `fastForward()`:
+  `batch` 7 at `stepId` 5. `c`, a Crafter container made from a JSON copy of that hydration: `pair(c)` is
+  `[0, 7]`. `await setCount(6)`: its batch has `id` 8 and `c` applies it. `f.fork()` at the tip: its batch
+  has `id` 6, `epoch` 1, `forkFrom` 6, `base` `{ epoch: 0, id: 8 }`; `c` applies it: `pair(c)` is `[1, 6]`,
+  `c.forkFrom` is 6, and its snapshot equals `f.container.getSnapshot()`. Then `rewindTo(5)`,
+  `fastForward()`: `getHydration()` has `batch` 8, `epoch` 1, `forkFrom` 6 at `stepId` 6.
+- F39 [TL20; EP20] the limit of the ids across two lives, pinned as it is. History off, the default origin.
+  Life 1: `build(boardBase(), boardInput())`; `f.restore(wireOf(f))` (no outcome: (1, 0));
+  `addTodo('d')`: `idD = f.idOf(todos.at(3))`; `saved = wireOf(f)`. Life 2: a new
+  `build(boardBase(), boardInput())`; `g.restore(saved)` (no outcome: (1, 0), the todo `d` alive under
+  `idD`); `await g.actions.addTodo('e')`: the step fails with `DUPLICATE_ID` (read as the rig reads a step
+  that Crafter refuses), `g.stepId` is 0 and the todos are four. The ways round, in the same test: a third
+  life that restores `saved` given with the outcome of life 1's step (it lands on (1, 1)), where
+  `addTodo('e')` steps under another id; and, if the rig can give `create` an `origin`, a fourth created
+  with `{ origin: 'other' }`, which restores `saved` with no outcome and steps `addTodo('e')`.
 
 **`test/history-fork-arrival.test.ts`**
 - F23 [TL11; RS10] the arrival is replayed. The base adds a step reaction `seen` (`runOnInit: false`, its
@@ -1296,7 +1544,12 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   ran once more, given `controlStates` `['BIG', 'POSITIVE']` (sorted), `previousControlStates`
   `['POSITIVE']`, `outcome` `undefined`, and `data` the model; the `once` reaction did not run. On a second
   instance with `history: 1` and the same three steps (`oldest` 2): `rewindTo(2)`, `fork()`:
-  `previousControlStates` is `[]`.
+  `previousControlStates` is `['POSITIVE']` (the base keeps them: TL6). On a third, `history: true`, no
+  step: `fork()`: `seen` is given `previousControlStates` `[]`. On a fourth, after
+  `f.restore({ ...nowOf(f), previousControlStates: ['BIG'] })` then `f.fork()`: `seen`, at the fork, is
+  given `previousControlStates` `['BIG']`. On a fifth, the base adds a reaction with no `runOnInit` option
+  whose `when` is `outcome === undefined`, counted: it ran once at creation, and runs once more at each of
+  two `fork()`; declared `once`, it does not run at a `fork()` (Finding 16).
 - F24 [TL11; RS10] the order of the arrival. The base adds a reaction (`runOnInit: false`) that calls
   `actions.setNote('reaction')` when it is given no `outcome`; an autorun that, once armed, calls
   `f.actions.setTitle('observer')` once when it reads `epoch` 1; a subscriber. Five steps; `rewindTo(2)`;
@@ -1310,7 +1563,12 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   `f.rewindTo(0)` throw `INSTANCE_BUSY`. That write done, `settle()`. `void setHP(5)`, `settle()`: held,
   `stepId` 2, `tip` 2, the pair `[1, 2]`. Its write fails: `stepId` 1, `epoch` 1, the pair `[1, 1]`, hp 9,
   `length` 1, `tip` 1, `detached` `false`; the subscriber received no batch for it. `setHP(4)`, its write
-  done: a batch with `id` 2 and `epoch` 1.
+  done: a batch with `id` 2 and `epoch` 1. **The step the arrival itself proposes** (the sentence of TL11),
+  on a second instance whose base adds a reaction (`runOnInit: false`) that calls `actions.setHP(7)` when
+  it is given no `outcome`: `setHP(9)`, `setHP(8)`, each write done; `rewindTo(1)`; `fork()`; the write of
+  the arrival done, `settle()`: the step the reaction proposed is held, `stepId` 2, the pair `[1, 2]`, hp
+  7. Its write fails: `stepId` 1, `epoch` 1, the pair `[1, 1]`, hp 9, `length` 1, `tip` 1, `detached`
+  `false`; the last line of the journal is `undone`; the subscriber received no batch after the fork batch.
 - F26 [TL11; RS12] an awaited reaction that fails while it replays the arrival. The same rig. `setHP(9)`,
   `setHP(8)`; `rewindTo(1)`; `fork()`; the write of the arrival fails: the fork stands (`epoch` 1, `stepId`
   1, hp 9, `detached` `false`, the pair `[1, 1]`); `errors` holds the failure. `setHP(3)`, its write done:
@@ -1328,11 +1586,16 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
 - F29 [TL10b, TL11] resolved while detached, before the fork. `plain` called at step 5; `rewindTo(2)`; the
   gate resolves: the promise rejects with `DETACHED_READONLY`. `fork()`, `settle()`: the journal has no line
   more, the note is `''`, `stepId` 2.
-- F30 [TL11; RS14; Finding 11] an action function that forks. The base adds
-  `forkThen: () => { f.fork(); return [{ type: 'setNote', payload: 'after' }] }`, and `forkThenCancelable`,
-  the same with `isCancelable: true`. Five steps. `await f.actions.forkThen()`: `epoch` 1, the note is
-  `after`, `stepId` 6. On a second instance, `await f.actions.forkThenCancelable()`: `epoch` 1; the last
-  line is `discarded` with `reason.code` `STALE_PROPOSAL`; `stepId` 5; the note is `''`.
+- F30 [TL11; S4, RS14] an action function that forks: not cancelable at the tip; cancelable after a rewind.
+  The base adds
+  `forkThen: () => { f.fork(); return [{ type: 'setNote', payload: 'after' }] }`. Five steps.
+  `await f.actions.forkThen()`: `epoch` 1, the note is `after`, `stepId` 6. On a second instance, with
+  `rewindThenFork: () => { f.rewindTo(2); f.fork(); return [{ type: 'setNote', payload: 'after' }] }`
+  declared `isCancelable: true`, called at step 5: the number moved, so the last line is `discarded` with
+  `reason.code` `STALE_PROPOSAL` and `reason.meta` `{ proposalStepId: 5 }`; `epoch` 1; `stepId` 2; the note
+  is `''`. **No test of lot 2 calls a cancelable or a gated action whose function forks at the tip**: what
+  the code does there is the defect of Finding 11, which this lot neither repairs nor pins (its tests X1 to
+  X3 are written with its repair).
 - F31 [TL11; RS13, S16] the errors after the landing. Created with `collecting().options`; an autorun that
   throws once when it reads `epoch` 1; a reaction (`runOnInit: false`) that throws when it is given no
   `outcome`. Five steps; `rewindTo(2)`; `fork()` returns; `errors` holds the two errors; `epoch` 1;
@@ -1348,6 +1611,11 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
 - F33 [TL11; RS11] a reaction that proposes on the arrival: one run for the whole chain. The base adds a
   reaction (`runOnInit: false`) that calls `actions.setCount(8)` when it is given no `outcome`. Three steps;
   `rewindTo(1)`; `n = calls.n`; `fork()`, `settle()`: `calls.n` is `n + 1`; `repOf(f).count` is 8.
+- F43 [TL11; RS13] a transformation that throws at the arrival of a fork (the twin of H44, with its
+  reference instance and its flag `broken`). Three steps with `broken` off; `rewindTo(1)`; `broken` on;
+  `fork()`: it returns; `epoch` 1; `stepId` 1; `detached` `false`; the snapshot is the one taken after
+  step 1; `onError` received as many errors as in the reference, with the same messages. `broken` off;
+  `await setCount(9)`: `stepId` 2, and the representation shows the count 9.
 
 **`test/history-guards.test.ts`** (needs alpha.6, as H47 to H50; the same base)
 - F34 [TL11; G8 to G10] steps `setCount(7)`, `setCount(1)`; `rewindTo(1)`: the tag `big.enabled` is `true`.
@@ -1365,7 +1633,12 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   `setCount(9)`; `never()`; `f.restore(nowOf(f))`; `setCount(4)`. The lines are `['stepped', 1, 0]`,
   `['stepped', 2, 0]`, `['stepped', 3, 0]`, `['stepped', 2, 1]`, `['rejected', 2, 1]`, `['stepped', 1, 2]`;
   no record has an `epoch` key. With the adventurer: after a `fork()`, the `undone` line of a held step is
-  read with the epoch 1.
+  read with the epoch 1. **A proposal in flight across the fork**, on another instance: three steps,
+  `plain` of T53 called at step 3 of epoch 0; `rewindTo(1)`; `fork()`; the gate resolves: its line is `['stepped', 2, 1]` (the record is made
+  at its turn, in the epoch of then). **The line apart**: with a control state whose predicate, once
+  armed, calls `f.actions.setNote('x')` (the idiom of the RS9 test of `restore.test.ts`), two steps, armed,
+  `f.reset(boardInput())`: the journal gains one line, `discarded` with `reason.code` `STEP_LOCKED`, read
+  as `['discarded', 2, 1]`: the step number of before the landing, beside the epoch the landing opened.
 
 **The tests of the parent that are read again** (RV8; Finding 12), rewritten by the test author in the
 commit of the new ones, each keeping its number:
@@ -1385,7 +1658,8 @@ commit of the new ones, each keeping its number:
   After the `reset`: 2, and `f.epoch` is `f.container.epoch`. The two alpha.1 literals are applied and
   restored as today; after that `restore`, `fresh.f.container.epoch` is 1.
 - `test/container-facade.test.ts`, 2: `forkFrom` joins the reads; `fork` joins the members that write and
-  are not enumerable (six). 3 to 5: `fork` is refused as the five others are. 12: after the `restore`
+  are not enumerable (seven: `read-container.ts:32-39` refuses six today, `applyPatches` among them). 3 to
+  5: `fork` is refused as the six others are. 12: after the `restore`
   `container.epoch` is 1 and equals `f.epoch`, after the `reset` 2; the hydration carries `epoch` 2.
 - `test/history-option.test.ts`, H52: the pair of the `restore` is `[1, 1]` (it was `[7, 7]`).
 - `test/types/container-facade.ts` and `test/types/restore.ts`: read again for the keys of the facade.
@@ -1394,43 +1668,111 @@ commit of the new ones, each keeping its number:
 
 Any other test of the parent that turns red with the code comes to the arbiter; it is not changed.
 
-**Not tested, and said**: a `fork()` whose landing does not commit (TL11). No documented call makes it fail
-once the judgments passed; the rule is checked by the reviewer on the code, as fix 4 of the review of lot 1
-was.
+**Not tested, and said.** (1) A `fork()` whose landing does not commit (TL11): no documented call makes it
+fail once the judgments passed; the rule is checked by the reviewer on the code, as fix 4 of the review of
+lot 1 was. (2) A landing asked while a step stays held after its release threw (TL20, the bullet of RS3):
+no documented call reaches that state. (3) A cancelable or gated action whose function forks at the tip:
+Finding 11; its tests come with its repair, outside this lot.
 
-**Guards, conditions of the lot** (the parent is the head of lot 1, `5eccadb`). Lot 1's guards stay; these
-are theirs, read on lot 2's diff.
-- (G2-off-1) On the diff: the path of a call and of a step of an instance whose history is off (`call`,
-  `callAsync`, `enqueue`, `submit`, `drain`, the two chains, the function that builds and commits a step)
-  has no line more than its parent's. Off, `fork()` is one test of the field fixed at `create`. The landing
-  of a `restore` and of a `reset` is not on that path: it calls `fork` where it called `transaction`. One
-  line may be asked there, and only by the arbiter: the comparison of Finding 11.
-- (G2-off-2) Against the parent, the cases of gate G5 of lot R5 at 2 000 and 50 000 nodes: no ratio above
-  1.05 with disjoint ranges, and the bytes allocated per step equal. The case of a `restore` that changes
-  nothing is read with its new count (one batch without a patch) and is not held to the ratio.
-- (G2-off-3) The whole suite of the parent is green with no test changed but those listed above.
-- (G2-on) M-on-1 and M-on-2 of lot 1 are read again on the lot, on an instance in epoch 0 and on one in
-  epoch 1, and hold.
+**Guards, conditions of the lot** (rewritten on 2026-12-27 on the layout of `GOFF` 1.4: an instance whose
+history is off is a plain `Engine`; one whose history is on is a `TimedEngine`, its subclass, chosen in
+`Factory.create`; the parent is `LOT1`). Lot 1's guards stay; these are theirs, read on lot 2's diff.
+- **(G2-off-1) On the diff**, `git diff LOT1 -- packages/ravioli-next/src`, read by the reviewer on the
+  uncommitted diff:
+  1. Inside the methods of `Engine` that a step that stands runs (the reading of `GOFF` 1.1: from the call
+     of a bound action to the settlement of its promise: `call`, `callAsync`, `enqueue`, `submit`, `drain`,
+     the two chains, `step` and its root closure, the release of a held step), **no line is added and none
+     is changed.** The one test of the history field on that path stays the push of the entry (`GOFF` 1.2,
+     test 3), and lot 2 does not touch it. No line of lot 2 is asked there: the comparison of Finding 11 is
+     not this lot's.
+  2. **`fork` is the class's.** `Engine.fork` throws `HISTORY_DISABLED` and tests nothing; `TimedEngine.fork`
+     overrides it with judgments 2 to 4 of TL11 and the landing. No test of the history field is added for
+     it, anywhere.
+  3. What lot 2 adds for an instance whose history is on is in `TimedEngine` or in `history.ts` (the cut of
+     a fork, the base that keeps the control states of the step before it, `lastStepBatch` for a fork
+     batch). `private` that becomes `protected` on what the subclass reads is no line of the path (`GOFF`
+     1.4, item 3).
+  4. The landing of a `restore` and of a `reset` (`jump`) stays in `Engine`, for every instance lands by
+     Crafter's fork (TL20). It is not on a step path (`GOFF` 1.2 does not count it): it calls `fork` where
+     it called `transaction`, and its tests of the history field (the cut) are lot 1's, with none added.
+  5. In Crafter, G1 as read above.
+- **(G2-off-2) Against `LOT1`, by the protocol of `GOFF` 3, taken by name**: its builds and its arms (P is
+  `LOT1`; L the lot, history off; M the lot, history off, beside an instance whose history is on; H the
+  lot, `history: true`), its processes and its series (3.4, 3.5: ten passes, the arms turned by one, the
+  reruns at fourteen), its aggregator and its words (3.6, 3.9: `LOSS`, `EQUAL`, `MORE`, `LESS`,
+  `UNRESOLVED`; the range of an arm is [min, max] of all its passes; disjoint is `min(lot) > max(parent)`;
+  the bytes are equal within `max(8, 0.001 × med(P))` per step, else the parent's own range decides), its
+  case list (`GOFF` 2; 3.9, point 3), at 2 000 and 50 000 nodes, in one sitting on one machine alone (3.7).
+  - Time, L against P, t = 1.05: no `LOSS` left after the reruns, on every case, the jumps included.
+  - Arm M, M against P, t = 1.05: no `LOSS` left. (The two classes are lot 1's; lot 2 adds a method to
+    each.)
+  - Bytes, the cases that stay in epoch 0 (the step cases, A and B): each `EQUAL` or `LESS`.
+  - Bytes, the cases that jump (C): from its first jump such a case is in an epoch above 0, and its
+    landing must build `forkFrom` and `base` (TL20), so "equal" can not be met there by any lot that
+    follows TL20. **The written sentence ("the bytes allocated per step equal", of every case) stands until
+    the session rules**: the arbiter may not relax a written threshold, and does not. **Proposed for that
+    ruling**, and fixed before any figure: per landing, at most 64 bytes more than `LOT1` (the object
+    `base`, and the fields `epoch`, `forkFrom` and `base` of its batch); per step made after a landing, the
+    allowance of M-fork-3; above, `MORE`. Without that ruling the cases that jump read `MORE` and the lot
+    comes back by `GOFF` 3.8: the ruling is owed before the measures, not before the code.
+  - One case changes its count and is read apart: a `restore` to the state and the number the instance has
+    (G5.11) now leaves one batch without a patch, where `LOT1` builds none. Its time is not held to the
+    ratio against `LOT1`; it stays under G5.12 as written (not above a `restore` in which every leaf
+    differs), read in the same series. Its bytes are reported with no verdict.
+  - What each verdict does is the table of `GOFF` 3.8, read for lot 2.
+- **(G2-off-3)** The whole suite of `LOT1` (crafter, ravioli-next, ravioli 1.x) is green with no test
+  changed but those listed above.
+- **(G2-on)** M-on-1 and M-on-2 of lot 1 are read again on the lot, by the formulas of `GOFF` 3.6
+  (`k <= 2 × J + 256`; `med(H) / med(L) <= 2.00`), on an instance in epoch 0 and on one in epoch 1 (one
+  `fork()` at the tip after the creation of the rig), and hold. In epoch 1, J is the JSON size of the
+  batch as that instance emits it, its `epoch` included.
 - The guards of the Crafter half (G1 to G3, as read above) are conditions of that half.
 
 **The measure of a fork, written before any figure is read** (a board with no reaction and no
-transformation; `step, history on` of lot 1 is the reference).
-- (M-fork-1) A `fork()` writes no node: its time at 50 000 nodes is at most 1.10 times its time at 2 000
-  nodes, with disjoint ranges before the gap counts.
-- (M-fork-2) Dropping the branch ahead does not depend on the path below: `rewindTo d1` then `fork()` with a
-  path of 16 steps and with one of 256 steps, same bound.
-- (M-fork-3) A step in epoch 1 against the same step in epoch 0, history off and history on: no ratio above
-  1.05 with disjoint ranges; the bytes per step equal, but for the `epoch` of the batch and, when the step
-  mints, the longer prefix of its ids.
-- (M-fork-4) The heap: after 1 000 rounds of ten steps, `rewindTo(tip - 5)` and `fork()`, with
-  `history: 16`, the heap is bounded by the buffer size, not by the count of rounds (M-on-5, with forks).
+transformation). The words, the passes and the machine are those of `GOFF` 3 (ten passes for a time,
+three for bytes and for a heap, the two arms of a comparison alternating; a time `LOSS` is run again alone
+at fourteen passes before it counts). Every number below is fixed here, before any figure; the first
+figure of a case anchors nothing that is written.
+- **(M-fork-1) A `fork()` writes no node.** `fork() at the tip` and `rewindTo d1 then fork()`, timed
+  around `fork()` alone, at 2 000 and at 50 000 nodes. x is 50 000, ref is 2 000, t = 1.10: holds when no
+  `LOSS` is left (a ratio of medians above 1.10 with `min(50 000) > max(2 000)`).
+- **(M-fork-2) Dropping the branch ahead does not depend on the path below.** The round is one step,
+  `rewindTo(tip − 1)`, `fork()`, timed around `fork()` alone: each round adds one step to the path and
+  drops one, so the path keeps its length. With `history: 4096`, at 2 000 nodes, on a path held at 16
+  steps and on one held at 256. x is 256, ref is 16, t = 1.10: holds when no `LOSS` is left. ("Same bound",
+  in the first writing, was the bound of M-fork-1.)
+- **(M-fork-3) A step in epoch 1 against the same step in epoch 0**, history off and history on, on `root
+  field` (it mints nothing) and on `push` (it mints one node), each with a batch subscriber and without.
+  Arm E0 is the rig as created; arm E1 is the same rig after one landing (a `restore` of its own state
+  when the history is off, a `fork()` when it is on). Time, E1 against E0, t = 1.05: holds when no `LOSS`
+  is left. Bytes per step: `extra = med(E1) − med(E0)`, `tol = max(8, 0.001 × med(E0))`, and
+  `allow = 8 × b + 8 × p + 8 × n`: b is 1 when a batch is built for the step (the field `epoch`: "one more
+  field, 8 bytes at most", G2 of choice 71 as written); p is 1 when the step mints (the prefix of its ids,
+  longer by the two characters of `1.`); n is the count of ids it mints (each longer by the same two
+  characters; a string grows by steps of 8 bytes). Holds when `extra <= allow + tol` on each case: `allow` is 0
+  for `root field` when no batch is built and 8 when one is, 16 for `push` when none is built and 24 when
+  one is (with the history on a batch is always built). Above, the lot comes back with the
+  figure; for the field the remedy is known (`epoch` in the literal of the batch, which G1 allows).
+- **(M-fork-4) The heap.** `history: 16`, at 2 000 and at 50 000 nodes. Arm on: rounds of ten root-field
+  steps, `rewindTo(tip − 5)`, `fork()`. Arm off: rounds of ten root-field steps. After round 100 and after
+  round 1 000: `global.gc()` twice, then `heapUsed`; `growth` is the difference;
+  `g = med(growth, on) − med(growth, off)`. Holds when `g <= T5`, with
+  `T5 = max(65 536, 0.05 × 9 000 × max(k, 0))`: the expression of `GOFF` 3.6 for M-on-5, 9 000 being the
+  steps between the two reads (900 rounds of ten) and k the bytes kept per step that G2-on reads for
+  `root field` at that size. Printed beside it and not a criterion: `g / 900`, the bytes per round.
+  (Branches that were dropped and still held would give g near `900 × 5 × k`, ten times the bound.
+  Declared: a leak under about 72 bytes per fork passes under the floor.)
 
-One missed: the lot comes back to the arbiter before it ships. None of them moves the default of `history`,
-which lot 1's measures decide.
+One missed: the lot comes back to the arbiter before it ships; no threshold is moved by whoever measures.
+None of them moves the default of `history`, which lot 1's measures decide.
 
-**Bench cases to add with lot 2**: `fork() at the tip`, `rewindTo d1 then fork()`, `step, epoch 1` (history
-off after a `restore`, history on after a `fork()`), `restore, nothing differs`, at 2 000 and 50 000 nodes;
-in Crafter's bench, `root field, fork`, `root field, epoch 1`, `push, epoch 1`.
+**The bench commit of lot 2**, by a bench author who is not the author of the code, alone in its commit,
+read before any figure counts (as `GOFF` 3.1 and 3.2). `gate.js` and `abc.js` take `--epoch 1`: one landing
+after the creation of each rig and before its warm-up (a `restore` of its own state with the history off, a
+`fork()` with it on); the bench fails when `hero.epoch` is not 1 then. `history.js` gains `--mode fork`
+(`fork() at the tip`; `rewindTo d1 then fork()`; the round of M-fork-2 at 16 and at 256) and
+`--mode forkheap` (M-fork-4). `abc.js` gains `restore, nothing differs`. All at 2 000 and 50 000 nodes
+but where said. In Crafter's bench: `root field, fork`, `root field, epoch 1`, `push, epoch 1`.
 
 ## Provisional choices, to show Daniel
 
@@ -1442,9 +1784,11 @@ Points he never decided. Each is decided above so that the work goes on; each is
   point 5 at lot 2, points 2 and 3 at lot 4. They are not shown to Daniel before that lot opens.
 - Point 4 is unchanged. It applies from lot 1.
 
-**State on 2026-12-27 (lot 2 written):** point 5 is due, and is point 1 of "Lot 2: three points to show
-Daniel", below. Points 2 and 3 still wait for lot 4: nothing of lot 2 computes a fingerprint or a
-"provisional" mark, and no test of lot 2 reads one.
+**State on 2026-12-27 (lot 2 written, then arbitrated):** point 5 (`opener`) is due with lot 2 and is
+decided by the arbiter, on the relay's instruction of that day (only a choice that Daniel would see in his
+application goes to him): it is not built (TL23; "Lot 2: decided by the arbiter", 9), and it stays declared
+as a departure from the grid (ENTORSE 1). Points 2 and 3 still wait for lot 4: nothing of lot 2 computes a
+fingerprint or a "provisional" mark, and no test of lot 2 reads one.
 
 1. **Undo, then act, on a stand-alone instance, is a fork** (validated by Daniel, 2026-12-26). An instance that follows nobody is its own
    authority: each of its steps is definitive, so writing from a step of the past is `fork()`, which opens an
@@ -1457,35 +1801,135 @@ Daniel", below. Points 2 and 3 still wait for lot 4: nothing of lot 2 computes a
 3. **The form of the "provisional" mark and of its switch**: one read, `instance.provisional`, and
    `create(input, { provisional: false })` (TL8, lot 4). He set the condition, not the form.
 4. **After a navigation the `id` of a batch runs ahead of the step until the next fork** (ENTORSE 1): a
-   second public number, in that one case.
+   second public number, in that one case. The `batch` of a hydration is the same count (TL20).
 5. **The read of who opened a root transaction is not built** (ENTORSE 1): `owned` made it constant.
 
-### Lot 2: three points to show Daniel
+### Lot 2: two points for Daniel
 
-Functional points only: what a user of the library sees, and Daniel did not decide. Each is decided in the
-contract so that the work goes on (the recommendation), and each is his to change; the tests that the other
-answer would change are named.
+Rewritten on 2026-12-27, on the relay's instruction: a point comes here only when two answers can be
+defended **and** Daniel would see the difference in his application; what follows from a rule he already
+set is decided by the arbiter and listed in the next section. Each of the two is decided in the contract
+(the recommendation), so that the work goes on, and each is his to change.
 
-1. **The read "who opened this root transaction" (`opener`) is not built** (TL23; point 5 above). He asked
-   for it on 2026-12-21. Since his order of 2026-12-23 (every write goes through the owner), only Ravioli
-   opens a transaction on the container of an instance: the read would always give the same answer.
-   *Recommended: not built; it returns the day another layer writes on that container.* The other answer:
-   the option and the read as they are written on `feature/crafter-epoques` (WO1 to WO7): 14 tests more and
-   about half a day in Crafter; nothing else of lot 2 changes.
-2. **A `fork()` replays the arrival: the reactions run again, on the state that became the head** (TL11;
-   Finding 5), as after a `restore`. A reaction that saves each step saves that state again: for "undo, then
-   act" it is what makes the saved state follow the instance. The reactions are given the control states of
-   that step, those of the step before it, and no outcome. *Recommended: yes, as `restore` does; the
-   sentence was in the point he validated on 2026-12-26.* The other answer: a `fork()` runs no reaction;
-   tests F23 to F26, F31 and F33 change.
-3. **The journal says nothing of a fork** (TL22): no line for it and no epoch on a record, as for a
-   `restore` today. The fork is on the wire (its batch says the new epoch and the step it starts from), and
-   `instance.epoch`, read when a line arrives, is the epoch of that line. *Recommended: so.* The other
-   answers: (b) every record carries its epoch (one field more, left out at 0; one test more on every step
-   of every instance, history off included); (c) the journal receives a line for each `fork()`, `restore`
-   and `reset` (it changes what a `restore` leaves in the journal today, and its tests).
+**1. What a reaction is given when `fork()` makes a step of the past the head.**
 
-Applied without a point, because they follow his decisions of 2026-12-20 to 2026-12-22 ("step and epoch in
-batches and hydration", "one public number"): after a `restore` or a `reset` the batch number is the step
-number again, the batches carry the epoch, and a jump that changes nothing sends a batch (TL20). They are a
-change for whoever built on the alpha, and go in the release notes.
+```ts
+const f = base
+  .addStepReaction({ when: ({ outcome }) => outcome === undefined,          // written for "at creation"
+                     do: ({ actions }) => { actions.load() } })
+  .addStepReaction({ when: ({ outcome }) => outcome?.status === 'stepped',  // written for "after each step"
+                     do: ({ outcome }) => { notify(outcome) } })
+  .addStepReaction({ do: ({ data }) => { save(data) } })                    // always
+  .create(input, { history: true })
+
+await f.actions.add('a'); await f.actions.add('b'); await f.actions.add('c')
+f.rewindTo(1)   // the user undoes twice: no reaction runs
+f.fork()        // the user goes on from there: the reactions run, as after a `restore`
+```
+
+That the reactions run at a `fork()` is the sentence he validated on 2026-12-26. What they are given is
+open: a `restore` gives the outcome its caller hands it, and a `fork()` has no caller's outcome.
+
+- **A, in the contract.** They are given no outcome: nothing was proposed. `save` runs. `notify` does not
+  run. `load` runs again, at every `fork()`, as it does at a `restore` given without an outcome: a reaction
+  meant for the creation alone must be declared `once: true`.
+- **B.** They are given the record of the step the instance stands on (step 1, the action `add('a')`), as a
+  `restore` does when the application hands it a saved step. `save` runs. `load` does not run. `notify`
+  runs a second time for `add('a')`: a reaction that sends something outside when an action is accepted
+  sends it twice. The history then keeps the record of each step (one reference more per step, and the
+  memory bound of lot 1, M-on-1, is read again).
+
+*Recommended: A.* A fork is not an action, and with A no reaction acts twice for one action; the price is
+one word, `once`, on the reactions written for the creation, said in the documentation of `fork`. B changes
+tests F23, F24, F25 (its second part), F31 and F33, and TL6.
+
+**2. `fork()` when nothing was undone.**
+
+```ts
+// the handler of every user action, in an application with an "undo" button
+async function act(run: () => Promise<void>) {
+  f.fork()        // written without `if (f.detached)`
+  await run()
+}
+```
+
+- **A, in the contract.** At the head, `fork()` is a fork like any other: the epoch moves, a batch with no
+  change is sent to the mirrors, every reaction runs again (a save is made again), `lastProposal` reads
+  `undefined`, and a cancelable call in flight is discarded. The handler above pays that at every action:
+  it must read `if (f.detached) f.fork()`. In return `fork()` at the head is the way to open an epoch and
+  keep the history to undo; a `restore` of the present state opens one too, and empties the history.
+- **B.** At the head `fork()` does nothing, as `rewindTo` of the step the instance stands on does nothing:
+  the handler above is right as written. To open an epoch at the head, the application calls `restore`
+  with the present state, and loses the history to undo.
+
+*Recommended: A.* One rule, "`fork()` opens an epoch where the instance stands", as a `restore` to the
+present state already does; the price is one `if` in the application. B changes tests F2, F9 (its last two
+parts), F14, F15, F22, F23 (its third and fourth parts), F27 b, F28 b, F30 (its first part), F38, F41 and
+F42, and the arm "epoch 1" of the measures.
+
+### Lot 2: decided by the arbiter
+
+What an application can see of lot 2 and that the arbiter decided, each with the rule of Daniel it follows
+from. None is a question; they go in the release notes of the version that ships the lot.
+
+1. **A `fork()` replays the arrival, as a `restore` does** (TL11). *His sentence of 2026-12-26; RS10.*
+2. **`lastProposal` reads `undefined` after a `fork()`**, at the head too. *RS8: what a `restore` does.*
+3. **The journal has no line for a `fork()`, and a record carries no epoch** (TL22). *RS8: what a `restore`
+   does. `instance.epoch`, read when a line arrives, is the epoch of that line.*
+4. **After "undo, then act", the steps undone are gone: no redo** (TL6, TL11; Choice 39). *"Undo, then
+   act" as he validated it; what every editor does. Keeping the branches is a tree with names to walk it,
+   which can be added later with no break: today `fastForward` above the fork answers `OUT_OF_BUFFER`.*
+5. **`fork(3)` throws, and with the history off `fork()` throws `HISTORY_DISABLED`** (Choices 29, 31).
+   *TL2: every call of this contract answers so when the history is off.*
+6. **On every instance, history off included: after a `restore` or a `reset` the number of the batches is
+   the step number again, the batches carry the epoch, and a jump that changes nothing sends a batch**
+   (TL20). *The logical clock; "step and epoch in batches and hydration"; "the number that restarts after
+   the fork step" ("Reading of the grid", 5).* It changes what a subscriber of a shipped alpha receives: a
+   consumer that ordered batches by `id` alone must order them by the pair.
+7. **The reactions of a `fork()` are given the true control states of the step before**, at the oldest step
+   of the history too (TL6: the base keeps them). *What a `restore` gives when it is handed a saved step.*
+8. **A cancelable action whose own function jumps is stale, and a gated one is asked again** (TL11, d).
+   *RS14 and S2, written since lot R5. Today's code misses it when the step number did not move; the
+   repair is a correction of lot R5, outside this lot (Finding 11).*
+9. **`opener` is not built** (TL23). *No application can read it: the container of an instance is a read
+   facade, and since his order of 2026-12-23 only Ravioli opens a transaction on it. It stays declared as
+   a departure from the row of 2026-12-21, evening (ENTORSE 1).*
+10. **The `meta.proposalStepId` of a proposal that a fork made stale is the step number at its call**, a
+    step of the epoch before (TL22). *RS14, as after a `restore`.*
+11. **A `fork()` asked by an observer, of a navigation or of a fork, is `INSTANCE_BUSY`** (Finding 13;
+    F12, F40). *RS3.*
+12. **The transformation runs once after a `fork()`** (Choice 38). *RS11.*
+13. **A hub that publishes when `stepId` changes, or that skips the navigation batches, does not follow a
+    fork from the past** (TL16; Finding 9). *The logical clock is the pair: a follower watches the epoch
+    with the step.* Work on the consumer before an SI turns `history` on; Jared is not exposed today.
+
+### Lot 2: the estimate
+
+In hours of session work (authors, reviewers and the agents that measure, as on 2026-12-26), counted from
+the day the gate of "Lots" opens. **The yardstick is lot 1**: 73 tests and one member of Crafter took about
+17 hours from its contract (`2a8705f`) to its review fixes (`5eccadb`), and it still owes the change of its
+guard, its bench commit and its measures: about 24 hours in all, one guard having come back.
+
+| Half | Work | Hours | What gates it |
+|---|---|---|---|
+| Crafter | Choice 71 brought into `API.md` with its amendments | 2 | |
+| Crafter | 51 tests, and the five of the parent read again | 5 | red by construction |
+| Crafter | `fork` in its own file; `core.ts`, `apply.ts`, `hold.ts`, `index.ts`; the types | 6 | G1 on the uncommitted diff |
+| Crafter | Review, fixes | 3 | |
+| Crafter | Suites on a PC, the judge for G2 and G3, the report | 4 | G2, G3; one machine alone |
+| Ravioli | 43 tests, about twenty of the parent rewritten, the rig | 5 | red by construction |
+| Ravioli | `jump` on Crafter's fork; `fork()` in `TimedEngine`; `history.ts`; the facade; the types | 5 | G2-off-1 on the uncommitted diff |
+| Ravioli | Review, fixes | 3 | |
+| Ravioli | The bench commit, by its own author, read | 3 | |
+| Ravioli | Suites, then one sitting: G2-off-2, arm M, G2-on, M-fork-1 to 4; the report | 4 | G2-off-2, G2-off-3, G2-on, M-fork |
+| Ravioli | `RAVIOLI-NEXT.md` (seven clauses), `API.md` (five), the release notes | 2 | |
+| | **Total, nothing coming back** | **42** | |
+
+That is 1.75 times lot 1, the Crafter half being the larger risk (a change of the kernel under G1). **The
+measures are the long part and the one that slips**: two sittings on one machine alone, about 8 hours with
+their waits, and each guard that comes back to the arbiter costs 4 to 8 hours more (lot 1 had one). **The
+figure to plan on: 42 to 58 hours**, which is 5.5 to 7 working days of 8 hours, or 2.5 to 3.5 days at the
+pace of 2026-12-26. The first writing said "about 3 days of code, 5.5 to 6 with tests and review": the
+total stands at its upper end, and what it left out is counted here (the bench commit, the two sittings,
+the parent's tests, the amendments of the two specifications, 8 tests more).
+Not counted: the repair of Finding 11 (about 3 hours and its own gate), and `opener` (about a day: TL23).
