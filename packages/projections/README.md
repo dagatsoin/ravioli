@@ -1,85 +1,102 @@
 # @warfog/projections (alpha, provisional name)
 
-Incremental views for Ravioli 2.0. The package is private and exports nothing yet; the contract is
-[`VIEWS.md`](../ravioli-next/spec/VIEWS.md).
+Incremental views for Ravioli 2.0. The package is private; an app reaches it through Ravioli's views entry. The
+contract is [`VIEWS.md`](../ravioli-next/spec/VIEWS.md).
 
-A view will be written inside the function of `setRepresentation`, as the value of a key of its result, beside
-plain arrays: `open: view(data.todos).where(t => !t.done)` (`VIEWS.md`, part "Declaration", the amendment of
-2026-12-27; not built). Its functions read their item and what `with` gives, and nothing else: a lint rule checks
-it ([`VIEWS-LINT.md`](../ravioli-next/spec/VIEWS-LINT.md)), and nothing checks it at run time. A row that needs an
-item of another collection uses `join` ([`VIEWS-JOIN.md`](../ravioli-next/spec/VIEWS-JOIN.md), the lot after).
-A view stands at a key of the root of the result only. A list with no `map` shows its items, which then must hold
-no reference. A function of a view that throws does what a plain array that throws does: nothing of that step is
-shown, and the error is told. The first version is a minimum (`VIEWS.md`, `VW15`): the views of an instance are
-those of its creation, and what it does not do yet it refuses with a message.
+A view is written inside the function of `setRepresentation`, as the value of a key of its result, beside plain
+arrays. It is imported from the views entry, not from the main one:
+
+```ts
+import { createContainer } from '@warfog/ravioli-next'
+import { view } from '@warfog/ravioli-next/views'
+
+// in the transformation of setRepresentation:
+({ data }) => ({ open: view(data.todos).where(t => !t.done) })
+```
+
+An app that does not import `@warfog/ravioli-next/views` never loads this package
+([`VIEWS-ENTRY.md`](../ravioli-next/spec/VIEWS-ENTRY.md)). `rowId`, `rowKey` and the `View*` types come from the
+same entry. Its functions read their item and what `with` gives, and nothing else: a lint rule checks it
+([`VIEWS-LINT.md`](../ravioli-next/spec/VIEWS-LINT.md)), and nothing checks it at run time. A row that needs an item of
+another collection uses `join` ([`VIEWS-JOIN.md`](../ravioli-next/spec/VIEWS-JOIN.md)), by `$id`. A view stands at a
+key of the root of the result only. A list with no `map` shows its items, which then must hold no reference. A
+function of a view that throws does what a plain array that throws does: nothing of that step is shown, and the error
+is told. The first version is a minimum (`VIEWS.md`, `VW15`): the views of an instance are those of its creation, and
+what it does not do yet it refuses with a message.
 
 ## When to use a view, and when not
 
 A view updates a derived list from the changes of a step. The plain way recomputes the whole array and lets Ravioli
-reconcile it. Roughly, **a view pays per changed row, the plain array pays per element.** Use a view for a large list
-where each step changes a small share of it.
+reconcile it. A view pays per changed row; the plain array pays per element. A view also pays one full pass over its
+source when the instance is created.
 
-> **Draft.** Every figure below is from engines that are not the one that ships. Before this section is published, its
-> figures are replaced by the full grid timed on the engine that ships (VIEWS-COST-ARBITRATION §8.2 and §9.5).
-> **Condition of publication:** that grid is run once, on the engine as it will really ship (it may change if the
-> views are wired under `setRepresentation`), and before any publication; not before (relay, 2026-12-27).
+**The simple rule: few rows change in a step, use a view; about one row in ten or more, write the plain array.**
+Between the two, the break-even has not been timed on this engine: the view still won at 2 % (below), older engines
+broke even near 2 to 3 %. Time your own case there. On a short list a view can be slower.
+
+> **Draft.** The figures below are from the engine that ships (`126ed86`, views entry) on the cells of one small
+> measure. The full grid (VIEWS-COST-ARBITRATION §8.2 and §9.5) has not been timed on it yet, and is still owed before
+> this section is published (relay, 2026-12-27).
 
 ### What was timed
 
-Times are medians in µs per step, on one machine (AMD Ryzen 5 2600, Node 22.21.1). Both sides write the displayed
-model. The list is filtered and, unless said otherwise, sorted by id; in the tables about 2 % of the elements are in
-it. `n` is the number of elements in the source, `k` the number changed per step. A ratio is view / plain: under 1 the
-view is faster.
+The engine as it ships: `126ed86`, merged into `dev` as `32250cc` (lot 1 of the views, joins by `$id`, the views
+entry). One machine: AMD Ryzen 5 2600, Node 22.23.5, `--expose-gc`. Medians per step, alternated with the other
+side, after warm-up: time over 10 passes, in µs; memory over 3 passes.
 
-The engine timed (`4344377`) **had an internal correction, K3, that was removed afterwards. The engine without it has
-not been timed, on any cell.** Nor have the later Crafter changes merged from `dev`.
+The list: `n` model items, one in four left out by `where`, each kept item mapped to three fields, sorted by a score.
+The plain side is the same list written as an array: `toArray().filter().map().sort()`, each row with an `$id`, so
+Ravioli reconciles it by id. Per step, `k` items change: **edit** rewrites a shown field; **move** changes the score,
+so the row moves in the order. A ratio is view / plain: under 1 the view is faster.
 
-### It pays
+### Time per step
 
-The cell that decided, n = 5 000, k = 100 (2 % changed per step), K3 in: plain recompute **423** (419 to 455), view
-**359** (352 to 380), ratio 0.85. Without K3 this cell is expected near 347 µs, the time of an intermediate build that had
-neither K3 nor two later corrections. That is not a measure of the engine as it is now.
+| n | k | case | plain | view | ratio |
+|---|---|---|---|---|---|
+| 10 000 | 1 | edit | 4 299 | 51 | 0.012 |
+| 10 000 | 1 | move | 8 047 | 232 | 0.029 |
+| 10 000 | 1 000 (10 %) | edit | 5 203 | 11 541 | 2.22 |
+| 10 000 | 1 000 (10 %) | move | 8 874 | 28 109 | 3.17 |
+| 50 000 | 1 | edit | 29 349 | 55 | 0.0019 |
+| 50 000 | 1 | move | 64 220 | 760 | 0.012 |
+| 50 000 | 1 000 (2 %) | edit | 36 629 | 14 755 | 0.40 |
+| 50 000 | 1 000 (2 %) | move | 65 442 | 55 373 | 0.85 |
 
-The other sizes passed these thresholds, on an **older engine** than the one above:
+One changed row: the view is about 35 to over 500 times faster. A tenth of the list: it is 2 to 3.2 times slower.
+At 2 % it still wins, by less when the rows move.
 
-| n, k | result |
-|---|---|
-| 50 000, 1 | view at least 20 times faster |
-| 50 000, 100 and 10 000, 1 | view at least 5 times faster |
-| 50 000, 500 and 10 000, 100 | view not slower |
-| 1 000, 1 | view at least 2 times faster |
-| 1 000, 10 | view not slower |
-| 100, 1 | view takes at most 1.5 times as long: do not expect a gain on a short list |
+### Memory allocated per step
 
-On that older engine, the break-even share of changed elements was 2.1 % at n = 1 000 and 3.0 % at n = 10 000 (the
-second less precisely).
+| n | k | case | plain | view | ratio |
+|---|---|---|---|---|---|
+| 10 000 | 1 | edit | 1 133 981 B | 24 632 B | 0.022 |
+| 10 000 | 1 | move | 1 972 029 B | 33 333 B | 0.017 |
+| 10 000 | 1 000 (10 %) | edit | 1 162 846 B | 7 408 830 B | 6.37 |
+| 10 000 | 1 000 (10 %) | move | 1 976 475 B | 14 901 084 B | 7.54 |
+| 50 000 | 1 | edit | 5 557 955 B | 24 995 B | 0.0045 |
+| 50 000 | 1 | move | 10 289 962 B | 33 796 B | 0.0033 |
+| 50 000 | 1 000 (2 %) | edit | 5 581 514 B | 7 457 621 B | 1.34 |
+| 50 000 | 1 000 (2 %) | move | 10 383 170 B | 15 037 686 B | 1.45 |
 
-Adding and removing 1 % of the elements per step, in an unsorted list (K3 in), the view was also faster: 147 against
-209 at n = 1 000, 5 556 against 6 396 at n = 10 000.
+A view allocates per changed row, about 7 to 15 KB per row here: at 2 % of the list it is already faster but
+allocates more than the plain array.
 
-### It does not pay
+### An app with no view pays nothing
 
-**Many rows change in a step** (K3 in):
+The same app with no view, before the views lot (`d49665e`) and with the engine that ships: time within 0.994 to
+1.020 at n = 10, 10 000 and 50 000, and the same bytes per step (at most +200 B at n = 50 000). The app measured does
+not import the views entry, and the main entry does not load this package; an app that imports the views entry loads
+it.
 
-| n, k | plain | view | ratio |
-|---|---|---|---|
-| 10 000, 300 (3 %) | 1 144 | 1 221 | 1.07 |
-| 10 000, 1 000 (10 %) | 2 088 | 3 945 | 1.89 |
-| 50 000, 5 000 (10 %) | 20 877 | 29 509 | 1.41 |
-| 1 000, 100 (10 %) | not established | not established | between 1.81 and 2.39 |
+### Earlier figures, older engines
 
-**A step moves or rewrites the whole list**, for instance when a value every row depends on (a moving viewpoint)
-changes at each step (K3 in):
-
-| n, k | plain | view | ratio |
-|---|---|---|---|
-| 10 000, 100 | 1 350 | 3 762 | 2.79 |
-| 50 000, 500 | 12 475 | 25 525 | 2.05 |
-
-In that case, write the plain array.
+Before the engine shipped, a fuller grid was timed on engines that are not the one above (`4344377`, with an internal
+correction since removed, and older; figures from VIEWS-COST-ARBITRATION). They gave the same picture: break-even
+near 2 to 3 % of the elements changed (2.1 % at n = 1 000, 3.0 % at n = 10 000); at n = 100 the view took up to 1.5
+times as long; when a value every row depends on changes at each step (a moving viewpoint), the view was 2 to 3 times slower (10 000 and 100: 2.79; 50 000
+and 500: 2.05). In that case, write the plain array.
 
 ### Not measured
 
-The engine as it is now; memory; other machines, other runtimes (browsers included) and other row shapes (the rows
-here have four simple fields). Timed but too unstable to quote: the moving viewpoint at n = 100 and 1 000, adding and
-removing at n = 50 000.
+The full grid on the engine that ships; other machines, other runtimes (browsers included) and other row shapes (the
+rows here have three simple fields); joins (their index memory).
