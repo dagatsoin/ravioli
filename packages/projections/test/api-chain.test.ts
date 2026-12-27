@@ -62,6 +62,25 @@ describe('view: an inert value (VW1, VW8)', () => {
     }
   })
 
+  it('VW1 the stages and the end of a chain are frozen too', () => {
+    const w = world({ units: 1 })
+    const some = view(w.root.units).where(() => true)
+    for (const v of [some, some.map(() => 1)]) {
+      for (const stage of chainOf(v).head) expect(Object.isFrozen(stage)).toBe(true)
+      expect(Object.isFrozen(chainOf(v).terminal)).toBe(true)
+    }
+  })
+
+  it('VW1 a write on a stage of one chain changes nothing of what a chain sharing it runs', () => {
+    const w = world({ units: 4 })
+    const some = view(w.root.units).where((u: any) => u.score > 20)
+    const named = some.map((u: any) => u.name)
+    // answers false on a frozen object, and throws nothing
+    Reflect.set(chainOf(some).head[0], 'fn', () => false)
+    expect(rows(run(w, named))).toEqual(['u2', 'u3'])
+    expect(rows(run(w, some)).map(r => r.name)).toEqual(['u2', 'u3'])
+  })
+
   it('VW2 view keeps the collection it was given, and no value of with when there is none', () => {
     const w = world({ units: 1 })
     const v = view(w.root.units)
