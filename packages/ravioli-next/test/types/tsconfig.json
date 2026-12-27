@@ -8,7 +8,11 @@
     "noEmit": true,
     "skipLibCheck": true,
     "baseUrl": "../..",
-    "paths": { "@warfog/crafter": ["../crafter/src"] },
+    "paths": {
+      "@warfog/crafter": ["../crafter/src"],
+      "@warfog/projections": ["../projections/src"],
+      "@warfog/projections/owner": ["../projections/src/owner"]
+    },
     "types": []
   },
   "include": ["./*.ts"]

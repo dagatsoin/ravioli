@@ -24,11 +24,14 @@
     "./dist/*.map": "./dist/*.map"
   },
   "scripts": {
-    "build": "yarn --cwd ../crafter build && tsc -p tsconfig.build.json",
+    "build": "yarn --cwd ../projections build && tsc -p tsconfig.build.json",
     "build:declarations": "yarn build",
-    "build:esm": "yarn build && tsc -p ../crafter/tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/crafter && tsc -p tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/ravioli-next && esbuild dist/esm/ravioli-next/standalone.js --bundle --format=esm --target=es2019 --platform=neutral --alias:@warfog/crafter=./dist/esm/crafter/index.js \"--banner:js=// @ts-self-types=\\\"./ravioli-next.d.ts\\\"\" --outfile=dist/ravioli-next.mjs && rollup -c rollup.dts.config.mjs",
+    "build:esm": "yarn build && tsc -p ../crafter/tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/crafter && tsc -p ../projections/tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/projections && tsc -p tsconfig.build.json --module ES2020 --sourceMap false --outDir dist/esm/ravioli-next && esbuild dist/esm/ravioli-next/standalone.js --bundle --format=esm --target=es2019 --platform=neutral --alias:@warfog/crafter=./dist/esm/crafter/index.js --alias:@warfog/projections=./dist/esm/projections/index.js --alias:@warfog/projections/owner=./dist/esm/projections/owner.js \"--banner:js=// @ts-self-types=\\\"./ravioli-next.d.ts\\\"\" --outfile=dist/ravioli-next.mjs && rollup -c rollup.dts.config.mjs",
     "test": "jest && tsc --noEmit -p test/types",
     "test:types": "tsc --noEmit -p test/types"
+  },
+  "dependencies": {
+    "@warfog/projections": "2.0.0-alpha.4"
   },
   "devDependencies": {
     "@types/jest": "^27.5.1",

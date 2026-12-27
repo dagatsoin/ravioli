@@ -5,11 +5,17 @@ import dts from 'rollup-plugin-dts'
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url))
 
+const inside = {
+  '@warfog/crafter': 'dist/esm/crafter/index.d.ts',
+  '@warfog/projections': 'dist/esm/projections/index.d.ts',
+  '@warfog/projections/owner': 'dist/esm/projections/owner.d.ts',
+}
+
 export default {
   input: here('dist/esm/ravioli-next/standalone.d.ts'),
   output: { file: here('dist/ravioli-next.d.ts'), format: 'es' },
   plugins: [
-    { name: 'crafter-inside', resolveId: (id) => (id === '@warfog/crafter' ? here('dist/esm/crafter/index.d.ts') : null) },
+    { name: 'packages-inside', resolveId: (id) => (inside[id] ? here(inside[id]) : null) },
     dts(),
   ],
 }
