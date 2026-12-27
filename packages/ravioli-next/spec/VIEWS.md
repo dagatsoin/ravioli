@@ -33,6 +33,14 @@ the clauses of the part "Engine" that a join changes are rewritten for the minim
 is a list, a target is found by its id). Each carries a paragraph "With links", or is reworded where its sentence
 became false; six clauses are added, `LK1` to `LK6` (section 6). In the engine a join is a *link* (`NM2`). A
 chain with no link is, call for call, what it was before this lot.
+**Amended the same day by the rulings on the review of the code of V1b** (row AM18 below; the rulings B1 to B9
+of `_perf-ravioli/VIEWS-V1B-RULINGS.md`, written before this fold and built since: tests `6e6ab64`, code
+`f15e8c3`): the chains that end during one wake phase land together or not at all (`DV25`, `VW11`: one point
+is Daniel's, and nothing waits for it); `commitWith` inside a transaction of the container is `reentrant`
+(`SK38`); an internal error is told beside a fault of a view (`DV31`); a result that is the root of the
+representation is refused (`VW15`); three limits are documented (`VW12`, choice 104). **And by the rulings on
+the premises the test authors of the join doubted** (row AM19; `VIEWS-JOIN.md`, "The rulings on the tests of J1
+and J2"): one sentence of this file changes, what `derived` counts when the `key` of a link faults (`FL3`).
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
 exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
@@ -483,7 +491,7 @@ and its test, `2298370`. Read: `representation.ts:1106-1190` with the mend in th
 
 | # | what | clauses |
 |---|---|---|
-| P35 | **A joint landing whose step ran and changed nothing is a landing, not a queued write: `commitWith` throws nothing and answers `null`.** `SK39`, 5, read "it returned and `batchId` did not move" as a queued write, and said that no sink stages a step whose net change is nothing (`SK16`). **One does**: `SK16` is said of the translation of a call, and the moves of `SK14` are written as they came. A source reordered under a sorted view re-places rows that do not change place in the end (the patches of the test: a `move` of a row to where it is, moves that undo one another, a `reorder` to the order in place); with an entry equal to the content, Crafter has no batch for the step and its number stays (`core.ts:1113-1125`, `:1267-1271`). The output then reset itself and threw `reentrant` for a landing that had run. **The two are told apart by the note of `SK38`, as 3 and 4 are**: a `writeStep` that Crafter queued returns before the function is called; one that ran called it. **`commit()` keeps its reading, and its check by the number alone**: `owner.applyBatch` moves the number to the `id` of the batch it took, whatever that batch changed (`core.ts:1112`, `:1267`), so the same moves land there as case 1 of `SK27`, and "returned, the number unmoved" is a queued write and nothing else. **Code** (`representation.ts`, two lines): the condition of case 5 gains "and `entry` was not called"; and `null` is answered when the number did not move. **Tests**: the three rows of `2298370`; **one assertion is owed there, that `commitWith` answered `null`**. **Mutant 27** is added | `SK16`, `SK27`, `SK38`, `SK39` (5) |
+| P35 | **A joint landing whose step ran and changed nothing is a landing, not a queued write: `commitWith` throws nothing and answers `null`.** `SK39`, 5, read "it returned and `batchId` did not move" as a queued write, and said that no sink stages a step whose net change is nothing (`SK16`). **One does**: `SK16` is said of the translation of a call, and the moves of `SK14` are written as they came. A source reordered under a sorted view re-places rows that do not change place in the end (the patches of the test: a `move` of a row to where it is, moves that undo one another, a `reorder` to the order in place); with an entry equal to the content, Crafter has no batch for the step and its number stays (`core.ts:1113-1125`, `:1267-1271`). The output then reset itself and threw `reentrant` for a landing that had run. **The two are told apart by the note of `SK38`, as 3 and 4 are**: a `writeStep` that Crafter queued returns before the function is called; one that ran called it. **`commit()` keeps its reading, and its check by the number alone**: `owner.applyBatch` moves the number to the `id` of the batch it took, whatever that batch changed (`core.ts:1112`, `:1267`), so the same moves land there as case 1 of `SK27`, and "returned, the number unmoved" is a queued write and nothing else. **Code** (`representation.ts`, two lines): the condition of case 5 gains "and `entry` was not called"; and `null` is answered when the number did not move. **Tests**: the three rows of `2298370`; **one assertion is owed there, that `commitWith` answered `null`**. **Mutant 27** is added. **Amended by AM18 (B2), the same day: "`entry` was called, so the step ran" is true of a root step only.** A `writeStep` called while a transaction of the container is open is a nested level (`core.ts:548`): the function runs at once, `entry` is called, and the number does not move until the outer step commits; by this ruling that read as a landing that changed nothing, `null` answered and the pending patches gone, and if the outer step was then undone the mirrors were ahead of the content with nothing told. **`commitWith` now refuses there before anything else, kind `reentrant`** (`SK38`), so the reading of this ruling is made of root steps only | `SK16`, `SK27`, `SK38`, `SK39` (5) |
 
 **The contract of L4 (2026-12-26)** (design arbiter, on the relay's order of 03:39; `factory.ts`,
 `read-container.ts` and Crafter's `index.ts` read at `cc487a3`; nothing run, no test, no code). It writes the part
@@ -539,6 +547,8 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM15 | **the rulings on the review of the tests of V1a** (2026-12-27, the arbiter's; nothing run): a chain keeps its words as data, `shape`, and Ravioli recognises it by `isChain` of the owner's entry, which is open; the two type refusals of AM13 are V1b's; the sentences that end the messages of the minimum version, proposed for Daniel; the first entry is a pinned list, the adapter keeps its `rowId` and `rowKey`, one helper makes the errors | `NM1`, `VW3`, `VW12`, `VW15`, choice 104, `RP3`, `RP4`; the lots |
 | AM16 | **the rulings on the review of the tests of V1b** (2026-12-27, the arbiter's; nothing run): the sentences that end the messages of the five faults of the flush, proposed for Daniel, who has not seen them; the maker of the errors is internal and no test pins its signature, one case of the boundary test keeps the codes out of Ravioli; the cases of V1d in the files of V1b are `it.todo` lines, not refusal tests; `view-errors` is V1b's in the minimum version; the example shown to Daniel is the first case of `view-join` (V2), and the minimum version is shown when both lots have landed | `VW11`, `VW15`, choice 104, `RP3`; the lots; `VIEWS-JOIN.md`, `JN13`, `JN16` |
 | AM17 | **the lot J0 of the join: the clauses of the part "Engine" that a join changes, rewritten for the minimum version** (2026-12-27, the arbiter's; nothing run; read for it: `packages/projections/src` at `c760fae`, and the code of V1b, read before its commit `02458cf`). (1) In the engine a join is a *link*, `{ name, path, key }` in `chain.links`, an internal word (`NM2`); six clauses are added, `LK1` to `LK6`. (2) The list of `JN10` is rewritten, **and ten places it did not name**: section 3, `SR3` and `LC6` (through `LC1`), `OP-H1`, `FL2`, `FL4`, `LC5`, `IE3`, `RC4`, `VW3`. The one that matters: the dirty set of a source is now read by projections of other sources, so it is emptied when every projection that reads it has run (`FL4`). (3) A fault of a link is `stage: 'link'` with one member more, `link`; two kinds are added, `bad-link-key` and `bad-link-source`. (4) A target that a `move` took out and put back derives the rows that name it, which come out equal; only a `reorder` is nothing (`JN5` said "nothing" for both). (5) `join` after a `where` or a `map`, and `with` after a `join`, are not methods, as V1a ruled for `with`: `JN9` listed them as `PROJECTION_BAD_CHAIN`. (6) **A `join` counts in the index of a word**, once for the lint and for the run time. (7) The sentences of the join, proposed for Daniel, who has not seen them. (8) The test lists of J1 and J2, case by case. (9) **Nothing closes the door on a fourth argument of `join`** (`LK3`; the relay's constraint: Daniel has not chosen between A and B) | `LK1` to `LK6`; section 3; `SR2`, `FN1`, `OP-H1`, `OP-H6`, `FD1`, `FD4`, `FL2` to `FL4`, `FB1` to `FB3`, `LC1`, `LC2`, `LC5`, `LC7`, `AT1` to `AT3`, `IE3`, `RC1` to `RC4`, `AD1`, `AD3`, `RP2` to `RP4`, `VW3`, `VW15`; `VIEWS-JOIN.md`, `JN5`, `JN9`, `JN10`, `JN13`, `JN15`, `JN17`, `JN18` |
+| AM18 | **the rulings on the review of the code of V1b** (2026-12-27, the arbiter's, on the review by Opus of `7efaca0` and `02458cf`: PASS with changes; nothing run by the arbiter; written first as `_perf-ravioli/VIEWS-V1B-RULINGS.md`, which keeps the step-by-step of each test; built since: tests `6e6ab64`, code `f15e8c3`). **B1** the chains that end during one wake phase of the representation land together or not at all: when one of them fails once its flush has begun (a view that faults; a result that is invalid at the landing), nothing of the phase is shown, and everything lands with the next chain that lands. `VW11` wins over the sentence of `DV25` "the developer sees what he sees today", which gains this exception. **The one point a developer can see: a proposal for Daniel, in `DV25`; the code is what is recommended and nothing waits for his answer.** **B2** `commitWith` called while a transaction of the container is open is `reentrant`, at once, nothing read or changed: ruling P35 read "`entry` was called, so the step ran", which is true of a root step only. **B3** three paths gain a pin, no change of `src`. **B4** an internal error of the engine is told even when a view faults in the same flush. **B5** Ravioli reads the `name` and the `kind` of an error of the output: a documented choice. **B6** on an instance that has views, a result that is the root of its own representation is `PROJECTION_VIEWS_CHANGED`; any other result that is not a plain object is refused by the container, as with no view. **B7** the place of a chain given by a static representation is a pointer, its key escaped. **B8** the limits of the types of a result: a chain more than eight objects down is not seen by the types and is refused at run time all the same; the mark of a chain in two builds. **B9** the exact version of `@warfog/projections` in `package.json` stays, a test keeps it in step; `@warfog/crafter` is declared with the lot of the publication. Twelve tests, two mutants (37, 38) | `DV25` (2, 4), `DV26`, `DV31`, `VW1`, `VW9`, `VW11`, `VW12`, `VW15`; `SK2`, `SK28`, `SK37` (8), `SK38`, `SK39` (5), ruling P35; choice 104; the lots (the tests of AM18, mutants 37 and 38) |
+| AM19 | **the rulings on the premises the test authors of the join doubted** (2026-12-27, the arbiter's; the tests of J1 and J2 read unrun and uncommitted; nothing run). Eleven premises, each with its reading and what the test does: `VIEWS-JOIN.md`, "The rulings on the tests of J1 and J2". The author's reading stands in ten; one test changes (a step refused by Crafter rejects the call and tells nothing to `onError`). **Corrected in the contracts**: an array assigned to a joined collection is read patch by patch, as `VW5`, 3, says of the main one (`JN5` had it as a load); **`derived` counts the element whose `key` faulted** (`FL3`: with links an element is started at its first `key`); the message of a bad joined collection holds the name of the join (`VW15`); the model of the tests of J2 gains a list that can die. **A `key` called with two arguments is pinned, and closes nothing on a fourth argument of `join`** | `FL3`, `AT3`, section 3, `VW15`; `VIEWS-JOIN.md`, `JN5`, `JN17`, `JN18` |
 
 # Part "Engine" (lot L2)
 
@@ -764,6 +774,7 @@ interface FlushReport {
     readonly path: 'idle' | 'delta' | 'fold' | 'build' | 'swap' | 'fault' | 'lost' | 'wait'   // FL3, RM2
     readonly reranked: boolean                                                       // FB2
     readonly derived: number                 // items on which the head started, in this flush, for this projection
+                                             // (with links: started at the first `key` of the item, FL3)
     readonly patches: number                 // patches handed to the sink (0 with `assign`)
   }>
   readonly faults: readonly Fault[]
@@ -1591,6 +1602,14 @@ patch is applied to a source is that source's internal error (`IE2`).
   **The line `fault`** (ruling X4) carries `patches: 0` and `reranked: false`, on whatever path the fault came, a
   re-rank included: nothing the flush did for that projection stands, its order made again no more than its
   patches (`AT3`). `derived` counts there as on any line: the items on which the head started before the fault.
+  **With links, an item is started at the first `key` of its links** (ruling of 2026-12-27 on the tests of J1,
+  AM19; section 3 says "the head started", and `LK2` runs the `key`s before the first stage, which left the
+  count open for an item whose `key` faults). `derived` counts the items for which a developer function was
+  about to run: an item whose `key` threw, or gave what it may not (`bad-link-key`), **is counted**, as an
+  item whose stage threw is; so a fault always names in `key` an item that `derived` counts. A fault in the
+  `key` of the third element of a build or of a fold reports `derived: 3`; of the one dirty key of a flush,
+  1. A key derived through a link only is started at its first stage, as before (`LK6`, 2). `bad-link-source`
+  is raised before any element: `derived: 0` (`FB3`).
   **The order of `faults`** (ruling X6) is the order in which `onFault` received them, and `onFault` is called when
   the fault is made, inside the flush: projection after projection in the order of `FL2`, and for one projection
   the fault of an internal error (`IE3`), made when its turn comes, before the fault of what its turn does (a
@@ -1905,8 +1924,9 @@ patch is applied to a source is that source's internal error (`IE2`).
   **A fault of a link** (J0): `stage: 'link'`, and **one member more, `link`, the index of the link in
   `chain.links`**; `internal: false`, `swap: false`. For a `key` that threw: kind `threw`, `key` the item whose
   `key` ran, `error` the very value thrown. For `bad-link-key`: the same `key`, and as `error` a `TypeError`
-  whose message is not specified. For `bad-link-source`: `key: null`, the first link in order whose source is
-  a map, and the line `fault` with `derived: 0`. **No other fault has the member `link`**, not even as
+  whose message is not specified. In both the item named is counted in `derived` (`FL3`, the line `fault`).
+  For `bad-link-source`: `key: null`, the first link in order whose source is a map, and the line `fault` with
+  `derived: 0`. **No other fault has the member `link`**, not even as
   `undefined`: the faults of before this lot are what they were, member for member, and the tests that
   compare a whole fault stand. A fault of a stage or of the terminal for a key that was derived through a
   link is the fault of that stage, with that key, as on any path. **The link index is dropped with the rest
@@ -3776,7 +3796,11 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   one batch per commit, given to `owner.applyBatch` (`SK21`). All it reads of the container: `batchId` and `epoch`
   at a commit; `getHydration()` at an anchor (`SK31`) and at a restage (`SK21`), never on the path of a `patch`
   that does not restage; `root`, by keys, for `carried()` (`SK34`) **and for the key at the left of a place that
-  is written whole from the mirror** (`SK12`, ruling P21). Every read is made inside `container.untracked` (`AD4`). No other member, no `$` member. A
+  is written whole from the mirror** (`SK12`, ruling P21); **and `activity`, at each `commitWith`** (AM18, B2:
+  `SK38`; the member is optional on the container of `OwnerSurface`, so that a rig with a hand-made container
+  does not change, and an owner that does not give it is not judged; Crafter's `FreeContainer` has it).
+  Every read of the content is made inside `container.untracked` (`AD4`); `activity` is a getter over fields
+  the kernel keeps (`DV25`, 2), read as it is. No other member, no `$` member. A
   type test checks that Crafter's `FreeOwner<any>` is assignable to `OwnerSurface`; the list of what the package
   uses of Crafter (`AR6`) gains `FreeOwner.applyBatch` and the types `Batch` and `Hydration`.
   **Why not `owner.reconcile`**: it writes the whole root, so the owner would give, at each flush, an array of the
@@ -4179,6 +4203,9 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   P13). A `form` may detach another sink, or make one. **And `reentrant` for `assign` or `patch` of any sink of the
   output, `commit`, `commitWith` or `reset`, called while `commitWith` runs the owner's `entry`** (ruling P34;
   `SK38`): the reads, `detach()` and `output.sink()` stay allowed there, as from a `form`.
+  **And `reentrant` for `commitWith` called while a transaction of the owner's container is open** (AM18, B2;
+  `SK38`): judged first, with the misuses of this clause, before `no-joint`. `commit()` is not changed there:
+  Crafter refuses its `applyBatch`, which is kind `commit` already.
 
 ## Lifecycle
 
@@ -4382,6 +4409,10 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
      that names by `$id` a node the patches of the same call added or removed is reconciled against the content
      the patches left, and no test of this document leans on it. **A write of the owner made from inside `entry`**
      (`reconcile`, `applyBatch`, `writeStep`) **is not specified** (ruling P32): `entry` reads, and answers.
+     **Nor is a `writeStep` called while a transaction of the container is open** (AM18, B2). Today it is a
+     nested level (`core.ts:548`): the function runs at once, `entry` is called, and no batch and no number
+     come until the outer step commits, or never if it is undone. No rule of Crafter's says it, and the
+     output does not lean on it: `commitWith` refuses before it calls the method (`SK38`).
 
   **Why the patches come first, and the entry as a function.** A sink translated its calls against the container
   as it stands (its mirror, or the node read at the anchor, `SK31`): its patches must meet that very content. A
@@ -4455,6 +4486,17 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
   `carried()` at each place (`SK34`). **`entry` reads and answers: a sink call that writes, `commit`, `commitWith`
   and `reset` are `reentrant` while it runs**, on both paths below (ruling P34; `SK28`). The error that `entry`
   lets out is its own fault (`SK39`, 4).
+  **Called while a transaction of the owner's container is open (`activity` is `'transaction'`), `commitWith`
+  throws kind `reentrant` at once, whatever is pending** (AM18, B2): `entry` is not called, nothing is read,
+  taken or written, the pending patches and the mirrors stand, the sinks stay `anchored`. It is judged first,
+  with the misuses of `SK28`: the order is `reentrant`, then `no-joint`, then the rest. *Reason*: there
+  `writeStep` is a nested level, which calls `entry` and moves no number, and since ruling P35 that read as a
+  landing that changed nothing; the outer step undone, the patches were undone with it and nothing told the
+  output. Before P35 the same call was `reentrant` with a reset: a loud refusal had become silence. **It is
+  outside the contract twice** (`SK1`: one output per container, so no second output lands inside the step
+  of the first; `SK37`, 8) **and no path of Ravioli reaches it**: its `entry` only reads (choice 105), and it
+  lands at rest or makes the landing wait (`DV25`). `waking` is not changed: it stays case 5 of `SK39`, with
+  the refusal of ruling P33. An owner whose container gives no `activity` is not judged (`SK2`).
   - **Nothing pending**: `owner.reconcile(entry())`, and it answers `null`. One transaction, the transformation's
     part alone; what it throws is thrown as it is.
   - **Patches pending**: the batch of `SK21` is made (`id`, `origin`, `epoch`, the patches in the order of the
@@ -4512,7 +4554,10 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
        an entry equal to the content). Crafter has no batch for such a step, and its number stays. **It is a
        landing that changed nothing**: nothing is thrown, no listener receives a batch, nobody wakes, and
        `commitWith` answers `null`. The sinks are as after any landing: `anchored`, nothing pending, the mirrors
-       standing; the next landing takes the number that this one did not.
+       standing; the next landing takes the number that this one did not. **This reading is made of a root
+       step only** (AM18, B2): inside an open transaction of the container a nested `writeStep` also calls
+       `entry` and moves no number, and it is not a landing; `commitWith` never gets there, since it refuses
+       first (`SK38`).
 - **SK40. The named test, and the rule of release.**
   - **The test**, in `out-joint.test.ts`, under this very title: ***"SK40: a reader of a projected row and of a
     field written by the transformation function wakes once per step"***. A real free container whose input
@@ -4848,6 +4893,7 @@ agent that wrote neither; a mutant that turns nothing red is a finding):
 | 25 | L3d | the function given to `writeStep` calls the owner's `entry` whenever it is called, `commitWith` over or not (ruling P33) | `SK38`, `SK39` (5) | `out-joint` (`commitWith` from a reader: the queued step lands) |
 | 26 | L3d | a sink call is not refused while an `entry` runs: `SinkImpl.call` looks at its own call alone (ruling P34) | `SK28`, `SK38` | `out-joint` (a patch from inside `entry`, cases 4 and 1) |
 | 27 | L3d | `commitWith` reads case 5 by the number alone: a step that ran and changed nothing resets the output and throws `reentrant` (ruling P35) | `SK39` (5) | `out-joint` (a step that ran and changed nothing: the three rows) |
+| 38 | L3d | `commitWith` does not refuse inside a transaction of the container (AM18, B2; the number goes on from 37, in the table of the amendment of 2026-12-27) | `SK38`, `SK28` | `out-joint` (*"SK38 SK28 commitWith inside a transaction of the container is reentrant…"*) |
 
 ## Arbiter's choices for L3
 
@@ -5249,7 +5295,9 @@ views are kept.
   which refuses what is not plain data; on that failure, and only then, Ravioli walks the result, and a chain
   found in it makes the error `PROJECTION_BAD_PLACE` with its place. A
   static representation (V4) that gives a chain at a key of its root makes `create` throw the same code: a
-  static result is not a container. *Reason for the root*: the root always exists, so no place can lack its
+  static result is not a container. **In every message the place is a JSON Pointer, each key escaped** (AM18,
+  B7: `~` as `~0`, `/` as `~1`), for a static result as for the result of a transformation: a chain at the
+  key `a/b` is named `/a~1b`. *Reason for the root*: the root always exists, so no place can lack its
   parent when the rows are written; the other places are a lot of their own (`VW14`).
 - **VW2. The chain keeps its words** (`DV5` to `DV11`, unchanged but for the entry):
 
@@ -5400,6 +5448,11 @@ views are kept.
   representation is whole as it was, the other views included, and the error is told once, as V21 tells it,
   with the code of the fault and the place of the view. Ravioli does not call the landing: what the other
   views staged waits, as in `DV26` (its second item), and lands with the next chain that lands, in one batch.
+  **A landing that waited for the end of a wake phase (`DV25`, 2 and 4) is dropped with it** (AM18, B1): when
+  an earlier chain of the same phase had succeeded and its landing waits, nothing of that phase is shown, that
+  chain included, and it lands with the next chain that lands. "Nothing of that step is shown, the other
+  views included" is kept whole, where `DV25` said "the developer sees what he sees today": this clause wins,
+  and `DV25` says why the earlier chain cannot be shown alone.
   The view that faulted is built again at the next chain; **while its function still throws, nothing new is
   shown**, exactly as a plain array whose function throws at each run. **At creation `create` throws** (`DV23`,
   V22). So moving a list from a plain array to a view does not change what a failure shows, a key that holds
@@ -5430,6 +5483,23 @@ views are kept.
   type that maps a result to what is shown is not exported by the first entry of the projections (`NM1`). V1b
   adds to `packages/projections` the mark, at the type level only, by which that mapping reads a chain (its
   rows, its end), exported as a type: a type is no key of an entry.
+  **Three limits of that mapping, documented** (AM18, B8; no change of `src`).
+  (1) *The types look for a chain eight objects down, and no deeper.* A chain below that is not seen by the
+  types: the result is typed as plain data, with no error type. **At run time it is refused all the same**
+  (`VW1`: the walk has no depth): never a wrong row. Named in the README with the limits above; pinned by
+  the row `'nine objects down'` of the table of `view-places`.
+  (2) *A recursive result type compiles.* The mapping goes down only where a chain is below, and is not
+  expanded until a key is read. Pinned by one type case, *"VW12 AM13 a chain under an object of a recursive
+  result type: an error type at every level, and the compiler ends"*, whose exact type is asserted on a line
+  with no `@ts-expect-error` (such a line would swallow an error of depth, TS2589). If `tsc` reports TS2589
+  there, the mapping takes the depth counter of (1) and ends as plain data at depth 0: the coder's, three
+  lines.
+  (3) *The mark of a chain is one symbol per build.* An app that takes `view` from a separate
+  `@warfog/projections` and `createContainer` from the standalone bundle has two symbols, and two sets of
+  chains at run time: the chain is not recognised, and the result is refused by the container (a function in
+  it), loudly. It is outside choice 103 (an app has one import; Ravioli re-exports `view`). One sentence in
+  the README when a version is published: "import `view` from the package you import `createContainer`
+  from". Nothing now.
 - **VW13. Cost, and what does not change** (`DV32`, reworded). An app that writes no view pays one test per
   key of the root of each result, and nothing else: no engine, no output, no listener on the model, the same
   `owner.reconcile`. From the first view on: the model's container has one listener more, so it builds a batch
@@ -5523,6 +5593,17 @@ views are kept.
   the cases of the four faults of a view assert that the message holds the key of the view; nothing else of
   the first part is asserted.
 
+  **A result that is not a plain object, on an instance that has views** (AM18, B6; `VW9`, V10). The result
+  is given to the landing as on an instance with no view, and the container refuses every such value
+  (`undefined`, `null`, an array, a text, a `Map`, an instance of a class, the model itself) with its own
+  error: nothing of the run is shown, the next chain lands. **One value it does not refuse: the root of the
+  representation itself**, which it takes as "nothing to write". With views that would be a run whose views
+  were not flushed and nothing told: stale rows in silence, which the one rule of this clause forbids. **So
+  a result that is the root of the instance's own representation is `PROJECTION_VIEWS_CHANGED`**, with its
+  sentence, named at the first view: it lacks every view of the creation. Judged when the result is taken
+  (step 2 of `VW9`), by identity, before anything is flushed or landed. On an instance with no view nothing
+  changes.
+
   **The sentences of the join** (ruling of 2026-12-27, lot J0; `VIEWS-JOIN.md`, `JN9`; owed by J2). The same
   rule as the two tables above: the message says first what was given or what happened, in words that are
   not pinned, **and ends with its sentence below, which is pinned**. **The wording is a proposal: a developer
@@ -5551,6 +5632,12 @@ views are kept.
   number and `undefined` as refused; a letter outside ASCII is not tested.
   **A fault `bad-link-source` cannot reach a developer through Ravioli**, which judges the collection first;
   if it ever does, it is told as `PROJECTION_INTERNAL`.
+  **The message of a bad joined collection holds the name of the join** (ruling of 2026-12-27 on the tests
+  of J2, AM19): the text given as the first argument of `join`, as it was written, beside the key of the
+  view. A view may have several joins, and the name is what the developer wrote and looks for; the message
+  may give the word (`join[0]`) too. The tests of this code assert that the message contains the key of the
+  view and that name, each as a text, and the sentence; nothing else of the first part. The faults of the
+  function of a join (`PROJECTION_BAD_JOIN_KEY`, `PROJECTION_FUNCTION_THREW`) name the word, by `RP4`.
   **The word in a message** follows `RP4`: a `join` counts in the index of the words after it.
 
 ### What each clause of this part becomes
@@ -5737,7 +5824,33 @@ place: that a set of views that changes is refused is one behaviour, pinned once
 it, removed when that case is written. **The minimum version is both lots, lot 1 and V2: nothing is shown to
 Daniel as the minimum version before J1 and J2 have landed.**
 
-**Four mutants more** (the numbers go on from 32):
+**The tests of AM18** (the rulings on the review of the code of V1b; written by a test author from
+`_perf-ravioli/VIEWS-V1B-RULINGS.md`, which keeps the steps and the assertions of each; committed as `6e6ab64`
+before the code, `f15e8c3`). The colour is the one read on `02458cf`, the code of before; the author's report
+has four red there, 3, 6, 8 and 9, as ruled.
+
+| # | file | title (start) | on `02458cf` | ruling |
+|---|---|---|---|---|
+| 1 | `view-reader-call` | *"DV25 VW11 a view that faults while a landing waits: nothing of that wake phase is shown, told once; the next chain that lands shows all of it in one batch"* | green (pin) | B1 |
+| 2 | same | *"DV25 DV26 a result that is invalid while a landing waits: both promises resolve, the refusal goes to console.error, nothing of that wake phase is shown; the next chain that lands shows all of it in one batch"* (an instance with no `onError`) | green (pin) | B1, B3 |
+| 3 | `projections/test/out-joint` | *"SK38 SK28 commitWith inside a transaction of the container is reentrant: entry not called, the patches pending, the sink anchored; the outer step undone, the next commitWith lands them"* | **red** | B2 |
+| 4 | `view-errors` | *"DV31 an internal error of the engine in a flush where no view faults: PROJECTION_INTERNAL is told once, and the chain lands"* | green (pin) | B3 |
+| 5 | same | *"DV31 a landing that the output refuses for another reason than a patch: PROJECTION_INTERNAL is told once, nothing of the chain is shown, and the next chain shows both in one batch"* | green (pin) | B3, B5 |
+| 6 | same | *"DV31 VW11 an internal error of the engine and a view that faults in the same flush: both are told, nothing of the step is shown"* | **red** | B4 |
+| 7 | same | *"V10 VW9 a later result that is %s: refused as on an instance with no view, nothing of the run is shown; the next chain lands"* (seven rows; the code of each is the code of a twin with no view) | green (pin) | B6 |
+| 8 | same | *"VW15 a later result that is the root of the representation itself: PROJECTION_VIEWS_CHANGED, nothing is shown stale in silence"* | **red** | B6 |
+| 9 | `view-places` | *"VW1 V4 a static representation that gives a chain at a key that holds a slash: the message names the place as a pointer"* | **red** | B7 |
+| 10 | same | the row `'nine objects down'` of the table `below` | green (pin) | B8 |
+| 11 | `types/view.types` | *"VW12 AM13 a chain under an object of a recursive result type: an error type at every level, and the compiler ends"* | green expected | B8 |
+| 12 | `boundary` | *"choice 104 each @warfog package named in dependencies has the version of its package in this repository"* | green (pin) | B9 |
+
+A row of test 7 that turns red is a value the container takes: it comes back to the arbiter. A test of
+`view-*` that turns red on the refusal of B2 means that Ravioli lands somewhere inside a transaction of the
+representation, which was not found by reading: it comes back too. **The arbiter ran nothing**: that the eight
+pins are green and that the four red turned green on `f15e8c3` is for the reports of the runs to say.
+
+**Four mutants more** (the numbers go on from 32), **and one with AM18** (37; mutant 38 is in the table of the
+part "Output"):
 
 | # | lot | mutant | clause | expected red in |
 |---|---|---|---|---|
@@ -5745,6 +5858,7 @@ Daniel as the minimum version before J1 and J2 have landed.**
 | 34 | V1b | a view is matched by its place alone | `VW3` | `view-lifecycle` (another `orderBy`; a switch of transformation) |
 | 35 | V1b | a view that disappears keeps its state, and its rows stay | `VW6` | `view-lifecycle` |
 | 36 | V1b | the views are disposed and defined one by one as the chains are judged | `VW9` | `view-errors` (a refused chain) |
+| 37 | V1b | a view that faults keeps the landing that waited: the earlier chain of the phase is shown with rows of the step that faulted (AM18, B1) | `DV25`, `VW11` | `view-reader-call` (test 1 of AM18: red on `title` and on the count) |
 
 **Not verified.** Nothing of the amendment was run. Read, not derived again, and owed by V1b: the recovery
 cases of `SK39` and the adoption of `SK31` with views that are defined and disposed during the life of an
@@ -6064,12 +6178,65 @@ value of the result of `setRepresentation`. They are kept below as first written
      P34). **Ravioli does not hold the instance busy around a landing that waited.** *Reason*: held busy, the
      call would wait its turn where today its step is taken: a change of what a developer sees, for a program
      that did nothing new, and a second mechanism where the one read already answers.
+
+  **The chains that end during one wake phase land together or not at all** (AM18, B1, on the review of the
+  code of V1b; `VW11` wins over "the developer sees what he sees today", which is true of a phase whose chains
+  all land and gains this exception). Inside one wake phase (cases 2 and 4), chain X ends well: its flush ran,
+  its landing waits for the end of the phase. Chain Y then ends in the same phase, and fails.
+
+| Y fails | what waits | what is shown after the phase |
+|---|---|---|
+| before its flush: the transformation throws, or a chain is refused at step 2 of `VW9` | nothing is flushed (choice 106); what waits is kept | **X, whole**: its field and its rows |
+| in its flush: a view faults (`VW11`) | dropped | **nothing of the phase**: the representation as it was before X |
+| at the landing: its result is invalid (`DV26`, second item) | Y's result took the place of X's in what waits; the one landing is refused (`SK39`, 4) | **nothing of the phase** |
+
+  **The rule.** The landing that waits is one landing for all the chains that ended during the phase: it
+  shows the state of the last chain that flushed, whole, or nothing. When a chain of the phase fails once its
+  flush has begun, nothing of the phase is shown: the representation is whole as it was before the phase, the
+  error is told as it is today (once, as V21 tells it, for a fault; to `onError`, else `console.error`, for
+  what the landing throws: the promises of both calls have settled), and everything lands with the next chain
+  that lands, in one batch. A chain that fails before its flush leaves what waits as it is.
+  *Why X cannot be shown alone.* The rows are not kept per chain. Y's flush restaged the sinks it touched
+  (ruling P11), so the pending patches are those of X and Y together, and a landing made with X's field would
+  carry rows of Y's step: the other views one step ahead of the view that faulted and of the field. That is
+  a sight the model never had, which `VW11` and `VW15` ("it never shows a wrong row") both forbid; X's field
+  with the rows of before X is a mixed sight too (`VW10`: one write).
+  **A developer can see it, in one corner**: two or more calls made at once from a reader of the
+  representation, the later one failing in a view or by its result. With plain arrays X would show; with
+  views it shows one good chain later. Nothing wrong is shown meanwhile and nothing is lost. **So it is
+  Daniel's, as a proposal; the code is what is recommended, and nothing waits for his answer.** To be read
+  to him as it is:
+
+  > A rare case with views. A reaction of the screen (an `autorun` on the representation) calls two actions
+  > at once, the first time it runs. The first action succeeds. The second fails inside a view (a function of
+  > `where` or `map` throws) or returns a result that cannot be shown.
+  >
+  > - With plain arrays, today: the screen shows the result of the first action, and the error of the second
+  >   is reported.
+  > - With views, in this version: the screen shows neither. It stays as it was, the error is reported the
+  >   same way, and the result of the first action appears with the next action that succeeds. Nothing wrong
+  >   is ever shown and nothing is lost.
+  >
+  > The reason: the rows of the two actions are computed together, so the first cannot be shown without rows
+  > of the second, which would be a half-updated screen. We refuse that.
+  >
+  > **Do you accept this for the first version?** Recommended: yes. Showing the first action alone is
+  > possible later; it is a piece of work of its own in the engine, not sized yet.
+
+  *If he refuses*: showing X whole needs the rows of X apart from those of Y: a copy of what the sinks hold
+  (their mirrors and their pending patches) taken at each landing that waits, a landing made from it, then
+  every view built again. It is a lot of its own, of the output and of the engine, not opened and not sized;
+  it is not V1d.
 - **DV26. When the landing does not land.**
   - **The transformation fails** (it throws; `DV19`): nothing is flushed and nothing lands; the representation
     is whole as it was, **the rows included** (`S13`, V21). The engine keeps what the batches changed, and the
     rows land with the next chain whose transformation succeeds, in that one step.
   - **Its result is invalid** (V10, V17: found by Crafter, inside the landing): case 4 of `SK39`. The same
-    sight; the patches wait pending.
+    sight; the patches wait pending. **When the landing is one that waited for the end of a wake phase**
+    (`DV25`, 2 and 4), what it throws goes to `onError`, else to `console.error`, not to a promise (they have
+    settled), and nothing of the phase is shown, an earlier chain that succeeded included (AM18, B1; `DV25`,
+    the table). **A result that is the root of the representation itself** is not found by Crafter: on an
+    instance that has views Ravioli refuses it first (`VW15`; AM18, B6).
   - **A patch does not apply** (case 3 of `SK39`: a defect of the layer, never the developer's): Ravioli lands
     the transformation's part alone, resets the engine, flushes and lands again, at once; a reader of both may
     run twice in that chain, the one case; `PROJECTION_INTERNAL` is told.
@@ -6118,6 +6285,18 @@ value of the result of `setRepresentation`. They are kept below as first written
 - **DV31. Never the developer's**: a landing that does not land for a patch (`DV26`), and every internal error
   of the engine (section 13): `PROJECTION_INTERNAL`, always told, the projections rebuilt, no row that stays
   killed (`SK27`).
+  **"Always told" holds beside a fault of a view** (AM18, B4). When a flush reports an internal fault and a
+  fault of a view, both are told: the faults are read whole first, the internal error is told, then the
+  fault of the view is thrown as `VW11` says. Nothing of the step is shown (the rule of the view); the order
+  of the two errors is not specified. (The code of V1b threw the fault of the view and dropped the other.)
+  **An internal error in a flush where no view faults** is told once and the chain lands. **A landing that
+  the output refuses for another reason than a patch** (a kind other than `commit`: a landing asked while
+  the container wakes or inside a transaction, which Ravioli's own reads exclude) is told once as
+  `PROJECTION_INTERNAL`, nothing of the chain is shown, and the next chain shows both in one batch: **the
+  recovery of `DV26` (the transformation's part landed alone, at once; choice 110) is made for kind `commit`
+  only**, since a second landing made at once would meet the same refusal (AM18, B3; ruled as it is coded).
+  **To tell the two, Ravioli reads the `name` and the `kind` of the error the output threw** (AM18, B5;
+  choice 104).
 
 ## Cost, and what does not change
 
@@ -6337,6 +6516,26 @@ and Crafter's read (`DV25`, 2).
      `exports`. Inside the repository a consumer maps both specifiers as it maps Crafter (`paths` in its
      tsconfig files, to `src` and to `dist` for the build; `moduleNameMapper` in jest): that wiring is the first
      commit of V1b.
+     **Ruled 2026-12-27 (review of the code of V1b, AM18). B5: Ravioli reads the `name` and the `kind` of an
+     error the output threw, and that is allowed.** This choice forbids a code and a sentence in Ravioli, not
+     those two strings. Ravioli must know more than the error to make: it chooses the act (land the entry
+     alone and build again; reset and tell; or V21), so a neutral kind given to the maker of the errors
+     would not remove the reading, it would move it behind a second answer of the owner's entry. The two
+     strings are pinned through the real output by two tests of `view-errors` (the case of `DV26`, kind
+     `commit`; the case of another kind, `DV31`): if the package renames the class or a kind, one is red.
+     When the owner's entry is next opened for another need (the reports of `RP2`, or a need of V2), the
+     reading moves into the package as a neutral answer; no lot owes it before.
+     **B9: the exact version of `@warfog/projections` in the `dependencies` of `ravioli-next` stays.** With
+     yarn 1 a prerelease version of a workspace is matched reliably by its exact number only, and the
+     lockfile check passes as it is. What keeps the line in step is a test of `boundary.test.ts`, *"choice
+     104 each @warfog package named in dependencies has the version of its package in this repository"*: a
+     bump that forgets the line is a red test with a plain message, before any install. **`@warfog/crafter`
+     is not declared there, and that is for the lot of the publication**: it is so since the package exists
+     (`paths`, `moduleNameMapper` and the aliases of the bundle resolve it; `packages/projections` does not
+     declare it either), every package is `private`, and what is used first is the vendored standalone
+     bundle, which holds the three. How the three packages name one another (dependencies, peers, or the
+     bundle alone) is decided once, when one of them is published; the test covers the line the day it is
+     added.
 105. *`entry` is a closure of Ravioli's over a result it already holds* (`DV21`). It closes the open point of
      ruling P34 with no test owed for a call from inside `entry`.
 106. *A chain whose transformation failed is not flushed* (`DV26`). The engine holds the changes at no cost;

@@ -30,6 +30,12 @@ of a target (`JN5`), what is a method and what is not (`JN9`), the days (`JN15`)
 Daniel has not chosen between the answers A and B of the question at the end; the minimum version is built and
 tested by the id only, and nothing in it makes a fourth argument impossible to add.**
 
+**Ruled the same day on the eleven premises the test authors of J1 and J2 doubted** (`VIEWS.md`, row AM19; the
+tests read unrun and uncommitted, nothing run): the table "The rulings on the tests of J1 and J2", after the
+lists of `JN17`. Four places of this file were inconsistent and are corrected: an array assigned to a joined
+collection (`JN5`), the model of the example (`JN17`, J2, case 2), where a refused step is told (case 9), and
+what `derived` counts when a `key` faults (case 53).
+
 Read for it: `VIEWS.md` (the scope E8, `SR1`, `SR2`, `SR5`, `SR8`, `FN1` to `FN3`, `OP-H6`, `EQ2`, `FB1`, `DV5`
 to `DV13`, `VW1` to `VW14`); `IVM-FRAMEWORK.md`, section 2 (the `join` of the prototype, measured, not ported);
 `IVM-2.0-PLAN.md` (question 25, "no `join` in 2.0": answered the other way by D16); and Daniel's own lists, read
@@ -84,6 +90,10 @@ setRepresentation(({ data }) => ({
 }))
 ```
 
+In this example `location` is a child object of the entity, and `container` a reference it holds: a `key` may
+give a reference found anywhere in its item. The model of the tests holds that reference on the entity itself,
+`inside` (`JN17`), so their second join is `.join('container', data.entities, e => e.inside)`.
+
 ## The rules
 
 - **JN1. One word, and the rows stay those of the main collection.** `join(name, collection, key)` finds, for
@@ -129,7 +139,8 @@ setRepresentation(({ data }) => ({
 | **the target changes** | the rows whose `key` named it, and only those | each row that reads the changed field |
 | the target changes a field no row reads | the same rows run; they are equal | nothing is written, nobody wakes |
 | **the target is deleted** | the rows that named it | the joined object is `undefined`. **It happens for a text key and for a reference declared `onDelete: 'nullify'`**, which the model empties in the same step: the row is still computed once. A target that a plain `reference` still names cannot be deleted: Crafter refuses the step (`DANGLING_REFERENCE`, `API.md:1849`, `:3467`) |
-| **the joined collection, or an object above it, is replaced by an action** | the joined source is loaded again (`FD5`); every row of the view, once | as `VW5`, 3 |
+| **an object above the joined collection is replaced by an action** (`data.box = { … }` under a join on `data.box.prefabs`) | the joined source is loaded again (`FD5`, the row "a strict prefix"); every row of the view, once, with its `key`s | as `VW5`, 3: the same view, built once |
+| **an array is assigned to the joined collection itself** (`data.prefabs = [ … ]`) | it is read patch by patch (`FD6`): the rows that name a target that changed, left or arrived, and no other; no `key` runs for them (a target that the assignment only moves to another place is the line of the `move`, below). An item of the main collection that the step itself changed (a `nullify` reference emptied because its target left) runs with its `key`s, as any changed item | each such row that differs. **Corrected on the tests of J2**: this line and the one above were one, "the joined collection, or an object above it, is replaced: every row", which `VW5`, 3, and `FD6` contradict for the collection itself |
 | **the target comes back**, or arrives after the rows that name it | the rows that named that id | the joined object is there again |
 | the order of the joined collection changes, by a `reorder` (a `sort`, a `reverse` of many items) | nothing | |
 | a target is taken out and put back at another place (a `move`, a `swap`, a `sort` of few items) | the rows that named it run; they are equal (**corrected by J0**: it read "nothing"; `VIEWS.md`, `FB2`, `LK6`: the engine knows that the target was touched, not how) | nothing is written, nobody wakes |
@@ -175,7 +186,9 @@ setRepresentation(({ data }) => ({
   `VIEWS.md`, `VW15`, "The sentences of the join": a proposal, Daniel has not seen them.** A name is an
   identifier name of JavaScript, a reserved word included, and not `__proto__`. In a message a join is named
   `join[i]`, `i` its position among the words of the chain, and **a join counts in the index of the words
-  after it** (`VIEWS.md`, `RP4`): after one join the first `where` is `where[1]`.
+  after it** (`VIEWS.md`, `RP4`): after one join the first `where` is `where[1]`. The message of a bad joined
+  collection (`PROJECTION_BAD_SOURCE`) holds, beside the key of the view, **the name given to `join`**
+  (ruling J2-7; `VIEWS.md`, `VW15`).
 - **JN10. What the engine holds** (internal). A joined collection is a source like another: a path, a copy kept
   from the patches, shared with every view that reads that path (`SR1`, `SR2`); the main collection joined to
   itself is one copy. **The join index**, per join: for each element of the main source, the id its `key` last
@@ -428,6 +441,10 @@ model.
   **How the contracts keep room for a fourth argument, in one line**: a target is known everywhere by the
   value its `key` gave, and only `LK3` says how that value finds a slot; no clause counts the members of a
   link or the arguments of `join`, and no test gives, refuses or ignores a fourth.
+  **What a `key` is called with is another matter, and is pinned** (ruling J1-4, below): case 12 of J1 asserts
+  that a `key` receives two arguments, its item value and the context, as `head.test.ts` asserts it of a stage
+  (`OP-H1`). The answer B adds a function of the target to a join; the `key` is still called with its item
+  and the context, so that case stands under A and under B.
 
 ## The tests of the minimum version, case by case (`JN17`)
 
@@ -490,7 +507,9 @@ null })`; the terminal a `list` in source order.
 11. *"FB3 LK2 a build runs each key once per element, in the order of the links, all before the first stage"*:
     the order of the calls recorded for one element; a `keep` that rejects does not spare the `key`s.
 12. *"LK2 a key receives the item value and the context alone: not the record, never the row of a shape"*:
-    its arguments recorded, with and without a context.
+    its arguments recorded, with and without a context: **two arguments at each call**, the second
+    `undefined` when the projection has no context, as `OP-H1` is asserted of a stage (ruling J1-4: it reads
+    what a `key` is called with, not the arguments of `join` nor the members of a link).
 13. *"LK2 a key gives a reference, a text, the empty text, null, undefined: the target is found by that id, or
     there is nothing to find"*: one chain per form (`e => e.prefab`, `e => e.prefab?.$ref`, `e => e.tag`).
 14. *"LK3 SR5 the joined object is the frozen item value of the target, its $id kept, a reference inside it as
@@ -518,6 +537,10 @@ null })`; the terminal a `list` in source order.
 
 *The delta path: the table of `JN5`, one case per line, the runs counted, the patches read*
 
+**In the cases 25 to 27 the item that changes is one that no row names** (ruling J1-3): the list is linked to
+itself, so an item that another names by `inside` is a target too, and the rows that name it are derived with
+it, without their `key`s (`LK6`, 2): that is case 40. "No other" is said of an item that is no target.
+
 25. *"JN5 LK6 an item of the main collection changes: its keys and its row, no other"*.
 26. *"JN5 LK5 the reference changes: the row reads the new target; then the old target changes and nothing
     runs, the new one changes and the row runs"*.
@@ -530,7 +553,13 @@ null })`; the terminal a `list` in source order.
 30. *"JN5 LK5 the target is deleted, named by a text: the rows that named it run once without their key, and
     read undefined"*.
 31. *"JN5 the target is deleted, named by a nullify reference: the model empties the reference in the same
-    step; the row is derived once, its key runs once"*.
+    step; the row is derived once, its key runs once"*. **"Once" is said of each row, not of the flush**
+    (ruling J1-2). An entity whose reference the model emptied is a changed item, and in the list, which is
+    linked to itself, a changed target: the rows that name it by `inside` are derived too, once, without
+    their `key`s, and come out equal (`LK6`, 2; case 40). So `derived` is the entities that named the prefab
+    plus the entities that name one of those, each counted once; the patches are the rows that read the
+    prefab. With three entities that name the prefab and a fourth that names one of them by `inside`:
+    `derived` 4, three `replace`; the `key`s ran for the three, the stages for the four.
 32. *"JN5 JN4 LK5 the target comes back under the same id: the rows that named that id run, no key runs"*
     (a text key; the prefab is pushed again with its `$id`).
 33. *"JN4 LK5 a target that arrives after the rows that name it"*: built with `undefined`, then the prefab
@@ -576,6 +605,10 @@ null })`; the terminal a `list` in source order.
     error a TypeError; the projection invalid, the sink not called"*: in a build.
 53. *"AT2 AT3 a key that throws: kind threw, stage link, link the index, the very value thrown: in a build, on
     the delta path, in a fold"*: three cases; the line `fault`, `patches: 0`, `derived` the elements started.
+    **The element whose `key` faulted is counted** (ruling J1-1; `VIEWS.md`, `FL3`, the line `fault`): with
+    links an element is started at the first `key` of its links, which is the first function run for it, so
+    `derived` is the elements before it and itself, as for a stage that throws. A fault in the `key` of the
+    third element of a build or of a fold: 3; of the one dirty key of a delta: 1.
 54. *"AT3 AT5 after a fault of a link the next flush builds, the index anew: a target then changes and the
     rows follow"*.
 55. *"AT2 a stage that throws for a key derived through a link: stage its index in the head, key the item of
@@ -624,10 +657,14 @@ null })`; the terminal a `list` in source order.
 `thrown`, `expectError`, `onRep`, `batchesOf`, `rowsOf`). The model: `Prefab { name: str, archived: bool }`;
 `Entity { name: str, tag: str, prefab: reference(Prefab, { onDelete: 'nullify' }), inside:
 reference(lazy(() => Entity), { onDelete: 'nullify' }) }`; `Fixture { name: str, prefab: reference(Prefab) }`
-(a plain reference); `World { title: str, entities: list(Entity), prefabs: list(Prefab), fixtures:
-list(Fixture), byKey: map(Prefab), tags: set(str) }`; acceptors and actions as `gameBase` writes them
-(`setPrefab`, `renamePrefab`, `removePrefab`, `addPrefab` with a chosen id, `addEntity`, `setInside`,
-`setTitle`, `archive`). The entities are created with no prefab: the references are set by steps. Every
+(a plain reference); `Box { prefabs: list(Prefab) }`; `World { title: str, entities: list(Entity), prefabs:
+list(Prefab), fixtures: list(Fixture), byKey: map(Prefab), tags: set(str), box: Box }` (**`Box` and `box` were
+added on the tests of J2**, ruling J2-4: case 25 needs a joined list that an action can make dead, and a
+list under an object that is replaced is one, as in the rig of J1); acceptors and actions as `gameBase`
+writes them (`setPrefab`, `renamePrefab`, `removePrefab`, `addPrefab` with a chosen id, `addEntity`,
+`setInside`, `setTitle`, `archive`, and those the cases need beside them: the list is the author's, with
+`replaceBox`, which gives the box a fresh `$id`, and `replacePrefabs`, which assigns an array). The entities
+are created with no prefab: the references are set by steps. Every
 function counts its runs by the name of its item. A missing word (`join` is not a method until the code
 lands) fails its own test, as in V1a.
 
@@ -640,8 +677,15 @@ lands) fails its own test, as in V1a.
    alone, the `key` did not run, one batch of the representation, a reader of the other row did not wake. A
    step removes the prefab: the row reads `'…'` again. Each step: one batch, and the snapshot of the
    representation equals the plain computation.
+   **Two instances, in one test** (ruling J2-2): the transformation written word for word has no place for a
+   counter, so the instance made from it asserts what is shown (the rows, the batches, the readers that wake
+   and those that do not, the equality with the plain computation), and a second instance, the same chain
+   with a counter in its `key` and in its `map`, is taken through the same steps and asserts the runs, and
+   the same rows. Neither stands for the other: both are asserted at each step.
 2. *"JN1 JN3 several joins, one of them on the main collection: the prefab of an entity and the entity that
-   contains it, each under its name"* (the example of "What a developer writes", without its `orderBy`).
+   contains it, each under its name"* (the example of "What a developer writes", without its `orderBy`, **on
+   the model of this rig**: its second join is `.join('container', data.entities, e => e.inside)`, ruling
+   J2-3; the example reads `e.location?.container`, a field this model has not).
 3. *"JN2 the key gives the id as a text: e.prefab?.$ref, and a text field"*.
 4. *"JN4 a target that arrives after the rows that name it, and one that comes back under the same id"*
    (the text field; `addPrefab` with the id).
@@ -652,9 +696,15 @@ lands) fails its own test, as in V1a.
    of with reads the view once, the keys again, in one batch"*; and *"JN2 a key reads the value of with"*
    (`(e, c) => c.on ? e.prefab : null`).
 9. *"JN5 a plain reference whose target is removed: the step is refused by Crafter, nothing changes, no
-   function runs, no batch"* (`fixtures`; `DANGLING_REFERENCE`).
+   function runs, no batch"* (`fixtures`; `DANGLING_REFERENCE`). **The refusal is the rejection of the call,
+   and nothing goes to `onError`** (ruling J2-6; this file was silent): a commit check that fails undoes the
+   whole proposal and rejects the promise of the action with that error (`RAVIOLI-NEXT.md`, N21b, N20b, S14);
+   it is not an error of the chain (S15). The case asserts that the call rejects with an error whose `code`
+   is `DANGLING_REFERENCE`, and that the list of `onError` is empty.
 10. *"JN5 VW5 an action replaces the joined collection by an array: only the rows whose target changed, left
-    or arrived are computed"*.
+    or arrived are computed"* (`JN5`, the line "an array is assigned to the joined collection itself", as
+    corrected by ruling J2-1; it is not the load of `VW5`, 3). The `key`s run for the items the step itself
+    changed, and for no other.
 11. *"DV24 after a restore and after a reset, with a join: one landing, the rows right, a row whose item is
     in both states the same object"*.
 12. *"VW4 the key of a later run is never called: the key kept is that of the creation"*.
@@ -684,9 +734,13 @@ lands) fails its own test, as in V1a.
 
 24. *"JN9 VW8 VW15 the collection of a join is judged at step 2: null, undefined, a plain array, a Set, a Map
     (in this version), a collection of the representation, of another instance: PROJECTION_BAD_SOURCE with
-    the sentence of the join; create throws, and the message holds the key of the view"*: a table.
+    the sentence of the join; create throws, and the message holds the key of the view"*: a table. **The
+    message holds the name of the join too** (ruling J2-7; `VIEWS.md`, `VW15`, "The sentences of the join"):
+    the text given as the first argument of `join`, as it was written. The case asserts that the message
+    contains the key of the view and that name, each as a text, and nothing else of its first part.
 25. *"JN9 a collection of a join that becomes bad in a later run: nothing of the run is shown, the views are
-    as they were"* (a dead collection, as the case of `VW8` in `view-errors`).
+    as they were"* (a dead collection, as the case of `VW8` in `view-errors`: the list of `box`, kept from
+    the first run, once an action has replaced the box; ruling J2-4).
 26. *"JN9 LK2 a key that gives a number: PROJECTION_BAD_JOIN_KEY with its sentence, the message holds the key
     of the view; nothing of the step is shown; mended by the data, the next chain lands"*; and at creation,
     `create` throws.
@@ -725,6 +779,11 @@ negative case is one `@ts-expect-error` on the line at fault.
 9. `JN-T6` with a `with`: the fields of its value and the joined objects in one second argument.
 10. `JN-T6` a list joined to itself: `inside?.name` compiles.
 11. `JN-T8` `e.prefab.name` does not compile; `e.prefab` is given to `join`; `e.prefab?.$ref` is a `string`.
+    **The negative lines are two, and neither may be refused for `null`** (ruling J2-5): on the reference of
+    `Entity`, which may be empty, `e.prefab.name` is refused by the `null` alone, whatever the mark does, so
+    the line there is written `e.prefab?.name`; and on a reference that is never empty, the plain one of
+    `Fixture`, `f.prefab.name`. Each is red if the copy is typed as the object of the model. With the `?.`,
+    `e.prefab?.$ref` is a `string | undefined`.
 12. `JN-T8` a joined object is a copy: `inside?.inside?.name` does not compile; `prefab?.$id` is a `string`;
     a write into a joined object does not compile.
 13. the rulings under `JN-T8`: the second parameter of a `key` is the value of `with`: `(e, c) => c.on ?
@@ -739,6 +798,28 @@ negative case is one `@ts-expect-error` on the line at fault.
 18. `JN2` `JN-T4` the name is a text written in place: a name given as a variable typed `string` does not
     compile. (Asked of the types by J0: with a name that is any `string` every member of the second argument
     would read as the joined object, and `JN-T4` would not hold. Not in the mock-ups.)
+
+### The rulings on the tests of J1 and J2 (2026-12-27; `VIEWS.md`, row AM19)
+
+The two test authors listed the premises they doubted. Read for the rulings, in `packages/projections/test`:
+`join.test.ts`, `join-rig.ts` and `head.test.ts` (the case of `OP-H1`); in `packages/ravioli-next/test`:
+`view-join.test.ts` and `types/view-join.types.ts`; the four new files unrun and uncommitted; and
+`RAVIOLI-NEXT.md`, N20b, N21b, S14, S15. **Nothing run.** A test that comes out against a ruling when it is
+run on the code comes back to the arbiter.
+
+| | the premise | the ruling | the tests |
+|---|---|---|---|
+| J2-1 | `JN5` said that a joined collection replaced by an action computes every row; J2, case 10, and J1, case 34, say that an array assigned to it computes the rows whose target changed, left or arrived | **The cases hold; the line of `JN5` was wrong for the collection itself**, and is split in two. An array assigned to a collection is read patch by patch (`FD6`; `VW5`, 3, says it of the main collection in the same words); only an object above it that is replaced loads the source again (`FD5`), which is J1, case 35 | test stands |
+| J2-2 | the example shown to Daniel, written word for word, cannot count its runs | **Two instances in the one test**: the word-for-word one asserts what is shown, a second one with counters goes through the same steps and asserts the runs. Case 1 says so | test stands |
+| J2-3 | the example of "What a developer writes" reads `e.location?.container`; the model of J2 has `inside` | **The model of the rig rules the test**: case 2 is the form of that example with `e => e.inside`. The example stands as an illustration (a reference held by a child object), with a sentence that says so | test stands |
+| J2-4 | case 25 needs a joined list that can die; the model of J2 had none | **`Box { prefabs }` and `box` are added to `World`**, as in the rig of J1, with the action that replaces the box | test stands |
+| J2-5 | type case 11: `e.prefab.name` on a reference that may be empty is refused for `null`, whatever the types of the copy do | **The author is right, and the case is reworded**: `e.prefab?.name` on the reference that may be empty, and `f.prefab.name` on a reference that is never empty (`Fixture`) | test stands |
+| J2-6 | case 9: where the `DANGLING_REFERENCE` of a refused step is told | **By the rejection of the call, and by nothing else** (N21b, S14): `onError` receives nothing | **test changes**: case 9 asserts that the call rejected with `code` `DANGLING_REFERENCE` and that `errors` is empty, in place of "one of the two holds the code" |
+| J2-7 | the message of `PROJECTION_BAD_SOURCE` for a joined collection: must it hold the name of the join | **Yes: the key of the view and the name given to `join`, as texts**; the rest of the first part stays unpinned, and the sentence is pinned as before | test stands |
+| J1-1 | case 53: does `derived` count the element whose `key` threw | **Yes.** An element is started at the first `key` of its links (`VIEWS.md`, `FL3`, reworded): 3 in a build and in a fold when the third element faults, 1 on the delta path | test stands |
+| J1-2 | case 31: in the list linked to itself, the entity whose reference was emptied is a changed target of the entity inside it | **The author is right**: `derived` 4 and three patches on the rig's data. "The row is derived once" is said of each row. Case 31 says so | test stands |
+| J1-3 | cases 25 to 27: "its keys and its row, no other" holds only for an item that no row names | **Right, and said above case 25**: those cases change an item that is no target; one that is a target is case 40 | test stands |
+| J1-4 | case 12 asserts that a `key` is called with two arguments: does it close the room for a fourth argument of `join` (the answers A and B) | **Keep.** It pins what the engine gives a `key`, as `head.test.ts` pins it of a stage; it reads neither the arguments of `join` nor the members of a link, so it is not one of the forbidden tests. Under B a join gains a function of the target and its `key` is called as before. What it does close is a third argument given to a `key`, which no lot plans (a `key` that reads another join is `JN12`, not in this lot, and would change `LK2` first) | test stands |
 
 ## Announced, not in this lot
 
