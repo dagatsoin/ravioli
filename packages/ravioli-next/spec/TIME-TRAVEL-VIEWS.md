@@ -654,10 +654,25 @@ jump" or "a `fork()`".
   `GOFF` 3; on the PC, never on the Mac). **Every number is fixed here, before any figure.** "With a view" is:
   one filtered and sorted view of the list the case writes, as in the measure of TV14.
   - **(G2-view-1) On the diff**, read by the reviewer on the uncommitted diff.
-    `git diff LOT1 -- packages/projections/src`: `adapters/container.ts` alone differs. In `feed`, an ordinary
-    batch costs one read of `forkFrom` more than at `LOT1`, and its epoch is compared with the epoch the feed
-    keeps where it was compared with the container's; in `snapshots`, one comparison of the epoch more;
-    nothing else on the path of a step. `view-engine.ts`, `view-slot.ts` and `views.ts` of
+    `git diff LOT1 -- packages/projections/src`: `adapters/container.ts` alone differs. On the path of a step,
+    against `LOT1`:
+    - in `feed`, an ordinary batch costs **one read of `forkFrom`, kept in a local, and two tests of that
+      local against `undefined`**: one where the successor is judged, one where the batch is fed (a fork batch
+      is fed by a function of its own; with one test the feeding of a successor would be written twice). Its
+      epoch is compared with the epoch the feed keeps where it was compared with the container's;
+    - in `resolve`, **one comparison of the epoch more**: the equality of the pair, which TV18 asks for (a
+      batch given late, the container standing at its number in a later epoch, would otherwise be answered
+      with the state of another branch);
+    - in `snapshots`, one comparison of the epoch more.
+
+    Nothing else: for a successor that carries no `forkFrom`, no second read of `forkFrom`, no read of `base`,
+    no write of the epoch the feed keeps, no call and no `try` that `LOT1` has not. What the list costs is
+    measured by G2-view-2, whose threshold does not move.
+    *Amended by the arbiter on 2026-12-28, on the review of `ee08309` (Opus: the code meets TV18).* The first
+    writing counted the read of `forkFrom` and the comparison of `snapshots` alone. It left out the test of
+    what is read, its second use, and the comparison in `resolve`, which TV18 itself asks for: the guard is
+    brought to the rule, and the code drops nothing.
+    `view-engine.ts`, `view-slot.ts` and `views.ts` of
     `packages/ravioli-next/src` are those of `LOT1`, and lot 2 adds to `factory.ts` no line that names the
     views: the end of the chain of a fork is `present`, as after a jump (`factory.ts:1404`, `:696-721`).
   - **(G2-view-2) An ordinary step with a view does not lose.** `step, history on`, and the same step with the
@@ -683,7 +698,7 @@ jump" or "a `fork()`".
 |---|---|
 | TV16 | `factory.ts:1404`: a jump sets `standing = 1`, and its arrival ends in `present` (`:696-705`) → `show` → `views.show` (`:708-714`); the `fork()` of lot 2 lands the same way (TL11). `view-engine.ts:173-185`: with nothing fed the flush finds nothing changed, and `commitWith` writes nothing |
 | TV17 | `factory.ts:669`, called at each flush (`view-engine.ts:204`); `:631-642` (`transform`, `bound`); `view-engine.ts:188-200` |
-| TV18 | `adapters/container.ts:90` (one number), `:117` (`resolve`), `:133-134` (`snapshots`), `:164-167` (the successor: the number plus one and the container's epoch; else `reset()`), `:160`, `:178-180` (J1, J4, already by epoch) |
+| TV18 | At `400c080`, before its code: `adapters/container.ts:90` (one number), `:117` (`resolve`), `:133-134` (`snapshots`), `:164-167` (the successor: the number plus one and the container's epoch; else `reset()`), `:160`, `:178-180` (J1, J4, already by epoch). **At `ee08309`, its code** (row added on 2026-12-28): `:90-91` (the pair), `:118` (`resolve`: the equality of the pair), `:124-129` (`restart` takes the container's pair), `:135-144` (a fork batch fed: the epoch moves before the engine reads, and a refused call gives it back), `:150-151` (`snapshots`: another epoch, or a number given back, starts again), `:182-185` (the successor: with no `forkFrom`, the number plus one and the feed's epoch; with one, its `base` alone), `:186-189` (what is not: `reset()`, the pair of that batch), `:191-193` (fed), `:177`, `:199-204` (J1, J4) |
 | TV19 | `names.ts:346-352`; the segments of RFC 6901 in `adapters/representation.ts` |
 | TV20 | `factory.ts:1358` (the root transaction of a jump, which becomes Crafter's fork), `:1372`, `:1379` (the cut, given back); `view-engine.ts:222-239`; `factory.ts:686-690`; `:1297-1300`, `:1313`, `:1433` (busy is read on the model's container) |
 | TV22 | `view-engine.ts:149-151`; `factory.ts:710-721` |
@@ -700,6 +715,17 @@ the row of the root reconciled, line 1563 ("one batch that is the next number");
 3503 and DS3 ("two epochs exist"); DV24 ("an ordinary batch of the model"). In this file, TV2 ("the successor
 by its `id` and by Crafter's epoch", which stays true of a navigation batch: it carries no `forkFrom`) and
 TV8, 1, take a pointer to TV18 and TV20.
+
+**Still owed on 2026-12-28, the adapter's code being in at `ee08309`** (the arbiter's ruling). The list above
+stays owed and is written once, as one amendment of `VIEWS.md` (its next number in the table of amendments,
+AM21 if none came before), **with the code of the Ravioli half and before the lot is merged into `dev`**:
+half of the list (line 1563, DS3, DV24) is still true until a jump of an instance lands by Crafter's fork,
+and AD2 and AD3 are not amended alone. **From `ee08309` until that amendment, TV18 prevails over AD2, AD3 and
+choice 25 of `VIEWS.md` for the container adapter**: where they say "the number", read the pair. The same
+amendment takes the places that repeat them and that the list did not name: the row 3 of the summary (line
+139, "the number of the last batch fed"), the rulings J1 and J4 (lines 303 and 306, read on pairs), the
+comment of `reset()` in the surface (line 858) and the sentence of section 9 (line 1469). The row of TV18 in
+the table above is done.
 
 **The order of the work.** The Crafter half green; then the adapter (AF1 to AF6 red, its code, its review
 under G2-view-1; the first case of AF4 turns green as soon as Crafter's `fork` exists, since today's adapter
@@ -923,13 +949,16 @@ change, and they go in the release notes of the version that ships the lot.
 1. The container adapter learns the pair, and takes a fork batch by its `base` (TV18). *Otherwise every jump
    and every fork builds every view again, on every instance with a view, with no test turning red;
    `applyBatch` already has the rule.*
-2. A fork batch is judged by its `base` alone, at the price of one read of `forkFrom` per batch fed. *With
-   numbers that come again, the number alone can take a wrong batch for the successor after a loss; the read
-   is measured (G2-view-2).*
+2. A fork batch is judged by its `base` alone, at the price of one read of `forkFrom` and two tests of it per
+   batch fed (G2-view-1, as amended on 2026-12-28). *With numbers that come again, the number alone can take a
+   wrong batch for the successor after a loss; the read is measured (G2-view-2).*
 3. The change is in the adapter, not in Ravioli: no `feed.reset()` at a fork, no branch on `forkFrom` in
    `view-engine.ts`. *One path for a step, a visit, a jump and a fork (choice 1 of lot 1); a follower is
    served by the same code.*
-4. `VIEWS.md` is amended with the code, not now. *Its text is true of the code as it stands.*
+4. `VIEWS.md` is amended with the code, not now. *Its text is true of the code as it stands.* Ruled again on
+   2026-12-28, the adapter's code in: one amendment, with the Ravioli half and before the merge into `dev`;
+   until then TV18 prevails for the adapter. *Half of what is owed is still true until that half is in, and a
+   clause amended twice in two days is read wrong once.*
 5. A fork is not told to the views, and they keep nothing of it. *They show a state; a fork changes none.*
 6. The rebuild is the named fallback of TV18, ruled by the arbiter. *As the fallback of TV2.*
 7. Two cases are pins that are green today (TV-T47, TV-T48 b). *What lot 2 must not break has no red phase;
