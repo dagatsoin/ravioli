@@ -60,7 +60,8 @@ export const recordOf = (context: unknown): Record<string, unknown> =>
 /** LK5: per link, the value each element gave and the elements that gave each value. */
 export class LinkIndex {
   private readonly gave: Array<Map<Key, string>>
-  protected readonly by: Array<Map<string, Set<Key>>>
+  /** per link, the elements that gave each value */
+  protected readonly rowsOf: Array<Map<string, Set<Key>>>
   /** for a Map main source only: the slot of each element indexed; in a list the key is the slot */
   private readonly slots: Map<Key, string> | null
   /** per link, what finds its slot: the linked source, or the table of its `by` */
@@ -68,7 +69,7 @@ export class LinkIndex {
 
   constructor(protected readonly linking: Linking, private readonly main: Source) {
     this.gave = linking.keys.map(() => new Map<Key, string>())
-    this.by = linking.keys.map(() => new Map<string, Set<Key>>())
+    this.rowsOf = linking.keys.map(() => new Map<string, Set<Key>>())
     this.slots = main.isMap ? new Map() : null
     this.targets = linking.sources
   }
@@ -106,17 +107,17 @@ export class LinkIndex {
     const old = gave.get(key)
     if (old === (value === null ? undefined : value)) return
     if (old !== undefined) {
-      const keys = this.by[i].get(old)!
+      const keys = this.rowsOf[i].get(old)!
       keys.delete(key)
-      if (keys.size === 0) this.by[i].delete(old)
+      if (keys.size === 0) this.rowsOf[i].delete(old)
     }
     if (value === null) {
       gave.delete(key)
       return
     }
     gave.set(key, value)
-    const keys = this.by[i].get(value)
-    if (keys === undefined) this.by[i].set(value, new Set([key]))
+    const keys = this.rowsOf[i].get(value)
+    if (keys === undefined) this.rowsOf[i].set(value, new Set([key]))
     else keys.add(key)
   }
 
@@ -135,10 +136,10 @@ export class LinkIndex {
   /** LK6, 2: the elements named for the dirty slots of the linked sources, those `derived` already left out. */
   named(derived: (key: Key) => boolean): Set<Key> {
     const out = new Set<Key>()
-    for (let i = 0; i < this.by.length; i++) {
+    for (let i = 0; i < this.rowsOf.length; i++) {
       const source = this.linking.sources[i]
       for (const id of source.dirty.keys()) {
-        const keys = this.by[i].get(answersTo(source, id))
+        const keys = this.rowsOf[i].get(answersTo(source, id))
         if (keys === undefined) continue
         for (const key of keys) if (!derived(key)) out.add(key)
       }

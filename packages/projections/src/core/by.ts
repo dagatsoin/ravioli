@@ -15,7 +15,8 @@ import type { Changes, Held } from './state'
 class ByTable implements Finder {
   /** per record that has a key, the text it last gave */
   private readonly gave = new Map<string, string>()
-  private readonly holders = new Map<string, Set<string>>()
+  /** per text, the record that gives it, or the records once two or more do */
+  private readonly holders = new Map<string, string | Set<string>>()
   /** per shared text, the record that is first in the copy, until its holders or the order change */
   private readonly first = new Map<string, string>()
   /** the texts that two records or more give */
@@ -33,7 +34,7 @@ class ByTable implements Finder {
   find(text: string): Slot | undefined {
     const ids = this.holders.get(text)
     if (ids === undefined) return undefined
-    if (ids.size === 1) return this.source.find(ids.values().next().value as string)
+    if (typeof ids === 'string') return this.source.find(ids)
     let id = this.first.get(text)
     if (id === undefined) {
       let rank = Infinity
@@ -52,6 +53,8 @@ class ByTable implements Finder {
   /** JK2: every record, in the order of the copy. */
   build(): void {
     for (let s = this.source.first; s !== null; s = s.next) this.take(s.id, s)
+    // no row is named after a build: nothing is kept of it (JK12)
+    this.changed.clear()
   }
 
   /** JK2: the records that a batch wrote, added or moved; one that left is not given to `by`. */
@@ -84,9 +87,14 @@ class ByTable implements Finder {
     if (old === text) return
     if (old !== undefined) {
       const ids = this.holders.get(old)!
-      ids.delete(id)
-      if (ids.size === 0) this.holders.delete(old)
-      else if (ids.size === 1) this.shared.delete(old)
+      if (typeof ids === 'string') this.holders.delete(old)
+      else {
+        ids.delete(id)
+        if (ids.size === 1) {
+          this.holders.set(old, ids.values().next().value as string)
+          this.shared.delete(old)
+        }
+      }
     }
     if (text === undefined) {
       this.gave.delete(id)
@@ -94,11 +102,11 @@ class ByTable implements Finder {
     }
     this.gave.set(id, text)
     const ids = this.holders.get(text)
-    if (ids === undefined) this.holders.set(text, new Set([id]))
-    else {
-      ids.add(id)
+    if (ids === undefined) this.holders.set(text, id)
+    else if (typeof ids === 'string') {
+      this.holders.set(text, new Set([ids, id]))
       this.shared.add(text)
-    }
+    } else ids.add(id)
   }
 
   private touch(text: string): void {
@@ -131,7 +139,7 @@ export class KeyedLinkIndex extends LinkIndex {
   named(derived: (key: Key) => boolean): Set<Key> {
     const out = new Set<Key>()
     const name = (i: number, value: string): void => {
-      const keys = this.by[i].get(value)
+      const keys = this.rowsOf[i].get(value)
       if (keys === undefined) return
       for (const key of keys) if (!derived(key)) out.add(key)
     }

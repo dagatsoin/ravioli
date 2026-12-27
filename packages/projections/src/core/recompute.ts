@@ -53,7 +53,7 @@ function record(chain: Chain, context: unknown, item: unknown, found: readonly F
 /** The head stage by stage over the item values, in source order. */
 function members(source: Source, chain: Chain, context: unknown, linked: readonly Source[]): Item[] {
   const out: Item[] = []
-  const found = finders(chain, linked)
+  const found = linked.length === 0 ? [] : finders(chain, linked)
   for (let s = source.first; s !== null; s = s.next) {
     let x: unknown = itemValue(s.wire)
     let kept = true

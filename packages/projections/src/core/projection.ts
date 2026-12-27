@@ -177,12 +177,16 @@ export class ProjectionImpl implements Projection {
       // FB3, LK3: judged before any element is derived
       const map = linking.sources.findIndex(s => s.isMap)
       if (map >= 0) throw new Raised('bad-link-source', 'link', null, new TypeError('a linked source is a map: only a list can be linked'), map)
-      this.index = count.links =
-        linking.bys === null ? new LinkIndex(linking, this.source) : new KeyedLinkIndex(linking, this.source)
-    }
-    const made = buildState(this.source, this.chain, this.context, count)
+      if (linking.bys === null) {
+        this.index = count.links = new LinkIndex(linking, this.source)
+        this.kept = buildState(this.source, this.chain, this.context, count)
+      } else {
+        const index = new KeyedLinkIndex(linking, this.source)
+        this.index = count.links = index
+        this.kept = new KeyedState(buildState(this.source, this.chain, this.context, count), index)
+      }
+    } else this.kept = buildState(this.source, this.chain, this.context, count)
     // RC10: a second computation comes here, between the state made and the sink
-    this.kept = linking === null || linking.bys === null ? made : new KeyedState(made, this.index as KeyedLinkIndex)
     this.state = 'live'
     const handed = stateOf(this.content())
     try {
