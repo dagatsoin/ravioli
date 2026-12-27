@@ -79,8 +79,9 @@ function make(history = HISTORY) {
   let cur = () => {};
   let f = R.createContainer(Root)
     .addAcceptor("live", { mutator: (data) => { cur(data); } })
-    .addActions({ live: () => [{ type: "live", payload: 0 }] })
-    .addStepReaction({ do: () => {} });
+    .addActions({ live: () => [{ type: "live", payload: 0 }] });
+  // the measures of a fork are read on a board with no reaction (TIME-TRAVEL.md, M-fork; TV24, M-fork-1v)
+  if (MODE !== "fork" && MODE !== "forkheap") f = f.addStepReaction({ do: () => {} });
   // as in gate.js --view: one item in four left out, sorted by id
   if (VIEW) f = f.setRepresentation(({ data }) => ({ rows: view(data.list).where((t) => t.id % 4 !== 3).map((t) => ({ key: t.id, name: t.name })).orderBy("key") }));
   const hero = history === undefined ? f.create(input) : f.create(input, { history });

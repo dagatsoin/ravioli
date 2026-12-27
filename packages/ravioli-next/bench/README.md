@@ -26,7 +26,9 @@ Crafter's `bench.js` have new cases after the old ones.
 | `../../crafter/bench/bench.js` | `--only "root field, epoch 1\|"` | `root field, epoch 1`, beside `root field` | M-fork-3, G3 |
 | `../../crafter/bench/bench.js` | `--only "push, epoch 1\|"` | `push, epoch 1`, beside `push / pop` | M-fork-3, G3 |
 
-All at 2 000 and 50 000 nodes, but M-fork-2 (2 000). In the table, `\|` is a plain `|`.
+All at 2 000 and 50 000 nodes, but M-fork-2 (2 000). In the table, `\|` is a plain `|`. The rigs of `--mode fork` and
+`--mode forkheap` have no step reaction (M-fork: "a board with no reaction and no transformation"; the view of
+`--view` is the one transformation).
 
 ## Thresholds, as the specs write them
 
