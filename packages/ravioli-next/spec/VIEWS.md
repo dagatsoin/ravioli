@@ -3587,7 +3587,7 @@ arbiter sees it built. It fixes no public API and no wire format for good; the l
   wire as what it already is, a build, hence an `assign`, hence a new snapshot. The source copy of the server is one
   per path whatever the number of clients (`SR2`); a subscription costs its `m` held rows.
 - **DS3. The date.** `flush(date)` hands `date` to every sink call of that flush, unread: the owner of the server's
-  engine gives `(epoch, step)`, `step` being the last batch of the document the flush covers, `epoch` naming the
+  engine gives `(epoch, step)`, `step` being `instance.stepId` (with a history, the step visited: it can go down; TIME-TRAVEL-VIEWS TV5), `epoch` naming the
   line of the document (it changes when the server starts again or restores a state). It is the only thing the
   engine does for dating. **The `epoch` of the date is its owner's, and on the model side it is Ravioli's, not
   Crafter's** (delta of 2026-12-25, point 17). Two epochs exist. Ravioli's `instance.epoch` is 0 at creation and
