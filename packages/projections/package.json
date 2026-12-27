@@ -7,6 +7,21 @@
   "description": "Ravioli 2.0 (alpha): incremental projections (provisional name)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./owner": {
+      "types": "./dist/owner.d.ts",
+      "default": "./dist/owner.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "owner": ["dist/owner.d.ts"]
+    }
+  },
   "scripts": {
     "build": "yarn --cwd ../crafter build && tsc -p tsconfig.build.json",
     "build:declarations": "yarn build",

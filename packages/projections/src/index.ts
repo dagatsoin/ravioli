@@ -1,5 +1,6 @@
 /**
- * Entry of the package. Nothing of the engine is exported here (spec/VIEWS.md, section 0): the public names are written
- * with the part "API" (NM1).
+ * First entry of the package: the public names only (spec/VIEWS.md, NM1). Nothing of the engine nor of the adapters is
+ * exported here; an owner uses `./owner` (choice 104).
  */
-export {}
+export { rowId, rowKey, view } from './names'
+export type { CopyRef, Direction, Item, PlainCopy, ViewCount, ViewList, ViewSorted, ViewStart } from './names'

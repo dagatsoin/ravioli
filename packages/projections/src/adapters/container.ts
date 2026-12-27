@@ -38,6 +38,19 @@ function pathOfSource(collection: object): string {
   return path
 }
 
+/**
+ * Is `value` an instance or a collection of a model, alive or removed? For the words of a refusal only: `pathOf` throws
+ * `DEAD_INSTANCE` for a removed one, another code for what is no node (AR6).
+ */
+export function isOfModel(value: object): boolean {
+  try {
+    pathOf(value)
+    return true
+  } catch (e) {
+    return (e as { code?: unknown } | null)?.code === 'DEAD_INSTANCE'
+  }
+}
+
 export function attachContainer(container: ContainerSurface, options?: EngineOptions): ContainerFeed {
   /** AD2: the number of the last batch fed */
   let fed = container.batchId
