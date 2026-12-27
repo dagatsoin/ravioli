@@ -64,7 +64,13 @@
 //                                                of crafterSub and crafterInv has a batch subscriber.
 //   applyPatches root field                      Crafter only: the batches of "root field", their `patches` written by
 //                                                container.applyPatches, one transaction per batch (API.md, AP-G2).
+//   root field, fork                             Crafter only (lot 2): each operation is `container.fork` that writes the root
+//                                                field (beside `root field`).
+//   root field, epoch 1 / push, epoch 1          Crafter only (lot 2): the cases `root field` and `push / pop` on a container
+//                                                that has had one `fork` before its warm-up.
+//                                                On a build without `fork` these three say so (`error: ...`).
 // A case that has no MobX equivalent is n/a in the mobx column; the table says so.
+// These names hold a comma: an --only list with a "|" is split on "|" alone (one name: --only "push, epoch 1|").
 //
 // Group the extended cases by process (--only) when the megamorphic effect must be isolated: the kernel functions
 // see every model type of the process, so the "types x16" cases leave the process megamorphic for all that follows.
@@ -93,7 +99,7 @@ if (VARIANTS) {
 // crafterInv is opt-in: the default set stays mobx, crafter, crafterSub.
 const wants = (name) => (name === "crafterInv" ? !!VARIANTS && VARIANTS.includes(name) : !VARIANTS || VARIANTS.includes(name));
 const READERS =opt("--readers", "0,1000").split(",").map(Number);
-const ONLY = opt("--only", undefined) ? opt("--only").split(",").map((s) => s.trim()) : undefined;
+const ONLY = opt("--only", undefined) ? opt("--only").split(opt("--only").includes("|") ? "|" : ",").map((s) => s.trim()) : undefined;
 const CRAFTER_PATH = path.resolve(opt("--crafter", path.join(__dirname, ".build", "index.js")));
 const STOP = !has("--no-stop");
 const STOP_RATIO = Number(opt("--stop-ratio", 2));
@@ -325,6 +331,18 @@ function crafterAdapter(C, withSubscriber, inverse = false) {
           opaqueWrite: (s) => c.transaction(() => { r.sock = pool[s & 1]; }),
           readOpaque: () => { let a = 0; for (let j = 0; j < READS; j++) a += r.sock.id; box.sink += a; },
         };
+      },
+      // lot 2 (TIME-TRAVEL.md, "The bench commit of lot 2"): the main world, for `fork` itself (epoch1 false) or after one
+      // landing (epoch1 true).
+      forked(epoch1) {
+        const h = create(NODES);
+        const c = h.container;
+        if (typeof c.fork !== "function") throw new Error("this build has no fork() (lot 2)");
+        if (epoch1) {
+          c.fork(() => {}, { step: 0 });
+          if (c.epoch !== 1) throw new Error(`the epoch is ${c.epoch}, 1 wanted`);
+        }
+        return h;
       },
       // The batches of `baseOp` on a source container, recorded as JSON, applied one per call on a twin.
       apply(baseOp, total) {
@@ -644,6 +662,14 @@ for (const [name, steps, op, needs] of BASE_CASES) {
   if (name === "root field") {
     EXT_ALL.push(w(`applyPatches ${name}`, steps, (h, s) => h.applyPatches(s), (a) => (a.world.apply ? a.world.apply(op, total) : undefined)));
   }
+}
+// lot 2, last so that no case above moves; MobX has no fork (n/a)
+for (const [name, epoch1, op] of [
+  ["root field, fork", false, (h, s) => h.container.fork((r) => { r.counter = s; }, { step: s })],
+  ["root field, epoch 1", true, (h, s) => h.setCounter(s)],
+  ["push, epoch 1", true, (h, s) => h.pushOrPop(s)],
+]) {
+  EXT_ALL.push(w(name, STEPS, op, (a) => (a.world.forked ? a.world.forked(epoch1) : undefined)));
 }
 const EXT = EXT_ALL.filter(([name]) => !ONLY || ONLY.includes(name));
 

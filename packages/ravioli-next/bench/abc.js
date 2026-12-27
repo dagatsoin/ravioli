@@ -18,6 +18,13 @@
 //   --jump-x K          multiplies the repetitions of the jump cases (default 1)
 //   With --bytes the JSON also holds `windows` (per case, the figure of each kept window, in order) and `young` (per case, the
 //   median over the kept windows of the bytes allocated in the young generation per operation). Neither feeds a verdict.
+//
+// Time travel, lot 2 (TIME-TRAVEL.md "The bench commit of lot 2", TIME-TRAVEL-VIEWS.md TV24; bench/README.md):
+//   cases "C <label>: restore, nothing differs"  run after all the others, each on its own instance
+//   --epoch 1           one landing after the creation of each rig and before its warm-up (a `restore` of its own state with the
+//                       history off, a `fork()` with it on); fails when `hero.epoch` is not 1 then, or the build has no `fork()`
+//   --view              G2-view-3 alone: the case "restore, one leaf differs", history off, with one view of the list, timed
+//                       around `restore` alone (times only: no --history, --bytes, --slots); no other case runs
 const path = require("path");
 const fs = require("fs");
 const v8 = require("v8");
@@ -37,6 +44,10 @@ const HISTORY = HISTORY_ARG === undefined ? undefined : HISTORY_ARG === "true" ?
 const BYTES = args.includes("--bytes");
 const SLOTS = args.includes("--slots");
 if (BYTES && typeof global.gc !== "function") throw new Error("--bytes needs node --expose-gc");
+const VIEW = args.includes("--view");
+const EPOCH = args.includes("--epoch");
+if (EPOCH && opt("--epoch") !== "1") throw new Error("--epoch 1");
+if (VIEW && (HISTORY !== undefined || BYTES || SLOTS)) throw new Error("--view times one case with the history off: no --history, --bytes, --slots");
 const MAX_WINDOW_BYTES = 96 * 1048576;
 const SLOT_CALLS = 20;
 const R = require(PKG);
@@ -253,8 +264,76 @@ function jump(name, hero, fn, reps) {
   results[name] = med(ws);
   console.log(name, (results[name] * 1000).toFixed(1), "us");
 }
+// --epoch 1: one landing on the rig's own state and step number, before its warm-up (outside the timed creations)
+async function landed(hero) {
+  if (!EPOCH) return hero;
+  if (typeof hero.fork !== "function") throw new Error("--epoch 1 needs a build with fork() (lot 2): this build has none");
+  await new Promise(setImmediate); // the chain of the creation (chain3) is over
+  if (hero.history !== undefined) hero.fork();
+  else hero.restore({ data: hero.container.getHydration().state, controlStates: [], outcome: { step: hero.stepId } });
+  await new Promise(setImmediate);
+  if (hero.epoch !== 1) throw new Error(`--epoch 1: hero.epoch is ${hero.epoch} after the landing`);
+  return hero;
+}
+// G2-view-3: one leaf differs, with a view; only `restore` is inside the clock, the data is built outside it
+async function restoreWithView() {
+  const name = "restore, one leaf differs";
+  if (!selected(name)) return;
+  ran++;
+  const entry = path.join(PKG, "views.js");
+  if (!fs.existsSync(entry)) throw new Error(`--view needs the views entry in the build: ${entry} is missing`);
+  const { view } = require(entry);
+  const hero = await landed(create(counterOnly()
+    .addActions({ go: (n) => [{ type: "counter", payload: n }] })
+    .addStepReaction({ do: () => {} })
+    .setRepresentation(({ data }) => ({ rows: view(data.items).where((t) => t.id % 4 !== 3).map((t) => ({ key: t.id, name: t.name })).orderBy("key") }))));
+  if (!(hero.representation.rows.length > 0)) throw new Error("--view: the view shows no row");
+  let n = 0; // never restarts: the value written is never the one held
+  const changed = () => { const s = getSnapshot(hero.model); s.items[n % 50].name = "d" + n; n++; return s; };
+  for (let i = 0; i < JUMP_WARM; i++) hero.restore({ data: changed(), controlStates: [] });
+  let patches = 0;
+  const off = hero.container.subscribe((b) => { patches += b.patches.length; });
+  hero.restore({ data: changed(), controlStates: [] });
+  off();
+  if (patches !== 1) throw new Error(`case "${name}": ${patches} patches, 1 expected`);
+  const reps = (NODES > 10000 ? 20 : 100) * JUMP_X;
+  const ws = [];
+  for (let w = 0; w < WINDOWS; w++) {
+    if (global.gc) global.gc();
+    let sum = 0;
+    for (let i = 0; i < reps; i++) {
+      const data = changed();
+      const t = now();
+      hero.restore({ data, controlStates: [] });
+      sum += now() - t;
+    }
+    ws.push(sum / reps);
+  }
+  results[name] = med(ws);
+  console.log(name, (results[name] * 1000).toFixed(1), "us");
+}
+function finish() {
+  if (JSON_OUT) {
+    fs.writeFileSync(JSON_OUT, JSON.stringify({
+      pkg: PKG, node: process.version, nodes: NODES, steps: STEPS,
+      history: HISTORY === undefined ? null : HISTORY, bytes: BYTES, slots: SLOTS,
+      epoch: EPOCH ? 1 : undefined, view: VIEW || undefined,
+      stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs: BYTES || SLOTS ? creations : undefined, results,
+      windows: BYTES ? windows : undefined, young: BYTES ? young : undefined,
+    }, null, 2));
+  }
+  if (ONLY && ran === 0) {
+    process.stderr.write(`--only matches no case: ${JSON.stringify(ONLY)} (a single name is passed as "<case>|")\n`);
+    process.exitCode = 1;
+  }
+}
 (async () => {
   console.info = () => {}; console.warn = () => {}; console.error = () => {};
+  if (VIEW) {
+    ran = 0;
+    await restoreWithView();
+    return finish();
+  }
   const creation = BYTES || SLOTS ? creations : results;
   let t = now();
   const plain = make(false);
@@ -262,6 +341,8 @@ function jump(name, hero, fn, reps) {
   t = now();
   const shown = make(true);
   creation["B creation, with transformation"] = now() - t;
+  await landed(plain);
+  await landed(shown);
   for (const [label, hero, withRep] of [["no transformation", plain, false], ["with transformation", shown, true]]) {
     await step(`B ${label}: noop (root field written with its own value)`, hero, "same", STEPS * 5, "unchanged");
     await step(`B ${label}: root field`, hero, "counter", STEPS * 5);
@@ -275,12 +356,12 @@ function jump(name, hero, fn, reps) {
     await step(`B ${label}: reverse`, hero, "reverse", STEPS);
     for (const [kind, factory, status] of [["chain3", makeChain3, "stepped"], ["awaited", makeAwaited, "stepped"], ["undone", makeUndone, "undone"]]) {
       const name = `B ${label}: ${kind}`;
-      if (selected(name)) await step(name, factory(withRep), "go", STEPS, status);
+      if (selected(name)) await step(name, await landed(factory(withRep)), "go", STEPS, status);
     }
   }
   const reps = (NODES > 10000 ? 20 : 100) * JUMP_X;
   for (const [label, withRep] of [["no transformation", false], ["with transformation", true]]) {
-    const hero = make(withRep);
+    const hero = await landed(make(withRep));
     const snap = () => getSnapshot(hero.model);
     jump(`C ${label}: restore to the same state (snapshot)`, hero, () => hero.restore({ data: snap(), controlStates: [] }), reps);
     jump(`C ${label}: restore, one leaf differs`, hero, (i) => { const s = snap(); s.items[i % 50].name = "d" + i; hero.restore({ data: s, controlStates: [] }); }, reps);
@@ -289,16 +370,19 @@ function jump(name, hero, fn, reps) {
     jump(`C ${label}: restore, list reversed`, hero, () => { const s = snap(); s.items.reverse(); hero.restore({ data: s, controlStates: [] }); }, Math.max(3, reps / 5));
     jump(`C ${label}: reset`, hero, () => hero.reset(input()), Math.max(3, reps / 5));
   }
-  if (JSON_OUT) {
-    fs.writeFileSync(JSON_OUT, JSON.stringify({
-      pkg: PKG, node: process.version, nodes: NODES, steps: STEPS,
-      history: HISTORY === undefined ? null : HISTORY, bytes: BYTES, slots: SLOTS,
-      stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs: BYTES || SLOTS ? creations : undefined, results,
-      windows: BYTES ? windows : undefined, young: BYTES ? young : undefined,
-    }, null, 2));
+  // lot 2, after every case that was there: a restore to the state and the step number the instance has, built as the other
+  // jumps build theirs (read against "restore, every leaf differs" of the same process, G5.12)
+  for (const [label, withRep] of [["no transformation", false], ["with transformation", true]]) {
+    const name = `C ${label}: restore, nothing differs`;
+    if (!selected(name)) continue;
+    const hero = await landed(make(withRep));
+    const same = () => hero.restore({ data: getSnapshot(hero.model), controlStates: [], outcome: { step: hero.stepId } });
+    let patches = 0;
+    const off = hero.container.subscribe((b) => { patches += b.patches.length; });
+    same();
+    off();
+    if (patches !== 0) throw new Error(`case "${name}": ${patches} patches, none expected`);
+    jump(name, hero, same, reps);
   }
-  if (ONLY && ran === 0) {
-    process.stderr.write(`--only matches no case: ${JSON.stringify(ONLY)} (a single name is passed as "<case>|")\n`);
-    process.exitCode = 1;
-  }
+  finish();
 })().catch((e) => { console.log("FAILED", e); process.exit(1); });
