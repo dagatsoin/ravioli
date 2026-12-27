@@ -27,10 +27,12 @@ what it does not do yet it refuses with a message.
 ## When to use a view, and when not
 
 A view updates a derived list from the changes of a step. The plain way recomputes the whole array and lets Ravioli
-reconcile it. A view pays per changed row; the plain array pays per element.
+reconcile it. A view pays per changed row; the plain array pays per element. A view also pays one full pass over its
+source when the instance is created.
 
 **The simple rule: few rows change in a step, use a view; about one row in ten or more, write the plain array.**
-A short list gains nothing either way.
+Between the two, the break-even has not been timed on this engine: the view still won at 2 % (below), older engines
+broke even near 2 to 3 %. Time your own case there. On a short list a view can be slower.
 
 > **Draft.** The figures below are from the engine that ships (`126ed86`, views entry) on the cells of one small
 > measure. The full grid (VIEWS-COST-ARBITRATION §8.2 and §9.5) has not been timed on it yet, and is still owed before
@@ -39,8 +41,8 @@ A short list gains nothing either way.
 ### What was timed
 
 The engine as it ships: `126ed86`, merged into `dev` as `32250cc` (lot 1 of the views, joins by `$id`, the views
-entry). One machine: AMD Ryzen 5 2600, Node 22.23.5, `--expose-gc`. Medians of 10 passes in µs per step, alternated
-with the other side, after warm-up; ranges in brackets.
+entry). One machine: AMD Ryzen 5 2600, Node 22.23.5, `--expose-gc`. Medians per step, alternated with the other
+side, after warm-up: time over 10 passes, in µs; memory over 3 passes.
 
 The list: `n` model items, one in four left out by `where`, each kept item mapped to three fields, sorted by a score.
 The plain side is the same list written as an array: `toArray().filter().map().sort()`, each row with an `$id`, so
@@ -60,8 +62,8 @@ so the row moves in the order. A ratio is view / plain: under 1 the view is fast
 | 50 000 | 1 000 (2 %) | edit | 36 629 | 14 755 | 0.40 |
 | 50 000 | 1 000 (2 %) | move | 65 442 | 55 373 | 0.85 |
 
-One changed row: the view is 35 to 500 times faster. A tenth of the list: it is 2 to 3 times slower. At 2 % it still
-wins, by less when the rows move.
+One changed row: the view is about 35 to over 500 times faster. A tenth of the list: it is 2 to 3.2 times slower.
+At 2 % it still wins, by less when the rows move.
 
 ### Memory allocated per step
 
@@ -82,15 +84,16 @@ allocates more than the plain array.
 ### An app with no view pays nothing
 
 The same app with no view, before the views lot (`d49665e`) and with the engine that ships: time within 0.994 to
-1.020 at n = 10, 10 000 and 50 000, and the same bytes per step (at most +200 B at n = 50 000). This holds because the
-main entry does not load this package; an app that imports the views entry loads it.
+1.020 at n = 10, 10 000 and 50 000, and the same bytes per step (at most +200 B at n = 50 000). The app measured does
+not import the views entry, and the main entry does not load this package; an app that imports the views entry loads
+it.
 
 ### Earlier figures, older engines
 
 Before the engine shipped, a fuller grid was timed on engines that are not the one above (`4344377`, with an internal
-correction since removed, and older). They gave the same picture: break-even near 2 to 3 % of the elements changed
-(2.1 % at n = 1 000, 3.0 % at n = 10 000); at n = 100 the view took up to 1.5 times as long; when a value every row
-depends on changes at each step (a moving viewpoint), the view was 2 to 3 times slower (10 000 and 100: 2.79; 50 000
+correction since removed, and older; figures from VIEWS-COST-ARBITRATION). They gave the same picture: break-even
+near 2 to 3 % of the elements changed (2.1 % at n = 1 000, 3.0 % at n = 10 000); at n = 100 the view took up to 1.5
+times as long; when a value every row depends on changes at each step (a moving viewpoint), the view was 2 to 3 times slower (10 000 and 100: 2.79; 50 000
 and 500: 2.05). In that case, write the plain array.
 
 ### Not measured
