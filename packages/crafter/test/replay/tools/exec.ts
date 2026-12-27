@@ -1303,6 +1303,11 @@ function run(c: Case, api: any, stats?: ReplayStats, trace?: RunTrace, reads = t
     if (step.autorunBefore !== null) createAutorun(step.autorunBefore, false)
     if (failures.length > 0) return `${at}: ${failures.join('; ')}`
 
+    // a caller may act on the two containers between two steps (the forks of epoch-replay.test.ts): it feeds the replica
+    // itself and returns what it found wrong, or nothing
+    const between: string | undefined = api.betweenSteps?.(primary, replica, si)
+    if (between) return `${at}: between steps: ${between}`
+
     // warm every computed value outside a step: a rollback has a valid cache to give back
     const warm = autoruns.filter(a => a.comp !== null && !a.fresh)
     const compBefore = new Map<AutorunRecord, { value: string; evals: number }>()

@@ -68,8 +68,13 @@ function apiFor(epoch: number | undefined, run: Run): any {
   }
 }
 
-/** The text of a batch without its epoch member. */
-const withoutEpoch = (text: string): string => JSON.stringify((({ epoch, ...rest }: any) => rest)(JSON.parse(text)))
+/**
+ * The text of a batch without its epoch member, and with the default keys of epoch 5 read as those of epoch 0: from lot 2
+ * the key of a root transaction above epoch 0 is `<epoch>.<number>` (choice 71, EP19), so the ids differ from the first
+ * node minted.
+ */
+const withoutEpoch = (text: string): string =>
+  JSON.stringify((({ epoch, ...rest }: any) => rest)(JSON.parse(text))).replace(new RegExp(`p:${EPOCH}\\.(\\d+):`, 'g'), 'p:$1:')
 
 describe('random replay in an epoch above 0', () => {
   const seeds = SINGLE !== null ? [SINGLE] : Array.from({ length: SEEDS }, (_, i) => START + i)
