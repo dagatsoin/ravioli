@@ -35,6 +35,14 @@ export function timed(
 export const putTodo = (factory: any): any =>
   factory.addAcceptor('putTodo', { mutator: (m: any, entry: any) => { m.todos.push(entry) } })
 
+/** Lot 2: a reaction that proposes the action `name` at every arrival (no `outcome`) and at no step. */
+export const arriving = (name: string, ...args: unknown[]) => (factory: any): any =>
+  factory.addStepReaction({
+    runOnInit: false,
+    when: ({ outcome }: any) => outcome === undefined,
+    do: ({ actions }: any) => { void actions[name](...args) },
+  })
+
 // ---- the game: its transformations and its random steps (those of view-equivalence.test.ts) -------------------------
 
 const open = (t: any): boolean => !t.done
