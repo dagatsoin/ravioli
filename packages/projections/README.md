@@ -6,8 +6,12 @@ Incremental views for Ravioli 2.0. The package is private and exports nothing ye
 A view will be written inside the function of `setRepresentation`, as the value of a key of its result, beside
 plain arrays: `open: view(data.todos).where(t => !t.done)` (`VIEWS.md`, part "Declaration", the amendment of
 2026-12-27; not built). Its functions read their item and what `with` gives, and nothing else: a lint rule checks
-it ([`VIEWS-LINT.md`](../ravioli-next/spec/VIEWS-LINT.md)). A row that needs an item of another collection uses
-`join` ([`VIEWS-JOIN.md`](../ravioli-next/spec/VIEWS-JOIN.md), the lot after).
+it ([`VIEWS-LINT.md`](../ravioli-next/spec/VIEWS-LINT.md)), and nothing checks it at run time. A row that needs an
+item of another collection uses `join` ([`VIEWS-JOIN.md`](../ravioli-next/spec/VIEWS-JOIN.md), the lot after).
+A view stands at a key of the root of the result only. A list with no `map` shows its items, which then must hold
+no reference. A function of a view that throws does what a plain array that throws does: nothing of that step is
+shown, and the error is told. The first version is a minimum (`VIEWS.md`, `VW15`): the views of an instance are
+those of its creation, and what it does not do yet it refuses with a message.
 
 ## When to use a view, and when not
 

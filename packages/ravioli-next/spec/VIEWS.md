@@ -25,6 +25,9 @@ functions, written in place, are trusted, and a lint rule is their check; the jo
 of 2026-12-27" below names the rulings. The lint rule has its own contract, `VIEWS-LINT.md`, and the join its
 own, `VIEWS-JOIN.md`, both beside this file. **No clause of the parts "Engine" and "Output" changes, but one
 group: `RC7` to `RC10`, the check at run time, withdrawn the same day by a fourth decision (D17).**
+**Ruled the same day after the contradiction** (`_perf-ravioli/VIEWS-SETREP-ATTACK.md`, 26 objections; the
+rulings are `_perf-ravioli/VIEWS-SETREP-RULINGS.md`, and the rows AM10 to AM14 below): a minimum version is built
+first (`VW15`), and a view that faults is a failure of the transformation (`VW11`).
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
 exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
@@ -515,6 +518,11 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM7 | everything of a chain lands in one write: the rows, a view that comes or goes, and the rest of the result | `VW9`, `VW10`; `DV20` to `DV22` |
 | AM8 | **no check at run time** (D17, which closes `OPEN(N14)`): `RC7` to `RC10` are withdrawn and not built, `DC16` and the first item of `DV33` with them; `recompute` stays the oracle of the engine's tests; the lint rule reports a call it cannot read | the note at `RC7`; `DV33`, `DC16`; `VIEWS-LINT.md`, `LN8`, `LN11` |
 | AM9 | **the join is the lot V2** (D16), with its own contract; it amends the scope E8 for that word only | `VIEWS-JOIN.md` |
+| AM10 | **a minimum version first** (the relay's ruling, after the contradiction): the views an instance has are those of its creation, in the default transformation; what is outside is refused with a message that names the later lot, never shown wrong. The example shown to Daniel works whole in it | `VW15`; the lots |
+| AM11 | **a view that faults is a failure of the transformation** (the relay's ruling, for consistency with V21; objection M3): nothing of the step is shown, the error is told. `DV29` and the working ruling `S8` are replaced on the model side; at creation `create` throws | `VW11`; `DV23`, `DV26`, `DV29` |
+| AM12 | **what reads a view again has a third case**: the collection, or an object above it, is replaced by an action (M2). An instance that has a view lands by `commitWith` for its whole life (M5) | `VW5`, `VW10` |
+| AM13 | **the types say the form of an item, field by field, and refuse two writings**: a chain below the root, and a list with no `map` whose item holds a reference (B2, M1, M7) | `VW1`, `VW12`; `VIEWS-JOIN.md`, `JN-T8` |
+| AM14 | **the lint reports what it can recognise and cannot verify** (the relay's ruling; B3), and can be run by one command where no ESLint is set up (S5) | `VIEWS-LINT.md`, `LN1`, `LN7`, `LN11` |
 
 # Part "Engine" (lot L2)
 
@@ -562,7 +570,8 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | `rowId(place, key)`, `rowKey(place, id)` (`SK9`, part "Output") | `rowId(place, id)`, `rowKey(place, id)`, the place given by its declared name (`DV16`) | Daniel (the part "Declaration") |
 | the declaration of a projection on Ravioli's factory (part "Declaration") | none: a view is a value of the result of `setRepresentation` (`VW1`, D13; it was `addProjection(place, declare)`, `DV1`) | closed by D13 |
 | a join (`VIEWS-JOIN.md`, lot V2) | `join(name, collection, key)` (D16) | Daniel saw the form |
-| the lint rules (`VIEWS-LINT.md`, lot V1L) | `@warfog/eslint-plugin-ravioli`, rules `@warfog/ravioli/pure-view-function` and `@warfog/ravioli/unverified-view-call` | internal choice of the arbiter |
+| the lint rules (`VIEWS-LINT.md`, lot V1L) | `@warfog/eslint-plugin-ravioli`, rules `@warfog/ravioli/pure-view-function` and `@warfog/ravioli/unverified-view-function`; the command `ravioli-lint-views` | internal choice of the arbiter |
+| the code of the minimum version (`VW15`) | `PROJECTION_VIEWS_CHANGED` | `OPEN(Q23)` |
 | the aggregates of a `group` | `g.count()`, `g.sum(fn)`, in the record given to `groupBy` (`DV11`) | `OPEN(Q8)` |
 | the entry of the package that an owner uses (the engine, the adapters) | `@warfog/projections/owner` (choice 104) | internal: not written by the developer of an app |
 | the codes the part "Declaration" adds (`RP3`) | `PROJECTION_BAD_PLACE`, `PROJECTION_DECLARATION_THREW`, `PROJECTION_PLACE_WRITTEN` | `OPEN(Q23)` |
@@ -936,7 +945,8 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   either side. What the engine enforces: the item value and the context are deep-frozen, so a write throws (a
   `TypeError` in strict code) and is a fault of the projection (`AT2`, kind `threw`). What it cannot enforce (a
   function that reads a variable of an enclosing function, or a node it captured) is the oracle of L4 and the
-  tracked runs of L5.
+  tracked runs of L5. (**Since D17, 2026-12-27: neither is built; what the engine cannot enforce is the lint
+  rule's, `VIEWS-LINT.md`.**)
 - **FN2. The item value** (`OPEN(N4)`, question 2 of those asked of Daniel on 2026-12-25: whether the value keeps
   `$id`; provisional recommendation, which is the default here: yes. This settles question 14 of the plan: a plain
   value, since D2 leaves no other). It is **what `getSnapshot(item)` gives (`API.md`, "User snapshot"), plus the
@@ -4855,6 +4865,8 @@ whole source of a view is read again in two cases only: the view appears, or the
 import { createContainer, view } from '@warfog/ravioli-next'
 
 // the model: { title, todos: a list of { text, done, due }, player: { x, y }, units: a list of { name, x, y, hp, team } }
+// `due` is a number, a time in milliseconds: a sort key is a text or a number (`OP-L3`), not a date
+// `byTeam` (`groupBy`, `sum`) is not in the minimum version (`VW15`)
 const app = createContainer(Model)
   .addActions({ /* as today */ })
   .setRepresentation(({ data, controlStates }) => ({
@@ -4897,7 +4909,11 @@ views are kept.
   Every other value of the result is the current method, unchanged (V10 to V17): the two live side by side in
   one result, in any number. The transformation is the default one or one bound to a control state (V18).
   **In this lot a chain stands at a key of the root, and nowhere else** (`DV14` stands): under an object, in an
-  array, in a row, in a `Map`, it is an invalid result (V21), `PROJECTION_BAD_PLACE`, whatever the data. A
+  array, in a row, in a `Map`, it is an invalid result (V21), `PROJECTION_BAD_PLACE`, **whenever the result
+  holds one** (M7: a chain in a row of an empty array is not there to be refused; the types refuse it whatever
+  the data, `VW12`). Ravioli reads the keys of the root and no deeper: a chain below is found by the landing,
+  which refuses what is not plain data; on that failure, and only then, Ravioli walks the result, and a chain
+  found in it makes the error `PROJECTION_BAD_PLACE` with its place. A
   static representation (V4) that gives a chain at a key of its root makes `create` throw the same code: a
   static result is not a container. *Reason for the root*: the root always exists, so no place can lack its
   parent when the rows are written; the other places are a lot of their own (`VW14`).
@@ -4909,10 +4925,13 @@ views are kept.
   ```
 
   **`with(value)` takes a value, not a function** (`DV12`, reworded): the transformation computes it at each
-  run, from anything it reads (`data`, `controlStates`, a computed of the model: D4). It is plain data: text,
-  numbers, booleans, `null`, plain objects and arrays of them; anything else (an object of the model, a
-  function, a class instance, a `Date`: give its time) is `PROJECTION_BAD_CONTEXT`, thrown by the method. `where`
-  and `map` receive it as their second argument. The lot V2 adds one word, `join` (`VIEWS-JOIN.md`).
+  run, from anything it reads (`data`, `controlStates`, a computed of the model: D4). **It is a plain object**
+  (M9: the joined objects of the lot V2 stand beside its fields, `JN3`), whose values are plain data: text,
+  numbers, booleans, `null`, plain objects and arrays of them; **a key given as `undefined` is absent** (S4, as
+  V10 reads it); anything else (a value that is not an object, an object of the model, a function, a class
+  instance, a `Date`: give its time) is `PROJECTION_BAD_CONTEXT`, thrown by the method. `where`
+  and `map` receive it as their second argument. The lot V2 adds one word, `join` (`VIEWS-JOIN.md`). **The
+  minimum version has `where`, `map`, `orderBy` and `count`**; `sum` and `groupBy` are a later lot (`VW15`).
 - **VW3. Which view it is: its transformation, its place, its shape.** After a run, each chain of the result
   is matched with the views the instance holds. It is **the same view** when the transformation that ran is the
   one that returned it last time (V19), the place is the same, and the shape is the same. **The shape of a
@@ -4927,7 +4946,8 @@ views are kept.
   nothing is read again because a function is new.
   **What is trusted is `FN1`**: a function of a view reads its item and the value of `with`, and nothing else.
   The engine still enforces what it can: the item and the context are frozen plain copies (`FN2`), so a write
-  throws, and nothing of another object can be read *through* the item (a reference is an id, `FN3`). **What it
+  throws, and nothing of another object can be read *through* the item (a reference is `{ $ref: id }`, `FN2`,
+  `FN3`). **What it
   cannot see is what a function reads through its closure**: a variable of the transformation (the function
   kept holds the value of the run in which the view appeared), another object of the model (it is read only
   when the item itself changes), a variable of a module, the clock, a random draw. **A view whose function does
@@ -4938,17 +4958,23 @@ views are kept.
   the latest would mix rows computed at different runs, which no rule describes, and would ask the engine for a
   way to take functions without computing, which it has not (`RM1` to `RM4`: a new function is a swap, one pass
   over the source).
-- **VW5. What reads the whole source of a view again.** Two things a developer does, and nothing else of his:
+- **VW5. What reads the whole source of a view again.** Three things a developer does (the third added by
+  ruling M2), and nothing else of his:
   1. **the view appears**: at creation; or at a later run that gives a chain where the instance held no view
      that matches (`VW3`): a condition that turned, a transformation that was switched, a shape or a collection
      that changed. It is built: one pass over its source (`FB3`);
   2. **the value of its `with` differs by content** from the one in place (`EQ1`, `LC5`): one pass, with the
-     functions kept and the new value (`FB1`).
+     functions kept and the new value (`FB1`);
+  3. **an action replaces the collection, or an object above it** (`data.board = { … }` under a view of
+     `data.board.cards`): the source is loaded from the value that arrives and the view is built (`FD5`, the row
+     "a strict prefix"; `LC1`). It is the same view: one pass, **and a row whose item stays is the same
+     object**. An array assigned to the collection itself is not this case: it is read patch by patch (`FD6`),
+     and only the items that differ are computed.
 
   **Not a reason**: a function that is a new object; a run in which nothing of the source changed; a change
   anywhere else in the model; a control state that changes without switching the transformation; a `restore`
   or a `reset`, which are ordinary batches (`DV24`). Unchanged, and not the developer's doing: a view that
-  faulted is built again at the next chain (`DV29`), the engine rebuilds after an internal error (`DV31`), and a
+  faulted is built again at the next chain (`VW11`), the engine rebuilds after an internal error (`DV31`), and a
   source that is reordered makes its sorted views be ordered again with no function run (`FB2`).
 - **VW6. A view that disappears.** A run whose result gives no chain at a place that held a view (the key is
   absent, or holds a plain value, or `null`): the view is disposed (`LC7`), its state in the engine is dropped,
@@ -4990,10 +5016,11 @@ views are kept.
   transaction of the representation's container, one batch, one wake phase. `entry` is Ravioli's own: the
   result of the transformation with, at each key that holds a view, what the view carries (`SK34`). **Whatever
   the chain did to the views lands there with the rest**: rows that changed, a view read again, a view that
-  appeared, disappeared, moved or changed, a switch of transformation. A result with no chain lands by
-  `owner.reconcile`, as today. The twin of `SK40` keeps its title, word for word, and its rule of release; its
-  view is now a key of the result.
-- **VW11. Errors** (`DV28`, replaced; `DV27`, `DV29`, `DV31` stand). There is no builder call and no
+  appeared, disappeared, moved or changed, a switch of transformation. **An instance that never held a view
+  lands by `owner.reconcile`, as today; from its first view on, every landing is `commitWith`, for the life of
+  the instance** (M5; `SK38`: one owner uses one of the two), and the listener on the model stays as long. The
+  twin of `SK40` keeps its title, word for word, and its rule of release; its view is now a key of the result.
+- **VW11. Errors** (`DV28` and `DV29`, replaced; `DV27`, `DV31` stand). There is no builder call and no
   declaration function, so nothing is thrown at a declaration. Every refusal below is a failure of the
   transformation (V21): nothing of the run is shown, the views are as they were, the error is an error of the
   chain; at creation it makes `create` throw (V22).
@@ -5006,12 +5033,20 @@ views are kept.
 | step 2 of `VW9` | the source (`VW8`) | `PROJECTION_BAD_SOURCE` |
 | `create` | a static representation that gives a chain | `PROJECTION_BAD_PLACE` |
 
-  **A function of a view that throws in the flush is still the fault of its view alone** (`DV29`, the working
-  ruling `S8`): that view keeps the rows of before, the rest lands, the error is told, and the view is built
-  again at the end of the next chain. **A view that faults in the build in which it appears has no rows of
-  before: its key is absent** until it is built. `PROJECTION_DECLARATION_THREW` and `PROJECTION_PLACE_WRITTEN`
-  are withdrawn with `DV3` and `DV19`: what a transformation throws is V21, and a key cannot hold a view and
-  a plain value at once.
+  **A view that faults is a failure of the transformation too** (AM11: the relay's ruling on objection M3, for
+  consistency with what a plain array does today; it replaces `DV29` and the working ruling `S8` on the model
+  side). A fault of a view in the flush (a function that throws, `PROJECTION_FUNCTION_THREW`; a `map` that
+  gives no row, `PROJECTION_BAD_ROW`; a sort key, `PROJECTION_BAD_SORT_KEY`; a row that cannot be written,
+  `PROJECTION_ROW_NOT_WRITABLE`; and the others of `DV29`'s list): **nothing of that step is shown**, the
+  representation is whole as it was, the other views included, and the error is told once, as V21 tells it,
+  with the code of the fault and the place of the view. Ravioli does not call the landing: what the other
+  views staged waits, as in `DV26` (its second item), and lands with the next chain that lands, in one batch.
+  The view that faulted is built again at the next chain; **while its function still throws, nothing new is
+  shown**, exactly as a plain array whose function throws at each run. **At creation `create` throws** (`DV23`,
+  V22). So moving a list from a plain array to a view does not change what a failure shows, a key that holds
+  a view is never absent, and nothing is retried apart from the ordinary run of the next chain.
+  `PROJECTION_DECLARATION_THREW` and `PROJECTION_PLACE_WRITTEN` are withdrawn with `DV3` and `DV19`: what a
+  transformation throws is V21, and a key cannot hold a view and a plain value at once.
 - **VW12. Types** (`DV13`, reworded). The item of a function is inferred from the collection given to `view`,
   with no annotation; `with` types the second argument, `map` the row, `groupBy` the group row. The type of
   `instance.representation` comes from the return type of the transformation, as today (V13): a key whose value
@@ -5019,19 +5054,40 @@ views are kept.
   transformations it is the union of theirs. **The type of an item is the type of what the function receives**,
   the plain copy of `FN2`, in which a reference cannot be followed: it asks one mark in Crafter's types, `Ref`
   (`VIEWS-JOIN.md`, `JN-T8`: a second types-only mock-up holds, with the holes it lists; there is no fallback
-  at run time, D17).
+  at run time, D17). **The forms, one type test each** (B2): a leaf is itself; a model inside the item is its
+  fields, read-only; a `list` is a read-only array, with no method of Crafter's; a `map` is a record; a `set`
+  is an array; a `reference` is `{ $ref: string }` and nothing of its target; a date is `{ $custom: 'Date',
+  state: number }`; a `custom` is `{ $custom: string, state }`; `$id` is on the item (and on a joined object).
+  Not typed, and named as limits in the README: an `opaque` (typed as the developer's own type; the copy holds
+  `{ $opaque: name }`), the `$id` of a model inside the item, and a reference field that a hand-written
+  interface did not mark. **Two writings are refused by the types** (AM13): a chain anywhere but at a key of
+  the root (the type of the representation gives an error type there: M7), and a list with no `map` whose
+  item holds a reference (M1: such a row cannot be written, `S3`, and at run time it would fault by the data,
+  at the first item whose reference is set; an `opaque` in the item is the same at run time and is not seen
+  by the types).
 - **VW13. Cost, and what does not change** (`DV32`, reworded). An app that writes no view pays one test per
   key of the root of each result, and nothing else: no engine, no output, no listener on the model, the same
   `owner.reconcile`. From the first view on: the model's container has one listener more, so it builds a batch
   at each step; and each run costs, per view, the few objects of its chain, one `pathOf`, the comparison of
   its shape and the comparison by content of the value of its `with`. The transformation still runs in full:
-  what a view shows is no longer computed there. The measure of a view against the plain array is the grid of
+  what a view shows is no longer computed there. **The functions kept hold the whole scope of the run in
+  which the view appeared** (the first result, `data`'s wrappers of that run): it stays alive as long as the
+  view. **What a view costs when it appears** (M6): the adapter loads its source from a hydration of the whole
+  model (`AD3`; the wire of one node is `OPEN(N5)`, asked of Crafter since L2: a named debt of this lot), and
+  the output anchors on the representation (`SK31`); then one pass. In the minimum version this is paid once,
+  at creation. A view under a condition that turns pays it at each return, and the same view written in two
+  bound transformations is two views, built at each switch (`VW3`): both are refused in the minimum version
+  (`VW15`), and when their lot comes the README's "when not" gains the two lines and the grid two cells. The
+  measure of a view against the plain array is the grid of
   `VIEWS-COST-ARBITRATION.md` (section 8.2), run once on the engine as it is wired here, before any publication
   (the condition written in the README of `packages/projections`).
 - **VW14. Not in this amendment.**
   - **A view under an object of the result, or in a row of a list**: refused (`VW1`). The rows of a view are
     written before the rest of the result, so a view that appears under an object that appears in the same
-    chain has no parent to stand in; it needs its own design, and is a later lot.
+    chain has no parent to stand in; it needs its own design, and is a later lot. (m4: the output already
+    takes a place under an object, `SK1`; only a parent that appears in the same chain is in the way, and
+    adoption is a known way, `SK34`, ruling P18. The README says "at a key of the root only": Daniel was not
+    asked.)
   - **A check at run time**: not in this amendment and not later (D17; `OPEN(N14)` is closed).
   - **The join**: the lot V2, `VIEWS-JOIN.md` (D16).
   - **The swap of a running chain** (`rechain`, L2c) and the handle of a projection (L4d): not needed on the
@@ -5039,6 +5095,21 @@ views are kept.
   - **The client side** (L4e), **the decimals of a sum** (`OPEN(N12)`): as `DV33` says.
   - **The graph of `VIEWS-GRAPH-STUDY.md`** (an object of the model returned as it is, V10 and V17 amended,
     references in the representation): not decided by Daniel, not carried, not withdrawn. V10 and V17 stand.
+- **VW15. The minimum version, built first** (AM10, the relay's ruling after the contradiction). **One rule:
+  what it does not do, it refuses with a message that names the later lot; it never shows a wrong row.** Its
+  proof of use is the example shown to Daniel, whole, inside `setRepresentation`, on a model whose `prefab` is
+  a `reference`: `view(data.entities).join('prefab', data.prefabs, e => e.prefab).map((e, { prefab }) => ({
+  name: e.name, prefab: prefab?.name ?? '…' }))`: an entity, the name of its prefab, a prefab that is absent.
+
+| in the minimum version | refused meanwhile, and how | the later lot |
+|---|---|---|
+| **the views of an instance are those of its creation** (R1): each run of the default transformation gives the same views, at the same keys, with the same shapes; they are defined once, in `create` | a run whose result gives a view that was not there at creation, lacks one that was, or gives one with another shape or collection; a view in a transformation bound to a control state: a failure of the transformation (V21), `PROJECTION_VIEWS_CHANGED` (new), "the views of an instance are fixed at its creation in this version: write this list as a plain array". So `cond ? view(…) : null` is refused, loudly | **V1d**: `VW6`, `VW7`, the second half of `VW3`, "absent at creation" of `VW8`, the three points "not verified" below, objections M4 and M6, and S1 with them |
+| `view`, `with(object)`, `where`, `map`, `orderBy`, `count`; in the lot V2, `join` | `sum`, `groupBy`: the methods throw `PROJECTION_BAD_CHAIN`, "not in this version" (R5; `OPEN(Q8)` is not answered) | a small lot, with Daniel's answer |
+| every refusal thrown as a `CrafterError` with its code and a message that ends with the remedy (R2) | the structured `report` of `RP2` for the codes of this part | with the lot of the reports |
+| the Crafter mark `Ref` and the types of `VW12` (**R4 is refused**: the example joins on a reference field, and without the mark `e.prefab.name` compiles and reads `undefined`) | | |
+| the lint rules on one parser and one configuration format, with their command (`VIEWS-LINT.md`, `LN1`) | the option `entries`; a chain kept in a variable is reported, not followed | V1L, second part |
+| the join on lists, found by `$id`, several joins, a list joined to itself (`VIEWS-JOIN.md`, `JN16`) | a `Map` as the joined collection (`PROJECTION_BAD_SOURCE`); a join found by a field (question B1) | `VIEWS-JOIN.md` |
+| | the grid of `VW13` and the measures of the join: **before any publication**, not before the first use from a vendored copy (R6, R10) | one session on the PC of `ME0` |
 
 ### What each clause of this part becomes
 
@@ -5060,7 +5131,7 @@ views are kept.
 | `DV24`, `DV25`, `DV27`, `DV31` | **stand** |
 | `DV26` | **stands**; the refusals of `VW9`, step 2, are failures of the transformation too |
 | `DV28` | **replaced** by `VW11` |
-| `DV29` | **stands**; a view that faults as it appears shows nothing (`VW11`). The fault "a context that cannot be made" goes: the value is judged in the transformation |
+| `DV29` | **replaced** by `VW11` (AM11): a fault of a view is a failure of the transformation, nothing of the step is shown. Its list of faults and its way of telling the error stand. The fault "a context that cannot be made" goes: the value is judged in the transformation |
 | `DV30` | **no longer reachable** on the model side (`VW8`); the engine's state `lost` is untouched |
 | `DV32` | **reworded** by `VW13` |
 | `DV33` | its first item is **withdrawn** (D17); "bound to a control state" and "absent at creation" are lifted; the rest stands |
@@ -5096,7 +5167,8 @@ replaces that rule, and with it what rested on it. Its section numbers and rule 
 |---|---|---|
 | R4 (c), ruling 5.3: a function receives the node; a read outside the item is seen by a scope that runs in production; "one more read asked of Crafter"; the hook "the value of a slot" in the core | **a function receives a frozen plain copy** (`FN2`; D2 and D5 stand unamended) | with a copy, nothing can be read through the item, so the rule of text Daniel chose can be the whole check; with a node, `e.team.name` reads another object and no rule of text sees it. No change of Crafter, of the core or of its tests |
 | the gate M2 (the cost of that scope) and the measure M3 (nodes as the engine's values) | **not owed** | there is no scope to measure, so no measure that can stop the lot |
-| R5: one failure for everything, `DV29` goes | `DV29` stands (`S8`, the relay's working ruling) | not decided by Daniel; one ruling at a time |
+| R5: one failure for everything, `DV29` goes | **taken after the contradiction** (AM11, `VW11`): a view that faults is a failure of the transformation | the relay's ruling: the same rule as the rest of the representation |
+| H5, its two other expressions: `i === me.equipped`, and a derived member of the item | under the copy: a reference is `{ $ref: id }`, so the ids are compared (`i.$id === c.equipped`, the id given through `with`); a derived member is not in the item value (`FN3`) and is refused by the type | m3 |
 | R4b: a chain in a row of a plain `map` is allowed | refused in this lot (`VW1`) | `VW14` |
 | the words `live(collection, context?)`, `filter`, `sortBy`, `toArray()` | `view(collection).with(value)`, `where`, `orderBy`; no `toArray()` | the words of this part, as put to Daniel |
 
@@ -5115,6 +5187,33 @@ is not the coder**; the code, by a coder who edits no test; **the review by Opus
 then the commit. All of it on `wip/views-k`; **nothing goes into `dev`**. Each test names its clause in its
 title. Days are a judgement.
 
+**After the contradiction (2026-12-27): the minimum version first.** The table below it is the full version,
+with its figures raised where objection M13 was right (the three points "not verified", a published package,
+the engine clauses of the join). Days are a judgement; the contradictor reads the arbiter's figures as low.
+
+| lot of the minimum version (`VW15`) | what it owes | test files | days |
+|---|---|---|---|
+| **V0** | the rulings on the contradiction, the three contracts amended (done with this commit) | none | 0.5 |
+| **Crafter's types** | the mark `Ref` (as in the table below; R4 is refused) | Crafter's `test/types` | 1 to 2 |
+| **V1a**, the chain | `names.ts`; `view`, `with(object)`, `where`, `map`, `orderBy`, `count`; the refusals thrown by the methods; the types of `VW12` with its forms and its two refusals; `rowId`, `rowKey`; the second entry | `api-chain`, `api-names`, `types/api.types` | 1 to 1.5 |
+| **V1b**, in the representation, with its errors (R1, R2) | `VW1`, `VW4`, `VW5`, `VW8` to `VW11`, on a fixed set of views: the chains taken out of the first result and defined in `create`; at each run, the same set or `PROJECTION_VIEWS_CHANGED`; the context; the flush; `commitWith`; the held step and the jumps (`DV24`); the landing that waits (`DV25`); what does not land (`DV26`, and a view that faults, `VW11`) | `view-joint` (the twin of `SK40` first), `view-places`, `view-fixed`, `view-context`, `view-reader-call`, `view-equivalence`, `view-errors`, `types/view.types` | 2.5 to 3.5 |
+| **V1L**, the lint rules, first part (R3) | `VIEWS-LINT.md`: the two rules, the messages, one parser, one configuration format, the command; the cases of the join | `pure-view-function`, `unverified-view-function`, `names` | 2.5 to 3 |
+| | **lot 1, minimum** | | **7.5 to 10.5** |
+| **V2**, the join, minimum (`VIEWS-JOIN.md`, `JN15`) | J0 (the engine clauses rewritten), J1 (the engine), J2 (the word, the types, Ravioli); lists only, found by `$id` | `join`, `view-join`, `types/view-join.types` | **4.5 to 6.5** |
+| | **both lots, minimum** | | **12 to 17** |
+
+*Against the contradictor's figure for the minimum (9 to 12.5)*: his table takes R4 (1 to 1.5 days), which
+cannot be taken while the example shown to Daniel joins on a reference; and it starts from the arbiter's first
+figures, which he himself reads as low. With R4 refused his arithmetic gives 10 to 14.
+
+**The full version** (everything of `VW1` to `VW14` and of `VIEWS-JOIN.md`): lot 1, **11.5 to 16.5** (the
+minimum, and: V1d, views that come and go, bound transformations and the three points "not verified", 2 to 3;
+the reports of `RP2`, 0.5 to 1; `sum` and `groupBy`, 0.25 to 0.5; the second part of the lint, 0.5 to 1; the
+grid with its two cells more, 0.5 to 1); lot 2, **5.5 to 8** (the minimum, and: a `Map` as the joined
+collection, 0.25 to 0.5; the sweep of `JN14`, 0.5 to 1), and 1 to 1.5 more if a join is found by a field
+(question B1); both, **17 to 24.5**, or 18 to 26 with the join by a field. The table below is the first
+writing of the full version, kept for its test files.
+
 | lot | what it owes | test files | days |
 |---|---|---|---|
 | **V0** | the contradiction of the three files and its rulings (the second types mock-up of `JN-T8` is done) | none | 0.5 to 1 |
@@ -5122,17 +5221,18 @@ title. Days are a judgement.
 | **V1a**, the chain (`packages/projections`) | `names.ts` (`NM1`); `view` and the words of `VW2`, which make a `Chain` of section 3; `with(value)`; the refusals thrown by the methods; the types of `VW12`; `rowId` and `rowKey`; the second entry (choice 104) | `api-chain`, `api-names`, `types/api.types` (the files of L4a, with `view`, a value for `with`, and the item typed as `JN-T8` settles) | 1 to 1.5 |
 | **V1b**, in the representation (`packages/ravioli-next`) | `VW1`, `VW3` to `VW10`: the chains taken out of a result, judged then matched; views defined and disposed during the life of an instance; the context; the flush; `commitWith` and the entry; creation; the held step and the jumps (`DV24`); the landing that waits (`DV25`); what does not land (`DV26`, with views that come and go) | `view-joint` (the twin of `SK40` first), `view-places`, `view-lifecycle`, `view-context`, `view-reader-call`, `view-equivalence`, `types/view.types` | 3 to 4.5 |
 | **V1c**, the errors | `VW11`, `DV27`, `DV29`, `DV31`, with their reports | `view-errors` | 1 to 1.5 |
-| **V1L**, the lint rules (`packages/eslint-plugin-ravioli`) | `VIEWS-LINT.md`, `LN1` to `LN11`: the rule, its messages, and the report of a call it cannot read | `pure-view-function`, `unverified-view-call`, `names` | 2.5 to 3.5 |
+| **V1L**, the lint rules (`packages/eslint-plugin-ravioli`) | `VIEWS-LINT.md`, `LN1` to `LN11`: the rule, its messages, and the report of what it cannot verify | `pure-view-function`, `unverified-view-function`, `names`, `command` | 3 to 4 (both parts) |
 | the measure | the grid of `VW13`, once, on the PC of `ME0`, before any publication | a record | 0.5 |
-| | **lot 1, the views in `setRepresentation` with their lint rules** | | **9.5 to 14.5** |
-| **V2**, the join | `VIEWS-JOIN.md` (J0 to J2 and its two measures) | `join`, `view-join`, `types/view-join.types`, the lint cases | **5 to 7** |
-| | **both lots** | | **14.5 to 21.5** |
+| | **lot 1, the views in `setRepresentation` with their lint rules** | | 9.5 to 14.5 as first written; **11.5 to 16.5** after the contradiction (above) |
+| **V2**, the join | `VIEWS-JOIN.md` (J0 to J2 and its two measures) | `join`, `view-join`, `types/view-join.types`, the lint cases | 5 to 7 as first written; **5.5 to 8** |
+| | **both lots** | | 14.5 to 21.5 as first written; **17 to 24.5** |
 | ~~V3, the development check~~ | **not built** (D17: no check at run time) | | 0 |
 | *later* | a view under an object or in a row (`VW14`); counting the items that name a row (`VIEWS-JOIN.md`); the brand of `JN-T5` | | 2 to 3; 1.5 to 2.5; 1 to 1.5 |
 
 **The lint rule is a lot of its own, run beside V1a to V1c, and published with them.** *Why apart*: it is
-another package and another tool, it shares no code with Ravioli, and it needs only the names of `VW2`, so a
-second coder can write it while the first wires the views. *Why together*: Daniel chose trust with a check; a
+another package and another tool, it shares no code with Ravioli but the table of names that one test compares
+with `names.ts` (M13), and it needs only the names of `VW2`, so a second coder can write it while the first
+wires the views. *Why together*: Daniel chose trust with a check; a
 version that exports `view` without the rule is the option he did not choose (`LN10`).
 
 **The files of V1b, and the cases each one names.**
@@ -5151,8 +5251,14 @@ version that exports `view` without the rule is the option he did not choose (`L
   readers released; it comes back, built, with new rows"*; *"VW7 a view moved to another key is built once at
   the new key"*; *"VW7 another orderBy at the same place: built once, and a row whose item is in both is the
   same object"*; *"VW3 V20 a switch of bound transformation: the views of both are built once, the rows of a
-  place both show are the same objects"*; *"VW8 the object above the collection is replaced: the same view, not
-  read again"*; *"VW8 a collection absent at creation, given later"*.
+  place both show are the same objects"*; *"VW5 the object above the collection is replaced: the same view, built
+  once, and a row whose item stays is the same object"* (M2; it read "not read again", which the engine
+  contradicts); *"VW5 an array assigned to the collection: only the items that differ are computed"*; *"VW8 a
+  collection absent at creation, given later"*. **In the minimum version this file is `view-fixed.test.ts`**:
+  the cases of `VW4` and `VW5` above, and *"VW15 a view that was not there at creation, a view that is
+  missing, another shape, a view in a bound transformation: PROJECTION_VIEWS_CHANGED, nothing of the run is
+  shown, and the next run that gives the same set lands"*; the cases of `VW6`, `VW7` and of the switch wait
+  for V1d.
 - `view-context.test.ts` — `VW2`, `VW5`: *"an equal value of with runs no function"*; *"a changed value reads
   the view again, once, in one batch, and no other view"*; *"the value of a computed reaches a view by with"*
   (D4); *"a value that depends on the control states"*.
@@ -5161,8 +5267,15 @@ version that exports `view` without the rule is the option he did not choose (`L
   transformation writes the same lists with plain arrays (the ids apart); one batch per chain at most; with
   views that come and go under a random condition.
 - `view-errors.test.ts` (V1c) — one case per row of `VW11`; *"VW9 a refused chain: the other views are as they
-  were, nothing was disposed"*; the cases of `DV29` and `DV31` of `projection-errors`; *"VW11 a view that
-  faults as it appears: its key is absent, it is built at the next chain"*.
+  were, nothing was disposed"*; the cases of `DV31` of `projection-errors`; *"VW11 a function of a
+  view throws in a chain: nothing of the step is shown, the field beside it included; the error is told once;
+  at the next chain, the function mended by the data, the step of before and the new one land in one batch"*;
+  *"VW11 a function that still throws: nothing new is shown, told once per chain"*; *"VW11 a view that faults
+  at creation: create throws"*; *"VW11 with a second view that changed in the same chain: its rows land with
+  the next chain that lands, once"*; *"VW1 a chain in a row of a plain array: PROJECTION_BAD_PLACE with its
+  place"*. For V1d (M4): *"an invalid result in a run where a view leaves and another appears: the
+  representation is as it was; at the next run that lands, one batch, and a row of a view present before and
+  after is the same object"*.
 
 **Four mutants more** (the numbers go on from 32):
 
@@ -5177,8 +5290,14 @@ version that exports `view` without the rule is the option he did not choose (`L
 cases of `SK39` and the adoption of `SK31` with views that are defined and disposed during the life of an
 instance (the part "Output" was written for projections that live as long as it); that a sink detached in a
 chain leaves nothing pending that the entry contradicts (ruling P19); that the container adapter can be
-attached, and a source loaded, at the first view that appears after creation (`AD3`, ruling J1). Not verified at
-all: the types of `VW12` (`JN-T8`); the cost of `VW13`; every size and every day of the table.
+attached, and a source loaded, at the first view that appears after creation (`AD3`, ruling J1). **These three
+are owed by V1d, not by the minimum version**, whose views are defined once, in `create`. **Owed by the
+minimum version, and derived here from `DV26` and case 4 of `SK39`, not from a run**: that a chain whose flush
+ran and whose landing was not called (a view that faulted, `VW11`) leaves the patches of the other views
+pending, and that they land whole with the next landing; the first tests of `view-errors` settle it, and if
+they do not hold the arbiter writes the clause of the part "Output" that is missing. Not verified at all: the
+types of `VW12` beyond the two mock-ups (the two refusals of AM13); the cost of `VW13`; every size and every
+day of the tables.
 
 ## What a developer wrote before the amendment
 
@@ -5516,17 +5635,19 @@ value of the result of `setRepresentation`. They are kept below as first written
 | `create` | the first transformation gives a key that is a place | `PROJECTION_PLACE_WRITTEN` (new) |
 | `create` | the first build faults | the code of the fault (`DV29`) |
 
-- **DV29. In a chain: the projection alone stays behind, and the error is told** (`S8`, a working ruling; the
-  second half of `OPEN(Q22)`). A fault of a projection (a function that throws, `PROJECTION_FUNCTION_THREW`; a
-  `map` that gives no row, `PROJECTION_BAD_ROW`; `PROJECTION_BAD_SORT_KEY`; `PROJECTION_BAD_GROUP_KEY`;
-  `PROJECTION_SUM_NOT_FINITE`; a row that cannot be written, `PROJECTION_ROW_NOT_WRITABLE`; a context that
-  cannot be made, `PROJECTION_BAD_CONTEXT` or `PROJECTION_FUNCTION_THREW` on `with`): that projection keeps the
-  content of before, the others and the transformation's part land, and it is rebuilt at the end of the next
-  chain. **The error is an error of the chain** (S15), as a transformation that fails is (V21): told once per
-  projection and per chain, to `onError` when the option is given, and the promise of the call resolves;
-  otherwise it rejects the promise of the call that started the chain. The steps stand. **A projection that
-  still faults is rebuilt, and told, at the end of each chain** (`AT5`: no spacing): a fault is a defect to
-  mend, and each report names it.
+- **DV29. In a chain: the projection alone stays behind, and the error is told** (**replaced 2026-12-27 by
+  `VW11`, AM11: a view that faults is a failure of the transformation, and nothing of the step is shown. The
+  list of faults and the way the error is told stand; "keeps the content of before, the others land" goes.**)
+  (`S8`, a working ruling; the second half of `OPEN(Q22)`). A fault of a projection (a function that throws,
+  `PROJECTION_FUNCTION_THREW`; a `map` that gives no row, `PROJECTION_BAD_ROW`; `PROJECTION_BAD_SORT_KEY`;
+  `PROJECTION_BAD_GROUP_KEY`; `PROJECTION_SUM_NOT_FINITE`; a row that cannot be written,
+  `PROJECTION_ROW_NOT_WRITABLE`; a context that cannot be made, `PROJECTION_BAD_CONTEXT` or
+  `PROJECTION_FUNCTION_THREW` on `with`): that projection keeps the content of before, the others and the
+  transformation's part land, and it is rebuilt at the end of the next chain. **The error is an error of the
+  chain** (S15), as a transformation that fails is (V21): told once per projection and per chain, to `onError`
+  when the option is given, and the promise of the call resolves; otherwise it rejects the promise of the call
+  that started the chain. The steps stand. **A projection that still faults is rebuilt, and told, at the end
+  of each chain** (`AT5`: no spacing): a fault is a defect to mend, and each report names it.
 - **DV30. A source that is gone** (`SK30`, `S9`). (**No longer reachable on the model side, 2026-12-27: `VW8`.**)
   When the model holds no collection at the path any more, the
   projection **keeps showing its last rows** (a number, its last value), `PROJECTION_SOURCE_GONE` is told once,

@@ -1114,13 +1114,14 @@ Rules V1 to V23 are the representation, RS1 to RS16 (with RS5b) are `restore` an
   `observable()`; with bound transformations (V18) it is the union of theirs. A name that no result has does not
   compile.
 - **V13b. A view at a key of the root** (added 2026-12-27, on Daniel's decision relayed that day; the contract is
-  `VIEWS.md`, part "Declaration", `VW1` to `VW14`; not built). The value of a key of the root of a result may be
+  `VIEWS.md`, part "Declaration", `VW1` to `VW15`; not built). The value of a key of the root of a result may be
   a view chain, `view(collection).where(…)…`: it is not a value of V10. Ravioli takes it out of the result
   before the result is reconciled, keeps its rows from run to run with the views engine, and writes them at that
   key in the same transaction as the rest of the result (V6, V11): one batch, one wake phase. What stands at the
   key is a `List` of rows, or a number. Plain values and views live side by side in one result, and V1 to V23
   hold for everything else; a result with no chain is what it is today. A chain anywhere else in a result is an
-  invalid result (V21).
+  invalid result (V21). **A function of a view that throws is a failure of the transformation** (V21, V22 at
+  creation; `VW11`): nothing of the step is shown, as when the function itself throws.
 
 ### `$id` and the items of a list
 
