@@ -472,6 +472,14 @@ misuse, `reentrant`.** Not seen by the developer of an app: `entry` is the owner
 |---|---|---|
 | P34 | **While `commitWith` runs the owner's `entry`, a call that writes or lands is `reentrant`: `assign` and `patch` of every sink of the output, `commit`, `commitWith` and `reset`.** Thrown at once to its caller, before anything is read or changed, as the misuses of `SK28`; on both paths of `commitWith`, the one with patches pending (the function given to `writeStep`) and the one with nothing pending (`entry` asked for before the `reconcile`). **What stays allowed inside `entry`**: every read (`carried()`, `state`, `family`, `place`, `pending`), and `detach()` and `output.sink()`, as from a `form` (`SK28`: they stage nothing and read nothing of the container). **What was wrong** (`329cb33`, read). `SinkImpl.call` refused a call inside a call of the same sink only (`:679`), and `idle` looked at the sink calls alone (`:1078`). Inside `entry` the pending patches are already taken (`take`, `:1090`), so a sink that writes there does not restage: its mirror takes the call and its patches go to a new set. When the entry is then at fault (`SK39`, 4), `commitWith` puts back the patches it took (`:1165`) and the new ones are lost while the mirror keeps them: the mirror is ahead of what is pending, a row reads wrong, or a later patch is a `BAD_PATCH` that resets every projection (`SK27`). An `assign` there anchors on the content in the middle of the transaction, the patches applied and not landed. A `reset` there leaves the sinks `unanchored` under patches that case 4 puts back; a `commitWith` there is a `reconcile` inside the step, which Crafter does not specify (ruling P32). **What the refusal gives.** The call changed nothing. If `entry` lets the error out, it is `entry` that throws: case 4 of `SK39` with patches pending (thrown as it is, a `ProjectionOutputError` of kind `reentrant`; the patches pending, the mirrors standing, the sinks `anchored`), and with nothing pending nothing is reconciled. If `entry` catches it and answers, the landing goes on as if the call had not been made. **Readers are not concerned**: a reader that the landing wakes runs after `entry` returned, and its sink calls stage for the next batch as before (`SK21`). **Code** (`representation.ts` alone, about ten lines; the coder edits no test): the output notes that an `entry` runs, around the call of `entry` on both paths and lifted in a `finally`; `idle()` refuses when a sink is inside a call or an `entry` runs; `SinkImpl.call()` refuses, after its `lifecycle` check, when the sink is inside its own call or an `entry` of its output runs. The function of ruling P33 refuses a late call before it raises the note. **Tests first, in `out-joint`, all red on `329cb33`** (each on its first new assertion: no call is refused there). **(1)** *"SK38 SK28 a patch from inside entry is reentrant; the entry then throws (case 4): the patches pending and the mirror are as before"*: `/open` with t1 and t2, a `patch` of t1 to `{ n: 10 }` pending; an `entry` that patches t2 to `{ n: 20 }`, keeps what that threw, then throws an `Error`. The call threw kind `reentrant`; `commitWith` throws that `Error`; `batchId` did not move, `pending` is what it was, the sink is `anchored`. Then `commitWith` of a good entry: one batch, the rows are `[{ n: 10 }, { n: 2 }]`, `pending` is 0; then a `patch` of t2 to `{ n: 21 }` and a `commitWith` land, the rows `[{ n: 10 }, { n: 21 }]`, t1 and t2 the same objects. **(2)** *"SK38 SK28 a patch from inside entry is reentrant; the entry answers (case 1): the landing is as without it"*: the same, the `entry` answering a good entry: the call threw kind `reentrant`; one batch, `batchId` moved by one, the rows `[{ n: 10 }, { n: 2 }]`, `pending` is 0 (on `329cb33` the patch of t2 waits there), the sink `anchored`. **(3)** *"SK38 SK28 the reentrant error that entry lets out is the entry's fault (case 4), thrown as it is"*: the `entry` does not catch: `commitWith` throws a `ProjectionOutputError` of kind `reentrant`, nothing landed, `pending` kept, the sink `anchored`; the next `commitWith` lands. **(4)** *"SK38 SK28 %s from inside entry is reentrant and changes nothing"*, one row each: an `assign` of another sink that is `unanchored` (it stays `unanchored`, and nothing of it is pending after the landing); `commit`; `reset`; `commitWith`. The `entry` keeps what the call threw and answers a good entry: kind `reentrant`; the landing lands in one batch; the sink of the batch is `anchored`. **(5)** *"SK38 SK28 nothing pending: a patch from inside entry is reentrant, nothing staged and nothing reconciled"*: no sink call before; an `entry` that patches t1 and does not catch: `commitWith` throws kind `reentrant`, `batchId` did not move, `title` is what it was, `pending` is 0; then the same `patch` and a `commitWith` land. **Green before and after**: the cases that read `carried()` inside `entry`. **Mutant 26** is added: a sink call is not refused while an `entry` runs. **For L4**: where the transformation function of an app runs, before `commitWith` or inside `entry`, is the part "API"'s to say (`SK39`, 4, allows both). No public name of Ravioli reaches a sink or the output, and a call made during a chain waits its turn (`RAVIOLI-NEXT.md`, S7; read, not run): so no code of an app should meet this refusal, and if the function runs inside `entry`, L4 owes the test of it | `SK28`, `SK38`, `SK39` (1, 4), `SK21`, `SK37` (8), `SK27` |
 
+**The ruling on a joint step that changes nothing (2026-12-27)** (design arbiter; on the finding of the V1b runs
+and its test, `2298370`. Read: `representation.ts:1106-1190` with the mend in the working tree, Crafter's
+`core.ts:1058-1125` and `:1267-1271`, `apply.ts:34-56`, `index.ts:344-357`. **Nothing run.**)
+
+| # | what | clauses |
+|---|---|---|
+| P35 | **A joint landing whose step ran and changed nothing is a landing, not a queued write: `commitWith` throws nothing and answers `null`.** `SK39`, 5, read "it returned and `batchId` did not move" as a queued write, and said that no sink stages a step whose net change is nothing (`SK16`). **One does**: `SK16` is said of the translation of a call, and the moves of `SK14` are written as they came. A source reordered under a sorted view re-places rows that do not change place in the end (the patches of the test: a `move` of a row to where it is, moves that undo one another, a `reorder` to the order in place); with an entry equal to the content, Crafter has no batch for the step and its number stays (`core.ts:1113-1125`, `:1267-1271`). The output then reset itself and threw `reentrant` for a landing that had run. **The two are told apart by the note of `SK38`, as 3 and 4 are**: a `writeStep` that Crafter queued returns before the function is called; one that ran called it. **`commit()` keeps its reading, and its check by the number alone**: `owner.applyBatch` moves the number to the `id` of the batch it took, whatever that batch changed (`core.ts:1112`, `:1267`), so the same moves land there as case 1 of `SK27`, and "returned, the number unmoved" is a queued write and nothing else. **Code** (`representation.ts`, two lines): the condition of case 5 gains "and `entry` was not called"; and `null` is answered when the number did not move. **Tests**: the three rows of `2298370`; **one assertion is owed there, that `commitWith` answered `null`**. **Mutant 27** is added | `SK16`, `SK27`, `SK38`, `SK39` (5) |
+
 **The contract of L4 (2026-12-26)** (design arbiter, on the relay's order of 03:39; `factory.ts`,
 `read-container.ts` and Crafter's `index.ts` read at `cc487a3`; nothing run, no test, no code). It writes the part
 "Declaration", `DV1` to `DV33`, and edits no clause of the parts "Engine" and "Output"; it adds rows to the tables
@@ -3714,7 +3722,10 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
   21): of the same family, an ordinary `patch` call (`RM6`); of another, an `assign`.
 - **SK16. Nothing for nothing.** A call whose translation is empty stages nothing: the rows are the same once
   written (the form answers the same value; only a `$id` differed; a `Date` of the same time; `0` for `-0`). A
-  commit with nothing staged makes no batch (`SK21`).
+  commit with nothing staged makes no batch (`SK21`). **It is said of the translation of a call, not of the net
+  change of a batch** (ruling P35, 2026-12-27): a `move` of a row to where it is, moves that undo one another and
+  a `reorder` to the order in place are written as they came (`SK14`) and staged. The landing reads a step that
+  changed nothing (`SK27`; `SK39`, 5).
 
 ## Below the row
 
@@ -3862,6 +3873,12 @@ function valuePatches(before: unknown, after: unknown, path: string, id: string)
      error;
   4. it returned, and `batchId` did not move: `commit` was called while the observers of the container woke, and
      the batch waits in Crafter's queue (`apply.ts:35-38`). The output resets itself; kind `reentrant`.
+
+  **A batch whose net change is nothing is case 1** (ruling P35, 2026-12-27; the moves of `SK16`):
+  `owner.applyBatch` moves the number to the `id` of the batch it took, whatever that batch changed
+  (`core.ts:1112`, `:1267`), and the listeners receive it as it is. So 4 is a queued write and nothing else, and
+  the check by the number alone stands here, where `SK39`, 5, needs the note of `SK38`. A `land` given by the
+  owner (`SK24`) owes the same: the number at `batch.id` once it landed.
 
   In 3 and 4 the engine is ahead of the nodes: its projections are `live` and their sinks returned. **The remedy
   is the owner's: the engine's `reset()`** (the adapter's, `AD2`). The next flush builds every projection; each
@@ -4156,7 +4173,8 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
     part alone; what it throws is thrown as it is.
   - **Patches pending**: the batch of `SK21` is made (`id`, `origin`, `epoch`, the patches in the order of the
     calls) and landed by **`owner.writeStep(batch.patches, entry)`**: one root transaction, one batch for the
-    listeners, one wake phase for the readers of the rows and of the rest. It answers the batch it made. **The
+    listeners, one wake phase for the readers of the rows and of the rest. It answers the batch it made, and
+    `null` when the step ran and changed nothing (`SK39`, 5; ruling P35). **The
     batch the listeners receive is Crafter's own for the step** (`SK37`, 5), which holds the change of the entry
     too; the two have the same `id`, and the one answered says what the projections wrote. **The function given
     to `writeStep` is the output's own, around the owner's `entry`: it notes that it was called** (ruling P25),
@@ -4195,11 +4213,20 @@ owner written by hand. What L4 still owes is the call from Ravioli's chain and i
      does not call `commitWith`, and the pending batch waits. The pending batch then grows with the changes of
      the chains that fail; an owner that wants the rows shown without the rest calls `commit()`, which is its
      choice and leaves V21 true of the transformation's part only;
-  5. it returned, and `batchId` did not move: called while the observers of the container woke (`reentrant`), as
-     `SK27`, 4; the output resets itself. (A joint step whose net change is nothing would read the same; no sink
-     stages one, `SK16`.) **The step that waits in Crafter's queue lands nothing** (ruling P33): when it runs,
-     after the phase, the function of `SK38` throws kind `reentrant`, Crafter undoes the step, the patches with
-     it, and the container's `onError` receives that error. The container is as the wake left it.
+  5. it returned, and `batchId` did not move. **Two things read so, told apart by the note of `SK38`, as 3 and 4
+     are** (ruling P35, 2026-12-27; this point read both as a queued write, and said that no sink stages a step
+     whose net change is nothing, `SK16`: one does, by its moves):
+     - **`entry` was not called**: `commitWith` was called while the observers of the container woke
+       (`reentrant`), as `SK27`, 4; the output resets itself. **The step that waits in Crafter's queue lands
+       nothing** (ruling P33): when it runs, after the phase, the function of `SK38` throws kind `reentrant`,
+       Crafter undoes the step, the patches with it, and the container's `onError` receives that error. The
+       container is as the wake left it;
+     - **`entry` was called: the step ran, and its net change is nothing** (patches that leave every row where it
+       is: a `move` of a row to where it is, moves that undo one another, a `reorder` to the order in place; and
+       an entry equal to the content). Crafter has no batch for such a step, and its number stays. **It is a
+       landing that changed nothing**: nothing is thrown, no listener receives a batch, nobody wakes, and
+       `commitWith` answers `null`. The sinks are as after any landing: `anchored`, nothing pending, the mirrors
+       standing; the next landing takes the number that this one did not.
 - **SK40. The named test, and the rule of release.**
   - **The test**, in `out-joint.test.ts`, under this very title: ***"SK40: a reader of a projected row and of a
     field written by the transformation function wakes once per step"***. A real free container whose input
@@ -4499,6 +4526,11 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
   - *`commitWith` from a reader of the container* (5): `reentrant`, the output reset; **and the queued step lands
     nothing**: `entry` never called, the container as the wake left it, one `reentrant` to `onError`; then the
     recovery lands (ruling P33);
+  - *a step that ran and changed nothing* (5; ruling P35), under the title *"SK39 (5) SK38 %s, with an entry
+    equal to the content: no error, no batch, nothing changes"*, one row each: a move of a row to where it is,
+    moves that undo one another, a reorder to the order in place. `entry` called once, no batch, `batchId` and
+    the content as they were, the reader not run again, the rows the same objects, the sink `anchored`, `pending`
+    0; the next landing is one batch, one number more. **Owed**: `commitWith` answered `null`;
   - *an owner with no `writeStep`*: `no-joint`, nothing written, `pending` kept, `entry` not called; **and with
     nothing pending, the same** (ruling P33);
   - *a call that writes or lands, made inside `entry`* (ruling P34): a `patch` there is `reentrant` and changes
@@ -4509,8 +4541,8 @@ stays red until L3d (`SK40`); L3b leaves `commitWith` inert.
     nothing, and the reader of the named test ran once;
   - and the type test: Crafter's `FreeOwner<any>` has `writeStep` and is assignable to `OwnerSurface`.
 
-**Fourteen mutants** (five, 18 and 19 for L3d, 20 for ruling P1, 21 and 22 for the rulings P7 and P11, 23 and 24
-for the rulings P18 and P19, 25 for ruling P33, 26 for ruling P34), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
+**Fifteen mutants** (five, 18 and 19 for L3d, 20 for ruling P1, 21 and 22 for the rulings P7 and P11, 23 and 24
+for the rulings P18 and P19, 25 for ruling P33, 26 for ruling P34, 27 for ruling P35), by the rule of section 19 (one edit of one file of `src`, after the review of its lot, by an
 agent that wrote neither; a mutant that turns nothing red is a finding):
 
 | # | lot | mutant | clause | expected red in |
@@ -4529,6 +4561,7 @@ agent that wrote neither; a mutant that turns nothing red is a finding):
 | 24 | L3b | the patches of a detached sink stay in the batch when another sink anchors at its place (ruling P19) | `SK32`, `SK21` | `out-lifecycle` (a sink that anchors at the place of a detached sink: kind `commit`) |
 | 25 | L3d | the function given to `writeStep` calls the owner's `entry` whenever it is called, `commitWith` over or not (ruling P33) | `SK38`, `SK39` (5) | `out-joint` (`commitWith` from a reader: the queued step lands) |
 | 26 | L3d | a sink call is not refused while an `entry` runs: `SinkImpl.call` looks at its own call alone (ruling P34) | `SK28`, `SK38` | `out-joint` (a patch from inside `entry`, cases 4 and 1) |
+| 27 | L3d | `commitWith` reads case 5 by the number alone: a step that ran and changed nothing resets the output and throws `reentrant` (ruling P35) | `SK39` (5) | `out-joint` (a step that ran and changed nothing: the three rows) |
 
 ## Arbiter's choices for L3
 
