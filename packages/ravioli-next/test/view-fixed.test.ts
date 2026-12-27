@@ -5,6 +5,7 @@
 import {
   batchesOf, clear, expectError, game, gameBase, gameInput, newRuns, onRep, quiet, repOf, rowsOf, Sentence, standard, textsOf, thrown, view, wireOf,
 } from './view-rig'
+import { rootChains } from '../src/views'
 
 beforeEach(quiet)
 afterEach(() => { jest.restoreAllMocks() })
@@ -135,6 +136,40 @@ describe('what reads the whole source of a view again (VW5)', () => {
     expect(runs).toEqual({ where: ['B'], map: ['B'], count: ['B'] })
     expect(textsOf(f.representation.open)).toEqual(['a', 'B', 'c'])
     expect(rowsOf(f.representation.open).every((r, i) => r === before[i])).toBe(true)
+  })
+})
+
+describe('the views of a result are its own keys that hold a chain (VW1, VW13)', () => {
+  const open = view([]).count()
+  const usual = { title: 'Game', open }
+
+  it('VW1 VW13 a result with a null prototype holds the same views as a plain object', async () => {
+    const bare = Object.assign(Object.create(null), usual)
+    expect(rootChains(bare)).toEqual(rootChains(usual))
+    expect(rootChains(bare)!.map(([key]) => key)).toEqual(['open'])
+
+    const make = standard()
+    const { f, errors } = game(({ data }: any) => Object.assign(Object.create(null), make({ data })))
+    await f.actions.setText(0, 'A')
+    expect(textsOf(f.representation.open)).toEqual(['A', 'b', 'c'])
+    expect(f.representation.openCount).toBe(3)
+    expect(errors).toEqual([])
+  })
+
+  it('VW1 VW13 an enumerable key added to Object.prototype is no view of a result: the views found are those found before', () => {
+    const before = rootChains(usual)
+    let during: ReturnType<typeof rootChains>
+    let none: ReturnType<typeof rootChains>
+    try {
+      ;(Object.prototype as any).inheritedView = open
+      during = rootChains(usual)
+      none = rootChains({ title: 'Game' })
+    } finally {
+      delete (Object.prototype as any).inheritedView
+    }
+    expect(during).toEqual(before)
+    expect(during!.map(([key]) => key)).toEqual(['open'])
+    expect(none).toBeUndefined()
   })
 })
 
