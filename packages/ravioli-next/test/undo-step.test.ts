@@ -556,6 +556,54 @@ describe('[row 35][RS14][S2] a `restore` or a `reset` makes a cancelable action 
     expect(f.model.count).toBe(5)
     expect(f.stepId).toBe(2)
   })
+
+  /**
+   * An adventurer whose `outer` calls `setHP` in its own function; the awaited reaction of that step throws at once, so the step is
+   * taken and undone before the function returns: the number is the one of the call again. `outer` then proposes an item.
+   */
+  function undoneInside(outer: (act: () => unknown[]) => any) {
+    const errors: unknown[] = []
+    const run: any = build(
+      createContainer(Adventurer)
+        .addAcceptor('setHP', { mutator: (m: any, hp: number) => { m.hp = hp } })
+        .addAcceptor('addItem', { mutator: (m: any, item: string) => { m.inventory.push(item) } })
+        .addActions({
+          setHP: (hp: number) => [{ type: 'setHP', payload: hp }],
+          outer: outer(() => { void run.f.actions.setHP(5); return [{ type: 'addItem', payload: 'sword' }] }),
+        })
+        .addStepReaction({ awaited: true, runOnInit: false, when: accepted('setHP'), do: () => { throw down } }),
+      { hp: 10, inventory: [] },
+      { onError: (e: unknown) => { errors.push(e) } },
+    )
+    return { f: run.f, journal: run.journal as any[], errors }
+  }
+
+  it('[X4][S2][U13][RS14] a cancelable action whose function calls an action whose step is taken and undone: dropped STALE_PROPOSAL', async () => {
+    const { f, journal, errors } = undoneInside(action => ({ isCancelable: true, action }))
+    await f.actions.outer()
+    expect(errors).toEqual([down])
+    expect(f.stepId).toBe(0) // the number of the call: only the counter tells that a step happened
+    expect(journal.map((o: any) => o.status)).toEqual(['undone', 'discarded'])
+    expect(last(journal)).toMatchObject({ action: 'outer', reason: { code: 'STALE_PROPOSAL' } })
+    expect(last(journal).reason.meta).toEqual({ proposalStepId: 0 })
+    expect(stateOf(f)).toEqual({ hp: 10, inventory: [] })
+  })
+
+  it('[X4][S2][U13] the same for a gated action: the gate is asked again after the undo, and its no discards it UNAUTHORIZED', async () => {
+    const asked: boolean[] = []
+    // the undo puts the control states back: the gate reads what stays, that the inner action has been called
+    let called = false
+    const { f, journal } = undoneInside(action => ({
+      isAllowed: () => { asked.push(!called); return !called },
+      action: () => { const proposal = action(); called = true; return proposal },
+    }))
+    await f.actions.outer()
+    expect(f.stepId).toBe(0)
+    expect(asked).toEqual([true, false])
+    expect(journal.map((o: any) => o.status)).toEqual(['undone', 'discarded'])
+    expect(last(journal)).toMatchObject({ action: 'outer', reason: { code: 'UNAUTHORIZED' } })
+    expect(stateOf(f)).toEqual({ hp: 10, inventory: [] })
+  })
 })
 
 describe('[row 54][row 57] what the reactions of an undone step did', () => {
