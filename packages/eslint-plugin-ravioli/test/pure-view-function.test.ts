@@ -592,9 +592,12 @@ describe('pure-view-function, whole', () => {
     ])
   })
 
-  // The case, for when the lot V2 settles whether `join` counts in the index:
-  // view(data.entities).join('p', data.prefabs, e => e.prefab).where(e => e.x < data.max)  ->  `where[0]` or `where[1]`
-  it.todo('LN8 the index of a where that follows a join')
+  it('LN8 the index of a where that follows a join', () => {
+    const code = rep(`view(data.entities).join('p', data.prefabs, e => e.prefab).where(e => e.x < data.max)`)
+    const messages = only(code).map(m => m.message)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('`where[1]` reads `data`')
+  })
 
   it('LN8 no message holds a word of the engine', () => {
     for (const rule of ['pure-view-function', 'unverified-view-function']) {

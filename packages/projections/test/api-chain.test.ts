@@ -10,6 +10,7 @@
  */
 import { CrafterError, isAlive } from '@warfog/crafter'
 import * as entry from '../src'
+import { viewError } from '../src/names'
 import { expectCoherent, idOf, thrown, world } from './rig'
 import type { World } from './rig'
 
@@ -414,6 +415,35 @@ describe('the words (DV6 to DV10, kept by VW2)', () => {
     expect(d.view.content()).toEqual({ kind: 'scalar', value: plain() })
     expect(plain()).toBe(4)
     expectCoherent(w, d)
+  })
+})
+
+describe('the word of a fault is its position in the chain (RP4)', () => {
+  const yes = (): boolean => true
+  const throws = (): never => { throw new Error('boom') }
+
+  /** The message of the error made from the fault of the first build of the chain that `make` gives. */
+  function messageOf(make: (start: any) => any): string {
+    const w = world({ units: 2 })
+    const v = make(view(w.root.units))
+    run(w, v)
+    expect(w.faults).toHaveLength(1)
+    return viewError({ kind: 'fault', place: 'open', chain: v, fault: w.faults[0] }).message
+  }
+
+  it.each<[string, string, (start: any) => any]>([
+    ['a map after a where', '`map[1]`', s => s.where(yes).map(throws)],
+    ['a where after a map', '`where[1]`', s => s.map((u: any) => u).where(throws)],
+    ['a second where', '`where[1]`', s => s.where(yes).where(throws)],
+    ['a with is not counted', '`map[1]`', s => s.with({}).where(yes).map(throws)],
+    ['an orderBy after a where', '`orderBy[1]`', s => s.where(yes).orderBy(throws)],
+    ['an orderBy after two stages', '`orderBy[2]`', s => s.where(yes).map((u: any) => u).orderBy(throws)],
+  ])('RP4 %s is %s in the message', (_what, word, make) => {
+    expect(messageOf(make)).toContain(word)
+  })
+
+  it('RP4 the word of a row that is missing is its position too', () => {
+    expect(messageOf(s => s.where(yes).map(() => undefined))).toContain('`map[1]`')
   })
 })
 

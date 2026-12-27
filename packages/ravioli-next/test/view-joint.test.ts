@@ -207,5 +207,3 @@ describe('what does not land (DV26)', () => {
 })
 
 it.todo('VW10 a view that appears, a view that disappears and a field, in one chain: one batch, one wake (V1d)')
-
-it.todo('VW15 the example shown to Daniel: the first case of view-join.test.ts, lot V2 (JN13, JN16)')

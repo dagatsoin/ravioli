@@ -48,7 +48,7 @@ describe('NM1: one table, one module', () => {
 
   it.each(others)('NM1 %s exports no public name of its own', (_n, file) => {
     // the adapter keeps its own rowId and rowKey, by the pointer of a place (lot L3a)
-    const words = ['view', 'where', 'map', 'orderBy', 'count', ...(file === ADAPTER_OUTPUT ? [] : ['rowId', 'rowKey'])]
+    const words = ['view', 'join', 'where', 'map', 'orderBy', 'count', ...(file === ADAPTER_OUTPUT ? [] : ['rowId', 'rowKey'])]
     const exported = new RegExp(`export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function|const|let|class)\\s+(?:${words.join('|')})\\b`)
     expect(code(file)).not.toMatch(exported)
   })
