@@ -519,8 +519,10 @@ describe('SK39: a joint landing that does not land', () => {
 
     open.patch(patches)
     let calls = 0
-    r.output.commitWith(() => { calls++; return entryOf('before', { open })() })
+    const answered = r.output.commitWith(() => { calls++; return entryOf('before', { open })() })
 
+    // ruling P35: the number of the batch it made was never taken
+    expect(answered).toBeNull()
     expect([calls, r.batches.length, r.c.batchId, reader.runs]).toEqual([1, 0, number, 1])
     expect(r.c.getSnapshot()).toEqual({ title: 'before', open: [{ n: 1 }, { n: 2 }, { n: 3 }] })
     expect([open.state, r.output.pending]).toEqual(['anchored', 0])
