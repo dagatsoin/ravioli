@@ -39,11 +39,16 @@ const isPlain = (value: unknown): value is Record<string, unknown> => {
   return proto === Object.prototype || proto === null
 }
 
-/** VW1: the chains at the keys of the root; `undefined` when there is none. One test per key (VW13). */
+/**
+ * VW1: the chains at the keys of the root; `undefined` when there is none. One test per key (VW13).
+ * Runs at every step of an instance with no view, and allocates nothing there: no `Object.keys`, which makes an array.
+ */
 export function rootChains(result: unknown): Array<[string, ViewChain]> | undefined {
   if (!isPlain(result)) return undefined
   let found: Array<[string, ViewChain]> | undefined
-  for (const key of Object.keys(result)) {
+  for (const key in result) {
+    // the own keys only, as `Object.keys` gives them
+    if (!Object.prototype.hasOwnProperty.call(result, key)) continue
     const value = result[key]
     if (isChain(value)) (found ?? (found = [])).push([key, value])
   }
