@@ -1180,13 +1180,14 @@ class OutputImpl implements Output {
       this.landing = outer
       this.state = undefined
     }
-    // SK39, 5
-    if (this.batchId() < id) {
+    // SK39, 5: an `entry` that was asked for ran its step, and a step that changes nothing has no batch
+    if (this.batchId() < id && !landing.called) {
       this.reset()
       throw new ProjectionOutputError('reentrant')
     }
     for (const sink of sinks) sink.owns = true
-    return batch
+    // ruling P35: with no batch out, the id was never taken and the next landing has it
+    return this.batchId() < id ? null : batch
   }
 
   reset(): void {

@@ -25,6 +25,9 @@ import {
 } from './parts'
 import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
+import { viewError } from '@warfog/projections/owner'
+import type { Shown } from './shown'
+import { belowRoot, judge, LAND, rootChains, Views, withoutChains } from './views'
 
 /** The mutation an acceptor takes: the payload is required when the acceptor declares one, optional when it declares none. */
 type MutationOf<K extends string, P> = unknown extends P ? Mutation<K, P> : { type: K; payload: P }
@@ -285,11 +288,11 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
    */
   setRepresentation<R extends object>(
     transformation: Transformation<M, CS, R, Act>,
-  ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
+  ): Factory<M, Acc, Act, CS, AddRep<Rep, Shown<R>>>
   setRepresentation<S extends CS, R extends object>(
     controlState: S,
     transformation: Transformation<M, CS, R, Act>,
-  ): Factory<M, Acc, Act, CS, AddRep<Rep, Free<R>>>
+  ): Factory<M, Acc, Act, CS, AddRep<Rep, Shown<R>>>
   setRepresentation(first: unknown, second?: unknown): Factory<M, Acc, Act, CS, any> {
     const bound = typeof first === 'string'
     const fn = bound ? second : first
@@ -509,6 +512,10 @@ class Engine {
   private standing = 0
   /** The errors of the readers of the representation woken by the run in progress (V23); null outside one. */
   private repErrors: unknown[] | null = null
+  /** The views of the instance, fixed at its creation; undefined when there is none: nothing of them is then made (VW13). */
+  private views: Views | undefined
+  /** True when the transformation that ran last is bound to a control state. */
+  private bound = false
 
   constructor(private readonly def: Def, input: unknown, private readonly options: CreateOptions) {
     validateControlStates(def.controlStates)
@@ -549,10 +556,11 @@ class Engine {
     if (def.staticTransformation !== undefined) {
       this.representation = this.quiet(() => def.staticTransformation!({ data: this.raw.root, actions: this.actions }))
       this.representationContainer = this.container // V4: the same facade, never the raw container
+      // VW1: a static result is not a container, a chain in it would show nothing
+      const chains = rootChains(this.representation)
+      if (chains !== undefined) throw viewError({ kind: 'place', at: `/${chains[0][0]}` })
     } else if (def.transformations.length > 0) {
-      const first = this.quiet(() => this.transform())
-      if (first === undefined) throw new CrafterError('INVALID_VALUE', 'a transformation returns a plain object')
-      this.repOwner = createFreeContainer<any>({ input: first, onError: e => this.repError(e) })
+      this.repOwner = this.quiet(() => this.createRepresentation())
       this.representationContainer = this.repOwner.container
       this.representation = this.repOwner.container.root
     } else {
@@ -593,13 +601,50 @@ class Engine {
       if (name !== undefined && states.includes(name)) { chosen = declared[i]; break }
     }
     if (chosen === undefined) chosen = declared.find(d => d[0] === undefined)!
+    this.bound = chosen[0] !== undefined
     return chosen[1]({ data: this.raw.root, controlStates: states, enabled: this.enabledView })
+  }
+
+  /**
+   * V8, DV23: the container of the representation, made from the first result without its chains; the views of the
+   * instance are those of that result, and their rows land by the first landing.
+   */
+  private createRepresentation(): FreeOwner<any> {
+    const first = this.transform()
+    if (first === undefined) throw new CrafterError('INVALID_VALUE', 'a transformation returns a plain object')
+    const chains = rootChains(first)
+    const judged = chains === undefined ? undefined : judge(this.raw.root, chains)
+    if (judged !== undefined && this.bound) throw viewError({ kind: 'changed', place: judged[0].key })
+    let owner: FreeOwner<any>
+    try {
+      owner = createFreeContainer<any>({
+        input: judged === undefined ? first as object : withoutChains(first, judged), onError: e => this.repError(e),
+      })
+    } catch (error) {
+      throw belowRoot(first) ?? error
+    }
+    if (judged !== undefined) {
+      this.views = new Views(this.raw, owner, judged, () => [this.state.epoch, this.state.peekStep()])
+      this.views.create(first)
+    }
+    return owner
   }
 
   /** An error of a reader of the representation (V23): an error of the chain being told, else of the instance. */
   private repError(e: unknown): void {
-    if (this.repErrors !== null) this.repErrors.push(e)
+    if (e === LAND) this.landWaiting()
+    else if (this.repErrors !== null) this.repErrors.push(e)
     else this.report(e)
+  }
+
+  /**
+   * DV25: the landing that waited for the end of a wake of the representation. The promises of its calls have settled:
+   * what it throws goes where the error of a queued reconcile goes. The instance is not held busy.
+   */
+  private landWaiting(): void {
+    const errors: unknown[] = []
+    try { this.quiet(() => this.views!.landQueued(errors)) } catch (e) { errors.push(e) }
+    for (const e of errors) this.report(e)
   }
 
   /**
@@ -613,8 +658,20 @@ class Engine {
     if (owner === undefined) return soft // no declaration, or a static one: nothing runs (V3, V4)
     const errors: unknown[] = []
     this.repErrors = errors
-    try { owner.reconcile(this.transform()) } catch (e) { errors.push(e) } finally { this.repErrors = null }
+    try { this.show(owner, errors) } catch (e) { errors.push(e) } finally { this.repErrors = null }
     return errors.length === 0 ? soft : cat(soft, errors)
+  }
+
+  /** VW9, VW10: the transformation runs; with views its result lands with their rows, without it is reconciled. */
+  private show(owner: FreeOwner<any>, errors: unknown[]): void {
+    const result = this.transform()
+    if (this.views !== undefined) return this.views.show(result, this.bound, errors)
+    const chains = rootChains(result)
+    if (chains !== undefined) { // VW15: the instance was created with no view
+      judge(this.raw.root, chains)
+      throw viewError({ kind: 'changed', place: chains[0][0] })
+    }
+    try { owner.reconcile(result) } catch (e) { throw belowRoot(result) ?? e }
   }
   get checksProposals(): boolean { return this.check }
   get stepId(): number { return this.state.step }

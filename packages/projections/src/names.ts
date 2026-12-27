@@ -7,8 +7,8 @@
 import { CrafterError } from '@warfog/crafter'
 import type { List } from '@warfog/crafter'
 import { isOfModel } from './adapters/container'
-import { rowId as pointerRowId, rowKey as pointerRowKey } from './adapters/representation'
-import type { Chain, Stage, Terminal } from './core'
+import { ProjectionOutputError, rowId as pointerRowId, rowKey as pointerRowKey } from './adapters/representation'
+import type { Chain, Fault, Stage, Terminal } from './core'
 import { put } from './core/item'
 import type { Item } from './item-types'
 
@@ -19,6 +19,14 @@ export type { CopyRef, Item, PlainCopy } from './item-types'
 const ProjectionCode = Object.freeze({
   badChain: 'PROJECTION_BAD_CHAIN',
   badContext: 'PROJECTION_BAD_CONTEXT',
+  badPlace: 'PROJECTION_BAD_PLACE',
+  badSource: 'PROJECTION_BAD_SOURCE',
+  viewsChanged: 'PROJECTION_VIEWS_CHANGED',
+  functionThrew: 'PROJECTION_FUNCTION_THREW',
+  badRow: 'PROJECTION_BAD_ROW',
+  badSortKey: 'PROJECTION_BAD_SORT_KEY',
+  rowNotWritable: 'PROJECTION_ROW_NOT_WRITABLE',
+  internal: 'PROJECTION_INTERNAL',
 })
 
 /** VW15: what each message ends with, word for word. */
@@ -31,6 +39,17 @@ const Sentence = Object.freeze({
   sum: '`sum` is not in this version: compute the total in the transformation and return it as a plain value.',
   groupBy: '`groupBy` is not in this version: compute the groups in the transformation and return them as a plain array.',
   context: '`with` takes a plain object whose values are plain data: give the fields you need, not the object itself.',
+  place:
+    'A view stands at a key of the root of the representation in this version: move it there, or write this list as a plain array.',
+  source: 'A view reads a list or a Map of models of this instance: give that collection, or write this list as a plain array.',
+  changed: 'The views of an instance are fixed at its creation in this version: write this list as a plain array.',
+  functionThrew:
+    'A function of a view must not throw: make it handle every value it is given, and if it wrote into its item or into the value of `with`, return a new value instead (both are frozen).',
+  badRow: '`map` returns a row for each item, never null or undefined: return a row, or leave the item out with a `where` before the `map`.',
+  badSortKey: '`orderBy` sorts by a text or a number other than NaN: make the field or the function give one for every row.',
+  rowNotWritable:
+    'A row of a view holds text, finite numbers, booleans, null, dates, plain objects and lists of one kind: return only those from `map`, or add a `map` that does.',
+  internal: 'This is not an error of your code: the views were built again; send this message to the maintainers.',
 })
 
 /** The one maker of an error a developer sees: `CrafterError` types its codes as Crafter's own, these are others. */
@@ -105,13 +124,22 @@ export type Direction = 'asc' | 'desc'
 type SortValue = number | string
 type FieldName<Row> = [Row] extends [object] ? keyof Row & string : never
 
+declare const SHOWN: unique symbol
+/**
+ * Types only (VW12): what a chain shows in the representation, its rows or a number. No object has this key at run time;
+ * the owner of an instance maps a result through it.
+ */
+export interface ViewMark<Row, End extends 'rows' | 'number'> {
+  readonly [SHOWN]: { readonly row: Row; readonly end: End }
+}
+
 /** A chain ended by an order: nothing follows it (DV5). */
-export interface ViewSorted<Row> {}
+export interface ViewSorted<Row> extends ViewMark<Row, 'rows'> {}
 /** A chain ended by a count: nothing follows it (DV5). */
-export interface ViewCount {}
+export interface ViewCount extends ViewMark<never, 'number'> {}
 
 /** The words a chain takes before its end. */
-export interface ViewList<Row, Context> {
+export interface ViewList<Row, Context> extends ViewMark<Row, 'rows'> {
   where(fn: (row: Row, context: Context) => unknown): ViewList<Row, Context>
   map<R>(fn: (row: Row, context: Context) => R): ViewList<R, Context>
   orderBy(key: FieldName<Row> | ((row: Row) => SortValue), dir?: Direction): ViewSorted<Row>
@@ -222,4 +250,95 @@ export function rowId(place: string, id: string): string {
 
 export function rowKey(place: string, id: string): string | undefined {
   return pointerRowKey(placePointer(place), id)
+}
+
+// ---- the errors of a view in an instance (VW11, VW15) ---------------------------------------------------------------
+
+/**
+ * What the owner of an instance found, in neutral kinds: the codes and the sentences stay here (choice 104). `place` is
+ * the key of the view at the root of the representation; `at` is the pointer of a chain that is below the root.
+ */
+export type ViewRefusal =
+  | { readonly kind: 'place'; readonly at: string }
+  | { readonly kind: 'source'; readonly place: string; readonly source: unknown }
+  | { readonly kind: 'changed'; readonly place: string }
+  | { readonly kind: 'fault'; readonly place: string; readonly chain: ViewChain; readonly fault: Fault }
+  | { readonly kind: 'internal'; readonly error: unknown }
+
+const messageOf = (error: unknown): string => {
+  try {
+    const message = (error as { message?: unknown } | null | undefined)?.message
+    return typeof message === 'string' && message !== '' ? message : String(error)
+  } catch {
+    return 'an error that can not be read'
+  }
+}
+
+/** The word of a stage with its rank among the stages of that word (DV27): `where[1]`. The end of a list is its order. */
+function wordAt(chain: ViewChain, stage: Fault['stage']): string {
+  if (typeof stage !== 'number') return 'orderBy'
+  const { kind } = chain.head[stage]
+  const rank = chain.head.slice(0, stage).filter(s => s.kind === kind).length
+  return `${kind === 'keep' ? 'where' : 'map'}[${rank}]`
+}
+
+/** The field name of an `orderBy`, when a name was given: the fourth word of the shape (VW3). */
+const sortField = (chain: ViewChain): string => {
+  const field: unknown = JSON.parse(chain.shape)[3]
+  return typeof field === 'string' ? ` by the field \`${field}\`` : ''
+}
+
+function faultError(place: string, chain: ViewChain, fault: Fault): CrafterError {
+  const { kind, stage, error } = fault
+  const view = `The view at \`${place}\``
+  const item = fault.key === null ? '' : `, for the item \`${fault.key}\``
+  if (kind === 'threw') {
+    const made = projectionError(
+      ProjectionCode.functionThrew,
+      `${view}: \`${wordAt(chain, stage)}\` threw${item}: ${messageOf(error)}.`,
+      Sentence.functionThrew,
+    )
+    Object.defineProperty(made, 'cause', { value: error, writable: true, configurable: true })
+    return made
+  }
+  if (kind === 'bad-row') {
+    const what = `${view}: \`${wordAt(chain, stage)}\` returned null or undefined${item}.`
+    return projectionError(ProjectionCode.badRow, what, Sentence.badRow)
+  }
+  if (kind === 'bad-sort-key') {
+    const what = `${view}: \`orderBy\`${sortField(chain)} gave neither a text nor a number${item}.`
+    return projectionError(ProjectionCode.badSortKey, what, Sentence.badSortKey)
+  }
+  if (error instanceof ProjectionOutputError && error.kind === 'unwritable') {
+    const where = error.at === null || error.at === '' ? 'in the row itself' : `at \`${error.at}\``
+    const row = error.key === null ? '' : ` of the item \`${error.key}\``
+    const what = `${view}: the row${row} can not be written (${error.reason}) ${where}.`
+    return projectionError(ProjectionCode.rowNotWritable, what, Sentence.rowNotWritable)
+  }
+  return internalError(error)
+}
+
+const internalError = (error: unknown): CrafterError => {
+  const kind = (error as { kind?: unknown } | null | undefined)?.kind
+  const what = `Internal error of the views${typeof kind === 'string' ? ` (${kind})` : ''}: ${messageOf(error)}.`
+  return projectionError(ProjectionCode.internal, what, Sentence.internal)
+}
+
+export function viewError(refusal: ViewRefusal): CrafterError {
+  switch (refusal.kind) {
+    case 'place':
+      return projectionError(ProjectionCode.badPlace, `A chain stands at \`${refusal.at}\`.`, Sentence.place)
+    case 'source': {
+      const what = `The view at \`${refusal.place}\` was given ${kindOf(refusal.source)} as its source.`
+      return projectionError(ProjectionCode.badSource, what, Sentence.source)
+    }
+    case 'changed': {
+      const what = `The views of this run are not those of the creation, at \`${refusal.place}\`.`
+      return projectionError(ProjectionCode.viewsChanged, what, Sentence.changed)
+    }
+    case 'fault':
+      return faultError(refusal.place, refusal.chain, refusal.fault)
+    default:
+      return internalError(refusal.error)
+  }
 }
