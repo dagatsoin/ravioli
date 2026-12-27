@@ -162,7 +162,7 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
   readonly lastProposal: ProposalOutcome<MutationsOf<Acc>> | undefined
   /** The control states true after the last step (1.9 name kept); an observable read. */
   readonly controlStates: ReadonlyArray<CS>
-  /** 0 at creation, one more after each `restore` or `reset` that landed (RS5); an observable read. */
+  /** 0 at creation, one more after each `restore`, `reset` or `fork` that landed (RS5); it is `container.epoch`; observable. */
   readonly epoch: number
   /**
    * Puts the instance on a given state (RS1 to RS15): not a proposal, synchronous, never queued; `stepId` is `outcome.step` (0 when
@@ -184,6 +184,14 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
   rewindTo(step: number): void
   /** Moves a detached instance forward, to the head when no step is given; the head takes actions again (TL11). */
   fastForward(step?: number): void
+  /**
+   * Makes the position the instance stands on the head of a new epoch, with the state, the step number and the control
+   * states it shows (TL11): the one way to write from a step of the past. The steps above are dropped, the path below is
+   * kept, and the reactions run as after a `restore`, given no outcome. At the head it is a fork too (it opens an epoch):
+   * write `if (instance.detached) instance.fork()` to fork from the past only. Throws `HISTORY_DISABLED`,
+   * `TRANSACTION_IN_COMPUTED`, `INSTANCE_BUSY`, `INVALID_VALUE` (an argument).
+   */
+  fork(): void
 }
 
 /**
@@ -400,6 +408,15 @@ const aggregate = (errors: unknown[]): unknown => {
 /** RS3: a jump while the instance is busy. */
 const busy = (): Error => ravioliError(RavioliCode.instanceBusy, 'the instance is busy: `restore` and `reset` are not called while a step is built, a chain runs or observers wake')
 
+/** TL2: a call of the history on an instance that has none. */
+const historyOff = (name: string): Error =>
+  ravioliError(RavioliCode.historyDisabled, `\`${name}\` needs the history of the instance: turn \`history\` on at \`create\``)
+
+/** [Daniel-1] What the reactions of the arrival of a `fork()` are given as `outcome`: none, nothing was proposed. */
+const FORK_OUTCOME: ProposalOutcome<any> | undefined = undefined
+/** [Daniel-2] `fork()` at the head opens an epoch like any other fork (`false`: it would do nothing). */
+const FORKS_AT_THE_HEAD: boolean = true
+
 /** The entries of an outcome, frozen each and as a list; an empty list is the shared one. */
 const freezeAll = <T extends object>(list: T[]): ReadonlyArray<T> => {
   if (list.length === 0) return NO_RECORDS
@@ -498,8 +515,8 @@ class Engine {
   /** CP1: the option `checkProposals`, read once at creation; the step path reads this field only. */
   private readonly check: boolean
   /** The errors of the observers woken by the proposal in progress (R2 arbitration, section 5, point 4); null outside one. */
-  private collected: unknown[] | null = null
-  private readonly state: RunState<ProposalOutcome<any>>
+  protected collected: unknown[] | null = null
+  protected readonly state: RunState<ProposalOutcome<any>>
   readonly actions: Record<string, (...args: any[]) => Promise<void>> = {}
   /** G8, G9: the tag of each guarded action that was read, a computed of the model's container. */
   private readonly tags = new Map<Registration, { get(): boolean }>()
@@ -524,7 +541,9 @@ class Engine {
   /** True when the instance declares an awaited reaction at all: when not, the step path does not use `run`, `cs` and `ds` below (`clock` it does); creation still runs through `runPass` (U16). */
   private hasAwaited = false
   /** U13: the steps taken and the undos, never going back. A cancelable action is stale when it moved since its call. */
-  private clock = 0
+  protected clock = 0
+  /** What a landing gives Crafter's `fork`: one object written at each, so that a landing allocates none. */
+  protected readonly landingAt = { step: 0 }
   private readonly run = new Run()
   private readonly cs = new ChainState()
   private readonly ds = new DrainState()
@@ -544,7 +563,7 @@ class Engine {
   private bound = false
   // ---- time travel, lot 1
   /** The buffer of the steps (src/history.ts), fixed at `create`: `undefined` when the history is off (TL2). */
-  private readonly timeline: Timeline | undefined
+  protected readonly timeline: Timeline | undefined
 
   constructor(private readonly def: Def, input: unknown, private readonly options: CreateOptions) {
     validateControlStates(def.controlStates)
@@ -780,7 +799,7 @@ class Engine {
   }
 
   /** Runs `fn` reading nothing that an observer could depend on (the step state is read through atoms of the container). */
-  private quiet<R>(fn: () => R): R {
+  protected quiet<R>(fn: () => R): R {
     return this.raw.untracked(fn)
   }
 
@@ -823,7 +842,7 @@ class Engine {
    * An error that no promise can carry (a journal that throws on a record, an observer outside a step): to the user's `onError` when
    * given, else to `console.error`. What `onError` itself throws is logged, never lost and never a stall of the queue (S9).
    */
-  private report(e: unknown): void {
+  protected report(e: unknown): void {
     const console = (globalThis as any).console
     if (this.options.onError === undefined) { console.error(e); return }
     try { this.options.onError(e) } catch (thrown) { console.error(thrown) }
@@ -844,7 +863,7 @@ class Engine {
   }
 
   /** The records made under the lock, to the journal, in the order they were made. Errors are returned, not thrown. */
-  private flushDeferred(): unknown[] {
+  protected flushDeferred(): unknown[] {
     if (this.deferred.length === 0) return NONE
     const errors: unknown[] = []
     for (const record of this.deferred.splice(0)) this.journalRecord(record, errors)
@@ -1294,7 +1313,7 @@ class Engine {
   // ---- restore and reset (lot R5, RS1 to RS16) ----------------------------------------------------------------------------------
 
   /** RS3, after the computed check: a transaction that Ravioli did not open is open, or observers of the container wake. */
-  private foreign(): boolean {
+  protected foreign(): boolean {
     const activity = this.raw.activity
     return activity === 'transaction' || activity === 'waking'
   }
@@ -1339,7 +1358,7 @@ class Engine {
   }
 
   /**
-   * The landing (RS4): one root transaction of the model's container, in which the model is reconciled with `data`, the control states
+   * The landing (RS4): one root transaction of the model's container, Crafter's `fork` on the step landed on (TL20), in which the model is reconciled with `data`, the control states
    * are the given ones (or computed, for a reset), and the step number, the epoch and `lastProposal` are written. The instance is
    * locked while it runs (RS9). A landing that fails changes nothing (RS7). Then the arrival is replayed (RS10).
    */
@@ -1355,7 +1374,8 @@ class Engine {
     this.phase = 'locked'
     this.collected = errors
     try {
-      this.raw.transaction(() => {
+      this.landingAt.step = step
+      this.raw.fork(() => {
         // Crafter queued this function (it was waking observers of a write that was not a step): the jump was refused below (RS3)
         if (cancelled) throw JUMP_CANCELLED
         entered = true
@@ -1369,9 +1389,9 @@ class Engine {
         this.clock++ // RS14: every jump that landed makes a cancelable action stale (U13)
         ticked = true
         saved = this.state.land(step, states)
-        if (this.timeline !== undefined) cut = this.timeline.cut(step, states) // TL6: before the batch of the landing leaves
+        if (this.timeline !== undefined) cut = this.timeline.cut(step, states, previous) // TL6: before the batch of the landing leaves
         this.phase = 'busy' // the commit follows, then the observers wake: what they call waits, a jump is refused (RS3)
-      })
+      }, this.landingAt)
     } catch (error) {
       this.collected = null
       this.phase = 'idle'
@@ -1387,6 +1407,11 @@ class Engine {
       this.phase = 'idle'
       throw busy()
     }
+    this.arrive(errors, previous, outcome, given === undefined)
+  }
+
+  /** The landing has committed: the arrival is replayed (RS10), `initial` for that of a creation (a `reset`). */
+  protected arrive(errors: unknown[], previous: ReadonlyArray<string>, outcome: ProposalOutcome<any> | undefined, initial: boolean): void {
     this.collected = null
     for (const e of this.flushDeferred()) errors.push(e)
     const states = this.state.peekStates()
@@ -1394,7 +1419,7 @@ class Engine {
     run.errors = errors
     run.nap = []
     run.index = 0
-    run.initial = given === undefined
+    run.initial = initial
     run.held = undefined
     run.spent = undefined
     run.args = Object.freeze({
@@ -1413,7 +1438,12 @@ class Engine {
 
   protected readOnlyPast(): Error {
     return ravioliError(RavioliCode.detachedReadonly,
-      `this instance is detached at (epoch ${this.state.peekEpoch()}, step ${this.state.peekStep()}) and read-only: fastForward() goes back to the head`)
+      `this instance is detached at (epoch ${this.state.peekEpoch()}, step ${this.state.peekStep()}) and read-only: fastForward() goes back to the head, fork() makes this state the head of a new epoch`)
+  }
+
+  /** TL11: with the history off there is nothing to fork from. `TimedEngine` overrides it: no test of the setting. */
+  fork(_argument?: unknown): void {
+    throw historyOff('fork')
   }
 
   rewindTo(step: number): void { this.moveTo(step, true) }
@@ -1424,9 +1454,7 @@ class Engine {
   private moveTo(step: unknown, back: boolean): void {
     const timeline = this.timeline
     const name = back ? 'rewindTo' : 'fastForward'
-    if (timeline === undefined) {
-      throw ravioliError(RavioliCode.historyDisabled, `\`${name}\` needs the history of the instance: turn \`history\` on at \`create\``)
-    }
+    if (timeline === undefined) throw historyOff(name)
     if (this.raw.activity === 'computed') {
       throw ravioliError(RavioliCode.transactionInComputed, `\`${name}\` is not called from the function of a computed value`)
     }
@@ -1916,7 +1944,7 @@ class Engine {
    * null). Answers `undefined` when every reaction has run, `{ error }` when an awaited reaction of a held step failed and the step is to
    * be undone (U6), or the wait.
    */
-  private runPass(): PassEnd | Wait<PassEnd> {
+  protected runPass(): PassEnd | Wait<PassEnd> {
     const run = this.run
     const reactions = this.reactions
     this.nap = run.nap
@@ -2053,6 +2081,67 @@ class Engine {
 
 /** An instance whose history is on (TL1): the read-only gate of TL10b, which a plain Engine never runs (TL2, G-off-1). */
 class TimedEngine extends Engine {
+  /** TL11: the judgments in their order (a refusal changes nothing), then the landing on the position. */
+  fork(argument?: unknown): void {
+    if (this.raw.activity === 'computed') {
+      throw ravioliError(RavioliCode.transactionInComputed, '`fork` is not called from the function of a computed value')
+    }
+    if (this.phase !== 'idle' || this.parked || this.foreign()) {
+      throw ravioliError(RavioliCode.instanceBusy, 'the instance is busy: `fork` is not called while a step is built, a chain runs or observers wake')
+    }
+    if (argument !== undefined) {
+      throw ravioliError(RavioliCode.invalidValue, '`fork` takes no step, it forks where the instance stands: `rewindTo(step)` first')
+    }
+    if (!FORKS_AT_THE_HEAD && !this.past()) return
+    this.quiet(() => this.forkHere(this.timeline!))
+  }
+
+  /**
+   * The landing of a fork (TL11, TL20): Crafter's `fork` on the step the instance stands on, in which no node is written,
+   * the branch ahead leaves the buffer, the epoch moves and the calls in flight go stale. Then the arrival is replayed.
+   */
+  private forkHere(timeline: Timeline): void {
+    const step = this.state.peekStep()
+    const states = this.state.peekStates()
+    const previous = timeline.statesBefore(step)
+    const errors: unknown[] = []
+    let saved: Saved<ProposalOutcome<any>> | undefined
+    let dropped: ReturnType<Timeline['drop']>
+    let entered = false
+    let cancelled = false
+    this.phase = 'locked'
+    this.collected = errors
+    try {
+      this.landingAt.step = step
+      this.raw.fork(() => {
+        // Crafter queued this function: the fork was refused below (RS3)
+        if (cancelled) throw JUMP_CANCELLED
+        entered = true
+        this.clock++ // RS14
+        saved = this.state.land(step, states)
+        dropped = timeline.drop(step) // TL6: before the fork batch leaves
+        this.phase = 'busy'
+      }, this.landingAt)
+    } catch (error) {
+      this.collected = null
+      this.phase = 'idle'
+      if (saved !== undefined) {
+        this.state.restore(saved)
+        this.clock--
+      }
+      if (dropped !== undefined) timeline.undrop(dropped)
+      for (const e of [...errors, ...this.flushDeferred()]) this.report(e)
+      throw error
+    }
+    if (!entered) {
+      cancelled = true
+      this.collected = null
+      this.phase = 'idle'
+      throw busy()
+    }
+    this.arrive(errors, previous, FORK_OUTCOME, false)
+  }
+
   /** TL10b: at the head of the call, after the check of a computed (S1.1) and before everything else. */
   protected call(reg: Registration, args: unknown[]): Promise<void> {
     this.notInComputed()
