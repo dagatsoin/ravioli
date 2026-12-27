@@ -15,17 +15,20 @@ const OUTPUTS = [join('dist', 'ravioli-next.mjs'), join('dist', 'ravioli-next.d.
 
 const skip = process.env.R7_BUILD_TESTS === '1' ? false : 'builds the package three times: set R7_BUILD_TESTS=1, on a PC';
 
-/** The sources of the two packages `build:esm` reads, with no build output; the installed tools are linked, not copied. */
+/** The packages `build:esm` reads: crafter, projections (since the views lot) and this one. */
+const SOURCES = [join('packages', 'crafter'), join('packages', 'projections'), PACKAGE];
+
+/** The sources of the packages `build:esm` reads, with no build output; the installed tools are linked, not copied. */
 function cleanCopy(target) {
   mkdirSync(target, { recursive: true });
   for (const file of ['package.json', 'yarn.lock']) cpSync(join(ROOT, file), join(target, file));
-  for (const dir of [join('packages', 'crafter'), PACKAGE]) {
+  for (const dir of SOURCES) {
     cpSync(join(ROOT, dir), join(target, dir), {
       recursive: true,
       filter: (source) => !['node_modules', 'dist'].includes(basename(source)),
     });
   }
-  for (const dir of ['node_modules', join('packages', 'crafter', 'node_modules'), join(PACKAGE, 'node_modules')]) {
+  for (const dir of ['node_modules', ...SOURCES.map((source) => join(source, 'node_modules'))]) {
     if (existsSync(join(ROOT, dir))) symlinkSync(join(ROOT, dir), join(target, dir), 'junction');
   }
   return join(target, PACKAGE);
