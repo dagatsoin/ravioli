@@ -1055,6 +1055,23 @@ join<Name extends string, Target>(name: …, collection: List<Target>,
   the two sentences), a row AM; `VIEWS-LINT.md`, `LN2`, `LN4`, `LN9`. `TIME-TRAVEL-VIEWS.md` and
   `VIEWS-ENTRY.md`: nothing. **The ban of `JN17` on tests of a fourth argument is lifted for the new files
   below, and stays for the files of J1 and J2**, which are not edited.
+  **The rewording is done (2026-12-28; `VIEWS.md`, row AM21; nothing run by the arbiter)**, once the code
+  had landed and was reviewed. Every place of the list above carries its sentence for a link with a `by`,
+  each marked "reworded 2026-12-28": in `VIEWS.md`, section 3 (`Link.by`, `Fault.target`, the kind
+  `bad-link-by`, and the `by` of the adapter's `CollectionLink`), `LC2` (point 7, and `by` as a member the
+  engine reads), `LK3` (its paragraph "Room for another way to find" is now "The other way to find: a link
+  with a `by`"), `LK5`, `LK6`, `FB2`, `FB3`, `AT2`, `AT3`, `RC2`, `RC3`, `VW3`, `VW15` (the row of the
+  join, and three rows of "The sentences of the join" with the two new sentences), the row AM21 and one
+  paragraph of the status; in `VIEWS-LINT.md`, `LN2`, `LN4` (`same-key-chains`), `LN9`. **No meaning is
+  added there: where one of those places and `JK1` to `JK12` differ, this section rules.**
+  `TIME-TRAVEL-VIEWS.md` and `VIEWS-ENTRY.md` are not touched. **The list above was short of seven places of
+  `VIEWS.md`, reworded with it on the relay's request, under the same rule**: they said "three members" or
+  "by the id" alone. The row of the link in the table of `NM1` (it said that how a join finds its target
+  was Daniel's to answer: it now names the fourth argument and the kind `bad-link-by`); the opening of "The
+  links of a chain"; `LK1`; `OP-H6` (a `by` is counted by record, not by key); `FB1` (a change of the
+  context runs no `by`); `AD1` (the adapter carries a `by` as it is); and the row of
+  `PROJECTION_BAD_JOIN_KEY` in `RP3`. **Left as history, on purpose**: the days of the lots in `VIEWS.md`,
+  "Tests and lots of the amendment" ("1 to 1.5 more if a join is found by a field"). Nothing else is left.
 
 ### JK14. The tests (for a test author who is not the coder)
 

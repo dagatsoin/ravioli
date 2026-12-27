@@ -106,7 +106,13 @@ are visible in the text of the function.
   is a binding imported from `@warfog/ravioli-next/views` or `@warfog/projections`, under whatever local name
   (`import { view as v }`, `import * as R` then `R.view`). Its *view functions* are the functions given to `where`,
   `map`, `orderBy`, to `sum`, to `groupBy` as its key function, to `g.sum` in the aggregates of a `groupBy`, and
-  to `join` (its `key`; `VIEWS-JOIN.md`, lot V2). **`sum` and `groupBy` are judged from the first part on**
+  to `join` (its `key`, the third argument, and its `by`, the fourth: `VIEWS-JOIN.md`, lot V2 and `JK10`).
+  **The fourth argument of `join` is a view function** (reworded 2026-12-28; `VIEWS-JOIN.md`, `JK10`, which
+  rules): judged by `LN3` to `LN5` and `LN11` as the third is, under the same word (`join[0]`); a report
+  stands at the reference, which shows which of the two functions it is. No new id, no new message.
+  `undefined` written in its place is no function, and nothing is reported; an argument the rule cannot find
+  is `which-function`. The rule has no types: a second parameter read in a `by` is the types' to refuse
+  (`JK-T3`). **`sum` and `groupBy` are judged from the first part on**
   (2026-12-27): their methods throw in the minimum version (`VW15`), but the rule reads a text, and its table
   holds every method of a chain (`LN9`). **The aggregates function of `groupBy` is not one** (S3): its own body
   runs when the chain is made, in the run, as the value of `with` does, and may read anything. **A function
@@ -190,7 +196,7 @@ are visible in the text of the function.
 | `this` | `this` | "A view function has no `this`: pass the value with `.with({ … })`." |
 | `dynamic` | `eval`, `new Function` | "Write the function in place." |
 | `which-function` | the argument of a word of the chain is not a function the rule can find: a call (`makeFilter(me)`, `fn.bind(x)`), a conditional (`a ? f : g`), a member (`filters.alive`), a parameter; and, in the aggregates of a `groupBy`, a first parameter the rule cannot read, with a default or a computed key (L2: `({ sum: s = f }) => …` was passed over). Not for `orderBy`, whose argument may be a field name: `unknown-order-key` (`LN11`) | "Write the function in place, or name a function declared with `const` or `function`: the rule cannot tell which function this is." |
-| `same-key-chains` | in one function, two view chains given to the same key, of the same shape (`VW3`) and of different texts: in two branches of a conditional expression, an `if` and its `else`, two cases of a `switch`, two `return` | "The engine takes these two for one view and keeps the functions of the first: pass the condition with `.with({ … })` and write one chain." |
+| `same-key-chains` | in one function, two view chains given to the same key, of the same shape (`VW3`) and of different texts: in two branches of a conditional expression, an `if` and its `else`, two cases of a `switch`, two `return`. **The shape the rule compares holds, for each `join`, whether it has a fourth argument** (reworded 2026-12-28; `VIEWS-JOIN.md`, `JK10`, as `JK8` says of the shape at run time; `undefined` written in its place is none): the same join with and without one are two shapes, not reported here and refused at run time; two chains that differ by their fourth argument alone are of one shape, and reported | "The engine takes these two for one view and keeps the functions of the first: pass the condition with `.with({ … })` and write one chain." |
 
 - **LN5. What is followed.** (1) A function declared at the top level of the same file (`LN3`, 2), called in a
   view function, given to a word, or named there in any other way (H5: `u.tags.map(label)` runs `label` as
@@ -382,6 +388,18 @@ setRepresentation(({ data, controlStates }) => {
   `command.test.ts`: the command on a fixture with one fault exits 1 and prints the message; on a fixture with
   one request to look, exits 0, and 1 with `--strict`; it does not read a configuration of the fixture's folder.
   **Cases added on the review of the code** (2026-12-27): the list of `LN12`, and nothing else.
+  **Cases added by the fourth argument of `join`** (reworded 2026-12-28; the list is `VIEWS-JOIN.md`, `JK14`,
+  "The lint": twelve cases appended to the two files, none removed, none edited). In
+  `pure-view-function.test.ts`, *valid*: a `by` that reads its record; one that reads a plain `const` of the
+  module and a listed global, and `undefined` written as the fourth argument; a function declared at the
+  top level, given as the fourth argument, followed (`LN5`); `same-key-chains`: a join with a fourth
+  argument and the same join without are two shapes. *Invalid*: a `by` that reads a variable of the
+  transformation, and one that reads the joined collection through the closure (`outer-variable`); a fourth
+  argument the rule cannot find (`which-function`); a followed function given as a `by` that reads the
+  clock; the word (`LN8`): the `by` of a second join is `join[1]`, and a `where` after a join with a `by`
+  is `where[1]`; `same-key-chains`: two chains that differ by their `by` alone. In
+  `unverified-view-function.test.ts`, *reported*: `imported-call` in a `by`; `imported-word` for an
+  imported function given as the fourth argument.
 - **LN10. The lot V1L.** Beside the lots V1a and V1b, not after them: another package, another tool, and it
   needs only the names of `VW2`. **No version that exports `view` is published without this plugin published
   with it** (`DC16`, as reworded): trust without the lint rule is the option Daniel did not choose, and since
