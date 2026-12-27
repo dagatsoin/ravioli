@@ -25,6 +25,7 @@ describe('the representation after a fork', () => {
     f.fork()
     expect(calls.n).toBe(ran + 1)
     expect(sorted(calls.args[calls.args.length - 1].controlStates)).toEqual([])
+    is(calls.args[calls.args.length - 1].controlStates, f.controlStates)
     expect(repOf(f)).toEqual(r[1])
     is(f.representation, rep)
     is(f.representation.todos.getById('b'), row)

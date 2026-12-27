@@ -68,7 +68,7 @@ describe.skip('the guards at a position of the past', () => {
     expect(f.actions.big.enabled).toBe(true)
     expect(reader.runs()).toBe(1)
     await f.actions.big()
-    expect(f.lastProposal.status).not.toBe('discarded')
+    expect(f.lastProposal.status).toBe('stepped')
     expect([f.stepId, f.epoch]).toEqual([2, 1])
   })
 })

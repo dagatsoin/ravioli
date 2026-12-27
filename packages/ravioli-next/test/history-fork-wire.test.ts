@@ -179,6 +179,7 @@ describe('the fork batch', () => {
       await f.actions.addTodo('e')
       expect(last(run.journal).status).toBe('stepped')
       expect(f.stepId).toBe(1)
+      expect(pair(f.container)).toEqual([1, 1])
       const e = f.model.todos.at(4)
       expect(isAlive(e)).toBe(true)
       expect(f.idOf(e)).not.toBe(idD)
@@ -214,6 +215,7 @@ describe('the fork batch', () => {
       const error = thrown(() => i.container.fork(() => undefined, { step: 0 }))
       expect(error?.code).toBe('CONTAINER_READ_ONLY')
       expect(error?.message).toContain('fork')
+      expect(error?.message).toContain('restore')
       expect(read(i)).toEqual(before)
     }
     refused(off)
@@ -279,6 +281,8 @@ describe('the fork batch', () => {
         const where = `seed ${seed}, move ${i}`
         const draw = rng(30)
         let landed = false
+        const afterCut = cut // "a fork after a cut" is the very next move
+        if (draw === 0 || (draw > 3 && draw <= 16)) cut = false // a restore or an action: not a navigation
         if (draw === 0) { // a restore of the state shown, with no outcome: step 0
           if (f.detached) expect([where, code(() => f.restore(nowOf(f)))]).toEqual([where, 'DETACHED_READONLY'])
           else {
@@ -294,7 +298,8 @@ describe('the fork batch', () => {
           const position = f.stepId
           if (position === f.history.tip) forksAtTheTip++
           else forksFromThePast++
-          if (cut) { forksAfterACut++; cut = false }
+          if (afterCut) forksAfterACut++
+          cut = false
           f.fork()
           for (const step of Array.from(record.keys())) if (step > position) record.delete(step)
           landings++
@@ -436,8 +441,9 @@ describe('the fork batch', () => {
     expect([g.epoch, g.stepId]).toEqual([1, 0])
     expect(g.idOf(g.model.todos.at(3))).toBe(idD)
     const error = await rejected(g.actions.addTodo('e'))
-    // a step that Crafter refuses: the call rejects, or the record holds the failed part
-    expect(error?.code ?? last(life2.journal).failed?.[0]?.error?.code).toBe('DUPLICATE_ID')
+    // a step that Crafter refuses: raised inside the mutator, so the call resolves and the record holds the failed part
+    expect(error).toBeUndefined()
+    expect(last(life2.journal).failed.map((x: any) => x.error.code)).toEqual(['DUPLICATE_ID'])
     expect(g.stepId).toBe(0)
     expect(g.model.todos.length).toBe(4)
 

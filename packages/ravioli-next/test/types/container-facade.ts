@@ -30,6 +30,7 @@ export const untracked: number = instance.container.untracked(() => 1)
 export const tracker = instance.container.tracker(() => undefined).track(() => 2)
 export const net: boolean = instance.container.hasNetChange()
 export const atom = instance.container.createAtom('a').name
+export const forkFrom: number | undefined = instance.container.forkFrom // time travel, lot 2 (TL20)
 
 // the writers are not in the type (A2-F4)
 // @ts-expect-error `transaction` is not a member of the facade
@@ -42,6 +43,10 @@ export const noHeld = instance.container.held
 export const noApplyBatch = instance.container.applyBatch
 // @ts-expect-error `reconcile` is not a member of the facade
 export const noReconcile = instance.container.reconcile
+// @ts-expect-error `applyPatches` is not a member of the facade
+export const noApplyPatches = instance.container.applyPatches
+// @ts-expect-error `fork` is not a member of the facade
+export const noFork = instance.container.fork
 
 // a read-only member stays read-only
 // @ts-expect-error `epoch` is read-only

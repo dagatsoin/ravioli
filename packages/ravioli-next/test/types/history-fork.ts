@@ -5,13 +5,10 @@
 import { Equal, Expect } from './helpers'
 import { createContainer, Player } from '../rig'
 
-const init = { gold: 1, capacity: 1, inventory: [] as string[] }
-
 const factory = createContainer(Player)
   .addAcceptor('payTax', { mutator: (m, { rate }: { rate: number }) => { m.gold -= rate } })
 
 declare const instance: ReturnType<typeof factory.create>
-export const on = factory.create(init, { history: true })
 
 // F35 [TL11, TL20]
 export const forked: void = instance.fork()

@@ -208,7 +208,7 @@ describe('the arrival of a fork is replayed', () => {
     await settle()
     expect([f.epoch, f.stepId, f.model.hp, f.detached]).toEqual([1, 1, 9, false])
     expect(pair(f.container)).toEqual([1, 1])
-    expect(errors).toContain(down)
+    expect(errors).toEqual([down])
     await stepOf(writes, () => f.actions.setHP(3))
     expect(f.stepId).toBe(2)
   })
