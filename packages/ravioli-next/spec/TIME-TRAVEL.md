@@ -565,10 +565,13 @@ They hold on every instance, history on or off, where they speak of `restore` an
     of what is created after the first landing show the epoch; nothing parses them. **The limit, stated:**
     the epoch tells apart the epochs of one container, not two containers. A state that carries ids minted
     by another container under the same origin and in the same epoch (the state saved by a first life of
-    the application, restored into a second one that then reaches the same pair) may meet `DUPLICATE_ID` at
-    a later step, as it does today with the batch number (`core.ts:858`; `build.ts:67`). The ways round are
-    today's: give the `outcome` with the state, so that the number goes on from the saved one, or create
-    with another `origin`. Lot 2 does not remove it and pins it as it is (test F39).
+    the application, restored into a second one that then reaches the same pair) holds ids that a later step
+    mints again. Lot 2 left it as a refusal (`DUPLICATE_ID`). **Since the defect fix `packages/crafter/spec/FREE-RANK.md`
+    (code `f63dc8f`), a step with no key takes the next free rank** (FR1), and so does a landing (FR9): the
+    step passes. Under a key given by the caller it stays `DUPLICATE_ID` (FR5). What stays is that ids are not
+    unique across two lives (FR-L1). The ways round of lot 2 are now advice for that, not a need: give the
+    `outcome` with the state, so that the number goes on from the saved one, or create with another `origin`.
+    Test F39 pins that the second life goes on.
     *Amended by the arbiter on 2026-12-28, on the code of `41752e1`.* **With another `origin` the state is
     given without the `$id` of its root.** A wire form carries the id of the root of the container that
     made it, `<origin>:0:0`; the root of a container created under another origin has another id, and an
@@ -1678,7 +1681,10 @@ Added by the arbitration of lot 2 (2026-12-27):
     a `fork()` are then given the true ones on every position, as a `restore` gives those it was handed; it
     is one reference, on the path of an instance whose history is on only.*
 44. The limit of the ids across two lives of a container is stated and pinned, not removed. *It exists today
-    with the batch number; removing it is a rule on origins, which is not this lot's.*
+    with the batch number; removing it is a rule on origins, which is not this lot's.* **[Amended,
+    2026-12-28]** The refusal is gone: under the default key an id already held takes the next free rank
+    (`packages/crafter/spec/FREE-RANK.md`). Ids are still not unique across two lives (FR-L1), and no rule on
+    origins was added.
 45. In Crafter, `begin` keeps the key as it is given and `newId` builds the default one. *The only place
     that tells a default key from a caller's key equal to it, and it builds no text for a transaction that
     mints nothing.*
@@ -2311,15 +2317,17 @@ history is on, never the `patches` or the `inverse` of a batch, nor the `state` 
   has `id` 6, `epoch` 1, `forkFrom` 6, `base` `{ epoch: 0, id: 8 }`; `c` applies it: `pair(c)` is `[1, 6]`,
   `c.forkFrom` is 6, and its snapshot equals `f.container.getSnapshot()`. Then `rewindTo(5)`,
   `fastForward()`: `getHydration()` has `batch` 8, `epoch` 1, `forkFrom` 6 at `stepId` 6.
-- F39 [TL20; EP20] the limit of the ids across two lives, pinned as it is. History off, the default origin.
+- F39 [TL20; EP20; `FREE-RANK.md` FR1] the second life goes on: with no key, an id the state holds takes the
+  next free rank. History off, the default origin. *Rewritten by the defect fix of 2026-12-28: the first text
+  pinned `DUPLICATE_ID` in life 2.*
   Life 1: `build(boardBase(), boardInput())`; `f.restore(wireOf(f))` (no outcome: (1, 0));
   `addTodo('d')`: `idD = f.idOf(todos.at(3))`; `saved = wireOf(f)`. Life 2: a new
   `build(boardBase(), boardInput())`; `g.restore(saved)` (no outcome: (1, 0), the todo `d` alive under
-  `idD`); `await g.actions.addTodo('e')`: the step fails with `DUPLICATE_ID` (read as the rig reads a step
-  that Crafter refuses), `g.stepId` is 0 and the todos are four. The ways round, in the same test: a third
-  life that restores `saved` given with the outcome of life 1's step (it lands on (1, 1)), where
-  `addTodo('e')` steps under another id; and, if the rig can give `create` an `origin`, a fourth created
-  with `{ origin: 'other' }`. *Amended by the arbiter on 2026-12-28 (the first text had it restore `saved`
+  `idD`); `await g.actions.addTodo('e')`: the status is `stepped`, `failed` is empty, `g.stepId` is 1, the
+  todos are five, the id of `e` is not `idD`, and `d` keeps `idD`. The ways round, no longer needed and still
+  true, in the same test: a third life that restores `saved` given with the outcome of life 1's step (it
+  lands on (1, 1)), where `addTodo('e')` steps under another id; and a fourth created with
+  `{ origin: 'other' }`. *Amended by the arbiter on 2026-12-28 (the first text had it restore `saved`
   as it is, which RC4 refuses: TL20, "Ids").* On the fourth: `code(() => k.restore(saved))` is
   `INVALID_VALUE`, `[k.epoch, k.stepId]` stays `[0, 0]` and the todos are three (the root `$id` of `saved`
   is life 1's, not this root's); then `k.restore({ ...saved, data: content })`, `content` being a copy of
