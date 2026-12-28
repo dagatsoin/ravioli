@@ -5692,7 +5692,7 @@ views are kept.
 | the Crafter mark `Ref` and the types of `VW12` (**R4 is refused**: the example joins on a reference field, and without the mark `e.prefab.name` compiles and reads `undefined`) | | |
 | the lint rules on one parser and one configuration format, with their command (`VIEWS-LINT.md`, `LN1`) | the option `entries`; a chain kept in a variable is reported, not followed | V1L, second part |
 | the join on lists, found by `$id`, several joins, a list joined to itself (`VIEWS-JOIN.md`, `JN16`). **And a join found by a field of the target, by a fourth argument** (reworded 2026-12-28, AM21: it stood in the next column, "a join found by a field (question B1)", until Daniel answered B; its lot came after the minimum version and leaves the join by the id as it was: `VIEWS-JOIN.md`, `JK1` to `JK14`) | a `Map` as the joined collection (`PROJECTION_BAD_SOURCE`), with a fourth argument as without (`JK1`) | `VIEWS-JOIN.md` |
-| | the grid of `VW13` and the measures of the join: **before any publication**, not before the first use from a vendored copy (R6, R10) | one session on the PC of `ME0` |
+| | the grid of `VW13` and the measures of the join: **before any publication**, not before the first use from a vendored copy (R6, R10) | one session on the PC of `ME0`; the measures of the join were run alone on 2026-12-28 (`1e7b62b`; `VIEWS-JOIN.md`, `JN14`), and are run again in the session of the grid if it is run on another commit |
 
   **The messages of the minimum version** (ruling of 2026-12-27, on the review of the tests of V1a; R2).
   *"Names the later lot"* is read: the message says `in this version`. It never carries the code of a lot,

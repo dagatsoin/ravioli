@@ -235,7 +235,11 @@ give a reference found anywhere in its item. The model of the tests holds that r
   0.127 and 6.80 ms per step for 1, 100 and 5 000 rows changed on the main side, against 3.95, 5.46 and 5.25 for
   the full computation; with one item of the other side changed per step and a fan-out of 3 125 rows: 1.19, 1.75
   and 9.64 against 2.88, 4.45 and 5.74; 17.3 to 17.8 MB retained at 50 000 rows, against 10.8 for a filtered and
-  sorted view. **Nothing is measured on this engine**: `JN14`.
+  sorted view. **Measured on this engine, 2026-12-28** (`JN14`; time per step, 5 000 entities): against a full
+  recompute by the plain array (about 1 900 µs for `map`, 2 780 µs ordered), a change of a target that k rows
+  name costs less than it up to A = 150 rows named (3.0 %) and more from B = 500 rows named (10.0 %), for a
+  `key` that gives a reference, a `key` that gives a text and a join with a `by`, in both shapes; between A and
+  B it is not measured.
   **The verdict expected, said now** (M10). On the engine as measured without joins, a view loses to the plain
   array from about 3 % of the rows changed in a step (README of `packages/projections`: at 10 % it costs 1.41
   to 2.39 times the array). A target that many rows name changes that many rows. So **"one prefab renamed, 500
@@ -386,7 +390,7 @@ model.
   to `JN-T8`, positive and negative, taken from the second mock-up, with the cases its table of rulings adds
   (a `join` after a `where`, a joined object read in a `key`). In the lint plugin: the second argument, and the
   `key` function.
-- **JN14. Two measures, planned now, run later** on the PC of `ME0`, with the join built; records, not gates.
+- **JN14. Two measures, run on 2026-12-28** with the join built; records, not gates.
   1. **The memory of the join index**: the heap retained by a view of 5 000 and of 50 000 rows with no join, one
      join and two joins, and with a joined collection that no other view reads (its copy counts).
   2. **The fan-out, as a sweep** (M10; it was one point, "one prefab renamed, 500 rows of 5 000"): 5 000
@@ -394,6 +398,65 @@ model.
      **to find where the two cross**; a prefab that no entity names (expected: nothing runs); and the step that
      changes one entity with no join, one join and two joins (the overhead). The sentence of `JN11` takes its
      figure from it. Run in the session of the grid of `VW13`, before any publication (R10).
+
+  **Run on 2026-12-28**, on PC1, commit `1e7b62b`, Node v22.23.5, in a session of their own, without the grid of
+  `VW13` (if the grid is run on another commit, both measures are run again in its session). **No gate was set
+  and none is read.** Medians with [min - max]. Arms: `J0` no join; `J1` one join, its `key` gives a reference;
+  `J1t` the same, its `key` gives a text; `J2` two joins, the second on the main list itself; `K1` one join with
+  a `by`; `T` the plain array. One prefab per 100 entities in measure 1; 48 prefabs in measure 2. The scripts and
+  all the tables: `_perf-ravioli/jn14-measure`.
+
+  **Measure 1, the heap retained after creation** (3 passes), in bytes and in bytes per entity. The join index is
+  the difference with the joined collection already read by another view:
+
+| the join index | 5 000 entities | B/e | 50 000 entities | B/e |
+|---|---|---|---|---|
+| one join (`J1`) | 3 495 800 B [3 491 832 - 3 502 480] | 699.2 | 11 232 392 B [11 227 832 - 11 236 336] | 224.6 |
+| two joins (`J2`) | 1 672 032 B [1 669 720 - 1 673 576] | 334.4 | 15 266 744 B [15 259 088 - 15 315 360] | 305.3 |
+| one join with a `by` (`K1`) | 405 624 B [401 736 - 415 640] | 81.1 | 3 237 512 B [3 211 032 - 3 245 536] | 64.8 |
+
+  With the joined collection read by no other view (its copy counts), per entity at 5 000 and at 50 000: `J1`
+  698.5 and 226.6 B, `J2` 337.0 and 308.5 B, `K1` 83.6 and 66.9 B. The view with no join, over no view: 1 219.4
+  and 1 122.0 B per entity. The copy of the joined collection is not told apart from zero at 5 000 and is 195.3 B
+  per record at 50 000. At 5 000, `J1` retains more than `J2` and than `K1`; the cause was not looked for.
+  Read again after 100 steps that each rename one entity, the join index per entity at 5 000 and at 50 000 is:
+  `J1` 581.5 and 225.2 B, `J2` 342.6 and 306.2 B, `K1` 81.2 and 64.7 B.
+
+  **Measure 2, time per step** (10 passes), µs, 5 000 entities; `map` is `join` then `map`, `sorted` the same
+  then `orderBy`. The step that changes one entity:
+
+| arm | `map` | `sorted` | to `J0`, `map` and `sorted` |
+|---|---|---|---|
+| `T` | 1941 [1919 - 2063] | 2782 [2716 - 2943] | |
+| `J0` | 46.25 [44.04 - 48.42] | 48.61 [47.63 - 52.08] | |
+| `J1` | 56.99 [55.06 - 62.69] | 59.57 [57.15 - 60.15] | 1.23 and 1.23 |
+| `J1t` | 57.01 [53.38 - 57.88] | 59.42 [55.71 - 61.52] | 1.23 and 1.22 |
+| `J2` | 67.90 [65.96 - 70.63] | 70.30 [68.09 - 73.51] | 1.47 and 1.45 |
+| `K1` | 59.62 [57.09 - 63.56] | 63.61 [59.78 - 65.05] | 1.29 and 1.31 |
+
+  The rename of a prefab, by the number of rows that name it:
+
+| shape, rows named | `T` | `J1` | `J1t` | `K1` |
+|---|---|---|---|---|
+| `map`, 10 | 1941 [1905 - 2035] | 135 [132 - 140] | 136 [133 - 140] | 140 [137 - 143] |
+| `map`, 50 | 1930 [1903 - 2011] | 484 [474 - 498] | 491 [475 - 501] | 491 [480 - 495] |
+| `map`, 150 | 1878 [1846 - 1984] | 1313 [1293 - 1371] | 1348 [1300 - 1393] | 1340 [1323 - 1350] |
+| `map`, 500 | 1938 [1902 - 2431] | 4742 [4599 - 4903] | 4828 [4620 - 5023] | 4827 [4728 - 4920] |
+| `map`, none | 1828 [1786 - 1965] | 23.57 [23.01 - 24.35] | 23.45 [23.13 - 24.50] | 25.90 [25.32 - 27.85] |
+| `sorted`, 10 | 2772 [2746 - 3024] | 139 [137 - 142] | 139 [137 - 146] | 143 [141 - 151] |
+| `sorted`, 50 | 2747 [2709 - 2898] | 503 [488 - 512] | 496 [482 - 508] | 498 [489 - 506] |
+| `sorted`, 150 | 2786 [2723 - 2929] | 1383 [1326 - 1400] | 1358 [1305 - 1386] | 1356 [1344 - 1388] |
+| `sorted`, 500 | 2843 [2830 - 2967] | 4923 [4767 - 5025] | 4846 [4687 - 5597] | 4921 [4866 - 5034] |
+
+  They cross between 150 rows named (3.0 %) and 500 (10.0 %), for the three arms, in both shapes. For a prefab
+  that no entity names, no `key` and no `map` runs and nothing is written; the `by` of `K1` runs once.
+
+  **The crossing in bytes allocated per step** (3 passes; a record, not the figure of `JN11`): between 50 rows
+  named (1.0 %) and 150 (3.0 %), for `J1`, `J1t` and `K1`, in both shapes. `J1` to `T` at 10, 50, 150 and 500:
+  0.180, 0.751, 2.21 and 7.14 (`map`); 0.155, 0.636, 1.86 and 6.03 (`sorted`).
+
+  Not measured: a `where`; a `where` on the joined object and an order by a field of it; a second joined
+  collection; fan-outs outside 10 to 500; another number of prefabs.
 - **JN15. Lots and days** [judgement].
 
 | lot | content | days |
@@ -1027,8 +1090,10 @@ join<Name extends string, Target>(name: …, collection: List<Target>,
   record last gave and, per text, the records that gave it, the first by the order of the copy (`SR6`); it
   is dropped with the state of the view, as the index of `LK5`. Memory: one entry per record of the joined
   collection, per join that has a `by`, per view. The build calls `by` once per record; a step costs what
-  `JN11` says, plus one call of `by` per record touched. Not measured: `JN14` gains one join with a `by` in
-  its measure 1 and in its sweep; records, not gates.
+  `JN11` says, plus one call of `by` per record touched. `JN14` gains one join with a `by` in its measure 1
+  and in its sweep; records, not gates. **Measured on 2026-12-28** (`JN14`, arm `K1`; PC1, `1e7b62b`): the step
+  that changes one entity costs 59.62 µs (`map`) and 63.61 µs (`sorted`), 1.29 and 1.31 times the view with no
+  join; the join index retains 81.1 B per entity at 5 000 and 64.8 B at 50 000.
   **The common path, said for the relay.**
   (a) *An instance with no view, the views entry loaded or not*: **not touched**. No file of
   `packages/ravioli-next/src` changes in this lot (the adapter already carries every member of a link,
@@ -1045,7 +1110,8 @@ join<Name extends string, Target>(name: …, collection: List<Target>,
   **So: touched, by (c) alone, and the relay's rule applies: the no-view measure of the lot 1 is run again on
   the code of this lot, its rule unchanged, before the merge into `dev`.** That measure sees (a). It runs no
   join: (c) is seen by the run counts of `join.test.ts`, and by the line "one entity changed, one join" of
-  `JN14`, 2, which is still owed.
+  `JN14`, 2, measured on 2026-12-28 on the code that has the `by`: 56.99 µs (`map`) and 59.57 µs (`sorted`),
+  1.23 times the view with no join in both. One build does not compare with the code before the `by`.
 - **JK13. Not in this lot, and what the other contracts owe.** Not in this lot: a `Map` as the joined
   collection; a `by` that gives a number; a key of several fields (give one text: `` `${p.kind}:${p._id}` ``);
   a warning for shared keys; the list or the count of the rows that name a record (`JN12`); the client side.
