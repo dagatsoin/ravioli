@@ -1,7 +1,7 @@
 /**
- * Time travel, lot 3: the stamp (spec/TIME-TRAVEL.md, TL3, TL4, TL24, TL25, TL27, TL28, TL37, TL38; tests S1 to S22, S34 and
- * S36). Written before the code: red until `factory.historySchema` and the root model exist, but S5, S19, S20, S21, S34 (c),
- * S34 (i) and S34 (k), which pin or guard what an instance does today.
+ * Time travel, lot 3: the stamp (spec/TIME-TRAVEL.md, TL3, TL4, TL24, TL25, TL27, TL28, TL37, TL38; tests S1 to S22, S34, S36
+ * and S37). Written before the code (S37 excepted: added at its review): red until `factory.historySchema` and the root model
+ * exist, but S5, S19, S20, S21, S34 (c), S34 (i) and S34 (k), which pin or guard what an instance does today.
  *
  * The tags `[Daniel-1]`, `[Daniel-2]`, `[Daniel-3]`, `[Daniel-4]`, `[Daniel-6]` and `[Daniel-7]` mark what stands on an answer retained by the relay, changeable by Daniel
  * ("Questions for Daniel (lot 3)"); the tests of one answer are grouped. A test compares a stamp by value, the keys of a
@@ -454,6 +454,61 @@ describe('what restore takes', () => {
     expect(thrown(() => f.restore(nowOf(g)))).toBeUndefined()
     expect(thrown(() => g.restore(nowOf(f)))).toBeUndefined()
   })
+})
+
+describe('[Daniel-6] S37 [TL27] the node of the model given back to a landing', () => {
+  /** Two steps: `setCount(1)` (proposal 1), `addTodo('d')` (2). */
+  async function twoSteps(): Promise<any> {
+    const f: any = hist(true).f
+    await f.actions.setCount(1)
+    await f.actions.addTodo('d')
+    return f
+  }
+
+  it.each<[string, (f: any) => void]>([
+    ['(a) restore', f => f.restore({ data: f.model, controlStates: [...f.controlStates] })],
+    ['(b) reset', f => f.reset(f.model)],
+  ])('S37 %s [TL27] [Daniel-6] with its own node of the model: the model is as it was, the batch is the stamp alone', async (_name, land) => {
+    const f = await twoSteps()
+    const model = f.model
+    const before = getSnapshot(f.model)
+    const kept = batchesOf(f.container)
+
+    expect(thrown(() => land(f))).toBeUndefined()
+
+    is(f.model, model)
+    expect(getSnapshot(f.model)).toEqual(before)
+    const stamp = { step: 0, origin: null, n: null, from: 'fork', on: { epoch: 0, step: 2 } }
+    expect(kept).toHaveLength(1)
+    expect(onlyStamp(kept[0])).toEqual(stamp)
+    expect(stampOf(f)).toEqual(stamp)
+    expect([f.epoch, f.stepId]).toEqual([1, 0])
+
+    await f.actions.setCount(9)
+    expect(f.lastProposal.proposalId.n).toBe(3)
+    expect([stampOf(f).step, stampOf(f).n]).toEqual([1, 3])
+  })
+
+  it.each<[string, boolean]>([['on', true], ['off', false]])(
+    'S37 (c) [TL27] [Daniel-6] history %s: the node of another instance and a sub-node of the model are INVALID_VALUE, nothing moved',
+    async (_name, history) => {
+      const make = (): any => (history ? hist(true) : build(boardBase(), boardInput())).f
+      const f = make()
+      const other = make()
+      await f.actions.setCount(1)
+      await f.actions.addTodo('d')
+      const kept = batchesOf(f.container)
+      const read = (): any => [getSnapshot(f.model), f.stepId, f.epoch, f.container.batchId]
+      const before = read()
+
+      for (const data of [other.model, f.model.todos.at(0)]) {
+        expect(code(() => f.restore({ data, controlStates: [...f.controlStates] }))).toBe('INVALID_VALUE')
+        expect(code(() => f.reset(data))).toBe('INVALID_VALUE')
+      }
+      expect(read()).toEqual(before)
+      expect(kept).toHaveLength(0)
+    },
+  )
 })
 
 describe('a step that does not stand leaves the stamp', () => {

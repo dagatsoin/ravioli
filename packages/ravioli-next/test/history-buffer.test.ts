@@ -67,4 +67,28 @@ describe('the batches the buffer holds', () => {
     expect([0, 1, 2].map(step => timeline.statesAt(step))).toEqual([['zero'], ['one'], ['two']])
     expect(timeline.statesBefore(0)).toEqual([])
   })
+
+  it('[TL28] the stamp of a fork kept by an entry: given back what it held, never kept at the oldest, held across a drop', () => {
+    // a refused `fork()` gives the entry back what it held, and no public read sees the store: the `Timeline` alone
+    const atom = { reportObserved: () => undefined, reportChanged: () => undefined }
+    const container: any = { createAtom: () => atom, subscribe: () => () => undefined }
+    const timeline = new Timeline(container, 2, [])
+    for (const state of ['one', 'two', 'three']) timeline.push([state]) // the third push moves the oldest to step 1
+    const [a, b, x, y] = [{}, {}, {}, {}]
+
+    expect(timeline.keepFork(2, a)).toBeUndefined()
+    expect(timeline.forkAt(2)).toBe(a)
+    expect(timeline.keepFork(2, b)).toBe(a)
+    expect(timeline.keepFork(2, a)).toBe(b)
+    expect(timeline.forkAt(2)).toBe(a)
+
+    expect(timeline.oldest).toBe(1)
+    expect(timeline.keepFork(timeline.oldest, x)).toBeUndefined()
+    expect(timeline.keepFork(timeline.oldest, y)).toBeUndefined() // nothing was kept: `x` does not come back
+    expect(timeline.forkAt(2)).toBe(a)
+    expect(timeline.forkAt(3)).toBeUndefined()
+
+    timeline.undrop(timeline.drop(1)!)
+    expect(timeline.forkAt(2)).toBe(a)
+  })
 })
