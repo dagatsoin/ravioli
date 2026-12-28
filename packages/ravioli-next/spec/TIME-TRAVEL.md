@@ -848,7 +848,10 @@ adds.
 sitting", at the end of "The bench commit of lot 2": `bbc2w` in place of `bbc2` and the seven writes of M-on-1
 (the protocol as lot 1 ended it); what "the other cases" and "the same count" of M-fork-3 cover; the state of
 M-on-1 on the parent; G2 of the Crafter half in a sitting of its own. No clause, no guard and no number
-changes.
+changes. **The same day, the relay's two answers**, written under G2-on: M-on-1 keeps its written formula,
+printed and said missed since lot 1's second sitting, and holds the merge only when the lot keeps more than
+`LOT1` (the noise is that of `GOFF` 3.6's bytes words, fixed there by the arbiter); no waiver for G2 of the
+Crafter half.
 
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
@@ -1863,7 +1866,43 @@ history is off is a plain `Engine`; one whose history is on is a `TimedEngine`, 
   `restore` of its own state). M-on-1 in epoch 1 is `history.js --mode kept --epoch 1`, the same landing
   before the warm-up, on both arms: the first writing of the bench commit gave `--epoch 1` to `gate.js` and
   `abc.js` only, which left M-on-1 in epoch 1 with no bench.
-- The guards of the Crafter half (G1 to G3, as read above) are conditions of that half.
+  **Ruled (relay, 2026-12-28, before any figure; as the session carried it).** M-on-1 "prints its written
+  formula and is read against the parent measured in the same sitting; it blocks the merge only if the lot
+  keeps more bytes than the parent beyond a noise fixed in advance; the report says clearly that the written
+  bound is missed, and since when (lot 1's second sitting)". The reason is a fact older than the lot: at that
+  sitting (2026-12-27) M-on-1 read missed on 12 of its 14 cases on what is now the parent, and no bound was
+  recalibrated. So "and hold", above, stands for M-on-2 as written, and for M-on-1 reads "and the lot keeps no
+  more than `LOT1`".
+  **The noise, fixed by the arbiter the same day, before any figure; no number of it is new.** The figure is
+  `kept`, the bytes an instance keeps per step with the history on (`history.js --mode kept --history 4096`):
+  one figure per pass and per arm, read by the bytes words of `GOFF` 3.6 as they stand. x is the lot, ref is
+  `LOT1`, on each of the seven writes at each size: `d = med(x) − med(ref)`, `tol = max(8, 0.001 × med(ref))`;
+  `EQUAL` when `|d| <= tol`, or when the two ranges overlap and the width of the parent's is at most
+  `max(64, 0.01 × med(ref))`; `MORE` when `d > tol` and `min(x) > max(ref)`; `LESS` when `d < −tol` and
+  `max(x) < min(ref)`; `UNRESOLVED` for the rest.
+  - *Epoch 0*: the lot's `kept` against the parent's.
+  - *Epoch 1*: the lot's `kept` under `--epoch 1` against the same figure of the parent (which has no epoch
+    above 0), d being allowed `tol + 2 × (J1 − J0)` in place of `tol`, J0 and J1 the medians of the JSON size
+    of the lot's batch in epoch 0 and in epoch 1: twice what J grows, the slope of the written bound, for the
+    field `epoch` that this guard already counts in J.
+  - A `MORE` or an `UNRESOLVED` is run again before it counts: the whole process (the bench has no `--only`),
+    the lot and the parent turned by one, 5 passes, which replace the 3 for that write (`GOFF` 3.5; the steps
+    are the bench's own). Then **a `MORE` holds the merge**. `EQUAL` and `LESS` do not. An `UNRESOLVED` that
+    stays does not either, the measure having shown no more, and the report names it with its figures.
+  - Printed with no verdict: the same reading with the history off (nothing is kept there), and
+    `k(lot) − k(parent)`.
+  *Why these.* `tol` is the tolerance of every "equal" of this lot (G2-off-2, M-fork-3), so a lot that keeps
+  one reference more per step reads `MORE`. `kept` is a heap read after two collections over 2 000 steps (100
+  for `list sort`, 50 for `all`), coarser than a count of allocations: the ranges and the overlap clause of
+  `GOFF` exist for that, and a bare `d <= tol` on two medians would let the heap's own noise hold a merge.
+- The guards of the Crafter half (G1 to G3, as read above) are conditions of that half. **Ruled (relay,
+  2026-12-28, before any figure): no waiver for its G2**, which is read on PC1 before the merge, in a
+  reservation of its own (`TT-LOT2-RULINGS.md`, "Crafter's G2: the sitting scripts"). Choice 71 closes on
+  "G2 and G3 are read once ... and reported with the lot; whether a gap blocks follows the acceptance rule in
+  force when the lot is judged": the rule in force for this lot is that one, read here as "a line of G2 that
+  reads missed holds the merge and comes back to the arbiter with its figures", as every guard of this
+  section does. (That reading of "no waiver" is the arbiter's; it went up to the relay for a yes or a no,
+  the relay having answered on a question that did not quote choice 71's sentence.)
 
 **The measure of a fork, written before any figure is read** (a board with no reaction and no
 transformation). The words, the passes and the machine are those of `GOFF` 3 (ten passes for a time,
@@ -1991,12 +2030,13 @@ No number moves.
 - **G2-on, M-on-1, as it stands before the sitting.** At lot 1's second sitting M-on-1 read missed on 12 of
   its 14 cases (`root field` at 2 000 nodes: k 676 B for a bound of 544), and the relay kept lot 1's lines
   with the history on as provisional, no bound recalibrated. Read by its formula on the lot, the line is
-  therefore expected missed, by what the parent keeps. The sitting also measures k on `LOT1` in epoch 0 and
-  prints it beside the lot's, with no verdict. What that line does to the lot is the relay's to say before
-  the sitting; the arbiter moves no bound.
+  therefore expected missed, by what the parent keeps. The sitting also measures `kept` on `LOT1` in epoch 0.
+  The relay then ruled what the line does to the lot, and the arbiter fixed the noise: both are under G2-on.
+  No bound moves: the written one is printed, and said missed since lot 1's second sitting.
 - **G2 of the Crafter half** (choice 71: Crafter of the lot against Crafter of `LOT1`, every case of its
   judge at 2 000 and 50 000 nodes, its six named cases) is not read by the Ravioli sitting, whose Crafter
-  processes are M-fork-3's and G3's. It is owed before the lot ships, in a sitting of its own.
+  processes are M-fork-3's and G3's. It is owed before the lot ships, in a sitting of its own; the relay
+  refused a waiver (under G2-on, the line of the Crafter half).
 
 ## Provisional choices, to show Daniel
 
