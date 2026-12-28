@@ -277,7 +277,8 @@ describe('S35 [TL37, TL39; TL26] at a mirror, a field of a stamp that is not kno
   it('S35 (d) [TL37] applyPatches: the same', async () => {
     const { container, e1, plain } = await fed()
     const byPatches = container()
-    byPatches.applyPatches(e1.patches)
+    // the copy: `e1` was given to `open.applyBatch` in `fed()`, and its stamp value is frozen in place
+    byPatches.transaction(() => { byPatches.applyPatches(copy(e1.patches)) })
     expect(byPatches.root.stamp.extra).toEqual(EXTRA)
     expect(known(byPatches.root.stamp)).toEqual(known(plain.root.stamp))
     expect(byPatches.getSnapshot().model).toEqual(plain.getSnapshot().model)

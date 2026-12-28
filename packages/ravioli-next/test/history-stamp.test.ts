@@ -3,7 +3,7 @@
  * S36). Written before the code: red until `factory.historySchema` and the root model exist, but S5, S19, S20, S21, S34 (c),
  * S34 (i) and S34 (k), which pin or guard what an instance does today.
  *
- * The tags `[Daniel-1]`, `[Daniel-3]` and `[Daniel-7]` mark what stands on an answer retained by the relay, changeable by Daniel
+ * The tags `[Daniel-1]`, `[Daniel-2]`, `[Daniel-3]`, `[Daniel-4]`, `[Daniel-6]` and `[Daniel-7]` mark what stands on an answer retained by the relay, changeable by Daniel
  * ("Questions for Daniel (lot 3)"); the tests of one answer are grouped. A test compares a stamp by value, the keys of a
  * hydration and the path `/stamp`, never an id with a literal (TL20; S34 (j) builds one id from another).
  */
@@ -839,9 +839,9 @@ describe('S36 [TL37, TL38; TL27, TL4] a field that is not known cannot enter by 
   })
 
   // red by construction: the ids of today hold no `#`, and the count is not read
-  it('S36 (c) [TL38, TL4] [Daniel-7] a key `40.1` or `40.zz` is counted by its number: the next n is 41', async () => {
+  it('S36 (c) [TL38, TL4] [Daniel-7] a key `40.1`, `40.zz` or `40.` is counted by its number: the next n is 41', async () => {
     const one = await first()
-    for (const end of ['40.1', '40.zz']) {
+    for (const end of ['40.1', '40.zz', '40.']) {
       const two = life()
       two.f.restore(withCells(one.saved, end))
       expect([end, two.f.model.todos.length]).toEqual([end, one.f.model.todos.length + 1])
@@ -850,14 +850,23 @@ describe('S36 [TL37, TL38; TL27, TL4] a field that is not known cannot enter by 
   })
 
   // red by construction, as (c)
-  it('S36 (d) [TL38, TL4] [Daniel-7] the keys `x40` and `40.1#2` name no number; a `7` beside `x40` is counted', async () => {
+  it('S36 (d) [TL38, TL4] [Daniel-7] the keys `x40` and `40.1#9` name no number; a `7` beside `x40` is counted', async () => {
     const one = await first()
-    const cases: Array<[string[], number]> = [[['x40'], 4], [['40.1#2'], 4], [['x40', '7'], 8]]
+    const cases: Array<[string[], number]> = [[['x40'], 4], [['40.1#9'], 4], [['x40', '7'], 8]]
     for (const [ends, n] of cases) {
       const two = life()
       two.f.restore(withCells(one.saved, ...ends))
       expect([ends, two.f.model.todos.length]).toEqual([ends, one.f.model.todos.length + ends.length])
       await goesOn(two.run, n)
     }
+  })
+
+  // red by construction, as S34 (a)
+  it('S36 (e) [TL4] [Daniel-7] an origin that holds digits and a `#`: the count reads none of them', async () => {
+    const origin = { origin: 'o7#9' }
+    const one = await first(origin)
+    const two = life(origin)
+    two.f.restore(copy(one.saved))
+    await goesOn(two.run, 4)
   })
 })
