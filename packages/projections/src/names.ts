@@ -51,6 +51,10 @@ const Sentence = Object.freeze({
   joinWithKey: 'A `join` and a key of `with` cannot have the same name: rename one of the two.',
   joinNotFunction:
     '`join` takes a function as its third argument, which gives the reference or the id of the object to find: give the function itself, not its result.',
+  joinNotBy:
+    '`join` takes a function as its fourth argument, which gives the text by which an object of the collection is found: give the function itself, or leave it out to find by id.',
+  joinBy:
+    'The fourth argument of a `join` returns a text for each object of the collection, or null for an object that is never found: return one of these.',
   joinSource: 'A `join` reads a list of models of this instance in this version: give that list, or write this list as a plain array.',
   joinKey:
     'The function of a `join` returns a reference of its item, the id of the object to find as a text, or null when there is nothing to find: return one of these.',
@@ -177,6 +181,8 @@ export interface ViewJoinable<Row, Value, Context> extends ViewList<Row, Context
     name: Name & (string extends Name ? never : unknown),
     collection: List<Target>,
     key: (row: Row, value: Value) => CopyRef<Uninferred<Target>> | string | null | undefined,
+    // JK9: the text by which an object of the collection is found; absent, by its id
+    by?: (target: Item<Target>) => string | null | undefined,
   ): ViewJoinable<
     Row,
     Value,
@@ -213,7 +219,8 @@ type Links = readonly CollectionLink[] | undefined
 
 /**
  * VW3: the words of the chain as data, written with the engine's kinds; `field` is 0 for a function, null for none. A
- * join is there by its name (JN8), neither by its `key` nor by its collection.
+ * join is there by its name (JN8), in a list of its own when it has a `by` (JK8), neither by its functions nor by its
+ * collection.
  */
 function shapeOf(
   context: unknown,
@@ -229,7 +236,7 @@ function shapeOf(
     field,
     terminal.kind === 'list' ? terminal.dir ?? null : null,
   ]
-  if (links !== undefined) words.push(links.map(link => link.name))
+  if (links !== undefined) words.push(links.map(link => (link.by === undefined ? link.name : [link.name])))
   return JSON.stringify(words)
 }
 
@@ -272,7 +279,7 @@ const IDENTIFIER = /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u
  * JN2, JN9: one function for every chain that takes a `join`, read from the chain it is called on. The collection is
  * judged by who runs the chain (VW8).
  */
-function joinWord(this: ViewChain, name: unknown, collection: unknown, key: unknown): any {
+function joinWord(this: ViewChain, name: unknown, collection: unknown, key: unknown, by?: unknown): any {
   const refuse = (given: string, sentence: string): never => {
     throw projectionError(ProjectionCode.badChain, `\`join\` was given ${given}.`, sentence)
   }
@@ -288,8 +295,11 @@ function joinWord(this: ViewChain, name: unknown, collection: unknown, key: unkn
     return refuse(`the name \`${name}\`, which is a key of \`with\``, Sentence.joinWithKey)
   }
   if (typeof key !== 'function') return refuse(`${kindOf(key)} as its third argument`, Sentence.joinNotFunction)
+  if (by !== undefined && typeof by !== 'function') return refuse(`${kindOf(by)} as its fourth argument`, Sentence.joinNotBy)
   // any value: one that is no collection fails the run, not this call
-  const link = Object.freeze({ name, source: collection as object, key: key as CollectionLink['key'] })
+  const three = { name, source: collection as object, key: key as CollectionLink['key'] }
+  // JK8: with no `by`, the link of three members, with no `by` at all
+  const link = Object.freeze(by === undefined ? three : { ...three, by: by as CollectionLink['by'] })
   return openChain(source, context, head, Object.freeze(links === undefined ? [link] : [...links, link]))
 }
 
@@ -394,7 +404,16 @@ const sortField = (chain: ViewChain): string => {
 function faultError(place: string, chain: ViewChain, fault: Fault): CrafterError {
   const { kind, error } = fault
   const view = `The view at \`${place}\``
-  const item = fault.key === null ? '' : `, for the item \`${fault.key}\``
+  // a fault of a `by` names no item of the view but the record it was given (JK7)
+  const item =
+    fault.target !== undefined
+      ? `, for the object \`${fault.target}\``
+      : fault.key === null ? '' : `, for the item \`${fault.key}\``
+  if (kind === 'bad-link-by') {
+    const given = kindOf((error as { given?: unknown }).given)
+    const what = `${view}: \`${wordAt(chain, fault)}\` gave ${given}${item}.`
+    return projectionError(ProjectionCode.badJoinKey, what, Sentence.joinBy)
+  }
   if (kind === 'threw') {
     const made = projectionError(
       ProjectionCode.functionThrew,

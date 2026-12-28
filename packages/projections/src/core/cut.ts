@@ -37,6 +37,8 @@ export class Raised {
     readonly error: unknown,
     /** for a fault of a link only: its index in `chain.links` */
     readonly link?: number,
+    /** for a fault of a `by` only: the id of the slot of its record */
+    readonly target?: string,
   ) {}
 }
 

@@ -41,6 +41,10 @@ is Daniel's, and nothing waits for it); `commitWith` inside a transaction of the
 representation is refused (`VW15`); three limits are documented (`VW12`, choice 104). **And by the rulings on
 the premises the test authors of the join doubted** (row AM19; `VIEWS-JOIN.md`, "The rulings on the tests of J1
 and J2"): one sentence of this file changes, what `derived` counts when the `key` of a link faults (`FL3`).
+**Reworded 2026-12-28 for the fourth argument of `join`** (row AM21 below; `VIEWS-JOIN.md`, `JK1` to `JK14`, which
+rules; nothing run by the arbiter): a link may carry a function `by`, and its target is then found by the text
+that `by` gives for each record of the linked source. The clauses that said "found by its id" alone now say both
+ways, and nothing here has a meaning beyond that section. A link with no `by` is, call for call, what it was.
 **Amended 2026-12-28 by lot 2 of the time travel** (row AM22 below; `TIME-TRAVEL-VIEWS.md`, TV18 and TV20;
 `TIME-TRAVEL.md`, TL20 and TL21): a `restore`, a `reset` and a `fork()` of a Ravioli instance land by Crafter's
 fork, so the container adapter stands on a pair (epoch, number) and takes a fork batch by its `base` (`AD2`,
@@ -555,6 +559,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM19 | **the rulings on the premises the test authors of the join doubted** (2026-12-27, the arbiter's; the tests of J1 and J2 read unrun and uncommitted; nothing run). Eleven premises, each with its reading and what the test does: `VIEWS-JOIN.md`, "The rulings on the tests of J1 and J2". The author's reading stands in ten; one test changes (a step refused by Crafter rejects the call and tells nothing to `onError`). **Corrected in the contracts**: an array assigned to a joined collection is read patch by patch, as `VW5`, 3, says of the main one (`JN5` had it as a load); **`derived` counts the element whose `key` faulted** (`FL3`: with links an element is started at its first `key`); the message of a bad joined collection holds the name of the join (`VW15`); the model of the tests of J2 gains a list that can die. **A `key` called with two arguments is pinned, and closes nothing on a fourth argument of `join`** | `FL3`, `AT3`, section 3, `VW15`; `VIEWS-JOIN.md`, `JN5`, `JN17`, `JN18` |
 | AM20 | **the views have their own entry, `@warfog/ravioli-next/views`** (2026-12-27, the relay's decision, reversible; the arbiter's contract is `VIEWS-ENTRY.md`, VE1 to VE14; nothing run by the arbiter; built: tests `1fe55fd`, code `126ed86`, reviewed by Opus: PASS). `view`, `rowId`, `rowKey` and the five types of a chain leave the main entry, which loads no module of the projections any more. *Reason*: an app with no view ran slower only because the main entry loaded them. **What a developer sees: two imports**, and, where a chain arrives while the views are not loaded, an error that names its place and the import to write; **its sentence is proposed for Daniel**. While the entry is not loaded no key of a result is tested. The lint reads `view` from the views entry and from the projections, and no longer from the main entry. The standalone bundle keeps `view`. **Nothing reads, counts or wraps the arguments of `join`** (`JN18`) | `VIEWS-ENTRY.md`; the example of "What a developer writes"; `VW12` (3), `VW13`; choice 103; `VIEWS-LINT.md`, `LN2`, `LN12`; `VIEWS-JOIN.md`, the rig of J2 |
 | AM22 | **the feed stands on a pair, and takes a fork batch by its `base`** (2026-12-28; the amendment that `TIME-TRAVEL-VIEWS.md` owed this file for lot 2 of the time travel, TV18 and TV20, written with the code: the adapter at `ee08309`, the Ravioli half of `fork()` at `41752e1` with its fixes `e8b86a0`. Read for it: `packages/projections/src/adapters/container.ts`; `packages/ravioli-next/src/factory.ts`, `history.ts`, `read-container.ts`, `run-state.ts`, `view-engine.ts`; Crafter's `fork.ts` and `apply.ts`. Nothing run by its writer). **It decides nothing: it brings this file to the code.** From lot 2 a `restore`, a `reset` and a `fork()` of a Ravioli instance land by Crafter's `fork` (`TIME-TRAVEL.md`, TL20): Crafter's epoch moves, and the batch bears the number of the step landed on, not the next number. (1) The adapter keeps the pair (epoch, number) of the last batch fed where it kept a number; a batch that carries `forkFrom` is its successor when its `base` is that pair, whatever its number; "the container stands where the feed stands" is the equality of the pair, and a container in another epoch than the feed's makes the flush start again from the container. (2) A `restore` and a `reset` are still followed by their changes, on the delta path, with no `reset()` of the engine; a `fork()` feeds no change. (3) The two epochs of `DS3` are equal on an instance; the date still takes `instance.epoch`. (4) Rulings J1 and J4 are unchanged and read on pairs. **Wherever else this file says "the adapter's number" or "the container's number" of the container adapter (choice 55; the test lists of section 19), read the pair.** *Its number*: AM21 is the row of `feature/join-key` (JK13, the fourth argument of `join`), merged into `dev` before this lot, so this row is AM22 | `AD2`, `AD3`; `FD0`, `FD6`, `DS3`, `DV24`, `VW5`; section 3 (`ContainerFeed.reset`); choice 25; rows 3, 4 and 17 of the delta of 2026-12-25; rulings J1 and J4; section 19 (`feed.test.ts`); section 20 ("Closed by reading"); the part "API"; `TIME-TRAVEL-VIEWS.md`, TV2, TV8, TV18, TV20 |
+| AM21 | **the fourth argument of `join`: a join found by a field of the target** (Daniel's yes of 2026-12-27, relayed: the answer B of `VIEWS-JOIN.md`, question B1; the contract is `VIEWS-JOIN.md`, `JK1` to `JK14`, **and it rules**; the contract `57f27cb`, the tests `0a490b2`, the code `7869380`, `66e378d`, `988d05d`, the test of the review `3b12e68`, its fixes `6ae1170`; reworded here 2026-12-28, nothing run by the arbiter). `join(name, collection, key, by)`: `by` is optional, a function of one record of the joined collection that gives the text by which that record is found; the joined object of a row is the first record of the list for which `by` gives the very text the row's `key` gave. With no `by` a join is the join of before, found by `$id`, call for call. In the engine a link gains one optional member, `by`; a fault of a `by` is `stage: 'link'` with `key: null` and one member more, `target`; one kind is added, `bad-link-by`; no error code is added. **This row adds no meaning**: the clauses named beside it are reworded where they said "found by its id" alone, as `JK13` owed, **and seven places that its list did not name**, which said "three members" or "by the id" alone (the row of the link in the table of `NM1`, the opening of "The links of a chain", `LK1`, `OP-H6`, `FB1`, `AD1`, the row of `PROJECTION_BAD_JOIN_KEY` in `RP3`); where one of them and `JK1` to `JK12` differ, that section rules. The days of the lots are left as they were written | the table of `NM1`; section 3; `OP-H6`, `LK1`, `LK3`, `LK5`, `LK6`, `FB1`, `FB2`, `FB3`, `LC2`, `AT2`, `AT3`, `RC2`, `RC3`, `AD1`, `RP3`, `VW3`, `VW15`; `VIEWS-LINT.md`, `LN2`, `LN4`, `LN9`; `VIEWS-JOIN.md`, `JK13` |
 
 # Part "Engine" (lot L2)
 
@@ -614,7 +619,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | fault kinds of section 3 | the codes of question 23 | `OPEN(Q23)` |
 | `rowId(place, key)`, `rowKey(place, id)` (`SK9`, part "Output") | `rowId(place, id)`, `rowKey(place, id)`, the place given by its declared name (`DV16`) | Daniel (the part "Declaration") |
 | the declaration of a projection on Ravioli's factory (part "Declaration") | none: a view is a value of the result of `setRepresentation` (`VW1`, D13; it was `addProjection(place, declare)`, `DV1`) | closed by D13 |
-| a *link* of a chain: `chain.links`, `Link` (`LK1`; the join of `VIEWS-JOIN.md`, lot V2). The kinds `bad-link-key`, `bad-link-source` | `join(name, collection, key)` (D16); `PROJECTION_BAD_JOIN_KEY`, `PROJECTION_BAD_SOURCE` | Daniel saw the form; how a join finds its target is his (`VIEWS-JOIN.md`, question B1); the code is `OPEN(Q23)` |
+| a *link* of a chain: `chain.links`, `Link`, with its optional member `by` (`LK1`, `LK3`; the join of `VIEWS-JOIN.md`, lot V2). The kinds `bad-link-key`, `bad-link-source`, `bad-link-by` | `join(name, collection, key, by)`, `by` optional (D16; the fourth argument: `VIEWS-JOIN.md`, `JK1`); `PROJECTION_BAD_JOIN_KEY`, `PROJECTION_BAD_SOURCE` | Daniel saw the form of three arguments, and said yes to the fourth (reworded 2026-12-28, AM21: this cell said that how a join finds its target was his to answer, question B1 of `VIEWS-JOIN.md`; he answered B, the fourth argument); the name `by` is the arbiter's (`VIEWS-JOIN.md`, "Internal choices"); the code is `OPEN(Q23)` |
 | the lint rules (`VIEWS-LINT.md`, lot V1L) | `@warfog/eslint-plugin-ravioli`, rules `@warfog/ravioli/pure-view-function` and `@warfog/ravioli/unverified-view-function`; the command `ravioli-lint-views` | internal choice of the arbiter |
 | the code of the minimum version (`VW15`) | `PROJECTION_VIEWS_CHANGED` | `OPEN(Q23)` |
 | the aggregates of a `group` | `g.count()`, `g.sum(fn)`, in the record given to `groupBy` (`DV11`) | `OPEN(Q8)` |
@@ -745,10 +750,13 @@ interface Link {                               // LK1 (lot V2, J0): a join, unde
   readonly name: string                        // the member of the second argument that holds the joined object (LK4)
   readonly path: string                        // the path of the linked source (SR1)
   readonly key: (item: any, context: any) => unknown   // LK2: a reference, a text, null or undefined
+  readonly by?: (target: any) => unknown       // LK3 (VIEWS-JOIN.md, JK1): given one record of the linked source, the text by
+                                               // which it is found: a text, null or undefined. Absent or undefined: by its id
 }
 interface Chain { readonly head: readonly Stage[]; readonly terminal: Terminal; readonly links?: readonly Link[] }
 // A Stage and a Terminal may also carry `readonly name?: string`: read by the reports only (RP4), never by the engine.
-// `links` absent or empty: no link (LC2). The tests give a link these three members and no other (LK3).
+// `links` absent or empty: no link (LC2). The tests of J1 give a link its first three members and no other (JN17);
+// those of `join-by.test.ts` give some a `by` (JK14).
 
 type Content =                                 // what a projection holds, keys typed (inspection, RC5)
   | { readonly kind: 'list';   readonly entries: ReadonlyArray<{ readonly key: Key | GroupKey; readonly row: unknown }> }
@@ -767,10 +775,13 @@ interface Fault {
   readonly swap: boolean                     // true: raised while a new chain was tried (RM7)
   readonly kind: string                      // 'threw' | 'bad-row' | 'bad-sort-key' | 'bad-group-key' |
                                              // 'not-finite' | 'sink' | 'unknown-key' | 'route' |
-                                             // 'bad-link-key' | 'bad-link-source' (LK2, LK3)
+                                             // 'bad-link-key' | 'bad-link-source' | 'bad-link-by' (LK2, LK3)
   readonly stage: number | 'terminal' | 'link' | null   // index in chain.head, the terminal, or a link
   readonly link?: number                     // on a fault of a link only: its index in chain.links (AT3). No other
                                              // fault has this member: the faults of before J0 are what they were
+  readonly target?: string                   // on a fault of a `by` only (AT3; VIEWS-JOIN.md, JK7): the id of the slot of
+                                             // the record `by` was given; `key` is then null. No other fault has this
+                                             // member, not even as undefined
   readonly key: Key | null                   // the item being derived, when there is one
   readonly error: unknown
 }
@@ -851,6 +862,7 @@ interface CollectionLink {                   // AD1 (J0): a link that names its 
   readonly name: string
   readonly source: object                    // a live collection: the adapter reads its path
   readonly key: (item: any, context: any) => unknown
+  readonly by?: (target: any) => unknown     // the `by` of `Link`: it goes to the engine's link as it is (JK12)
 }
 interface CollectionChain {
   readonly head: readonly Stage[]; readonly terminal: Terminal; readonly links?: readonly CollectionLink[]
@@ -1139,6 +1151,12 @@ flush, whatever the path that produced the deltas (delta path, fold, re-rank):
   main source and in a full pass, and never for a key that is dirty through a link only**: its head runs with
   the values the index holds (`LK5`). In the report `derived` counts each key derived, whichever way it became
   dirty.
+  **With a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK2`). The `by` of a link is a developer
+  function too, and it is counted by record, not by key: at most once per slot of the linked source, per
+  link, per projection and per flush, before any `key` or stage of that flush (`LK3`). It runs for no key:
+  a key that is dirty because the text of a record changed, or because a shared text was reordered (`LK6`),
+  is derived once, without its `key`s and without `by`, as any key that is dirty through a link only.
+  `derived` counts no run of `by`.
 - **OP-H7. A `list` may have no `shape`.** The row is then the item value itself, which is plain and frozen. (The
   first version refused it because a live node is never a row; that reason is gone. Whether the API still asks for
   a `shape` is `OPEN(Q18)`.) `define` refuses a malformed chain with a `ProjectionInternalError` of kind
@@ -1152,8 +1170,16 @@ writes and sees is `VIEWS-JOIN.md`, `JN1` to `JN9`. Nothing run. The lot J1 buil
 paragraphs "With links" of this part; its tests are `join.test.ts`, listed case by case in `VIEWS-JOIN.md`,
 `JN17`, and run red on the engine of before, which reads no link (`LC2`: a member it does not read).
 
+**Reworded 2026-12-28 (AM21) for the fourth argument of `join`** (`VIEWS-JOIN.md`, `JK1` to `JK14`, which
+rules). A linked source is still a list, and **a target is found by its id, or, for a link that carries a
+`by`, by the text that `by` gives for each record of the linked source** (`LK3`). What a developer writes and
+sees of it is `VIEWS-JOIN.md`, `JK1` to `JK9`; its tests are `join-by.test.ts`, listed in `JK14`. A link with
+no `by` is what these clauses said of it before, call for call.
+
 - **LK1. A link.** `chain.links` is a list of `{ name, path, key }` (section 3), in the order the joins were
-  written. Absent or empty, the chain has no link, nothing of this section applies, and the projection is what
+  written; **a link may carry one member more, `by`** (reworded 2026-12-28, AM21; `LK3`; `VIEWS-JOIN.md`,
+  `JK1`): with it the target is found by a text, without it by the id. Absent or empty, the chain has no
+  link, nothing of this section applies, and the projection is what
   it was before this lot, call for call. A link finds, for each element of the main source, **at most one
   element of another source**, the *linked source*, named by `path` as any source is (`SR1`, `SR2`); it may be
   the main path itself, and two links may name one path. **A link adds no row and removes none**: the keys of
@@ -1185,14 +1211,32 @@ paragraphs "With links" of this part; its tests are `join.test.ts`, listed case 
   slot is the map key (`SR8`), and finding by the id there asks an index from id to key that this lot does
   not build (`JN12`). Which source is a list is the owner's to judge before it defines (`VW8`, `JN9`); the
   fault is what an owner that did not judge gets, in place of rows that find nothing.
-  **Room for another way to find** (the relay's constraint, 2026-12-27: Daniel has not chosen between the two
-  answers of `VIEWS-JOIN.md`, question B1). Everything outside this clause knows a target by the value its
-  `key` gave, and by nothing else: `LK5` indexes by that value, and `LK6` asks which values a dirty slot of
-  the linked copy answers to, which today is its id alone. A link that finds by a field of the target
-  changes this clause, widens what a `key` may give under that link (`LK2`), and adds one optional member to
-  `Link`; it rebuilds nothing. **So no clause and no test closes a link**: `LC2` already accepts members that
-  the engine does not read, the tests give a link its three members and no other, and none pins their number
-  or what a fourth would do.
+  **The other way to find: a link with a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK1` to `JK8`,
+  which rules. This paragraph was "Room for another way to find", written while Daniel had not chosen between
+  the two answers of question B1 of that file; he chose B). A link may carry a fourth member, `by` (section 3;
+  `LC2`): a developer function of **one record of the linked source**. Absent or `undefined`, the link finds
+  by the id, as above, in every respect. With a `by`, **the target is the first slot of the linked copy, in
+  the order of the copy (`SR6`), for which `by` gave the very text the `key` gave** (`===`: no trim, no case,
+  no number read as a text); the joined object is the item value of that slot, as above, or `undefined` when
+  no slot gave that text. The text is looked for in the copy of that link's source and nowhere else (`JK6`).
+  *What `by` is called with* (`JK2`): one argument, the item value of the slot, which is the object a stage
+  reads as the joined object, its `$id` kept; no `this`; neither the context, nor an element of the main
+  source, nor what a link found. *What it may give* (`JK4`): a text, the empty one included: the key of that
+  record; `null` or `undefined`: the record has no key, no element finds it, and it is no fault; anything
+  else (a number, a boolean, an array, an object, a reference): a fault of kind `bad-link-by` (`AT2`).
+  *When it runs* (`JK2`): in a build, once for every slot of the linked copy, in its order, the links in the
+  order of `chain.links`, **all before the first `key`** (`FB3`); on the delta path and in a fold, once for
+  each dirty slot of the linked source that the copy still holds (written, arrived, moved), before any `key`
+  or stage of that flush. Never for a slot that left, never for a `reorder`, never because an element of the
+  main source or the context changed. At most once per slot, per link, per projection and per flush: each
+  link that has a `by` calls its own, also when two links name one path.
+  **`LK2` is unchanged under a `by`**: the `key` is called and read as before, and the value it gives is the
+  text looked for (a reference is its `$ref`, an id: it finds something only if `by` gives ids). Everything
+  outside this clause still knows a target by the value its `key` gave, and by nothing else: `LK5` indexes
+  by that value, and `LK6` asks which values a dirty slot of the linked copy answers to: its id alone with
+  no `by`, the texts it gave and gives with one. **A linked source is still a list**: one that is a map is
+  `bad-link-source`, with a `by` as without, and no `by` runs. The tests of J1 give a link three members and
+  stand with no line changed (`JK12`); those of a `by` are `join-by.test.ts` (`JK14`).
 - **LK4. The second argument of a stage.** With no link it is the context, as before (`OP-H1`). With links it
   is **one frozen record, made for each element derived**: each joined object under the `name` of its link
   (`undefined` when nothing was found, or when the `key` gave `null` or `undefined`), and the fields of the
@@ -1209,6 +1253,14 @@ paragraphs "With links" of this part; its tests are `join.test.ts`, listed case 
   by the build, brought up to date in place on the delta path and in a fold, and dropped with the state of
   the projection (a fault, a load of one of its sources, `reset()`, `lost`, `dispose`). `recompute` does not
   read it (`RC1`).
+  **With a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK12`; internal). The index is as above, by
+  the value the `key` gave, which under a `by` is the text looked for; an entry is kept for a text that no
+  slot gives, as for an id that no slot has. Beside it the projection keeps, **per link that has a `by`**:
+  the text each slot of the linked copy last gave, and, per text, the slots that gave it, the first of them
+  by the order of the copy (`SR6`). It is state of the projection as the index is, per projection and per
+  link, shared with no other projection: made by the build before the first `key` (`FB3`), brought up to
+  date before any `key` or stage on the delta path and in a fold (`LK3`), and dropped with the index.
+  `recompute` reads none of it (`RC3`). A chain none of whose links has a `by` keeps none of it.
 - **LK6. The dirty keys of a projection**, on the delta path:
   1. the dirty slots of its main source (`FD4`), as before: for each one that the copy still holds, its `key`s
      run, its entries of the index move, its joined objects are found, and the head runs; one that the copy
@@ -1220,9 +1272,22 @@ paragraphs "With links" of this part; its tests are `join.test.ts`, listed case 
 
   A key is derived once per flush and per projection, whichever of these made it dirty and however many
   (`OP-H6`, `IN1`), and what leaves the cut is one delta per key as on any path (`OP-H5`, `EQ2`): a row equal
-  to the held one emits nothing. A `reorder` of a linked source makes no key dirty (`FB2`). In a main source
+  to the held one emits nothing. A `reorder` of a linked source makes no key dirty (`FB2`), but under a `by`
+  where a text is shared (below). In a main source
   linked to itself an element that changed is dirty by point 1, and the elements that named it by point 2.
   The cost of a change of a target is its fan-out: one head run per element that names it (`JN11`).
+  **With a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK3`, `JK5`). Point 2 holds, and the values a
+  dirty slot of the linked source answers to are **the text it gave before this flush and the text it gives
+  now**, each when there is one: both when its key changed; one when the slot arrived or left, or started
+  or stopped giving a key; the same one when it was written, or taken out and put back, with its key
+  unchanged. A dirty slot that gave no text and gives none names no key. The keys the index names for those
+  texts are derived without their `key`s, and with no further run of `by` (it ran once for that slot, before
+  them: `LK3`); each reads the slot that is now the first to give its text, or `undefined`. So when a slot's
+  key changes from `v` to `w`, the keys that named `v` and those that name `w` are derived, and no other.
+  **And a `reorder` of the linked source makes dirty the keys that name a text which two slots or more
+  give, and only those**: the first of them may be another slot now. In a main source linked to itself
+  with a `by`, an element that changed has its `by` run once, then is dirty by point 1, and the elements
+  that name its text by point 2 (`JK6`).
 
 ## 7. The terminals
 
@@ -1711,6 +1776,11 @@ patch is applied to a source is that source's internal error (`IE2`).
   moves, an element that the pass did not meet leaves; the fold makes no second index, and the sentence "not
   allowed" of ruling Y2 holds for it as for the members (the index is state kept from flush to flush, not a
   Map made for the flush).
+  **With a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK2`, `JK5`): **a change of the context runs
+  no `by`**. Before the pass, and before any `key`, the fold runs `by` once for each dirty slot of the linked
+  source that the copy still holds, as the delta path does, and brings up to date in place what `LK5` keeps
+  for a `by`; for a record that no batch touched nothing runs. The pass is then as above, each target found
+  by the text (`LK3`). A fault of a `by` in a fold has `derived: 0` (`AT3`).
 - **FB2. The source was reordered: the re-rank.** For `list` projections only (`count`, `sum` and `group` ignore
   it). The dirty keys are derived as on the delta path, then the order of the whole projection is made again by one
   sort (sort key, then source order). **No developer function runs for a key that is not dirty.** What leaves
@@ -1733,6 +1803,15 @@ patch is applied to a source is that source's internal error (`IE2`).
   source (`FD3`, `FD6`: a `move`, a `swap`, a `sort` of few elements), the rows that name it are derived
   (`LK6`), they come out equal, and nothing is written. (`VIEWS-JOIN.md`, `JN5`, said "nothing" for both;
   telling the two apart would ask the dirty set to say what a patch did to a slot, which `FD4` does not keep.)
+  **Under a `by`, a reorder of the linked source is read where a text is shared, and only there** (reworded
+  2026-12-28, AM21; `VIEWS-JOIN.md`, `JK3`; `LK6`). A link with a `by` finds the first slot that gives a
+  text, so a place counts when two slots or more give one text. When no text of that link is shared, the
+  reorder is nothing, as above: no function runs, and a projection to which nothing else happened reports
+  `idle`. When some are, **the keys that name a shared text, and only those, are derived**, without their
+  `key`s and without `by`, and read the slot that is now first; a row that comes out equal writes nothing.
+  The re-rank is still the main source's alone, and `reranked` with it. Under a `by` a target that a `move`
+  took out and put back has its `by` run once, and the rows that name its text come out equal unless the
+  first slot of that text changed (`JK5`).
 - **FB3. The build.** For a projection that is `unbuilt`, `invalid` or `lost` on a present source (after a load,
   `reset()`, a fault): one pass over the copy in source order, the head once per element, the state made anew (held
   rows, order, accumulators), then `sink.assign(state)`. Nothing is compared with a previous state. The context used
@@ -1744,6 +1823,12 @@ patch is applied to a source is that source's internal error (`IE2`).
   the state** (`LK5`), entries kept for the elements the head rejects and for the values that find nothing.
   **A linked source that is a map faults the build at once** (`LK3`): kind `bad-link-source`, before any
   element is derived (`derived: 0`), and again at each flush (`AT5`).
+  **With a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK2`, `JK7`): before the pass, the build runs
+  each `by` once for every slot of its linked copy, in the order of that copy, the links in the order of
+  `chain.links`, **all before the first `key`**, and makes anew what `LK5` keeps for a `by`. So a fault of a
+  `by` in a build comes before any element is derived (`derived: 0`, `AT3`), for a record that an element
+  names or not. The map is judged first: over a linked source that is a map no `by` runs. The pass is then
+  as above, each target found by the text (`LK3`).
 - **FB4. A large batch: there is no threshold.** `engine.fullThreshold` is `Infinity` and no option sets it. A batch
   that touches every item of the source stays on the delta path (`path` is `delta`, `derived` is N). **No threshold
   constant enters the code without a cost comparison measured at three points at least** (`ME4`); this covers the
@@ -1826,7 +1911,7 @@ patch is applied to a source is that source's internal error (`IE2`).
      whose `kind` is neither `count` nor `sum`, or a `sum` aggregate whose `of` is not a function;
   7. (lot V2, J0) `links` that is present and is not an array; a link that is not an object, whose `name` is not
      a text or is `__proto__`, whose `path` is not a text, or whose `key` is not a function; two links of one
-     `name`.
+     `name`; a link whose `by` is present and is not a function, `null` included (`VIEWS-JOIN.md`, `JK8`).
 
   Accepted, and never a `bad-chain`: an empty head; an empty `aggs` (the row of each group is an empty array); a
   `group` with a `dir` and no `sortKey` (`OP-G6`); a `name` of any kind and any other property, which the engine
@@ -1837,12 +1922,16 @@ patch is applied to a source is that source's internal error (`IE2`).
   absent, or an empty array, is a chain with no link. Accepted too: a link `name` that is any other text, the
   empty one included (that a name is an identifier is the method's to judge, `VIEWS-JOIN.md`, `JN9`: the engine
   only needs a member name that cannot reach a prototype); two links with one `path`; a link whose `path` is
-  the main path; and, as for a stage, any other member of a link, which the engine does not read (`LK3`).
+  the main path; and, as for a stage, any other member of a link, which the engine does not read. **`by` is
+  a member the engine reads** (reworded 2026-12-28, AM21; `LK3`; `VIEWS-JOIN.md`, `JK8`): absent or
+  `undefined`, the link finds by the id; a function, it finds by the text that function gives; anything
+  else is the `bad-chain` of point 7.
   **The order of the judgements**: the main path (`bad-source`); the shape of the chain, its links included
   (`bad-chain`); the path of each link, in order: one that is not a JSON Pointer is `bad-source`; last, the
   context against the links (`LC5`, `bad-chain`). **`define` registers the linked sources with the projection**:
   a path that no projection read yet becomes a source, `unloaded`, in the order of `FL2`; and a `define` that
-  throws registers none of them. The functions kept are those given to `define`, the `key`s included. A swap
+  throws registers none of them. The functions kept are those given to `define`, the `key`s and the `by`s
+  included. A swap
   of a chain that has links (`rechain`, section 21) is L2c's to say; nothing of this lot swaps a chain.
 - **LC3. Built once.** A projection is built by the first flush that finds its source present, and by nothing else
   while it is `live`. Defining another projection on the same path, building another projection, or a flush with
@@ -1918,6 +2007,11 @@ patch is applied to a source is that source's internal error (`IE2`).
   that is a map (`bad-link-source`, `LK3`, in a build only). A `key` runs in a build, in a fold and for a dirty
   key of the main source, so its faults come there; a stage or a function of the terminal may fault as before
   for a key derived through a link, where no `key` runs.
+  **With a `by`, two more** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK7`): an exception thrown by the
+  `by` of a link (kind `threw`; a write into the frozen record it is given included), and a `by` that gives
+  what it may not (`bad-link-by`, `LK3`). A `by` runs in a build, and before the first `key` or stage on the
+  delta path and in a fold, so its faults come there, for a record of the linked source, **whether an
+  element names that record or not**: one bad record faults the projection.
 - **AT3. Effect.** For that projection and that flush: the sink is not called (when the sink threw: L3 rolls its
   nested transaction back; in L2 the sink of the tests is responsible for its own half-written state), the state of
   the projection is dropped and the projection is `invalid`, and the fault is reported: once to `options.onFault`,
@@ -1943,6 +2037,15 @@ patch is applied to a source is that source's internal error (`IE2`).
   link is the fault of that stage, with that key, as on any path. **The link index is dropped with the rest
   of the state**; the next build makes it anew (`AT5`, `FB3`). The copies of the sources, the linked ones
   included, are not touched by a fault.
+  **A fault of a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK7`): `stage: 'link'`, `link` the
+  index of the link, `internal: false`, `swap: false`, **`key: null`, and one member more, `target`, the id
+  of the slot of the linked source whose record `by` was given**: it names no element of the main source.
+  For a `by` that threw: kind `threw`, `error` the very value thrown. For `bad-link-by`: as `error` a
+  `TypeError` whose message is not specified. The line `fault` has `derived: 0` on every path, a build, the
+  delta path and a fold: `by` runs before the first element. **No other fault has the member `target`**,
+  not even as `undefined`: a fault of a `key` has `link` and no `target`, and the faults of before are what
+  they were. What `LK5` keeps for a `by` is dropped with the link index, and the next flush builds, `by`
+  for every record again (`AT5`).
 - **AT4. The other projections are untouched.** The other projections of the same source receive, in the same
   flush, exactly what they would have received without the fault (`FL4`).
 - **AT5. The next flush rebuilds.** An `invalid` projection whose source is present is built by the next flush,
@@ -2025,6 +2128,10 @@ it has one, is `OPEN(Q23)`.
   **With links (J0)**: the projection's sources, and of a `chain` given, its stages, its terminal **and the
   `key` of each of its links**. The linked paths are the projection's own: a `chain` given whose links differ
   from them by number or by `path` throws `bad-chain`, and one that is malformed (`LC2`) does too.
+  **With a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK8`): of a `chain` given, the `by` of each of
+  its links is the one called, not the projection's. Whether a link has a `by` is the projection's own, as
+  its path is: a `chain` given one of whose links has a `by` where the projection's has none, or the
+  reverse, throws `bad-chain`.
 - **RC3.** It is written as the plain function a developer would write, apart from the engine's operators: the item
   values of the source in order, the head stage by stage, then for a `list` a stable sort by sort key (`OP-L3`),
   for `count` the length, for `group` a fresh grouping with the guard of `OP-G1`, and **for `sum` and each `sum`
@@ -2042,6 +2149,14 @@ it has one, is `OPEN(Q23)`.
   that read a `key`'s result and make a record, which it may share; **not the link index**: a defect of the
   index, an entry that was not moved or not kept, is a difference between `content()` and `recompute`
   (`RC5`).
+  **With a `by`, the plain way too** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK8`). Per link that has
+  one: `by` is called **once for every record of the linked copy, in its order, at each call of
+  `recompute`**, its result read as `LK3` reads it (what it may not give is a `TypeError`, thrown to the
+  caller; what it throws is thrown as it comes: `RC4`), and the first record of each text is kept for that
+  call alone; then, for each item of the main source, one lookup by the text its `key` gave. A link with no
+  `by` is looked for by the slot of the id, as above. It may share with the engine the few lines that read
+  what a `by` gave; **it reads nothing of what `LK5` keeps for a `by`**: a text not brought up to date, or a
+  first that is no longer the first, is a difference between `content()` and `recompute` (`RC5`).
 - **RC4.** A fault is thrown to the caller, as it comes. It may be called on a projection in any state but
   `disposed`, provided its source is present; otherwise it throws `lifecycle`.
   **With links (J0)**: provided every one of its sources is `present`, and every linked one is a list;
@@ -2160,6 +2275,11 @@ it has one, is `OPEN(Q23)`.
   the path of every linked source with those it loads (`AD3`). **It judges the kind of no collection**: that
   a linked collection is a list of models of this instance is the owner's to judge before it defines (`VW8`;
   `VIEWS-JOIN.md`, `JN9`), and a map there is the fault of `LK3`.
+  **With a `by`** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK8`, `JK12`): a link given to the adapter
+  may carry a fourth member, `by` (`CollectionLink`, section 3), and the link the adapter defines at the
+  engine carries it as it is, the very function: `{ name, path: pathOf(source), key, by }`. The adapter
+  neither calls it nor judges it: a `by` that is neither `undefined` nor a function is the engine's
+  `bad-chain` (`LC2`). A link given with no `by` is defined with none.
 - **AD2. Feeding, and the position of the feed.** The adapter does not subscribe by itself: its owner calls
   `feed(batch)` for every batch of the container, in order. **The adapter keeps the pair (epoch, number) of the
   last batch it fed** (AM22; `TIME-TRAVEL-VIEWS.md`, TV18; the number alone before): set at the attach from
@@ -5390,11 +5510,23 @@ views are kept.
   in the order written, of frozen `{ name, source, key }`, `source` being the collection given to `join`, as
   it was given (a `CollectionLink` of section 3: the adapter's `define` takes the view as it is, and reads
   the paths, `AD1`); a view with no join has an empty list, or none. **`shape` gains the names of the joins,
-  in order**, and nothing else of them: neither the `key`, nor the collection. **Ravioli reads the path of
+  in order**, and nothing else of them but what the next paragraph says: neither the `key`, nor the
+  collection. **Ravioli reads the path of
   each joined collection at each run, as it reads the main one**, and judges it by the rule of `VW8` (in
   the minimum version: a list). So the same view is also: the same joins, under the same names, each on the
   same path (`VIEWS-JOIN.md`, `JN8`); in the minimum version anything else is `PROJECTION_VIEWS_CHANGED`
   (`VW15`). The `key` of a kept view is that of the run in which it appeared, as every function (`VW4`).
+  **With a fourth argument** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK8`, which rules). A `join` given
+  a `by` makes a frozen link of four members, `{ name, source, key, by }`, `by` the function given. **A
+  `join` of three arguments, or with `undefined` as its fourth, makes the link of before: three members, and
+  no `by` at all.** **`shape` gains, for each join, whether it has a `by`**, and nothing of the function:
+  the shape of a chain none of whose joins has one is the text it was, to the character, and two chains
+  that differ by the function of a `by` alone have one shape. So the same view is also: each join with a
+  `by`, or with none, as it had. A join with a `by` and the same join without are two views: in the minimum
+  version, `PROJECTION_VIEWS_CHANGED` (`VW15`). The `by` of a kept view is that of the run in which it
+  appeared, and a later chain's is never called (`VW4`). Ravioli still compares `shape` with `===` and reads
+  nothing in it, and the adapter's `define` still takes the view as it is: a link goes to the engine with
+  every member it has (`JK12`).
 - **VW4. The functions are trusted** (D14). **The functions of a view are those of the run in which it
   appeared** (`LC2`: the functions kept are those given to `define`). A transformation makes its functions again
   at each run; for a view that is kept, Ravioli neither compares them with those in place, nor calls them, nor
@@ -5607,7 +5739,7 @@ views are kept.
 | every refusal thrown as a `CrafterError` with its code and a message that ends with the remedy (R2) | the structured `report` of `RP2` for the codes of this part | with the lot of the reports |
 | the Crafter mark `Ref` and the types of `VW12` (**R4 is refused**: the example joins on a reference field, and without the mark `e.prefab.name` compiles and reads `undefined`) | | |
 | the lint rules on one parser and one configuration format, with their command (`VIEWS-LINT.md`, `LN1`) | the option `entries`; a chain kept in a variable is reported, not followed | V1L, second part |
-| the join on lists, found by `$id`, several joins, a list joined to itself (`VIEWS-JOIN.md`, `JN16`) | a `Map` as the joined collection (`PROJECTION_BAD_SOURCE`); a join found by a field (question B1) | `VIEWS-JOIN.md` |
+| the join on lists, found by `$id`, several joins, a list joined to itself (`VIEWS-JOIN.md`, `JN16`). **And a join found by a field of the target, by a fourth argument** (reworded 2026-12-28, AM21: it stood in the next column, "a join found by a field (question B1)", until Daniel answered B; its lot came after the minimum version and leaves the join by the id as it was: `VIEWS-JOIN.md`, `JK1` to `JK14`) | a `Map` as the joined collection (`PROJECTION_BAD_SOURCE`), with a fourth argument as without (`JK1`) | `VIEWS-JOIN.md` |
 | | the grid of `VW13` and the measures of the join: **before any publication**, not before the first use from a vendored copy (R6, R10) | one session on the PC of `ME0` |
 
   **The messages of the minimum version** (ruling of 2026-12-27, on the review of the tests of V1a; R2).
@@ -5683,6 +5815,19 @@ views are kept.
 | `PROJECTION_BAD_SOURCE` | the collection of a `join` is not a list of models of this instance: `null`, `undefined`, a plain array, a `Set`, a collection of another instance or of the representation, a dead one; **and a `Map`, in this version**. Step 2 of `VW9` | the key of the view, the name of the join, the kind of value given | "A `join` reads a list of models of this instance in this version: give that list, or write this list as a plain array." |
 | `PROJECTION_BAD_JOIN_KEY` (new) | the function of a `join` gives what is neither a reference, a text, `null` nor `undefined` (`LK2`, the fault `bad-link-key`) | the key of the view, the word (`join[0]`), the item, the kind of value given | "The function of a `join` returns a reference of its item, the id of the object to find as a text, or null when there is nothing to find: return one of these." |
 | `PROJECTION_FUNCTION_THREW` | the function of a `join` throws (`AT2`) | the key of the view, the word (`join[0]`), the item, the message of what was thrown | the sentence of the table above, unchanged |
+| `PROJECTION_BAD_CHAIN` | the fourth argument of `join` is neither a function nor `undefined` (`null` included); thrown by the method | the kind of value given | "`join` takes a function as its fourth argument, which gives the text by which an object of the collection is found: give the function itself, or leave it out to find by id." |
+| `PROJECTION_BAD_JOIN_KEY` | the fourth argument of a `join` gives what is neither a text, `null` nor `undefined` (`LK3`, the fault `bad-link-by`) | the key of the view, the word (`join[0]`), the `$id` of the record, the kind of value given | "The fourth argument of a `join` returns a text for each object of the collection, or null for an object that is never found: return one of these." |
+| `PROJECTION_FUNCTION_THREW` | the fourth argument of a `join` throws (`AT2`) | the key of the view, the word (`join[0]`), the `$id` of the record, the message of what was thrown; `cause` is the value thrown | the sentence of the table above, unchanged |
+
+  **The fourth argument of `join`: the last three rows** (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK7`,
+  which rules). No code is added: a fourth argument that gives what it may not is told under the code of
+  the third. **Its two sentences are a proposal, as the others: Daniel's to change.** The two sentences of
+  the third argument are not reworded. A fault of the fourth argument names no item of the view: its
+  message holds the `$id` of the record of the joined collection that the function was given. **One bad
+  record stops the view, whether a row names it or not**: the function runs for every record. Each is a
+  failure of the transformation (`VW11`), and at creation `create` throws. The tests are
+  `view-join-by.test.ts` (`JK14`); a change of a sentence is one edit of `names.ts`, of this table, of
+  `JK7` and of those tests.
 
   **A `join` after a `where` or a `map`, and a `with` after a `join`, are not methods** (ruling of the lot J0):
   the chain that `where`, `map` and `join` answer has no such member, as a chain has no `with` after a `where`
@@ -6757,7 +6902,7 @@ interface Report {
 | `PROJECTION_BAD_SORT_KEY` | `OP-L3` | a text or a number / the key | "A sort key is a text or a number other than NaN: compute one in the operator before the sort." |
 | `PROJECTION_BAD_GROUP_KEY` | `OP-G1` | a text or a number, all of one kind / the key | "A group key is a text or a number, and one projection uses one kind: turn the key into a text." |
 | `PROJECTION_SUM_NOT_FINITE` | `OP-S2`, `not-finite` | a finite number / the value (the contribution, with its item; or the total, with none) | "A sum takes finite numbers and this value is not one (a missing field, a division by zero): give a number, or leave the item out with a `<where>` before the sum." |
-| `PROJECTION_BAD_JOIN_KEY` (lot V2) | `LK2`, `bad-link-key` | a reference, a text, `null` or `undefined` / the value the function gave, with its item | "The function of this join gives a reference of its item, the id of the object to find, or null: return one of these." (in the minimum version, the sentence of `VW15`) |
+| `PROJECTION_BAD_JOIN_KEY` (lot V2) | `LK2`, `bad-link-key`; and `LK3`, `bad-link-by`, for the fourth argument of a join (reworded 2026-12-28, AM21; `VIEWS-JOIN.md`, `JK7`: no code is added) | a reference, a text, `null` or `undefined` / the value the function gave, with its item. For `bad-link-by`: what the fourth argument may give is a text, `null` or `undefined` (`JK4`), and the fault names the record it was given, by its `$id`, not an item (`JK7`); its members in a report of `RP2` are for the lot of the reports to say | "The function of this join gives a reference of its item, the id of the object to find, or null: return one of these." (in the minimum version, the sentence of `VW15`). For `bad-link-by`: the sentence of `VW15` for the fourth argument |
 | `PROJECTION_BAD_CONTEXT` | `LC5`, `OPEN(Q12)` | plain data / the kind of value found | "The context holds plain data: give the fields you need, not the object itself." |
 | `PROJECTION_BAD_SOURCE` | `LC2`, `AD1`, `OPEN(Q19)` | a list or a Map of a model / what was given | "A projection reads a list or a Map of a model: give the collection; for anything else use a classic computed." |
 | `PROJECTION_BAD_CHAIN` | `LC2`, `RM2` | none / the operator | "This chain is malformed at this operator: see `obtained`." (with the reports; in the minimum version, the sentences of `VW15`: ruling of 2026-12-27) |

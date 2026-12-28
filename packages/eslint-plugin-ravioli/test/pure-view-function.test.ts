@@ -521,6 +521,45 @@ valid.push(
   ok('LN4 L7-v new Date with a spread after its first argument', near('u => u.at < new Date(u.y, ...u.rest).getTime()')),
 )
 
+// ---------------------------------------------------------------- the fourth argument of join (VIEWS-JOIN, JK10)
+
+valid.push(
+  ok('JK10 LN2 a by that reads its record', rep(
+    `view(data.entities)
+      .join('prefab', data.prefabs, e => e.doc.prefab, p => p._id)
+      .map((e, { prefab }) => ({ nom: e.doc.nom, prefab: prefab?.doc.nom ?? 'prefab introuvable' }))`,
+  )),
+  ok('LN3 a by that reads a plain const of the module and a listed global; undefined as the fourth argument', rep(
+    `view(data.entities).join('a', data.prefabs, e => e.k, p => PREFIX + String(p.code)).join('b', data.prefabs, e => e.k, undefined)`,
+    { head: "const PREFIX = 'x'\n" },
+  )),
+  ok('LN5 a function declared at the top level, given as the fourth argument, is followed', rep(
+    `view(data.entities).join('p', data.prefabs, e => e.k, textOf)`,
+    { head: 'function textOf(p) { return p._id }\n' },
+  )),
+  ok('LN4 same-key-chains: a join with a fourth argument and the same join without are two shapes', rep(
+    `data.all ? view(data.units).join('p', data.prefabs, e => e.p, p => p._id) : view(data.units).join('p', data.prefabs, e => e.p)`,
+  )),
+)
+
+invalid.push(
+  ...refused('JK10 a by that reads a variable of the transformation', rep(
+    `view(data.entities).join('p', data.prefabs, e => e.k, p => p._id + suffix)`, { inside: '  const suffix = data.suffix' },
+  ), [{ id: 'outer-variable', where: 'suffix)', word: 'join[0]', ident: 'suffix', remedy: R_OUTER }]),
+  ...refused('JN7 a by that reads the joined collection through the closure', rep(
+    `view(data.entities).join('p', data.prefabs, e => e.k, p => (data.prefabs.length > 1 ? p._id : null))`,
+  ), [{ id: 'outer-variable', where: 'data.prefabs.length', word: 'join[0]', ident: 'data', remedy: R_OUTER }]),
+  ...refused('LN4 which-function: the fourth argument of a join', rep(
+    `view(data.entities).join('p', data.prefabs, e => e.k, makeBy('a'))`,
+  ), [{ id: 'which-function', where: `makeBy('a')`, word: 'join[0]', remedy: R_WHICH }]),
+  ...refused('LN5 a followed function given as a by that reads the clock', rep(
+    `view(data.entities).join('p', data.prefabs, e => e.k, stamped)`,
+    { head: 'function stamped(p) { return p._id + Date.now() }\n' },
+  ), [{ id: 'clock', where: 'Date.now', word: 'join[0]', ident: 'Date', remedy: R_CLOCK }]),
+  ...sameKey('two chains that differ by their by alone',
+    `  return { near: data.a ? view(data.units).join('p', data.prefabs, e => e.p, p => p._id) : view(data.units).join('p', data.prefabs, e => e.p, p => p.name) }`),
+)
+
 ruleTester().run('pure-view-function', plugin.rules['pure-view-function'], { valid, invalid })
 
 // Accepted by both rules.
@@ -597,6 +636,19 @@ describe('pure-view-function, whole', () => {
     const messages = only(code).map(m => m.message)
     expect(messages).toHaveLength(1)
     expect(messages[0]).toContain('`where[1]` reads `data`')
+  })
+
+  it('LN8 the by of a second join is join[1], and a where after a join with a by is where[1]', () => {
+    const second = only(rep(
+      `view(data.entities).join('a', data.prefabs, e => e.k, p => p._id).join('b', data.prefabs, e => e.k, p => p._id + data.x)`,
+    )).map(m => m.message)
+    expect(second).toHaveLength(1)
+    expect(second[0]).toContain('`join[1]` reads `data`')
+    const after = only(rep(
+      `view(data.entities).join('a', data.prefabs, e => e.k, p => p._id).where(e => e.x < data.max)`,
+    )).map(m => m.message)
+    expect(after).toHaveLength(1)
+    expect(after[0]).toContain('`where[1]` reads `data`')
   })
 
   it('LN8 no message holds a word of the engine', () => {
