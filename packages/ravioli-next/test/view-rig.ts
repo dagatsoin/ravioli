@@ -138,8 +138,14 @@ export function onRep(f: any, read: () => unknown): { runs(): number; stop(): vo
 export const repOf = (f: any): any => getSnapshot(f.representation)
 export const rowsOf = (list: any): any[] => Array.from(list as Iterable<any>)
 export const textsOf = (list: any): string[] => rowsOf(list).map(r => r.text)
-/** What `restore` is given for the state as it is, ids included. */
-export const wireOf = (f: any): any => ({ data: f.container.getHydration().state, controlStates: [...f.controlStates] })
+/**
+ * What `restore` is given for the state as it is, ids included. On an instance whose history is on it is the wire form of the
+ * model, `state.model` (time travel, lot 3: TL27); the history tests of the views use this one.
+ */
+export const wireOf = (f: any): any => {
+  const state = f.container.getHydration().state
+  return { data: f.history !== undefined ? state.model : state, controlStates: [...f.controlStates] }
+}
 
 export function thrown(call: () => unknown): any {
   try { call() } catch (e) { return e }

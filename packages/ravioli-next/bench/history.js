@@ -1,9 +1,16 @@
 // Time travel, lot 1: what the history keeps and what a navigation costs (TT-LOT1-GOFF 3.2, B3). The build of the lot only.
-// Lot 2 adds the modes `fork` and `forkheap` and the option --view (bench/README.md).
+// Lot 2 adds the modes `fork` and `forkheap` and the option --view (bench/README.md). Lot 3 adds the mode `stamp`.
 //
-//   node --expose-gc history.js --pkg <build folder of ravioli-next> --mode kept|heap|nav|fork|forkheap --history <true|N|off>
+//   node --expose-gc history.js --pkg <build folder of ravioli-next> --mode kept|heap|nav|fork|forkheap|stamp --history <true|N|off>
 //                               [--nodes 2000] [--json out.json] [--view] [--epoch 1] [--arm on|off]
+//                               [--stamp on|off] [--bytes] [--steps 1000] [--warm 20000] [--windows 5]   (the last five: mode stamp)
 //
+//   stamp (M-stamp-1, M-stamp-1b, G3-view-3; `noop, accepted`) --history true, a board with no reaction. --stamp says what the
+//         build is: `on` the lot (fails when the state of the hydration of a rig has no `stamp`), `off` the parent (fails when
+//         it has one). Without --bytes: us per step, median of the windows; with --bytes (large semi space, as gate.js):
+//         bytes allocated per step. Cases, one instance each: "root field" and "push", each with no user subscriber and
+//         with one (", subscriber"), and "noop, accepted". "push" is a push alone of an item of one node (it mints one id;
+//         the pops are made after what is measured). With --view: the two "root field" cases alone
 //   kept  (M-on-1) bytes kept per step; with the history on, the JSON size and the patches of the batch of a step
 //   heap  (M-on-5) the collected heap after 1 000 and after 10 000 steps (`all`: after 300 and after 600)
 //   nav   (the lot's cases) a step, rewindTo, fastForward and a walk, in us; --history true
@@ -23,6 +30,7 @@
 // Each case has its own instance.
 const path = require("path");
 const fs = require("fs");
+const v8 = require("v8");
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -35,7 +43,7 @@ const MODE = opt("--mode");
 const HISTORY_ARG = opt("--history");
 const JSON_OUT = opt("--json", undefined);
 const VIEW = args.includes("--view");
-if (!["kept", "heap", "nav", "fork", "forkheap"].includes(MODE)) throw new Error("--mode kept | heap | nav | fork | forkheap");
+if (!["kept", "heap", "nav", "fork", "forkheap", "stamp"].includes(MODE)) throw new Error("--mode kept | heap | nav | fork | forkheap | stamp");
 if (HISTORY_ARG === undefined) throw new Error("--history true | N | off");
 const HISTORY = HISTORY_ARG === "off" ? undefined : HISTORY_ARG === "true" ? true : Number(HISTORY_ARG);
 if (MODE === "nav" && HISTORY !== true && !(VIEW && HISTORY === undefined)) throw new Error("--mode nav runs with --history true");
@@ -46,6 +54,18 @@ if (MODE === "forkheap" ? ARM !== "on" && ARM !== "off" : args.includes("--arm")
 const EPOCH = args.includes("--epoch");
 if (EPOCH && (opt("--epoch") !== "1" || MODE !== "kept")) throw new Error("--epoch 1, with --mode kept only");
 if (MODE === "heap" && VIEW) throw new Error("--view is not asked of --mode heap");
+const STAMP = opt("--stamp");
+const BYTES = args.includes("--bytes");
+const STEPS = Number(opt("--steps", 1000));
+const WARM = Number(opt("--warm", 20000));
+const WINDOWS_STAMP = Number(opt("--windows", 5));
+if (MODE === "stamp") {
+  if (HISTORY !== true) throw new Error("--mode stamp runs with --history true, in both arms");
+  if (STAMP !== "on" && STAMP !== "off") throw new Error("--mode stamp needs --stamp on (the lot) or off (the parent)");
+  if (BYTES && typeof v8.GCProfiler !== "function") throw new Error("--bytes needs v8.GCProfiler (node 18.15 or later)");
+} else if (["--stamp", "--bytes", "--steps", "--warm", "--windows"].some((o) => args.includes(o))) {
+  throw new Error("--stamp, --bytes, --steps, --warm, --windows are of --mode stamp");
+}
 if (typeof global.gc !== "function") throw new Error("run node with --expose-gc");
 
 const R = require(PKG);
@@ -53,7 +73,10 @@ const C = require(require.resolve("@warfog/crafter", { paths: [PKG] }));
 const { model, list, map, set, num, str } = C;
 const Meta = model("Meta", { id: num });
 const Item = model("Item", { id: num, name: str, tags: list(str), meta: Meta });
-const Root = model("Root", { counter: num, list: list(Item), byId: map(Item), party: set(num) });
+// mode stamp only: a list of items of one node, for "push" (M-stamp-1b: one id minted per step)
+const Pin = model("Pin", { id: num, name: str });
+const fields = { counter: num, list: list(Item), byId: map(Item), party: set(num) };
+const Root = model("Root", MODE === "stamp" ? { ...fields, pins: list(Pin) } : fields);
 
 const now = () => Number(process.hrtime.bigint()) / 1e3; // us
 const med = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -82,13 +105,14 @@ if (VIEW) {
 
 // copied from gate.js (`adapterNext().make`, no extra)
 function make(history = HISTORY) {
-  const input = plainModel(NODES);
+  const input = MODE === "stamp" ? { ...plainModel(NODES), pins: [] } : plainModel(NODES);
   let cur = () => {};
   let f = R.createContainer(Root)
     .addAcceptor("live", { mutator: (data) => { cur(data); } })
     .addActions({ live: () => [{ type: "live", payload: 0 }] });
   // the measures of a fork are read on a board with no reaction (TIME-TRAVEL.md, M-fork; TV24, M-fork-1v)
-  if (MODE !== "fork" && MODE !== "forkheap") f = f.addStepReaction({ do: () => {} });
+  // the board of the measures of the stamp has none either (TIME-TRAVEL.md, "The measures of the stamp")
+  if (MODE !== "fork" && MODE !== "forkheap" && MODE !== "stamp") f = f.addStepReaction({ do: () => {} });
   // as in gate.js --view: one item in four left out, sorted by id
   if (VIEW) f = f.setRepresentation(({ data }) => ({ rows: view(data.list).where((t) => t.id % 4 !== 3).map((t) => ({ key: t.id, name: t.name })).orderBy("key") }));
   const hero = history === undefined ? f.create(input) : f.create(input, { history });
@@ -157,6 +181,9 @@ async function land(hero) {
   if (hero.epoch !== 1) throw new Error(`--epoch 1: hero.epoch is ${hero.epoch} after the landing`);
 }
 
+// lot 3: the state of the hydration of an instance whose history is on holds `stamp`, beside `model`
+const stamped = (hero) => hero.container.getHydration().state.stamp !== undefined;
+
 // a measure of refusals or failures says so (the guard of gate.js)
 function guard(what, hero) {
   const last = hero.lastProposal;
@@ -186,7 +213,8 @@ async function kept(what) {
     figures.json = json / batches;
     figures.slots = slots / batches;
     if (all) {
-      const leaves = d.hero.model.list.length + d.hero.model.byId.size;
+      // from lot 3 the batch of a step carries one patch more, `/stamp`
+      const leaves = d.hero.model.list.length + d.hero.model.byId.size + (stamped(d.hero) ? 1 : 0);
       if (figures.slots !== leaves) throw new Error(`case "${what}": ${figures.slots} slots per batch, ${leaves} expected`);
     }
   }
@@ -379,6 +407,105 @@ async function forkheap(what) {
   return { r100: a, r1000: b, growth: b - a };
 }
 
+// ---- stamp (M-stamp-1, M-stamp-1b; G3-view-3; `noop, accepted`)
+const MAX_WINDOW_BYTES = 96 * 1048576;
+const stepsUsed = {};
+const gcTainted = {}; // per case, the bytes windows run again because a GC ran inside them
+const windows = {}; // per case, the figure of each kept window, in order (as abc.js writes them)
+let minted; // ids minted by one step of "push"
+let subscriberSink = 0;
+
+async function stampCase(name, kind, subscriber) {
+  const rig = make();
+  const hero = rig.hero;
+  // the rig says which arm it is: the figure of an arm is not read from the build of the other
+  const check = (when) => {
+    const state = hero.container.getHydration().state;
+    if ((state.stamp !== undefined) !== (STAMP === "on")) {
+      throw new Error(`case "${name}", ${when}: the state of the hydration has ${state.stamp === undefined ? "no `stamp`" : "a `stamp`"}, --stamp ${STAMP} says otherwise`);
+    }
+    if (STAMP === "on" && state.stamp.step !== hero.stepId) throw new Error(`case "${name}", ${when}: stamp.step ${state.stamp.step}, stepId ${hero.stepId}`);
+    return STAMP === "on" ? state.model : state;
+  };
+  check("at creation");
+  if (subscriber) hero.container.subscribe((batch) => { subscriberSink += batch.patches.length; });
+  let counter = 0; // at 0 the root field would be written with the value it holds: the first write is 1
+  let id = 0;
+  const run = (mutator) => rig.run(mutator);
+  const push = () => { const n = ++id; return run((data) => { data.pins.push({ id: n, name: "new" }); }); };
+  const pop = () => run((data) => { data.pins.pop(); });
+  const measured = kind === "push" ? push
+    : kind === "noop" ? () => run((data) => { data.counter = data.counter; })
+    : () => { const c = ++counter; return run((data) => { data.counter = c; }); };
+  if (kind === "push") {
+    for (let i = 0; i < WARM; i += 2) { await push(); await pop(); }
+    await push();
+    // the wire form of a list is `{ $list: [{ $id, value }] }`; a cell of a list of models and its node may share an id
+    const cells = check("after one push").pins.$list;
+    const last = cells[cells.length - 1];
+    const ids = new Set([last.$id, last.value.$id]);
+    minted = ids.size;
+    if (minted !== 1) throw new Error(`case "${name}": a push mints ${minted} ids, 1 expected (${[...ids].join(", ")})`);
+    // from lot 3 the key of the step `<origin>#<n>` is in every id the step mints (TL4)
+    if (String(last.$id).includes("#") !== (STAMP === "on")) throw new Error(`case "${name}": the id of the pushed item is ${last.$id}, not the form of --stamp ${STAMP}`);
+    await pop();
+  } else {
+    for (let i = 0; i < WARM; i++) await measured();
+  }
+  guard(name, hero);
+  const status = hero.lastProposal && hero.lastProposal.status;
+  const want = kind === "noop" ? "unchanged" : "stepped";
+  if (status !== want) throw new Error(`case "${name}": the last proposal is ${status}, expected ${want}`);
+  check("after the warm-up");
+
+  // `n` measured operations; for "push" the pops are made by `after`, outside what is read
+  const play = async (n) => { for (let i = 0; i < n; i++) await measured(); };
+  const after = async (n) => { if (kind === "push") for (let i = 0; i < n; i++) await pop(); };
+  const ws = [], used = [];
+  for (let w = 0; w < WINDOWS_STAMP; w++) {
+    let n = STEPS;
+    for (;;) {
+      global.gc();
+      const before = hero.stepId;
+      let figure;
+      if (BYTES) {
+        const profiler = new v8.GCProfiler();
+        profiler.start(); // after the forced gc: only what runs inside the window is counted
+        const h0 = process.memoryUsage().heapUsed;
+        await play(n);
+        const delta = process.memoryUsage().heapUsed - h0;
+        const tainted = profiler.stop().statistics.length > 0;
+        if (tainted) gcTainted[name] = (gcTainted[name] || 0) + 1;
+        if (!tainted && delta >= 0 && delta <= MAX_WINDOW_BYTES) figure = delta / n;
+        else if (n === 1) throw new Error(`case "${name}": a window of one operation gives ${delta} bytes${tainted ? " with a GC inside" : ""}, no figure`);
+      } else {
+        const t = now();
+        await play(n);
+        figure = (now() - t) / n;
+      }
+      const moved = hero.stepId - before;
+      const expected = kind === "noop" ? 0 : n;
+      if (moved !== expected) throw new Error(`case "${name}": stepId moved by ${moved} in a window of ${n}, ${expected} expected`);
+      await after(n);
+      if (figure !== undefined) { ws.push(figure); used.push(n); break; }
+      n = Math.floor(n / 2);
+    }
+  }
+  check("after the windows");
+  stepsUsed[name] = Math.min(...used); // the smallest of the windows
+  windows[name] = ws;
+  return med(ws);
+}
+
+async function stamps(results) {
+  const cases = [["root field", "root", false], ["root field, subscriber", "root", true]];
+  if (!VIEW) cases.push(["push", "push", false], ["push, subscriber", "push", true], ["noop, accepted", "noop", false]);
+  for (const [name, kind, subscriber] of cases) {
+    results[name] = await stampCase(name, kind, subscriber);
+    console.log(`  ${name}: ${BYTES ? `${results[name].toFixed(0)} B/step` : `${results[name].toFixed(2)} us`} (${stepsUsed[name]} per window)`);
+  }
+}
+
 (async () => {
   console.info = () => {};
   console.error = () => {};
@@ -386,6 +513,7 @@ async function forkheap(what) {
   console.log(`ravioli-next history, mode ${MODE}, history ${HISTORY_ARG}, ${NODES} nodes, node ${process.version}`);
   const results = {};
   if (MODE === "nav") await nav(results);
+  else if (MODE === "stamp") await stamps(results);
   else if (MODE === "fork") await forks(results);
   else if (MODE === "forkheap") {
     // a branch that wrote nothing of the list leaves nothing in a view: with --view the element field is read too (TV24)
@@ -401,7 +529,9 @@ async function forkheap(what) {
   }
   if (JSON_OUT) {
     fs.writeFileSync(JSON_OUT, JSON.stringify({
-      pkg: PKG, node: process.version, nodes: NODES, mode: MODE, history: HISTORY === undefined ? "off" : HISTORY, view: VIEW || undefined, epoch: EPOCH ? 1 : undefined, arm: ARM, results,
+      pkg: PKG, node: process.version, nodes: NODES, mode: MODE, history: HISTORY === undefined ? "off" : HISTORY, view: VIEW || undefined, epoch: EPOCH ? 1 : undefined, arm: ARM,
+      ...(MODE === "stamp" ? { stamp: STAMP, bytes: BYTES, steps: STEPS, warm: WARM, windowCount: WINDOWS_STAMP, minted, stepsUsed, windows, gcTainted: BYTES ? gcTainted : undefined } : {}),
+      results,
     }, null, 2));
   }
 })().catch((e) => { console.log("FAILED", e); process.exit(1); });

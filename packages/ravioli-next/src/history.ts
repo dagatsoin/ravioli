@@ -26,6 +26,8 @@ export interface Entry {
   readonly states: ReadonlyArray<string>
   /** attached when the batch of the step leaves: at its commit, or at the release of a held step; released once the entry is dead */
   batch: Batch | undefined
+  /** TL28: the stamp of the last `fork()` made on this step, written by a walk that crosses the entry upward */
+  fork: unknown
 }
 
 /** What `cut` replaced, to give back. */
@@ -108,13 +110,25 @@ export class Timeline {
     return batch
   }
 
+  /** The stamp of a fork that the entry of `step` keeps, `oldest < step <= tip` (TL28). */
+  forkAt(step: number): unknown { return this.entries[this.start + step - this.base - 1]?.fork }
+
+  /** Gives the entry of `step` the stamp of a fork; returns what it held. The base has no entry: nothing is kept there. */
+  keepFork(step: number, stamp: unknown): unknown {
+    if (step <= this.base) return undefined
+    const entry = this.entries[this.start + step - this.base - 1]
+    const was = entry.fork
+    entry.fork = stamp
+    return was
+  }
+
   /** A step that stands: one entry more, the oldest one leaving when the path is full. */
   push(states: ReadonlyArray<string>): void {
     if (this.start >= this.size) {
       this.entries.splice(0, this.start)
       this.start = 0
     }
-    this.add({ states, batch: undefined })
+    this.add({ states, batch: undefined, fork: undefined })
     this.tipAtom.reportChanged()
     if (this.under === undefined) this.lengthAtom.reportChanged()
     else this.oldestAtom.reportChanged()

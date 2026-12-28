@@ -121,10 +121,14 @@ export const nowOf = (f: any, extra: Record<string, unknown> = {}): any => ({
   data: getSnapshot(f.model), controlStates: [...f.controlStates], ...extra,
 })
 
-/** The same with `data` in wire form, which carries the ids (`getHydration().state`, RS1). */
-export const wireOf = (f: any, extra: Record<string, unknown> = {}): any => ({
-  data: f.container.getHydration().state, controlStates: [...f.controlStates], ...extra,
-})
+/**
+ * The same with `data` in wire form, which carries the ids (`getHydration().state`, RS1). On an instance whose history is on it is
+ * the wire form of the model, `state.model` (time travel, lot 3: TL27).
+ */
+export const wireOf = (f: any, extra: Record<string, unknown> = {}): any => {
+  const state = f.container.getHydration().state
+  return { data: f.history !== undefined ? state.model : state, controlStates: [...f.controlStates], ...extra }
+}
 
 /**
  * Identity, asserted without handing the objects to `expect(...).toBe`: a failing `toBe` on a Crafter node, container or factory

@@ -27,6 +27,7 @@ import {
 import { ReadContainer, readFacade } from './read-container'
 import { RunState, Saved } from './run-state'
 import type { Shown } from './shown'
+import { highestNamed, HistorySchema, historyRoot, isPlainObject, Stamp } from './stamp'
 import type { Views } from './view-engine'
 import { engine, LAND, refuseStrayRoot, segment, strayChain } from './view-slot'
 
@@ -240,6 +241,12 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
   get Mutations(): MutationsOf<Acc> {
     throw ravioliError(RavioliCode.typingOnly, '`Mutations` is a property for typing purpose only: it can not be read at run time.')
   }
+
+  /**
+   * The root model of an instance of this factory whose history is on, `{ model, stamp }` (TL26): what a mirror is made with.
+   * One per user schema; reading it creates no instance.
+   */
+  get historySchema(): HistorySchema<M> { return historyRoot(this.def.schema as M) }
 
   private next<A2, B2, C2 extends string, R2>(patch: Partial<Def>): Factory<M, A2, B2, C2, R2> {
     return new Factory<M, A2, B2, C2, R2>({ ...this.def, ...patch })
@@ -506,12 +513,16 @@ class Engine {
    * would cost a `WeakMap` read per step at the ES2019 target.
    */
   protected readonly raw: Container<any>
+  /** The node of the model the application is handed: the root of `raw`, or with the history on its field `model` (TL25). */
+  protected readonly node: any
+  /** What a step's root transaction is opened with: nothing, or with the history on the key of the step (TL4). */
+  protected readonly openOptions: { key: string } | undefined
   /** What `instance.container` is (A2-F1): the one frozen read facade of `raw`. */
   readonly container: ReadContainer<any>
   private seq = 0
   /** A2-P3: the number of the proposals this instance examined; `restore` and `reset` leave it (as `seq`). */
-  private proposals = 0
-  private readonly origin: string
+  protected proposals = 0
+  protected readonly origin: string
   /** CP1: the option `checkProposals`, read once at creation; the step path reads this field only. */
   private readonly check: boolean
   /** The errors of the observers woken by the proposal in progress (R2 arbitration, section 5, point 4); null outside one. */
@@ -531,7 +542,7 @@ class Engine {
   /** The actions that wait for their turn, in the order they were called (rows 46, 50). */
   private readonly queue: Entry[] = []
   /** The calls a reaction makes while the reactions of a step run: composed in one next step (row 47). Null outside them. */
-  private nap: Entry[] | null = null
+  protected nap: Entry[] | null = null
   /** True while Crafter wakes observers of a write that was not a step and the first step is parked: calls only append to the queue. */
   protected parked = false
   /** Records of calls discarded under the lock: journaled once the step is committed, before its own outcome (S18). */
@@ -587,8 +598,13 @@ class Engine {
     if (size > 0) crafter.inverse = true // TL6: the way back is the inverse of each step
     this.check = checkProposals === true
     this.origin = options.origin ?? 'o'
-    this.raw = (crafterContainer as any)(def.schema, { input, ...crafter, onError, owned: true })
-    this.container = readFacade(this.raw)
+    // TL3: with the history on the container is that of the root model, the user's model in its field `model`
+    this.raw = size > 0
+      ? (crafterContainer as any)(historyRoot(def.schema), { input: { model: input ?? {} }, ...crafter, onError, owned: true })
+      : (crafterContainer as any)(def.schema, { input, ...crafter, onError, owned: true })
+    this.node = size > 0 ? this.raw.untracked(() => this.raw.root.model) : this.raw.root
+    this.openOptions = size > 0 ? { key: '' } : undefined
+    this.container = readFacade(this.raw, size > 0 ? this.node : undefined)
     this.state = new RunState<ProposalOutcome<any>>(this.raw)
     const initial = this.evaluate([], [])
     const broken = findViolation(initial, def.exclusions)
@@ -606,7 +622,7 @@ class Engine {
     this.hasAwaited = this.reactions.some(r => r.awaited)
     // V4, V8: the representation exists when the reactions that run at creation run; a transformation that fails makes `create` throw (V22)
     if (def.staticTransformation !== undefined) {
-      this.representation = this.quiet(() => def.staticTransformation!({ data: this.raw.root, actions: this.actions }))
+      this.representation = this.quiet(() => def.staticTransformation!({ data: this.node, actions: this.actions }))
       this.representationContainer = this.container // V4: the same facade, never the raw container
       // VW1: a static result is not a container, a chain in it would show nothing
       if (engine === undefined) refuseStrayRoot(this.representation)
@@ -619,13 +635,13 @@ class Engine {
       this.representationContainer = this.repOwner.container
       this.representation = this.repOwner.container.root
     } else {
-      this.representation = this.raw.root
+      this.representation = this.node
       this.representationContainer = this.container
     }
     this.runInitialReactions()
   }
 
-  get model(): any { return this.raw.root }
+  get model(): any { return this.node }
 
   // ---- the representation (lot R5, V1 to V23) -----------------------------------------------------------------------------------
 
@@ -657,7 +673,7 @@ class Engine {
     }
     if (chosen === undefined) chosen = declared.find(d => d[0] === undefined)!
     this.bound = chosen[0] !== undefined
-    return chosen[1]({ data: this.raw.root, controlStates: states, enabled: this.enabledView })
+    return chosen[1]({ data: this.node, controlStates: states, enabled: this.enabledView })
   }
 
   /**
@@ -1287,7 +1303,7 @@ class Engine {
       run.held = undefined
       run.spent = undefined
       run.args = Object.freeze({
-        data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: Object.freeze([]), outcome: undefined, actions: this.actions,
+        data: this.node, controlStates: this.state.peekStates(), previousControlStates: Object.freeze([]), outcome: undefined, actions: this.actions,
         representation: this.representation, compose: this.compose,
       })
       this.afterInitial(this.runPass(), true)
@@ -1379,7 +1395,7 @@ class Engine {
         // Crafter queued this function (it was waking observers of a write that was not a step): the jump was refused below (RS3)
         if (cancelled) throw JUMP_CANCELLED
         entered = true
-        this.raw.reconcile(data as any)
+        this.reconcileLanding(data)
         let states = given
         if (states === undefined) {
           states = this.evaluate([], [])
@@ -1410,6 +1426,11 @@ class Engine {
     this.arrive(errors, previous, outcome, given === undefined)
   }
 
+  /** The write of a landing in the model, made inside its fork transaction. `TimedEngine` overrides it (TL27). */
+  protected reconcileLanding(data: unknown): void {
+    this.raw.reconcile(data as any)
+  }
+
   /** The landing has committed: the arrival is replayed (RS10), `initial` for that of a creation (a `reset`). */
   protected arrive(errors: unknown[], previous: ReadonlyArray<string>, outcome: ProposalOutcome<any> | undefined, initial: boolean): void {
     this.collected = null
@@ -1423,7 +1444,7 @@ class Engine {
     run.held = undefined
     run.spent = undefined
     run.args = Object.freeze({
-      data: this.raw.root, controlStates: states, previousControlStates: previous, outcome, actions: this.actions, representation: this.representation,
+      data: this.node, controlStates: states, previousControlStates: previous, outcome, actions: this.actions, representation: this.representation,
       compose: this.compose,
     })
     this.standing = 1 // RS11: the transformation runs when the chain of the arrival is over, whatever differs
@@ -1542,6 +1563,9 @@ class Engine {
             throw error
           }
           at += way
+          // TL28: a step a fork was made on reads, reached from below, with the stamp of that fork
+          const forked = way > 0 ? timeline.forkAt(at) : undefined
+          if (forked !== undefined) this.raw.root.stamp = forked
         }
         saved = this.state.walk(at, timeline.statesAt(at))
         timeline.moved(from, at)
@@ -1587,7 +1611,7 @@ class Engine {
   }
 
   /** Gives each entry of `batch` its turn: the records of the discarded ones, in the order of the calls, then one step for the rest. */
-  private stepOnce(batch: Entry[], owner: Entry | undefined): StepReport | Wait<StepReport> {
+  protected stepOnce(batch: Entry[], owner: Entry | undefined): StepReport | Wait<StepReport> {
     if (batch.length === 1) { // the common case, without the lists of the general one
       const entry = batch[0]
       let reason: Reason | undefined
@@ -1662,7 +1686,7 @@ class Engine {
   }
 
   private evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): ReadonlyArray<string> {
-    return Object.freeze(evaluateControlStates(this.def.controlStates, { data: this.raw.root, previous, accepted }))
+    return Object.freeze(evaluateControlStates(this.def.controlStates, { data: this.node, previous, accepted }))
   }
 
   /** A2-P6: the refusal of a mutation whose payload `payload` (read by the caller) is not plain data; undefined when it is plain. */
@@ -1676,7 +1700,7 @@ class Engine {
   }
 
   /** One mutation: unknown acceptor, condition, mutator; the acceptor runs in its own nested transaction (N8, N21). */
-  private examine(mutation: unknown, checked = false): Verdict {
+  protected examine(mutation: unknown, checked = false): Verdict {
     if (!isMutation(mutation)) return { kind: 'rejected', reason: { code: ReasonCode.malformedItem } }
     // A2-P6: the payload is plain data, or the mutation is refused before the acceptor is looked up (the order is MALFORMED_ITEM,
     // NOT_SERIALISABLE, UNKNOWN_ACCEPTOR). A2-P9, A2-G4: the payload is read once; an absent, null or primitive one costs one `typeof`
@@ -1695,12 +1719,12 @@ class Engine {
     if (acceptor === undefined) return { kind: 'rejected', reason: { code: ReasonCode.unknownAcceptor } }
     let result: unknown
     try {
-      result = this.raw.transaction(root => {
+      result = this.raw.transaction(() => {
         if (acceptor.condition !== undefined) {
-          const c: unknown = acceptor.condition(root, mutation.payload)
+          const c: unknown = acceptor.condition(this.node, mutation.payload)
           if (c !== true) return refuse(isRefusal(c) ? reasonOf(c.reason, ReasonCode.conditionFailed) : { code: ReasonCode.conditionFailed })
         }
-        const out: unknown = acceptor.mutator(root, mutation.payload)
+        const out: unknown = acceptor.mutator(this.node, mutation.payload)
         if (isRefusal(out)) return refuse(reasonOf(out.reason, ReasonCode.mutatorRefused))
         return undefined
       })
@@ -1731,7 +1755,7 @@ class Engine {
   }
 
   /** One proposal as one step; what went wrong is reported to the chain (`fatal`: the proposal was undone), not thrown. */
-  private step(proposal: unknown, action?: string): StepReport | Wait<StepReport> {
+  protected step(proposal: unknown, action?: string): StepReport | Wait<StepReport> {
     const items: unknown[] = Array.isArray(proposal) ? proposal : [proposal]
     const accepted: Array<{ path: number[]; mutation: unknown }> = []
     const rejected: Array<{ path: number[]; mutation: unknown; reason: Reason }> = []
@@ -1843,8 +1867,8 @@ class Engine {
         if (this.timeline !== undefined && ticked) this.timeline.push(this.state.peekStates()) // TL6: the entry of a step that stands
         this.phase = 'busy' // the commit follows, then the observers wake: what they call waits (row 46)
       }
-      if (holdable) this.raw.hold(root)
-      else this.raw.transaction(root)
+      if (holdable) this.raw.hold(root, this.openOptions)
+      else this.raw.transaction(root, this.openOptions)
     } catch (error) {
       this.collected = null
       this.phase = 'busy'
@@ -1894,7 +1918,7 @@ class Engine {
       run.initial = false
       run.spent = undefined
       run.args = Object.freeze({
-        data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
+        data: this.node, controlStates: this.state.peekStates(), previousControlStates: saved!.states, outcome: published, actions: this.actions,
         representation: this.representation, compose: this.compose,
       })
       return this.endPass(this.runPass())
@@ -1915,7 +1939,7 @@ class Engine {
   private plainPass(published: ProposalOutcome<any>, saved: Saved<ProposalOutcome<any>>, collected: unknown[]): StepReport {
     const nap: Entry[] = []
     const args = Object.freeze({
-      data: this.raw.root, controlStates: this.state.peekStates(), previousControlStates: saved.states, outcome: published, actions: this.actions,
+      data: this.node, controlStates: this.state.peekStates(), previousControlStates: saved.states, outcome: published, actions: this.actions,
       representation: this.representation, compose: this.compose,
     })
     this.nap = nap
@@ -2081,6 +2105,71 @@ class Engine {
 
 /** An instance whose history is on (TL1): the read-only gate of TL10b, which a plain Engine never runs (TL2, G-off-1). */
 class TimedEngine extends Engine {
+  // `declare`: no field is defined after `super`, whose initial reactions already run the overrides below
+  /** The stamp in place when the proposal in progress was opened, and that of the proposal, built at its first write. */
+  private declare stampBefore: Stamp
+  private declare stamp: Stamp | undefined
+  /** Who proposes what `step` is about to examine, and the list the calls of the reactions were last gathered in. */
+  private declare from: 'action' | 'reaction'
+  private declare gathered: Entry[] | undefined
+  /** The highest proposal number the ids of the `data` of the landing in progress name (TL4). */
+  private declare named: number
+
+  protected stepOnce(batch: Entry[], owner: Entry | undefined): StepReport | Wait<StepReport> {
+    this.from = batch === this.gathered ? 'reaction' : 'action'
+    return super.stepOnce(batch, owner)
+  }
+
+  /** TL4: the step is opened with the key `<origin>#<n>`, n the number the proposal is about to take. */
+  protected step(proposal: unknown, action?: string): StepReport | Wait<StepReport> {
+    this.openOptions!.key = `${this.origin}#${this.proposals + 1}`
+    this.stampBefore = this.raw.root.stamp
+    this.stamp = undefined
+    return super.step(proposal, action)
+  }
+
+  /**
+   * TL24: after each accepted mutation, the stamp of the proposal is in the state exactly when the model has a net change.
+   * Written inside the savepoint of a group, so a refused group takes it back.
+   */
+  protected examine(mutation: unknown, checked = false): Verdict {
+    const verdict = super.examine(mutation, checked)
+    if (verdict.kind !== 'accepted') return verdict
+    const root: any = this.raw.root
+    if (this.stamp !== undefined && root.stamp === this.stamp) root.stamp = this.stampBefore
+    if (this.raw.hasNetChange()) {
+      root.stamp = this.stamp ??= {
+        step: this.state.peekStep() + 1, origin: this.origin, n: this.proposals + 1, from: this.from,
+        on: { epoch: this.state.peekEpoch(), step: this.state.peekStep() },
+      }
+    }
+    return verdict
+  }
+
+  /** The stamp of a landing on step `step`, made from the position the instance stands on (TL27). */
+  private landingStamp(step: number): Stamp {
+    return { step, origin: null, n: null, from: 'fork', on: { epoch: this.state.peekEpoch(), step: this.state.peekStep() } }
+  }
+
+  /** TL27: `data` is an entry of the model; TL4: the numbers its ids name are read once Crafter has taken it. */
+  protected reconcileLanding(data: unknown): void {
+    if (data !== this.node) { // the model itself changes nothing, as the root with the history off
+      if (!isPlainObject(data)) throw ravioliError(RavioliCode.invalidValue, '`data` is plain data: an entry of the model')
+      if (data.$id !== undefined && data.$id !== idOf(this.node)) {
+        throw ravioliError(RavioliCode.invalidValue,
+          'the $id of `data` is not the id of the model: with the history on, the wire form of the model is `getHydration().state.model`')
+      }
+    }
+    this.raw.reconcile({ model: data, stamp: this.landingStamp(this.landingAt.step) } as any)
+    this.named = highestNamed(data, this.origin)
+  }
+
+  /** TL4: the landing has committed, the count goes on from what its `data` named, before the reactions propose. */
+  protected arrive(errors: unknown[], previous: ReadonlyArray<string>, outcome: ProposalOutcome<any> | undefined, initial: boolean): void {
+    if (this.named > this.proposals) this.proposals = this.named
+    super.arrive(errors, previous, outcome, initial)
+  }
+
   /** TL11: the judgments in their order (a refusal changes nothing), then the landing on the position. */
   fork(argument?: unknown): void {
     if (this.raw.activity === 'computed') {
@@ -2097,7 +2186,7 @@ class TimedEngine extends Engine {
   }
 
   /**
-   * The landing of a fork (TL11, TL20): Crafter's `fork` on the step the instance stands on, in which no node is written,
+   * The landing of a fork (TL11, TL20): Crafter's `fork` on the step the instance stands on, in which the stamp alone is written,
    * the branch ahead leaves the buffer, the epoch moves and the calls in flight go stale. Then the arrival is replayed.
    */
   private forkHere(timeline: Timeline): void {
@@ -2107,8 +2196,10 @@ class TimedEngine extends Engine {
     const errors: unknown[] = []
     let saved: Saved<ProposalOutcome<any>> | undefined
     let dropped: ReturnType<Timeline['drop']>
+    let kept: { was: unknown } | undefined
     let entered = false
     let cancelled = false
+    this.named = 0 // a fork takes no `data`: nothing of a landing that was refused is left
     this.phase = 'locked'
     this.collected = errors
     try {
@@ -2118,8 +2209,12 @@ class TimedEngine extends Engine {
         if (cancelled) throw JUMP_CANCELLED
         entered = true
         this.clock++ // RS14
+        const stamp = this.landingStamp(step) // TL27: before the position moves
+        const root: any = this.raw.root
+        root.stamp = stamp
         saved = this.state.land(step, states)
         dropped = timeline.drop(step) // TL6: before the fork batch leaves
+        kept = { was: timeline.keepFork(step, stamp) } // TL28
         this.phase = 'busy'
       }, this.landingAt)
     } catch (error) {
@@ -2130,6 +2225,7 @@ class TimedEngine extends Engine {
         this.clock--
       }
       if (dropped !== undefined) timeline.undrop(dropped)
+      if (kept !== undefined) timeline.keepFork(step, kept.was)
       for (const e of [...errors, ...this.flushDeferred()]) this.report(e)
       throw error
     }
@@ -2159,6 +2255,8 @@ class TimedEngine extends Engine {
   /** TL10b: a proposal that reaches its turn while the instance is detached is not presented, and no record is made. */
   protected submit(entry: Entry): void {
     if (this.phase === 'idle' && !this.parked && this.past()) { entry.settle?.reject(this.readOnlyPast()); return }
+    // TL3, `from`: what `super.submit` is about to gather in the list of the reactions
+    if (this.nap !== null && (this.phase !== 'idle' || this.parked)) this.gathered = this.nap
     super.submit(entry)
   }
 }

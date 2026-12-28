@@ -231,15 +231,17 @@ describe('a navigation step', () => {
     expect(f.container.getHydration().state).toEqual(head)
   })
 
-  it('H29 [TL10] steps that cancel each other: no batch, the batch number unmoved, stepId and detached move', async () => {
+  it('H29 [TL10, TL28] steps that cancel each other: one batch, the batch number one more, the model of step 0, stepId and detached move', async () => {
     const { f } = hist(true)
+    const s0 = getSnapshot(f.model)
     await f.actions.setCount(1)
     await f.actions.setCount(0)
     const batches = batchesOf(f.container)
     const reader = onModel(f, () => { void f.stepId })
     f.rewindTo(0)
-    expect(batches).toHaveLength(0)
-    expect(f.container.batchId).toBe(2)
+    expect(batches).toHaveLength(1)
+    expect(f.container.batchId).toBe(3)
+    expect(getSnapshot(f.model)).toEqual(s0)
     expect(f.stepId).toBe(0)
     expect(f.detached).toBe(true)
     expect(reader.runs()).toBe(2)
@@ -404,9 +406,10 @@ describe('a navigation that fails', () => {
     await f.actions.setCount(2)
     const call = f.actions.slow()
 
-    // the patch is taken by the call, and refused by the commit only: checked on a plain Crafter container
-    const vacate: any = { op: 'remove', path: '/meta' }
-    const twin: any = (crafterContainer as any)(Doc, { input })
+    // the patch is taken by the call, and refused by the commit only: checked on a plain Crafter container, made with the root
+    // model of an instance whose history is on (lot 3, TL3): the paths of the model start with `/model`
+    const vacate: any = { op: 'remove', path: '/model/meta' }
+    const twin: any = (crafterContainer as any)((base as any).historySchema, { input: { model: input } })
     let applied = false
     expect(code(() => twin.transaction(() => { twin.applyPatches([vacate]); applied = true }))).toBe('REQUIRED_SLOT_VACATED')
     expect(applied).toBe(true)
