@@ -138,7 +138,7 @@ describe('a view shows the state visited', () => {
     expect(errors).toEqual([])
   })
 
-  it('TV-T6 [TV3] steps that cancel each other: no batch of either container, no function of a view, the rows the same objects', async () => {
+  it('TV-T6 [TV3, TV26; TL28] steps that cancel each other: one batch of the model\'s container, none of the representation\'s, no function of a view, the rows the same objects', async () => {
     const runs = newRuns()
     const { f, errors } = timed(standard(runs))
     await f.actions.toggle(0)
@@ -149,7 +149,7 @@ describe('a view shows the state visited', () => {
     clear(runs)
     f.rewindTo(0)
     expect(f.stepId).toBe(0)
-    expect(model).toHaveLength(0)
+    expect(model).toHaveLength(1)
     expect(shown).toHaveLength(0)
     expect(runs).toEqual({ where: [], map: [], count: [] })
     const after = rowsOf(f.representation.open)

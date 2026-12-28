@@ -6,9 +6,9 @@
  * literal (TL3; a hydration is compared with another hydration only).
  */
 import { rejected } from './awaited-rig'
-import { code, copy, counts, hist, mirrorOf, pair, same, sorted } from './history-rig'
+import { code, copy, counts, hist, mirrorOf, modelOf, pair, same, sorted, TimedBoard } from './history-rig'
 import {
-  batchesOf, Board, boardBase, boardInput, build, crafterContainer, getSnapshot, idOf, is, isAlive, nowOf, onModel, quiet, repOf,
+  batchesOf, boardBase, boardInput, build, crafterContainer, getSnapshot, idOf, is, isAlive, nowOf, onModel, quiet, repOf,
   show, thrown, wireOf,
 } from './r5-rig'
 
@@ -25,8 +25,11 @@ async function mirrored(): Promise<{ f: any; m: { mirror: any; errors: any[]; ba
   return { f, m, s }
 }
 
-/** A Crafter container made from a JSON copy of a hydration (`forkFrom` and `applyBatch` of a fork are not typed yet). */
-const fromHydration = (h: any): any => (crafterContainer as any)(Board, { hydration: copy(h) })
+/**
+ * A Crafter container made from a JSON copy of the hydration of an instance whose history is on, with its root model (lot 3,
+ * TL26; `forkFrom` and `applyBatch` of a fork are not typed yet).
+ */
+const fromHydration = (h: any): any => (crafterContainer as any)(TimedBoard, { hydration: copy(h) })
 
 /** A small seeded generator (mulberry32), as H45. */
 function random(seed: number): (n: number) => number {
@@ -137,7 +140,7 @@ describe('the fork batch', () => {
     expect(c.forkFrom).toBe(2)
     await f.actions.setCount(4)
     c.applyBatch(copy(last(batches)))
-    expect(c.getSnapshot()).toEqual(f.container.getSnapshot())
+    expect(c.getHydration().state).toEqual(f.container.getHydration().state)
     expect(code(() => c.applyBatch(copy(forkBatch)))).toBe('BATCH_GAP')
 
     const never: any = hist(true).f
@@ -369,7 +372,7 @@ describe('the fork batch', () => {
     f.container.subscribe((b: any) => {
       if (f.history.lastStepBatch === b.id) {
         timeline.push(b)
-        published.push([b.epoch ?? 0, b.id, 'forkFrom' in b, m.mirror.getSnapshot()])
+        published.push([b.epoch ?? 0, b.id, 'forkFrom' in b, modelOf(m)])
       }
     })
     const s = await counts(f, 5)
@@ -419,7 +422,7 @@ describe('the fork batch', () => {
     c.applyBatch(copy(fork))
     expect(pair(c)).toEqual([1, 6])
     expect(c.forkFrom).toBe(6)
-    expect(c.getSnapshot()).toEqual(f.container.getSnapshot())
+    expect(c.getHydration().state).toEqual(f.container.getHydration().state)
     f.rewindTo(5)
     f.fastForward()
     const after = f.container.getHydration()
