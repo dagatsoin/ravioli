@@ -2854,8 +2854,8 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
 - **RC9. Errors.** Thrown by the call, and dooming the transaction like any write that fails (T13 to T16), so that
   nothing of a refused entry remains: `INVALID_VALUE` (what is not plain data, a value a field refuses, a node
   named twice, a `$id` of another type, a `$ref` without instance, RC4), `SCHEMA_ERROR` (a required key that is
-  missing), `CYCLE`, `CROSS_CONTAINER_MOVE` (an instance of another container inside the entry), `DUPLICATE_ID`.
-  No new code.
+  missing), `CYCLE`, `CROSS_CONTAINER_MOVE` (an instance of another container inside the entry), `DUPLICATE_ID`
+  (under a key given by the caller: section 6, "Ids"). No new code.
 - **RC10. Where it is not, and its type.** `reconcile(entry: InputOf<M> | SnapshotOf<M>): void` on `Container<M>`
   (a wire form passes as `any`). An `ObservableContainer` has no such member: its root is a list written by
   `observable()` and `destroy()`. The free container has its own, on its owner (RC13).
@@ -2945,8 +2945,8 @@ the keys of a `Map`) once it has held one, as "Pending types" says of the collec
   id is one of the node's own members: provisional, question 7 of choice 68.) Without `$id` the object
   takes a minted id, `<origin>:<key>:<rank>` (section 6, "Ids"; the key is `batchId + 1`). Given and minted ids are
   one space, unique among the objects alive in the container: an id minted for a new object that meets one a live
-  object holds is `DUPLICATE_ID` (the reconcile is refused); the owner gives the container an origin that no `$id`
-  it gives begins with.
+  object holds takes the next free rank (section 6, "Ids"; `FREE-RANK.md`, FR7); the owner gives the container an
+  origin that no `$id` it gives begins with.
 - **RC19. Which object an entry is for** is the table of choice 55, "Which node a model entry is for", with one type
   for every object: without `$id`, the object in place when the entry names it nowhere (else a new object); the
   `$id` of the object in place: that object; the `$id` of another object of the container, **wherever it stands**
@@ -3101,6 +3101,10 @@ recreates the same ids.
   instance first, then the models nested in its input, so the ranks of one `create` are contiguous) and each cell
   of a primitive list item the step adds. The rank is not a count of live instances: a created instance that is
   never attached or that later dies still used its rank.
+  In a root step opened with no key, a rank whose id is already held is passed over: the step takes the next rank,
+  and the next, until the id is free (`FREE-RANK.md`, FR1 to FR4). "Held" means a live instance of the container
+  for a node, a cell of that list for a list of primitives. A mint for an entry also passes over the ids the
+  entry names (FR11). So ranks stay in creation order, with holes.
   An **entry** (section 5, "Assigning an entry"; choice 55) mints an id for each node and each primitive cell it
   makes Crafter create, in the order the entry is read: a node before the nodes nested in it, the props in the order
   of the type, the elements in the order of the entry (the first reading of an entry, which only collects its names,
@@ -3108,22 +3112,26 @@ recreates the same ids.
   born with the `$id` its entry carries uses none either (nothing is minted for it). Which nodes are kept depends on
   the state, so the ranks do too: the same step on the same state mints the same ids.
 - **Key**: `step(fn, { key })`, else `batchId + 1` at the start of the root step. An empty step consumes no batch
-  number, so two consecutive steps may share a default key; that is harmless as long as the first left no live
-  instance (a step that created something kept has a batch, so the key moved on).
+  number, so two consecutive steps may share a default key; that is harmless, since with no key an id still held is
+  passed over (**Rank**). Under a key given, it is harmless as long as the first left no live instance (a step that
+  created something kept has a batch, so a default key moved on).
 - **Construction**: the tree built by `createContainer` from an `input` (or from the defaults) is minted like a step
   with key `0` (the root has rank 0); a default key is never 0 (batch numbers start at 1), a caller may give 0 and
   take the consequence below. A hydration mints nothing.
 - **No trace**: a refused step leaves nothing: no counter moves, no id is retired. The next step with the same key
-  (a replay after a refusal, or a later step given the same key) mints the same ids again, without conflict. In a
-  nested step that fails the root step is doomed (section 4), so the ranks it used are gone with it.
-- **Duplicate**: `create` throws `DUPLICATE_ID` if the id it mints is the id of an instance still held by the
-  container (attached, or detached earlier in the step and not yet dead). This dooms the step like any mutator
-  error, so resending a step already accepted (same key, same creations) is refused, the state unchanged, no batch.
+  (a replay after a refusal, or a later step given the same key) mints the same ids again, without conflict. With no
+  key, the same step on the same state finds the same ranks held and takes the same ids. In a nested step that fails
+  the root step is doomed (section 4), so the ranks it used are gone with it.
+- **Duplicate**: under a key given by the caller, `create` throws `DUPLICATE_ID` if the id it mints is the id of an
+  instance still held by the container (attached, or detached earlier in the step and not yet dead). This dooms the
+  step like any mutator error, so resending a step already accepted (same key, same creations) is refused, the state
+  unchanged, no batch. With no key nothing fails: the step takes the next free rank (**Rank**). An id that is given
+  (`$id`, a wire form, a patch) is never changed.
 - **Replica**: a replica never mints (`step` is refused, `create` needs a step). Its ids are those of the wire
   forms and patches it receives, so they equal the source's, whatever its own origin.
 - **Origins**: two containers with different origins never share an id. Two containers with the same origin mint the
-  same ids for the same key and rank; that is wanted (replaying a proposal with the same key) and it is up to the
-  caller to give one origin to one writer.
+  same ids for the same key, on the same state; that is wanted (replaying a proposal with the same key) and it is up
+  to the caller to give one origin to one writer.
 
 ### Paths
 
@@ -3459,7 +3467,7 @@ woken by the `reorder`.
 | `WRITE_OUTSIDE_STEP` | a write or `create` outside a step; `atom.reportChanged()` outside a transaction of its container (choice 66); `container.reconcile(entry)` outside a transaction; any write to an object of a free container made otherwise than by its owner (RC2, RC12; choice 68); on a container created with `owned: true`, the signal of a `custom` object, of another state than the known one, outside a transaction (choice 74, OW4) |
 | `DEAD_INSTANCE` | any access to a dead instance. When a replacement killed it, the message names the field (or field and position or key) whose occupant was replaced, the old and the new instance (type and `$id`, the new one when known) and advises passing the id and using `getById` (H12b; Daniel, 2026-12-20) |
 | `INVALID_VALUE` | wrong runtime type, `undefined`, `null` in a non-nullable field, non-JSON in `frozen`, object in a `set`, index out of range, a step key that is neither a string nor a finite number, an entry that is not plain data, that names a node twice, or whose `$id` or `$ref` names no node of the right type (section 5, "Assigning an entry"), `NaN` or an infinity where a number goes, a map key of the wrong kind or not finite, what is not a date with a time for a `date` field or for `CrafterDate` (choice 56) |
-| `DUPLICATE_ID` | `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused |
+| `DUPLICATE_ID` | under a key given by the caller, `create`, or an entry that makes a new node, mints an id that an instance still held by the container already has (a resent step); the step is refused. With no key the next free rank is taken |
 | `ALREADY_IN_LIST` | `push`, `unshift`, `insert`, `splice`, `replaceAt` of an instance the same list already holds (`set` of it is a move; `replaceAt` of the occupant of the position is not a change) |
 | `CYCLE` | moving a node into its own subtree; the root named below itself by the entry of a `reconcile` (RC4, RC19; choice 68) |
 | `CROSS_CONTAINER_MOVE` | attaching an instance owned by another container |
@@ -3712,9 +3720,10 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
 44. **`key` is `string | number`** (finite), `String(key)` goes in the id, so `1` and `'1'` collide: pick one type.
     Anything else is `INVALID_VALUE` before `fn` runs. The default is `batchId + 1`; construction uses key `0`.
     A key on a nested step is ignored (nested steps share the root's key and rank), not an error.
-45. **Duplicate id: `DUPLICATE_ID`, raised by `create`** (not at commit), against any instance still held by the
-    container, including one removed earlier in the same step but not yet dead. It dooms the step like any mutator
-    error. Reason: the earliest moment the clash is known, and it refuses a resent accepted step without a batch.
+45. **Duplicate id under a key given: `DUPLICATE_ID`, raised by `create`** (not at commit), against any instance
+    still held by the container, including one removed earlier in the same step but not yet dead. It dooms the step
+    like any mutator error. Reason: the earliest moment the clash is known, and it refuses a resent accepted step
+    without a batch. With no key the next free rank is taken instead (choice 75).
 46. **Nested steps and refusals**: one rank counter for the root step. A failing nested step dooms the root step
     (section 4), so nothing it minted survives; the rule "a refused nested step consumes no rank" cannot be observed
     and is not specified. Ranks of an outer function that catches the failure are unobservable too (root refused).
@@ -3724,6 +3733,11 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
     live-id scan already catches a clash with a live node). The `reserveIds` after hydration goes with the counter.
     Test-author readings to validate: construction key `0`; hydrated container of the same origin continues at
     `batchId + 1`; empty steps share a default key; one origin per writer (two writers of one origin and key collide).
+75. **Contract by the design arbiter (Fable 5.2), 2026-12-28: under the default key, an id already held takes the
+    next free rank** (`FREE-RANK.md`; code `f63dc8f`). It holds for every container and for a fork given no key. A
+    key given by the caller stays loud (`DUPLICATE_ID`), and an id that is given is never changed. Where the id is
+    free, it is the same as before, to the character. Reason: a state saved with its ids, restored in a new life,
+    made every later creation fail.
 
 ### Added with the third decision of Daniel, 2026-12-17 (`custom` by `subscribe`; tests: `test/named/custom-subscribe.test.ts`, `test/types/custom-subscribe.ts`)
 
@@ -7654,8 +7668,8 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
           the patches are moves" (RC19, RC22, RC24).
       52. "the root: the $id of the root at the top is accepted, another is INVALID_VALUE, the root named below
           is CYCLE" (RC19).
-      53. "a $id that is not a non-empty string is INVALID_VALUE; a minted id that meets a given one is
-          DUPLICATE_ID and the reconcile is refused" (RC18).
+      53. "a $id that is not a non-empty string is INVALID_VALUE; a minted id that meets a given one
+          takes the next free rank" (RC18 as amended by `FREE-RANK.md`).
     - `test/named/free-batches.test.ts` (C68b):
       54. "wire form: { $id, $added: [{ $key, value }] } in the order of the keys, null as a value, no $added for
           an object without a key, no $nullable; lists, maps with $keys, sets and dates as in section 6" (RC23).
@@ -8578,7 +8592,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       inside the fork that landed on (1, 90) is `o:1.90:0`, where step (0, 91) made `o:91:0`. A key given by the
       caller is used as given, in every epoch (**[lot 2]** also when it is the very number the default would use):
       replaying a proposal with its key gives its ids again, and `DUPLICATE_ID` still refuses a step resent while
-      its nodes live. The tree built at creation keeps the key `0`. (The form is decision 6.) **[lot 2]** This
+      its nodes live. The key a fork builds when its caller gave none is a default key: what the landing mints takes
+      the next free rank when an id is held (`FREE-RANK.md`, FR9). A fork given `{ key }` stays loud (FR5). The
+      tree built at creation keeps the key `0`. (The form is decision 6.) **[lot 2]** This
       replaces A2-B9 and its stated limit. The number in the key is the batch's, `batchId + 1`: on a container that
       Ravioli navigates it runs ahead of the step (ENTORSE 1 of the time-travel contract), and the keys stay unique,
       because inside an epoch `batchId` goes down only at the undo of a held step, whose nodes are dead (HS13 c).
@@ -8593,7 +8609,9 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
       never meet. **Ids do show the epoch to a developer**: `idOf(node)`, `$id` in the wire form and in the
       patches, the segment of a list item in a path. Only for a node minted after the first fork, and "consumers
       never parse them" (section 6) holds. A key the caller gives that equals such a text (`'1.91'`, or the number
-      1.91) collides with it as a key 91 collides with a default key today: the caller's to avoid.
+      1.91) collides with it as a key 91 collides with a default key. On the default side, a step with no key that
+      meets such an id now takes the next free rank (`FREE-RANK.md`, FR1). Under the key given, a held id is still
+      `DUPLICATE_ID` (FR5): the caller's to avoid.
 
     **A held step** (deliverable 6).
 
@@ -9114,6 +9132,7 @@ this file; they are Daniel's and are not a numbered choice.
       stated limit is gone. Tests 12, 15 and 16 of the list below are read again in the same lot: 12, a batch that
       carries `forkFrom` or `base` is judged by EP11 (malformed: `BAD_PATCH`; `hash` still travels); 15, at (3, 7)
       the key of the next step is `3.8`, in epoch 0 it is `8`; 16, the step passes and mints `o:1.1:0`.
+      Where a default id is still held, the step now takes the next free rank: see EP19 and `FREE-RANK.md`.
     - **A2-B10. A held step is as it is.** `held.id` is the step number; `undo()` gives it back in the same epoch
       (A2-B2); `getHydration()` and the listeners behave as choice 67 says.
 
@@ -9201,6 +9220,8 @@ this file; they are Daniel's and are not a numbered choice.
        other writing costs 10 characters a batch and a change in every stored comparison.
     2. **A hydration of an epoch above 0 is accepted** (A2-B5), against "refused until the fork exists".
     3. **Ids keep their key** (A2-B9), with a refusal that is loud (`DUPLICATE_ID`) where the limit is met.
+       **[Replaced]** by EP19, then by `FREE-RANK.md`: with no key the next free rank is taken; the refusal stays
+       under a key given only.
     4. **The read `epoch` on the three containers** (A2-B1, A2-B8), against "on the declared container only".
 
     **Not in this lot** (the track of `feature/crafter-epoques` and of the link package): a fork and its batch,

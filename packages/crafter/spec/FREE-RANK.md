@@ -27,6 +27,11 @@ rank"), to finish before the alpha. This file is the contract. Order of work: th
 contradiction (done); lot 2 merges into `dev`; this branch takes `DEV2`; tests first, by another author;
 the code; Crafter's own gate on PC1; a local merge that can be reverted, if all holds.
 
+**Where it stands.** The code is in `f63dc8f`; its review (Opus) is PASS. The tests FR-T16 to FR-T20 were added
+after section 5 was written, in `test/named/epoch-ids.test.ts` (FR-T16 after the review of the tests, FR-T17 to
+FR-T20 owed by the review of the code; the last are in `fbdfb3e`). **The gate G-FR of section 7 is still owed**,
+on PC1, parent `86d9cc4` against the head of the lot. The documentation of section 6 owed by this lot is applied.
+
 ## 1. The defect
 
 An id is `<origin>:<key>:<rank>` (`API.md`, section 6, "Ids"). With no key given, the key is the next batch
@@ -255,6 +260,17 @@ hydration `{ batch: 0, state }` whose state holds ids of the form `o:1:<r>`, con
 - FR-T14 [FR9, the boolean] an observer of the landing's commit opens a root transaction with
   `{ key }` given, which mints an id that is held: `DUPLICATE_ID`, reported as a queued step reports a
   failure, nothing written. The landing itself took a free rank.
+- FR-T16 [FR9, FR5] the boolean is cleared when the function of a fork with no key throws or returns a
+  refusal: a later step given a key that meets a held id is `DUPLICATE_ID`, nothing written. A pin, green before
+  the code; it catches a boolean left set.
+- FR-T17 [FR9, FR1, FR3] the other two mints in a landing with no key: plain data pushed (an entry) on a state
+  that holds `o:1.0:0` is the node `o:1.0:1`; a primitive pushed into a list that holds the cell `o:1.0:0`
+  takes `o:1.0:1`.
+- FR-T18 [FR9, FR4] a fork given `{ step: 0, key: undefined }` is a fork with no key.
+- FR-T19 [FR9, FR5] after a fork with no key whose commit is refused (`REQUIRED_SLOT_VACATED`), a step given a
+  key that meets a held id is `DUPLICATE_ID`, nothing written.
+- FR-T20 [FR9] a fork with no key asked by an observer while observers are woken is queued, then lands with its
+  node under the next free rank.
 
 **Crafter, new: `packages/crafter/test/replay/free-rank-replay.test.ts`.** Generated runs, with its own
 small driver (`tools/exec.ts` is not edited). The start state holds ids `p:<n>:<r>` for the next twenty
@@ -399,8 +415,8 @@ the tests (`ed59aa1`), red, and nothing else until then. Two reasons, found by t
   `reconcile.ts:382` (the mint of an entry, `:372`), `nodes.ts:453` and `:504` (a cell pushed or
   inserted), `reconcile.ts:781` (a cell of a by-value reconcile);
 - `packages/crafter/src/fork.ts`: the boolean set and cleared (FR9), a few lines, off every step path;
-- tests: `free-rank.test.ts`, `free-rank-replay.test.ts`, `restore-ids.test.ts` (new); FR-T13 and FR-T14
-  in `epoch-ids.test.ts`; test 53, F39 and one header rewritten (section 5);
+- tests: `free-rank.test.ts`, `free-rank-replay.test.ts`, `restore-ids.test.ts` (new); FR-T13, FR-T14 and
+  FR-T16 to FR-T20 in `epoch-ids.test.ts`; test 53, F39 and one header rewritten (section 5);
 - docs: this file, then `API.md` and `TIME-TRAVEL.md` (section 6).
 
 **Places that need nothing, said so that nobody adds to them.**
@@ -423,10 +439,10 @@ boolean of FR9 for a landing; both are read only in the branch that fails today.
 | File | What this lot does to lot 2's text | A conflict? |
 |---|---|---|
 | `core.ts` | Adds a method and a boolean. `begin` (`:883-885` after lot 2), `newId` (`:389-393`) and `stepKey` (`:250`) already are what this lot needs | No. (Had this lot gone first, the same three places would have met: that is what the order removes) |
-| `fork.ts` | Sets and clears the boolean around the function of the fork (from `:39` after lot 2). Without it FR1 does not reach a landing, whose key is handed to `begin` as a key given | A change of lot 2's file, by this lot, with FR-T13 and FR-T14 |
+| `fork.ts` | Sets and clears the boolean around the function of the fork (from `:39` after lot 2). Without it FR1 does not reach a landing, whose key is handed to `begin` as a key given | A change of lot 2's file, by this lot, with FR-T13, FR-T14 and FR-T16 to FR-T20 |
 | `apply.ts`, `hold.ts`, `index.ts`, `schema.ts` | Nothing | No |
 | `test/named/epoch-format.test.ts`, test 16 | Nothing: lot 2's text stays true | No |
-| `test/named/epoch-ids.test.ts` | Two tests added; tests 37, 39 and 42 stay (39 is FR5 after a fork) | No |
+| `test/named/epoch-ids.test.ts` | FR-T13, FR-T14 and FR-T16 to FR-T20 added; tests 37, 39 and 42 stay (39 is FR5 after a fork) | No |
 | `ravioli-next/test/history-fork-wire.test.ts`, F39 (`:429-448`) | Rewritten: its first refusal is what this lot removes | Yes, wanted: the one test of `DEV2` that this lot turns red |
 | `test/replay/tools/exec.ts`, `bench/bench.js` | Nothing | No |
 | `spec/API.md`, `TIME-TRAVEL.md` | The amendments of section 6: EP19, EP20, TL20, Choice 44, F39's text | Of documentation, made here |
