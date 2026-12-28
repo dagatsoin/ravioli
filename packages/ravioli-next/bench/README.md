@@ -24,6 +24,12 @@ case. Without `--bytes` the figure is us per step, with it bytes allocated per s
 | `noop, accepted` | a root field written with the value it has (`unchanged`, `stepId` unmoved) | printed, no verdict |
 | `--view`: the two `root field` cases alone | the view of TV24 declared | G3-view-3 (M-stamp-1 with a view) |
 
+The JSON holds, per case, `windows`: the figure of each kept window, in order.
+
+| command | case | feeds |
+|---|---|---|
+| `history.js --mode heap --history true` and `off`, 2 000 and 50 000 nodes (as lot 1) | the seven writes: the collected heap after 1 000 and after 10 000 steps (`all`: after 300 and after 600) | M-on-5 |
+
 A bytes figure of `push` is read only when `stepsUsed` is the `--steps` of its command.
 
 The bounds, `extra = med(lot) - med(parent)` in bytes per step: `root field` <= 256; `push` <= 256 + 24 x 1 = 280;
@@ -35,8 +41,9 @@ other modes holds a nested model and mints two ids; M-stamp-1b asks for one node
 **Also changed for lot 3:** `--mode kept`, case `all`, with the history on: the batch of a step of the lot carries
 the `/stamp` patch too, so one patch per item plus one is expected when the state holds a `stamp`.
 
-**Not changed, and known:** `abc.js --history true` does not run its C cases on the lot (a landing's batch holds the
-`/stamp` patch, and `getHydration().state` is no longer what `restore` takes). No line of G3 runs it.
+**Not changed, and known:** M-on-3 and M-on-4 need `abc.js --history true`, and they are deferred: it does not run
+its C cases on the lot (a landing's batch holds the `/stamp` patch, and `getHydration().state` is no longer what
+`restore` takes). That bench fix is owed with their sitting.
 
 # Time travel, lot 2: the cases of the bench commit
 
