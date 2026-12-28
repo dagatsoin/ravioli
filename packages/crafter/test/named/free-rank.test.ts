@@ -5,8 +5,8 @@
  * "State S" is a hydration `{ batch: 0, state }` whose state holds ids `o:1:<r>` (and others where said): it is made by
  * transactions given a key, then its batch number is put back to 0, so that the next step with no key is key 1.
  *
- * Green today (pins, which an implementation must keep): the three tests of FR-T6 and the two `{ key: 1 }` tests of
- * FR-T11. Everything else is red today (`DUPLICATE_ID`). The tests of FR-T5 hold a half that is green today (the key given
+ * Green today (pins, which an implementation must keep): the three tests of FR-T6, the two `{ key: 1 }` tests of FR-T11,
+ * and the one of FR-L2 (the names are not read where the id is free). Everything else is red today (`DUPLICATE_ID`). The tests of FR-T5 hold a half that is green today (the key given
  * stays loud) and a half that is red (the same step with no key passes).
  *
  * FR-T13 and FR-T14 (a landing, FR9) are not here: they need `fork` (lot 2) and go in epoch-ids.test.ts.
@@ -196,6 +196,33 @@ describe('the counter of the ranks', () => {
       root.tags.push('second')
     })
     expect(own()).toEqual(['o:1:1', 'o:1:3', 'o:1:2', 'o:1:4'])
+  })
+
+  it('[FR2] the counter is left one above the rank a cell search took: a holds o:1:0 and o:1:1, a push in a gives o:1:2, the next push, in b, o:1:3', () => {
+    const src: any = createContainer(Lists, { input: { a: ['i'], b: ['j'] } as any, origin: 'o' })
+    src.transaction(() => { src.root.a.push('y'); src.root.a.push('z') }, { key: 1 })
+    const state = copyOf(src.getHydration()) as any
+    state.batch = 0
+    const { c, root } = from(state, Lists)
+    expect(cellKeys(c, 'a').slice(1)).toEqual(['o:1:0', 'o:1:1'])
+    c.transaction(() => {
+      root.a.push('new')
+      root.b.push('other')
+    })
+    expect(cellKeys(c, 'a')[3]).toBe('o:1:2')
+    expect(cellKeys(c, 'b')[1]).toBe('o:1:3')
+  })
+
+  it('[FR2] the counter is left one above the rank a node search took: S holds o:1:0, a create gives o:1:1, the next push of a primitive o:1:2', () => {
+    const { c, root } = from(S())
+    const id = c.transaction(() => {
+      const t = c.create(Todo, todo('new'))
+      root.todos.push(t)
+      root.tags.push('after')
+      return idOf(t)
+    })
+    expect(id).toBe('o:1:1')
+    expect(cellKeys(c, 'tags').slice(-1)).toEqual(['o:1:2'])
   })
 })
 
@@ -431,6 +458,19 @@ describe('the search never takes an id that the entry in hand names', () => {
     const { c, root } = from(S())
     const before = JSON.stringify(c.getHydration())
     expectCode(() => c.transaction(() => { write(root) }, { key: 1 }), 'DUPLICATE_ID')
+    expect(JSON.stringify(c.getHydration())).toBe(before)
+  })
+})
+
+describe('where the id is free, the names of the entry are not read', () => {
+  // FR-L2, stated and not closed: a lot that closes it rewrites this pin.
+  it('[FR11, FR-L2] on a state that holds no id of the step, the mint takes o:1:0 although the entry names it further on: the second item is that node, ALREADY_IN_LIST (green today)', () => {
+    const { c, root } = from(boardState())
+    const before = JSON.stringify(c.getHydration())
+    expectCode(
+      () => c.transaction(() => { root.archive.push({ title: 'no id', done: false }, { $id: 'o:1:0', title: 'named', done: true }) }),
+      'ALREADY_IN_LIST',
+    )
     expect(JSON.stringify(c.getHydration())).toBe(before)
   })
 })

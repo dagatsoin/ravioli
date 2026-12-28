@@ -8,8 +8,11 @@
  *
  * Oracles, after each step: (a) the ids of the live nodes are distinct, the keys of each list are distinct; (b) a twin
  * hydrated before the step and given the same step has the same hydration and minted the same ids; (c) a replica that
- * applies the batch equals the source. A step that is not made to fail passes. Not vacuous: over the seeds, a step met
- * held ids by a node, by an entry and by a cell, was held and undone, abandoned a nested transaction, was refused.
+ * applies the batch equals the source. A step that is not made to fail passes. Not vacuous: over the seeds, held ids were
+ * really met, by nodes and by cells: the same step is also run on a control of another origin (`q`), which holds no id of
+ * its own prefix and so takes the ranks of a step with no collision; in some steps a node, and in some a cell, of the
+ * source takes another rank than the control's. And a step was held and undone, abandoned a nested transaction, was
+ * refused.
  *
  * Red today: the first mint of a step with no key meets a held id (`DUPLICATE_ID`).
  *
@@ -42,9 +45,12 @@ interface Step {
 
 interface Met { node: number; entry: number; cell: number; undone: number; abandoned: number; refused: number }
 
-/** The nodes' ids and the keys of each list of a wire form; throws on a repeat. */
-function distinct(wire: any, where: string): void {
+const noMet = (): Met => ({ node: 0, entry: 0, cell: 0, undone: 0, abandoned: 0, refused: 0 })
+
+/** The nodes' ids and the keys of the cells of primitives of a wire form; throws on an id twice, or a key twice in a list. */
+function distinct(wire: any, where: string): { nodes: Set<string>; cells: Set<string> } {
   const nodes = new Set<string>()
+  const cells = new Set<string>()
   const walk = (v: any): void => {
     if (v === null || typeof v !== 'object') return
     if (Array.isArray(v)) { v.forEach(walk); return }
@@ -53,6 +59,7 @@ function distinct(wire: any, where: string): void {
       for (const cell of v.$list) {
         if (keys.has(cell.$id)) throw new Error(`${where}: the key ${cell.$id} is twice in a list`)
         keys.add(cell.$id)
+        if (cell.value === null || typeof cell.value !== 'object') cells.add(cell.$id)
         walk(cell.value)
       }
       return
@@ -65,10 +72,12 @@ function distinct(wire: any, where: string): void {
     for (const k of Object.keys(v)) if (k !== '$id' && k !== '$added') walk(v[k])
   }
   walk(wire)
+  return { nodes, cells }
 }
 
-/** Is there an id `p:<n>:<r>` in `wire` for the step number `n`? */
-const holds = (wire: any, n: number): boolean => JSON.stringify(wire).includes(`"p:${n}:`)
+/** The `<key>:<rank>` of the ids of `origin` among `ids` that are not in `old`, sorted. */
+const minted = (ids: Iterable<string>, origin: string, old: Set<string> = new Set()): string[] =>
+  Array.from(ids).filter(id => id.startsWith(`${origin}:`) && !old.has(id)).map(id => id.slice(origin.length + 1)).sort()
 
 // ---- one kind of container ------------------------------------------------------------------------------------------------
 
@@ -275,8 +284,9 @@ describe('random replay of the free rank', () => {
   it.each([docKind, observableKind, freeKind].map(k => [k.name, k] as [string, Kind]))(
     `[FR1, FR2, FR7, FR8, section 4] %s, ${seeds.length} seed(s) of ${STEPS} steps: ids stay distinct, a twin mints the same ids, a replica follows`,
     (_name, kind) => {
-      const met: Met = { node: 0, entry: 0, cell: 0, undone: 0, abandoned: 0, refused: 0 }
-      let onHeld = 0
+      const met = noMet()
+      let nodesOnHeld = 0
+      let cellsOnHeld = 0
       for (const seed of seeds) {
         const rng = new Rng(seed)
         const state = kind.start(rng)
@@ -292,8 +302,8 @@ describe('random replay of the free rank', () => {
           const step: Step = { seed: rng.int(1 << 30), how }
           const before: any = copyOf(c.getHydration())
           const twin = kind.make(before, 'p')
+          const control = kind.make(before, 'q')
           batches.length = 0
-          if (holds(before.state, c.batchId + 1)) onHeld++
 
           const attempt = (x: any, m: Met): { minted: string[]; error: string | null } => {
             const minted: string[] = []
@@ -305,7 +315,8 @@ describe('random replay of the free rank', () => {
             return { minted, error: null }
           }
           const a = attempt(source, met)
-          const b = attempt(twin, { node: 0, entry: 0, cell: 0, undone: 0, abandoned: 0, refused: 0 })
+          const b = attempt(twin, noMet())
+          const free = attempt(control, noMet())
 
           if (how === 'refuse') {
             expect([where, a.error]).toEqual([where, kind === freeKind ? 'INVALID_VALUE' : 'refused'])
@@ -322,14 +333,23 @@ describe('random replay of the free rank', () => {
             expect([where, batches.length]).toEqual([where, 0])
           }
           // (a) distinct
-          distinct(c.getHydration().state, where)
+          const after = distinct(c.getHydration().state, where)
+          // the collisions really met: other ranks than on the control, which has none
+          if (a.error === null) {
+            const old = distinct(before.state, where)
+            const other = distinct(container(control).getHydration().state, where)
+            const differ = (x: string[], y: string[]): boolean => x.join() !== y.join()
+            if (differ(minted(after.nodes, 'p', old.nodes), minted(other.nodes, 'q')) || differ(minted(a.minted, 'p'), minted(free.minted, 'q'))) nodesOnHeld++
+            if (differ(minted(after.cells, 'p', old.cells), minted(other.cells, 'q'))) cellsOnHeld++
+          }
           // (c) the replica
           for (const batch of batches) replica.applyBatch(batch)
           expect([where, container(replica).getHydration()]).toEqual([where, c.getHydration()])
         }
       }
       // not vacuous
-      expect(onHeld).toBeGreaterThan(0)
+      expect(nodesOnHeld).toBeGreaterThan(0)
+      expect(cellsOnHeld).toBeGreaterThan(0)
       expect(met.entry).toBeGreaterThan(0)
       expect(met.cell).toBeGreaterThan(0)
       if (kind !== freeKind) {
