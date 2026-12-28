@@ -89,7 +89,8 @@ answer to lot 4's question on where the reactions run, whichever it is: **TL37**
 record: a field that is not known is carried, never refused, and changes nothing), **TL38** (the end of
 a key is reserved) and **TL39** (`origin` and `n` name a proposal, not one step); tests **S35** and
 **S36**, and one case more in AS1 (`TIME-TRAVEL-VIEWS.md`). Nothing is written in the room kept: no
-field, no version number, no line of `src`, no byte per step; no rule of TL3, TL4 and TL24 to TL29
+field, no version number, one line of `src` (the second form of the count read, TL38), no byte per
+step; no rule of TL3, TL4 and TL24 to TL29
 changes, and no guard or measure moves. The study that led to it is on the branch
 `spec/time-travel-lot4` ("Room for C in lot 3's format"). **So lot 3's code waits for the merge of lot
 2, and for nothing else**: that question stays open with Daniel and is settled before lot 4's code,
@@ -753,8 +754,11 @@ Daniel on that point would change, and nothing waits for it.
     of a list: the two places where a wire form carries an id, `packages/crafter/src/snapshot.ts:51`,
     `:61`), that has the form the key of this clause gives an id under Crafter's written form
     (`API.md`, section 6, "Ids": exactly `<origin>:<key>:<rank>`, `\` and `:` escaped by a backslash in
-    origin and key): the escaped origin, `:`, the escaped origin, `#`, digits, `:`, digits. Its number is
-    the first run of digits, when it is a safe integer. Nothing else of an id is read.
+    origin and key): the escaped origin, `:`, the escaped origin, `#`, digits, `:`, digits; or the same
+    with a reserved end (TL38): the escaped origin, `:`, the escaped origin, `#`, digits, `.`, any text
+    that holds no `#`, no `:` and no `\`, `:`, digits. Its number is the run of digits that follows that
+    `#` (the one after the second escaped origin: never a digit of the origin), up to the `:` or the
+    `.`, when it is a safe integer. Nothing else of an id is read.
   - **It is the one place where Ravioli reads an id, and it reads only the key it wrote.** TL20's
     "nothing parses an id" stands for an application, for a test and for the rest of Ravioli. An id
     that only looks like one (an application gives the ids it wants) raises the count further than
@@ -917,9 +921,10 @@ next ones so that the two texts meet with no number used twice.) *Why they are h
 4 on where the reactions of a model run has an answer under which the step of a reaction is numbered from
 the proposal that triggered it, with a rank; it would need one field more in the stamp and one suffix more
 in the key. These clauses keep that room in the format of lot 3 **and write nothing in it**: no field, no
-version number, no line of `src`, no byte per step. They leave the three answers to that question open,
-so lot 3's code does not wait for it. They change no rule of TL3, TL4 and TL24 to TL29: lot 3 writes
-exactly what those clauses say.
+version number, one line of `src` (the second form of the count read, TL38), no byte per step. They
+leave the three answers to that question open, so lot 3's code does not wait for it. They change no
+rule of TL3 and TL24 to TL29, and one of TL4: the count read also counts a key of the reserved form
+(TL38): lot 3 writes exactly what those clauses say.
 
 - **TL37. The stamp is an open record.** Lot 3 writes exactly the five fields of TL3, and `epoch` and
   `step` in `on`; it builds each stamp from those values, never from the stamp of before. A stamp may one
@@ -930,7 +935,8 @@ exactly what those clauses say.
     with it; no reader rebuilds a stamp it was given from the fields it knows.
   - **The safety rule (the relay's, word for word): a field that is not known, and is carried without
     being refused, never changes the state, the order of the steps, or any decision of the reader (no
-    comparison, check, landing or count reads it).** Made exact: with the field or without it, the
+    comparison, check, landing or count reads it).** Made exact, for a stamp that Crafter takes (the
+    last paragraph of this clause): with the field or without it, the
     model is the same (every node, every id, every value), the fields of the stamp that the reader
     knows are the same, the position is the same, the same batches are accepted and refused, in the
     same order, with the same errors, and every answer of the reader is the same. The one thing that
@@ -967,9 +973,21 @@ exactly what those clauses say.
     of which stamp is in place while a proposal is examined; lot 4's `compareTo` and the check of
     `localFork(batch)` are the first): **the reader compares the fields it knows**, so two stamps that
     differ only by a field it does not know are equal for it. It binds lot 4.
+    **What it costs, and who owes it** (arbitration, M2): such a reader cannot tell apart two steps that
+    differ by that field alone: it answers `equal` for them and takes a batch made on one as following
+    the other. No version of this contract writes such a field, so today this is the comparison of the
+    whole stamp. **A later version that adds a field owes one of two things, and says which before its
+    code**: either no two steps that an earlier reader can be asked to compare or judge differ by that
+    field alone (they differ also in a field of TL3 or in their patches), or the field is written on no
+    network where a node that does not know it compares or judges stamps. It is a debt of that
+    version's design, whatever the field is for, and answers nothing of question 3 of lot 4.
 
   The type `Stamp` (TL26) is unchanged. A field whose value is not plain data is not a field of a
   stamp: Crafter refuses it as it refuses any `frozen` value that is not JSON, and no wire carries one.
+  The field is walked with the rest of the stamp when it is written (the scan and the freeze of a
+  `frozen` value, `packages/crafter/src/leaf.ts:78-118`, which have no bound of their own): its cost is
+  its size, and a value nested too deep for that walk fails as it would anywhere in a `frozen` value. A
+  stamp that Crafter refuses is refused whole, with its batch.
   Tests S35 and S36; with the views, one case more in AS1.
 - **TL38. The end of a key is reserved.** A key of a step is `<origin>#<n>` (TL4): the text after its
   last `#` is digits only. **A key whose text after its last `#` is not digits only is reserved to
@@ -977,13 +995,22 @@ exactly what those clauses say.
   is the form it would take). Lot 3 writes no such key and gives none to Crafter, and no lot of this
   contract and no layer above it uses that form for anything else. Rule K stands with it: read from
   the right, a text is of one form or of the other, never of both, whatever the origin holds; and
-  neither is a default key of Crafter (each holds a `#`).
+  neither is a default key of Crafter (each holds a `#`). Rule K, 3 ("built from the pair alone") is
+  said of the keys this lot writes: a reserved key is built from the pair and its end, and the version
+  that writes one amends rule 3 with it.
   **What the readers of lot 3 do with an id whose key has the reserved form** (in a `data`, in a batch,
   in a hydration): it is an id like any other that was given. Crafter takes it as a text. **The count
-  read of TL4 does not count it**: its form is, as written there, the escaped origin, `:`, the escaped
-  origin, `#`, digits, `:`, digits, exactly, and nothing of TL4 is changed. That is safe: lot 3's code
-  never mints an id of the reserved form, so it can never meet one it did not count. So such an id
-  changes no count, no order and no decision (the rule of TL37, said of a key). Test S36.
+  read of TL4 counts it by its proposal number, and reads nothing else of it** (arbitration of
+  2026-12-28, M1; the first text did not count it): an id whose key is `<origin>#<digits>.<end>` names
+  the number those digits write, as a plain key does (TL4, "Which ids name a number"). What follows the
+  `.` is read by nothing: two such ids that differ only there count the same. A reserved key of any
+  other shape names no number. *Why*: this lot never mints such an id, but a later node that derives a
+  key from a proposal of this origin does; a reader of this lot that took the number again would have
+  that node mint an id still in the state. Counting only raises the count, which harms nothing (TL4).
+  **It binds the later use**: a reserved key derived from a proposal begins, after its last `#`, with
+  the digits of that proposal's number and a `.`, and holds no `#`, `:` or `\` after it. So the end of
+  such a key changes no count, no order and no decision (the rule of TL37, said of a key); its number,
+  which this lot knows, moves the count upward only. Test S36.
 - **TL39. `origin` and `n` name a proposal, not one step.** The pair (`origin`, `n`) of a stamp says
   which proposal a step comes from (TL4). In lot 3 a proposal makes at most one step, so on one path no
   two steps of proposals carry one pair: **that is a fact of this lot, and not a promise**. **No reader
@@ -2611,8 +2638,9 @@ reads a field of a stamp other than the five it writes and the two of `on`; none
 stamp, checks its shape or copies one into another** (TL37, added on the relay's decision of
 2026-12-28, night): the stamp of a proposal and the stamp of a landing are built from their own
 values, and a stamp that is put back (the stamp of before in item 9, the stamp of a fork in item 6)
-is put back by reference, as the value it is. The count of item 10 is read by the exact form of TL4,
-whole: an id whose key ends otherwise is not counted (TL38). It asks no line more of `src`.
+is put back by reference, as the value it is. The count of item 10 is read by the two forms of TL4,
+and by no other (TL38): one alternative more in its pattern, the only line of `src` the three clauses
+ask.
 
 **The other layout, named with its price: the twin.** `TimedEngine` overrides `step`, `examine`,
 `evaluate`, `plainPass` and `transform` whole, with their own copies. Then `Engine` has no changed line
@@ -2662,7 +2690,8 @@ author doubted it and was right on each point).
   **S35 is a pin by its content**: what it asserts is what Crafter does today with a `frozen` value of
   any shape, and no line of lot 3 is written for it; red after the code, it is a finding about Crafter
   and comes back to the arbiter. **S36 pins what lot 3's own code must not do** (take a stamp from a
-  `data`; count an id of the reserved form): red after the code, it is a miss of the lot. **The case
+  `data`; read anything of a reserved key but its number): red after the code, it is a miss of the
+  lot. **The case
   added to AS1 is a pin, green before the code and after**, as AS1 is.
 - **A pin that is red before the code is a finding** of the parent, and comes back to the arbiter. **A
   pin that is red after the code is a miss of the lot**, as any red test is.
@@ -2870,7 +2899,7 @@ state compared with a literal. The older files keep the rule of lots 1 and 2 (no
     what F39 pins, and is not written twice.
 - S36 [TL37, TL38; TL27, TL4] (added on the relay's decision of 2026-12-28, night; red by
   construction) **on an instance: a field that is not known cannot enter by a landing, and an id of
-  the reserved form is not counted.** Its own `describe`, one `it` per case, in
+  the reserved form is counted by its number only.** Its own `describe`, one `it` per case, in
   `test/history-stamp.test.ts`; life 1, `saved`, `copy` and "it goes on" are those of S34.
   `h = copy(f.container.getHydration())`, taken at the end of life 1.
   - (a) the whole state, with a stamp that holds a field more, is refused as the whole state is. On
@@ -2885,15 +2914,14 @@ state compared with a literal. The older files keep the rule of lots 1 and 2 (no
     lands. The keys of `stampOf(g)` are exactly `from`, `n`, `on`, `origin`, `step`, and those of its
     `on` exactly `epoch` and `step`; `await addTodo('x')`: the same keys. (No stamp is built from
     another, and none is taken from a `data`.)
-  - (c) an id whose key has the reserved form names no number. A new life restores `copy(saved)` in
-    whose `data` one cell more is appended to the list of todos, built as in S34 (j) but with the run
-    of digits that follows the `#` replaced by `40.1` (the key then reads `<origin>#40.1`). It lands,
-    and the todos are one more than in life 1; then **it goes on, with `n` 4**, the number it has in
-    S34 (a), and not 41: the cell changed no count. (With S34 (j), the second place where a test
-    builds an id from another; it compares none with a literal.)
-  - (d) beside one that does. The same, with a second cell appended whose digits are replaced by `7`:
-    it lands, the todos are two more, and it goes on with `n` 8: the plain key is counted as S34 (j)
-    counts it, and the reserved one beside it moved nothing.
+  - (c) an id whose key has the reserved form is counted by its number. A new life restores
+    `copy(saved)` in whose `data` one cell more is appended to the list of todos, built as in S34 (j)
+    but with the digits replaced by `40.1` (the key then reads `<origin>#40.1`): it lands, the todos
+    are one more, and it goes on with `n` 41, as S34 (j). The same with `40.zz`: 41 (the end is not
+    read). (With S34 (j), the second place where a test builds an id from another; it compares none
+    with a literal.)
+  - (d) a reserved end that names no number: with `x40`, and in another life with `40.1#2`: it goes on
+    with `n` 4. With a second cell whose digits are `7` beside the `x40` one: `n` 8.
 
 **`test/history-mirror.test.ts`**
 - S23 [TL26] `[Daniel-5]` the read. `base.historySchema` is the same object at two reads, on a factory
@@ -3138,6 +3166,10 @@ A board with no reaction and no transformation. The words, the passes and the ma
 - **Not bounded, and said**: a step of several patches of the model (each pays its longer path); a
   long origin (the key holds it once per id). They are printed when the bench has the case, with no
   verdict.
+- **Not bounded, and said**: a stamp given with a field more (TL37): its bytes are the giver's, held
+  as long as the stamp is (a mirror: until the next step;
+  lot 4: in the entry of a step written by `localFork(batch)` and in the inverse of the step after it,
+  as long as the history keeps them). M-stamp-1 measures the stamps this lot writes, which hold none.
 - **(M-stamp-2) A fork still writes no node.** M-fork-1, M-fork-2 and M-fork-4 are read again on the lot,
   as written, and hold: a `fork()` now writes one leaf, which does not follow the size of the model nor
   the length of the path.
