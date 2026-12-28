@@ -844,6 +844,12 @@ lot against its parent is the one that was read. **The same day, the relay's rul
 is written under M-fork-3, with how it is read on `abc.js`; "The bench commit of lot 2" names the two cases it
 adds.
 
+**After the reading of the sitting scripts (2026-12-28, before any figure).** One paragraph, "Read for the
+sitting", at the end of "The bench commit of lot 2": `bbc2w` in place of `bbc2` and the seven writes of M-on-1
+(the protocol as lot 1 ended it); what "the other cases" and "the same count" of M-fork-3 cover; the state of
+M-on-1 on the parent; G2 of the Crafter half in a sitting of its own. No clause, no guard and no number
+changes.
+
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
 (`forkFrom` among the reads), A2-F4 (`fork` among the refused names and in the migration table). **In
@@ -1966,6 +1972,31 @@ no longer restarts at each window: at 50 000 nodes (20 repetitions) windows 2 to
 instance held, so the median was a `restore` with nothing differing. `BENCH` is the last commit of the
 bench author; each of its commits holds bench files only. By the relay's ruling of the same day (M-fork-3),
 `abc.js` also gains `B <label>: push alone` and `B <label>: pop alone`.
+
+**Read for the sitting (arbiter, 2026-12-28, before any figure; `TT-LOT2-RULINGS.md`, "The sitting scripts").**
+No number moves.
+- **"The protocol of `GOFF` 3" is the protocol as lot 1's sittings ended it.** The bytes of `abc.js` at 2 000
+  nodes are read on `bbc2w` (`--warm 20000 --jump-warm 4000`) in place of `bbc2`, which is not run: its windows
+  fall inside the compilation of the code (`TT-LOT1-SITTING1-RULING` 4 and 8, `TT-LOT1-SITTING2-RULING` 1).
+  M-on-1 has seven writes, `all` being the seventh (`TT-LOT1-SMOKE-RULING` 5.1). The build is the recipe of
+  `GOFF` 3.3 for the three packages and both arms.
+- **"The steps of the other cases" (M-fork-3)** are every step case of the full `gate.js` and of `abc.js` under
+  `--epoch 1`. "Other" sets apart the processes of M-fork-3's own (`gate.js --no-reaction`), not two names:
+  `root field` and `push / pop` of `gate.js` with its reaction are steps made after a landing like the rest,
+  held to `extra <= tol` and to 24 bytes per operation (a window of an odd count of operations is not read).
+- **"The same count of operations in both arms"** is said of `push alone` and `pop alone`, and is read as the
+  count of the command in each arm (no window run again with half the operations), for every comparison that
+  reads those two keys, the lot against `LOT1` included. The other step cases give a figure per step and are
+  read whatever the count.
+- **G2-on, M-on-1, as it stands before the sitting.** At lot 1's second sitting M-on-1 read missed on 12 of
+  its 14 cases (`root field` at 2 000 nodes: k 676 B for a bound of 544), and the relay kept lot 1's lines
+  with the history on as provisional, no bound recalibrated. Read by its formula on the lot, the line is
+  therefore expected missed, by what the parent keeps. The sitting also measures k on `LOT1` in epoch 0 and
+  prints it beside the lot's, with no verdict. What that line does to the lot is the relay's to say before
+  the sitting; the arbiter moves no bound.
+- **G2 of the Crafter half** (choice 71: Crafter of the lot against Crafter of `LOT1`, every case of its
+  judge at 2 000 and 50 000 nodes, its six named cases) is not read by the Ravioli sitting, whose Crafter
+  processes are M-fork-3's and G3's. It is owed before the lot ships, in a sitting of its own.
 
 ## Provisional choices, to show Daniel
 
