@@ -15,6 +15,13 @@ the merge exists). *Ruled by the session: lot 2 merges first, because its measur
 `b22e097`. In `packages/crafter/src` lot 2 moves the lines of `core.ts` and adds `fork.ts`; `build.ts`,
 `nodes.ts`, `reconcile.ts` and `free.ts` read the same on both.
 
+**`DEV2` is `86d9cc4`** (relay, 2026-12-28 12:51: the lot's code starts now, over lot 2's branch, before
+lot 2 merges into `dev`). This branch holds it by the merge after `446727b`. `86d9cc4` is lot 2's final
+head: `b22e097` plus the fix of M-fork-3 (one literal per batch kind, `core.ts` and `fork.ts`; never add a
+field to a batch after its literal: `test/named/batch-shape.test.ts`). The merge of lot 2 into `dev`
+changes no `src` of these packages; the gate's parent stays `86d9cc4` (section 7). Nothing is changed on
+lot 2's branch itself.
+
 **Status.** A defect fix, approved by the relay ("identifier already held under the default key → next free
 rank"), to finish before the alpha. This file is the contract. Order of work: this contract and its
 contradiction (done); lot 2 merges into `dev`; this branch takes `DEV2`; tests first, by another author;
