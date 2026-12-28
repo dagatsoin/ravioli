@@ -244,9 +244,10 @@ give a reference found anywhere in its item. The model of the tests holds that r
   array from about 3 % of the rows changed in a step (README of `packages/projections`: at 10 % it costs 1.41
   to 2.39 times the array). A target that many rows name changes that many rows. So **"one prefab renamed, 500
   rows of 5 000" is 10 % and is expected to lose**, by that ratio and the join's own overhead; a prefab that 10
-  entities name is expected to win widely. The sentence the README will carry, with the figure the measure
-  gives: *"a join pays when a step changes targets that less than about 3 % of the rows name; a list where one
-  target is named by a large share of the rows, and changes often, is a plain array"*. Per row computed the
+  entities name is expected to win widely; the measure confirms both (above). The sentence the README
+  will carry, with the figures the measure gives: *"a join pays when a step changes a target that 3 % of the rows
+  name, or fewer, and loses to the plain array from 10 %; a list where one target is named by a large share of
+  the rows, and changes often, is a plain array"*. Per row computed the
   join adds one object for the second argument.
 - **JN12. Not in this lot.** A row per pair; the list of the items that name a row, and their count (Daniel's
   `lignesPrefabs`: the number of entities of a prefab), which is another operator, announced below; a `key`
