@@ -1,4 +1,4 @@
-# Time travel and the views: the contract of their meeting (TV1 to TV24)
+# Time travel and the views: the contract of their meeting (TV1 to TV29)
 
 Status: **a contract, by the designer (Fable), 2026-12-27**, on the branch `integ/time-travel-views` at `afbdb36`
 (`spec/time-travel` `1d5c188`, lot 1 of `TIME-TRAVEL.md`, merged with `dev` `32250cc`: views lot 1, joins by
@@ -20,6 +20,21 @@ tests (TV-T41 to TV-T58, AF1 to AF6), its guards and its measures. **Read, nothi
 lot 1 is accepted (`TIME-TRAVEL.md`, "Lots", the gate), so no code of it exists and no test of it was run. TV1
 to TV15 are unchanged. Unlike lot 1, **lot 2 asks one change of `src` for the views**, in the container adapter
 of the projections (TV18).
+
+**Lot 3 (the stamp), written on 2026-12-28** on `spec/time-travel-lot3` at `f357de9` (lot 2's head): the
+section "Lot 3: the stamp", at the end, TV25 to TV29, with its tests (TV-T59 to TV-T63, AS1 to AS3) and its
+guards. **Read, nothing run** (the writer had no shell). TV1 to TV24 are unchanged but two sentences, said
+there. **Lot 3 asks no change of `src` for the views**: the root model and its stamp must not make a view
+read them, run for them or be built again, and by reading they do not.
+**Arbitrated on 2026-12-28** with lot 3 of `TIME-TRAVEL.md` (after `ce1a68e`; the rulings:
+`~/dev/_perf-ravioli/TT-LOT3-RULINGS.md`). One thing changes here: an accepted proposal that changes
+nothing of the model is `unchanged` on an instance whose history is on, as it is off (TL24, rewritten),
+so **TV27 is rewritten** (nothing runs for it), and with it the last bullet of TV26, the tests TV-T60 and
+TV-T61, and the first point of "For Daniel". The paths a test allows now name Crafter's limbo paths
+(TL25). Nothing else of TV25 to TV29 moved.
+**The relay's decision, 2026-12-28, night** (`TIME-TRAVEL.md`, TL37 to TL39): a stamp may one day hold a
+field that a reader does not know; it is carried, and changes nothing. No rule changes here: a view
+reads no stamp, whatever it holds (TV26). **AS1 gains one case**, a pin, which says it at the adapter.
 
 ## Words
 
@@ -1024,3 +1039,241 @@ change, and they go in the release notes of the version that ships the lot.
 About 8 hours of session work more than the 42 of `TIME-TRAVEL.md`, nothing coming back: the adapter (AF1 to
 AF6, its code, its review) 3; TV-T41 to TV-T58 and the rig 4; the cases with a view in the bench commit and in
 the sitting 1. **To plan on for lot 2 with the views: 50 to 66 hours.**
+
+## Lot 3: the stamp (TV25 to TV29)
+
+Written on 2026-12-28, on `spec/time-travel-lot3` at `f357de9`, with lot 3 of `TIME-TRAVEL.md` (TL3, TL4,
+TL24 to TL29; "Lot 3: the stamp"). **Read, nothing run.** From lot 3 the container of an instance whose
+history is on holds a root model that Ravioli declares, `{ model, stamp }`: the user's model is the node of
+the field `model`, and Ravioli writes `stamp` in the root transaction of every step and of every landing
+(TL3). This section says what that changes for the views: **nothing that a developer can see, and no line
+of their code.** It is written so that the tests prove it and the guards keep it. The line references are
+lines of `f357de9`. The tags `[Daniel-1]` and `[Daniel-3]` are those of "Questions for Daniel (lot 3)" of
+`TIME-TRAVEL.md`: what carries them stands on the answer **retained by the relay on 2026-12-28,
+changeable by Daniel** (not his decision); each question there lists what another answer changes, the
+tests of this file included. (`[Daniel-4]` marks a point the arbiter ruled: "Lot 3: decided by the
+arbiter" there.)
+
+### The rules
+
+- **TV25. The views read the model, never the root model nor the stamp.** A source of a view is a list or a
+  map of `instance.model`, as today (VW8); the `data` a transformation is given is `instance.model` (TL25),
+  so a chain is written as it is written with the history off. **On an instance whose history is on, the
+  path of a source in the container starts with `/model`.** Nothing in the views names that segment: the
+  path of a source is taken from the node (Crafter's `pathOf`) and walked from the root of the container
+  (`view-engine.ts:92-115`), and a source that waits is loaded at that path in the state of a hydration
+  (`adapters/container.ts:109`, `:158`), which is the root model's. So the views are given **the container
+  and its root, not the node of the model**: the three places of `factory.ts` that do it (`:677`, `:688`,
+  `:736`) stay as they are when lot 3 changes what the application is handed (TL25; G3-view-1). The id of a
+  row is `rowId(key, idOf(item))` as before (TV1, TV19): the ids of the items differ from those of a twin
+  whose history is off (`TIME-TRAVEL.md`, Finding 17), and nothing parses them.
+- **TV26. The stamp feeds nothing.** From lot 3 every batch of the model's container that the timeline or a
+  navigation makes carries one patch whose path is `/stamp` (TL3, TL27, TL28). It concerns no source: the
+  feed passes a patch whose path has no relation with a source (`VIEWS.md`, FD2, FD3; `core/feed.ts:286-300`).
+  **No function of a view runs for it, no row changes, no view is built again, no `PROJECTION_INTERNAL` is
+  told, and the views keep and freeze nothing of it.** So a batch whose only patch is the stamp feeds no
+  change at all, and its flush finds nothing changed. Such batches are new with lot 3, and each is said:
+  - the fork batch of a `fork()`: TV16 stands word for word ("the fork did not write the model"), and its
+    sentence "no function of a view runs, no batch of the representation's container leaves" now holds for
+    a batch that carries a patch. In TV20, 2, "the views are fed it (TV18: no patch)" reads "one patch,
+    which concerns no source". In TV23, "the fork batch of a `fork()` has no value to keep or to freeze"
+    reads "holds one value, the stamp, which the views neither keep nor freeze";
+  - a `restore` or a `reset` that changes nothing of the model (TV18: "feeds none either");
+  - a navigation whose steps cancel each other in the model (TL28): **TV-T6 is read again**: one batch of
+    the model's container where it expected none; none of the representation's, no function of a view,
+    the same rows, as it says.
+
+  An accepted proposal that changes nothing of the model is not among them: it sends no batch at all
+  (TV27).
+
+  The adapter judges a batch by its pair and by its `base`, never by its patches (TV18;
+  `adapters/container.ts:176-208`): the stamp changes no judgment of a successor.
+- **TV27. A proposal that changes nothing of the model, with views** `[Daniel-1]` (TL24; rewritten by the
+  arbitration of 2026-12-28). On an instance whose history is on it is `unchanged`, as it is with the
+  history off: no step, no batch of the model's container, no stamp. **So nothing runs for it**: the end
+  of the chain does not run (`factory.ts:1872`, `:1878`: for a step that stands only), the transformation
+  does not run, the views are not flushed, no date is made, no function of a view runs, no batch of the
+  representation's container leaves and no reader wakes. With views, turning the history on changes
+  nothing of what such a call does. (The first text made it a step: the transformation ran once more
+  and one date more named equal rows. Withdrawn with the first TL24; it is what the other answer to
+  question 1 would give.) A navigation that crosses steps whose changes cancel each other is another
+  thing, and still sends its batch (TV26; TV-T61).
+- **TV28. With no view; history off.** An instance with a history and no view is the instance of lot 3 of
+  `TIME-TRAVEL.md`, whether `@warfog/ravioli-next/views` is loaded or not (TV15, TV22): for the same calls
+  the same states, stamps, representation, batches of both containers and errors; what S1 to S34 pin holds
+  in both. An instance whose history is off has no root model and no stamp (TL29): with views, nothing of
+  it differs from lot 2, to the character.
+- **TV29. Memory.** TV14 and TV23 stand. The stamp of a step is in the batch of its entry, by reference,
+  and the stamp of a fork is one reference on the entry of the step forked on (TL28): the history keeps
+  them, the views nothing. **What the views hold follows the model and the views, never the number of
+  steps, of visits, of forks, nor the stamps.** M-on-1, M-on-5 and M-fork-4 hold with a view declared, with
+  the same bounds (G3-view-3).
+
+### Guards, with a view
+
+Conditions of the lot, beside G3-off and G3-on of `TIME-TRAVEL.md`; not jest tests. The parent is `LOT2`;
+the protocol, the words and the machine are those of `GOFF` 3 (on the PC, never on the Mac). Every number
+is one already written, taken by name. "With a view" is that of TV24.
+
+- **(G3-view-1) On the diff**, `git diff LOT2`, read by the reviewer on the uncommitted diff: no line of
+  `packages/projections/src`; no line of `view-engine.ts`, `view-slot.ts`, `views.ts` of
+  `packages/ravioli-next/src`. In `factory.ts`: `:677`, `:688` and `:736` are untouched (the views are
+  given the container and its root); the `data` of a transformation (`:609`, `:660`) is the node of the
+  model. No line anywhere tests a path against `/stamp` or `/model` for the views, and none calls
+  `feed.reset()` for the stamp.
+- **(G3-view-2) An ordinary step with a view, history off, does not lose.** The case of G2-view-2 with the
+  history off, the lot against `LOT2`, t = 1.05: no `LOSS` left after the reruns, at 2 000 and 50 000
+  nodes.
+- **(G3-view-3) History on, with a view.** M-on-1 with a view declared (TV14) is read again on the lot,
+  `k <= 2 × J + 256`, and holds. M-stamp-1 of `TIME-TRAVEL.md` is read with a view declared in both arms:
+  `extra <= 256`, as without a view (the views allocate nothing for the stamp). M-fork-1v and M-fork-4v
+  are read again as written, and hold.
+
+One missed: the lot comes back to the arbiter before it ships; no threshold is moved by whoever measures.
+The bench commit of lot 3 gains the two cases with a view, by its own author.
+
+### How the code of `f357de9` meets them (read, not run)
+
+| Rule | Where |
+|---|---|
+| TV25 | `factory.ts:688`: the views are given the container; `view-engine.ts:92-115` (`sourcePath`: `pathOf(source)`, walked from the root it is given: `view-engine.ts:179`, `factory.ts:677`, `:736`); `adapters/container.ts:167-173` (the path of a source), `:109`, `:158` (`wireAt` in the state of a hydration). With a root model the path starts with `/model`, the walk goes through the field `model`, and the state holds the model under `model` |
+| TV26 | `view-engine.ts:149-151` (every batch is fed); `core/feed.ts:286-300` (`relation(s, p.path) === null`: the patch is passed); `adapters/container.ts:176-208` (the successor, by the pair and by `base`) |
+| TV27 | `factory.ts:1816`, `:1834` (the status, from Crafter's net change, which the stamp does not make true: TL24), `:1872`, `:1878` (the end of the chain and the reactions run for a step that stands only) |
+| TV28 | `factory.ts:671-675`, `:729-732` (the slot empty); `view-engine.ts:149` (the adapter is attached with the first view) |
+| TV29 | `core/feed.ts:286-300`: nothing is kept of a patch that is passed; `history.ts:25-29` |
+
+**What must change in `src` for the views: nothing.** *What would break them, so that the coder knows:*
+handing the views the node of the model in place of the root of the container at `:677`, `:688` or `:736`
+(the walk of a path that starts with `/model` would then find nothing, and every chain would be refused
+as a source: `view-engine.ts:120-121`, the error of kind `source`); `create` throws, and every test of
+`test/history-view-stamp.test.ts` is red then.
+
+**Declared, of this reading.** `relation` itself was not read: that a path with no relation is passed is
+`VIEWS.md` FD2 and FD3 and the line `core/feed.ts:293`. AS1 pins it at the adapter, before any code of
+lot 3: if it is red, it is a finding of the projections, and comes back to the arbiter before any fix.
+
+### The tests to write
+
+A test author who is not the coder; committed alone, with S1 to S34, before the code; none is run before
+the gate of lot 3 opens. (The case added to AS1 on 2026-12-28, night, goes with S35 and S36, in their
+commit; it is a pin, as AS1 is.) **Red by construction**: TV-T59 and TV-T61 (they read a stamp; before
+lot 3 a visit over steps that cancel sends no batch), and the second test of TV-T62 (the paths). **Pins, green
+before any code and after** (corrected on the tests of `d11ccc7` and their review: the first list
+lacked TV-T63 and did not say that TV-T62 is two tests): AS1 to AS3 (the adapter on a Crafter
+container whose root is declared as Ravioli's root model will be), TV-T60 (nothing runs for a proposal
+that changes nothing, on as off), **the first test of TV-T62** (on against off: the same
+representation, runs and batches of the representation), and **TV-T63** (its two tests: what the views
+and the transformation are given is the model today, and must stay so). **TV-T62 is written as two
+tests**, so that its pin is read green by itself: "TV-T62 but for its last sentence" could not be a
+pin inside one test. A pin that is red before the code is a finding; red after the code, a miss of the
+lot.
+The rig is that of lots 1 and 2 (`test/history-view-rig.ts`, `test/view-rig.ts`) with `stampIn` and
+`onlyStamp` of `test/history-rig.ts`, **and one change: the `wireOf` of `test/view-rig.ts`** gives the
+wire form of the model, `getHydration().state.model`, when `f.history` is defined, as that of
+`test/r5-rig.ts` does (`TIME-TRAVEL.md`, "The rig"; TL27). The tests with views that restore an instance
+whose history is on read it: TV-T55, TV-T56, and those of `history-view-landing`, `history-view-fork`,
+`history-view-fork-date`, `history-view-fork-entry`, `history-view-fork-equivalence`,
+`history-view-date`, `history-view-reader-call` and `history-views-entry`. They are unchanged, **red
+between the commit of the tests and the code** (the `data` they give is absent until the wire is the
+root model's), and green after it. No id is parsed or compared with a literal.
+
+**`test/history-view-stamp.test.ts`** (`timed(standard(runs))`, counted; unless said, the five steps of
+`history-views.test.ts`; `shown` is `batchesOf(f.representationContainer)`, `kept` is
+`batchesOf(f.container)`)
+- TV-T59 [TV25, TV26] a step is followed by its changes, with the stamp in its batch. `clear(runs)`,
+  `await f.actions.setText(1, 'Z')`: each of the three runs is `['Z']`; `shown` gained one batch; the last
+  batch of `kept` holds one `/stamp` patch (`stampIn`) and its other paths start with `/model/` (or
+  with `/$limbo/`: TL25); `errors` is empty. Then `rewindTo(2)`: `noIds(repOf(f))` equals `r[2]`; `fastForward()`: the texts of `open` hold
+  `Z`.
+- TV-T60 [TV27; TL24] `[Daniel-1]` a proposal that changes nothing of the model: nothing runs, on as off
+  (a pin). The same test on `timed(standard(runs))` and on `timed(standard(runs), { history: false })`.
+  `rows = rowsOf(f.representation.open)`, `rep = f.representation`; an `onRep` reader of `title`, of the
+  texts of `open` and of `openCount`; the spy of the dates of `history-view-date.test.ts`; a count of the
+  runs of the transformation; `clear(runs)`. `await f.actions.setTitle(t)`, `t` being the title the
+  model has: the last line of the journal is `unchanged`; `stepId` is what it was; `kept` gained
+  nothing and `shown` gained nothing; the transformation did not run; the three runs are empty; the
+  reader did not run; each row of `open` is the object of `rows` at its rank; `f.representation` is
+  `rep`; no date more; `errors` is empty.
+- TV-T61 [TV26; TL28] a visit that changes the stamp alone. Two steps that cancel each other in the
+  model: `await f.actions.setTitle('x')`, then `await f.actions.setTitle(t)`, `t` being the title before.
+  `clear(runs)`, `rewindTo(f.stepId - 2)`: one batch of the model's container, `onlyStamp` of it; none of
+  the representation's; the three runs are empty; the rows are the same objects; `detached` is `true`.
+  `fastForward()`: the same, and `detached` is `false`.
+- TV-T62 [TV25, TV28] on against off, with views. Two instances, `timed(standard(runsOn))` and
+  `timed(standard(runsOff), { history: false })`, the same eight calls (`setText`, `toggle`, `addTodo`,
+  `setTitle`, `removeTodo`, and three more of the author's choice, none that changes nothing): after each
+  call, `noIds(repOf(f))` is equal on both, the three runs are equal on both, and `shown` gained the same
+  count on both. The same with `yard(named(runs))` and the six steps of `history-view-join.test.ts`:
+  `runs.key` and `runs.map` are equal on both after each. Last, on the instance whose history is on: the
+  path of every patch of `kept` is `/stamp`, or starts with `/model/`, or starts with `/$limbo/`.
+- TV-T63 [TV25; TL25] `[Daniel-3]` what the views are given. A transformation that records its `data`:
+  it is `f.model` (by `is`), at creation, after a step, after a visit and after a `fork()`.
+  `is(f.container.root, f.model)` and `is(f.container.root.todos, f.model.todos)`: the list a chain is
+  written on is the same node by either read.
+
+**`packages/projections/test/adapter-stamp.test.ts`** (new; the world of `adapter.test.ts` and of
+`adapter-fork.test.ts`, with their `reportOf`; a Crafter container whose root is `model('Root', { model:
+<the model of adapter.test.ts>, stamp: frozen({ step: 0 }) })`, the view defined on the list under
+`root.model`)
+- AS1 [TV26] a step that writes `stamp` alone (`root.stamp = { step: n }`): the flush reports `idle`; no
+  function of the chain ran. A step that writes one item and the stamp: `delta`; the functions ran for
+  that item alone; the content equals `recompute`. **One case more, added on the relay's decision of
+  2026-12-28, night** [`TIME-TRAVEL.md`, TL37]: a step that writes alone a stamp holding fields that
+  are not known (`root.stamp = { step: n, extra: { deep: [1] }, on: { more: 'x' } }`): `idle`; no
+  function of the chain ran; the content is the one before the step. Then a step that writes one item
+  and such a stamp: `delta`, the functions ran for that item alone, and the content equals `recompute`
+  and equals the content of a second container and adapter, made alike, whose same step wrote
+  `{ step: n }`. A pin, green before the code and after, as AS1 is. It is here, and not in S35 or S36,
+  that the views are pinned: no instance of lot 3 can hold such a stamp (a landing takes none: TL27),
+  and only this world can hand a view a stamp made by hand. (The `frozen` of this world names `step`
+  alone in its type: the value is written through a cast.)
+- AS2 [TV26; TV18] a fork that writes `stamp` alone (`container.fork(() => { root.stamp = … },
+  { step: k })`, k below the number, and at the number): `idle` both times; no function ran; the next
+  step is `delta`.
+- AS3 [TV25; AD3] a source loaded from under `/model`. The batch of one step is withheld from the
+  adapter, then a step is made: the flush reports `build`, with no fault, and the content equals
+  `recompute`. A follower made from a JSON copy of the hydration and fed by `applyBatch`, with an adapter
+  of its own: after steps that write the stamp alone, items alone, and both, the two contents are equal.
+
+**Tests of lots 1 and 2 read again.** TV-T6: "no batch of the model's container" becomes "one batch of the
+model's container"; the rest of its sentence stays. **Stay as they are**: TV-T11 (`[Daniel-4]` of
+`TIME-TRAVEL.md`: `history` keeps its five reads); TV-T41 and TV-T42 (a fork: "`shown` gained nothing",
+"the three runs are empty": they now hold for a fork batch that carries the stamp, and are the proof of
+TV26 for a fork); TV-T47 (a `reset` that changes nothing); TV-T55 and TV-T56 (the game: `restore(wireOf(f))`
+by the rig); TV-T57 (the two traces, with no view).
+
+**Conditions of the lot, not jest tests.** G3-view-1 to G3-view-3. The suites of `LOT2`
+(`history-view*.test.ts`, `view-*.test.ts`, `packages/projections/test`) stay green with no test changed
+but TV-T6.
+
+### For Daniel (what a developer can see)
+
+**No question of its own.** Two of the three questions of lot 3 (`TIME-TRAVEL.md`, "Questions for Daniel
+(lot 3)") show with views, and the tests they decide are tagged:
+
+1. **Question 1.** With the answer retained by the relay, changeable by Daniel (`unchanged`, on as off), an
+   action that proposes what is already there runs nothing: no transformation, no view, no date (TV27).
+   With the other answer, on an instance whose history is on, the transformation runs once more and
+   nothing is updated on the screen.
+2. **Question 3.** With the answer retained by the relay, changeable by Daniel, a transformation and a view are written the same with the
+   history on or off: `data` is the model. With the other answer too: `data` stays the model; only
+   `instance.container.root` differs.
+
+And one point that follows from a rule he has: **nothing of the stamp shows on the screen** (TV26): no row,
+no update, no rebuild, at a step, a visit or a fork.
+
+### Internal choices (the writer's)
+
+1. The views are given the container and its root, not the node of the model. *The path of a source is the
+   container's; one code for an instance whose history is on, one whose history is off, and a follower.*
+2. Nothing filters the stamp before the feed. *The feed already passes what concerns no source; a filter
+   would be a test per batch on every instance with a view.*
+3. The adapter is pinned on a root model before any code of lot 3 (AS1 to AS3). *What lot 3 must not
+   break in the projections has no red phase; said, so that their author does not look for one.*
+4. No measure of its own: the bounds are lot 1's and lot 2's and M-stamp-1, read with a view. *No new
+   number where a written one judges the same thing.*
+
+### The estimate, inside that of lot 3
+
+About 2 hours of the 34 to 50 of `TIME-TRAVEL.md` ("Lot 3: the estimate"): TV-T59 to TV-T63 and AS1 to AS3, and
+the two cases with a view in the bench commit and in the sitting. No code.

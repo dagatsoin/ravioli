@@ -13,6 +13,7 @@ export type {
 export type { Handed, PartMakers } from './parts'
 export type { ReadContainer } from './read-container'
 export type { History } from './history'
+export type { Stamp } from './stamp'
 export { ReasonCode } from './reason-code'
 export { RavioliCode } from './errors'
 export type { PredicateArgs, PredicateTree } from './control-state'
