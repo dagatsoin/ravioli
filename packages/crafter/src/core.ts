@@ -230,7 +230,7 @@ export class Core {
   free: FreeState | null = null
   /** The observable container that owns this core (`observable()`), or null. */
   obs: any = null
-  origin: string
+  readonly origin: string
   inverse: boolean
   /** Option `alwaysEmit`: the batch is built even with no subscriber (read once per commit). */
   alwaysEmit: boolean
@@ -255,6 +255,13 @@ export class Core {
   landing = false
   idPrefix: string | null = null
   idRank = 0
+  /**
+   * `<escaped origin>:<epoch>.`, what comes before the batch number in the prefix of a default key above epoch 0
+   * (NEWID-BYTES.md, NB1, NB2), and the epoch it was built for. Built by `buildIdHead` at the first such id of an epoch; no
+   * writer of `epoch` clears it, `newId` compares.
+   */
+  idHead = ''
+  idHeadEpoch = 0
   batchId = 0
   /** The epoch of the container: the one it was born with (0, or its hydration's); only a fork moves it (EP3). */
   epoch = 0
@@ -394,8 +401,21 @@ export class Core {
   newId(): string {
     let p = this.idPrefix
     // the default key is the pair the step would produce (EP19); `batchId` does not move before the last id of a step
-    if (p === null) p = this.idPrefix = `${escapeId(this.origin)}:${escapeId(String(this.stepKey ?? (this.epoch === 0 ? this.batchId + 1 : `${this.epoch}.${this.batchId + 1}`)))}:`
+    if (p === null) {
+      // above epoch 0 that pair is `<epoch>.<n>`, which needs no escape: the head holds all of it but `<n>` (NB1)
+      if (this.stepKey === undefined && this.epoch !== 0) p = (this.idHeadEpoch === this.epoch ? this.idHead : this.buildIdHead()) + (this.batchId + 1) + ':'
+      else p = `${escapeId(this.origin)}:${escapeId(String(this.stepKey ?? this.batchId + 1))}:`
+      this.idPrefix = p
+    }
     return p + this.idRank++
+  }
+
+  /** The head of the epoch the container is in, built and kept (NEWID-BYTES.md, NB2). Out of line: the rebuild stays out of `newId`. */
+  buildIdHead(): string {
+    const head = `${escapeId(this.origin)}:${this.epoch}.`
+    this.idHead = head
+    this.idHeadEpoch = this.epoch
+    return head
   }
 
   /**
