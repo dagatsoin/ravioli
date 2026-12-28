@@ -137,12 +137,14 @@ describe('a mirror', () => {
     expect(c.root.stamp.step).toBe(6)
   })
 
+  // S29: the codes are Crafter's, read and pinned at the first run after the code; until then `toBeDefined()` accepts any throw.
   it('S29 (a) [TL26, TL3] the user\'s schema refuses the hydration of an instance whose history is on', async () => {
     const on: any = hist(true).f
     const h = copy(on.container.getHydration())
     expect(thrown(() => (crafterContainer as any)(Board, { hydration: h }))).toBeDefined()
   })
 
+  // S29: the code is Crafter's, pinned at the first run after the code; until then `toBeDefined()` accepts any throw.
   it('S29 (b) [TL26, TL3] the root model refuses the hydration of an instance whose history is off', () => {
     const off: any = build(boardBase(), boardInput()).f
     const h = copy(off.container.getHydration())
@@ -150,6 +152,7 @@ describe('a mirror', () => {
     expect(thrown(() => (crafterContainer as any)(TimedBoard, { hydration: h }))).toBeDefined()
   })
 
+  // S29: the code is Crafter's, pinned at the first run after the code; until then `toBeDefined()` accepts any code.
   it('S29 (c) [TL26, TL3] a mirror of an off instance refuses the batch of an instance whose history is on, and is unmoved', async () => {
     const off: any = build(boardBase(), boardInput()).f
     const m = mirrorOf(off)

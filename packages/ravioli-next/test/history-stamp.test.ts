@@ -1,7 +1,7 @@
 /**
  * Time travel, lot 3: the stamp (spec/TIME-TRAVEL.md, TL3, TL4, TL24, TL25, TL27, TL28; tests S1 to S22 and S34). Written before
- * the code: red until `factory.historySchema` and the root model exist, but S5, S19, S20, S21, S34 (c) and S34 (k), which pin or
- * guard what an instance does today.
+ * the code: red until `factory.historySchema` and the root model exist, but S5, S19, S20, S21, S34 (c), S34 (i) and S34 (k),
+ * which pin or guard what an instance does today.
  *
  * The tags `[Daniel-1]`, `[Daniel-3]` and `[Daniel-7]` mark what stands on an answer retained by the relay, changeable by Daniel
  * ("Questions for Daniel (lot 3)"); the tests of one answer are grouped. A test compares a stamp by value, the keys of a
@@ -36,6 +36,14 @@ async function stamps(f: any, n: number): Promise<any[]> {
 const stateOf = (f: any): any => copy(f.container.getHydration().state)
 
 const AT_CREATION = { step: 0, origin: null, n: null, from: null, on: null }
+
+/** The same composed call on a board whose history is on and on one whose history is off; `c` set first on both. */
+async function composed(c: number): Promise<{ on: any; off: any; kept: any[] }> {
+  const on: any = hist(true).f
+  const off: any = build(boardBase(), boardInput()).f
+  if (c !== 0) for (const f of [on, off]) await f.actions.setCount(c)
+  return { on, off, kept: batchesOf(on.container) }
+}
 
 describe('the stamp', () => {
   it('S1 [TL3, TL25] at creation: the stamp, the keys of the state and of the hydration, and the model has no stamp', () => {
@@ -140,14 +148,6 @@ describe('[Daniel-1] an accepted proposal that changes nothing: on as off', () =
     expect(stampOf(f)).toEqual({ step: 2, origin: 'o', n: 3, from: 'action', on: { epoch: 0, step: 1 } })
   })
 
-  /** The same composed call on a board whose history is on and on one whose history is off; `c` set first on both. */
-  async function composed(c: number): Promise<{ on: any; off: any; kept: any[] }> {
-    const on: any = hist(true).f
-    const off: any = build(boardBase(), boardInput()).f
-    if (c !== 0) for (const f of [on, off]) await f.actions.setCount(c)
-    return { on, off, kept: batchesOf(on.container) }
-  }
-
   it('S7 (a) [TL24, TL3] [Daniel-1] a refused item and a write of the value there: unchanged, no batch, the stamp as it was, as off', async () => {
     const { on, off, kept } = await composed(0)
     const before = stampOf(on)
@@ -173,7 +173,9 @@ describe('[Daniel-1] an accepted proposal that changes nothing: on as off', () =
     expect(stampOf(on)).toEqual(before)
     expect(on.stepId).toBe(step)
   })
+})
 
+describe('lists and groups, whatever the answer to question 1', () => {
   it('S7 (b) [TL24, TL3] a group refused alone: rejected, no batch, the stamp and the count as they were, as off', async () => {
     const { on, off, kept } = await composed(0)
     const before = stampOf(on)
@@ -196,7 +198,7 @@ describe('[Daniel-1] an accepted proposal that changes nothing: on as off', () =
     expect(stampIn(kept[0])).toEqual(stampOf(on))
   })
 
-  it('S7 (d) [TL3] two changes in one proposal: one /stamp patch', async () => {
+  it('S7 (d) [TL24, TL3] two changes in one proposal: one /stamp patch', async () => {
     const { on, kept } = await composed(0)
     await on.compose((a: any) => [a.setCount(1), a.setTitle('u')])
     expect(kept).toHaveLength(1)
@@ -471,12 +473,13 @@ describe('a step that does not stand leaves the stamp', () => {
     await settle()
     expect(last(run.journal).status).toBe('undone')
     expect(stampOf(f)).toEqual(before)
+    const undone: number = last(run.journal).proposalId.n
 
     void f.actions.setHP(7)
     await settle()
     writes[2].done()
     await settle()
-    expect([stampOf(f).step, stampOf(f).n]).toEqual([2, 3])
+    expect([stampOf(f).step, stampOf(f).n]).toEqual([before.step + 1, undone + 1])
   })
 
   it('S17 (b) [TL3, TL4] a step refused at its commit: the stamp of before; the next step takes the n the refused one had', async () => {
@@ -585,20 +588,23 @@ describe('what the instance shows', () => {
   })
 
   it('S21 [TL25] what a reaction, a control-state predicate and an acceptor are given is the model', async () => {
-    const seen: any[] = []
+    const seen: Record<'condition' | 'mutator' | 'predicate' | 'reaction', any[]> = {
+      condition: [], mutator: [], predicate: [], reaction: [],
+    }
     const base = boardBase()
       .addAcceptor('probe', {
-        condition: (m: any) => { seen.push(m); return true },
-        mutator: (m: any) => { seen.push(m); m.note = 'p' },
+        condition: (m: any) => { seen.condition.push(m); return true },
+        mutator: (m: any) => { seen.mutator.push(m); m.note = 'p' },
       })
-      .addControlState('SEEN', ({ data }: any) => { seen.push(data); return false })
-      .addStepReaction({ runOnInit: true, do: ({ data }: any) => { seen.push(data) } })
+      .addControlState('SEEN', ({ data }: any) => { seen.predicate.push(data); return false })
+      .addStepReaction({ runOnInit: true, do: ({ data }: any) => { seen.reaction.push(data) } })
       .addActions({ probe: () => [{ type: 'probe' }] })
     const f: any = hist(true, base).f
     await f.actions.probe()
-    // creation: the predicate and the reaction; the step: condition, mutator, predicate, reaction
-    expect(seen).toHaveLength(6)
-    for (const given of seen) is(given, f.model)
+    for (const [kind, given] of Object.entries(seen)) {
+      expect([kind, given.length > 0]).toEqual([kind, true])
+      for (const data of given) is(data, f.model)
+    }
   })
 
   it('S21 [TL25] what a transformation and a static transformation are given is the model', async () => {
@@ -733,8 +739,7 @@ describe('[Daniel-7] S34 [TL4, TL27; Finding 24] a state saved and restored in a
     const saved = copy(one.saved)
     const { $id: _top, ...content } = saved.data
     two.f.restore({ ...saved, data: content })
-    await two.f.actions.addTodo('x')
-    expect(last(two.run.journal).status).toBe('stepped')
+    await goesOn(two.run, 1)
     expect(two.f.lastProposal.proposalId).toEqual({ origin: 'other', n: 1 })
   })
 

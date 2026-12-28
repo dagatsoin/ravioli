@@ -104,8 +104,9 @@ it('AS2 [TV26; TV18] a fork that writes the stamp alone, below the number and at
   const fork = (step: number): void => {
     a.c.fork((r: any) => { r.stamp = { step } }, { step })
   }
-  for (const step of [1, a.c.batchId]) {
-    fork(step)
+  // the number is read at each turn: after the first fork the container stands on 1
+  for (const target of [() => 1, () => a.c.batchId]) {
+    fork(target())
     expect(flushed(a)).toBe('idle')
     expect(a.ran).toEqual([])
     expect(a.sink.calls).toEqual([])

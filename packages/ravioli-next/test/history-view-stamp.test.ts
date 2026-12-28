@@ -211,8 +211,11 @@ describe('the stamp and the views', () => {
     const { f, errors } = timed(transformation)
     await f.actions.toggle(0)
     f.rewindTo(0)
+    const beforeFork = seen.length
+    expect(beforeFork).toBeGreaterThanOrEqual(3)
     f.fork()
-    expect(seen.length).toBeGreaterThanOrEqual(3)
+    // the arrival of the fork runs the transformation (RS11): at least one call was made after it
+    expect(seen.length).toBeGreaterThan(beforeFork)
     for (const data of seen) is(data, f.model)
     expect(errors).toEqual([])
   })
