@@ -530,7 +530,7 @@ async function stamps(results) {
   if (JSON_OUT) {
     fs.writeFileSync(JSON_OUT, JSON.stringify({
       pkg: PKG, node: process.version, nodes: NODES, mode: MODE, history: HISTORY === undefined ? "off" : HISTORY, view: VIEW || undefined, epoch: EPOCH ? 1 : undefined, arm: ARM,
-      ...(MODE === "stamp" ? { stamp: STAMP, bytes: BYTES, steps: STEPS, warm: WARM, windows: WINDOWS_STAMP, minted, stepsUsed, windows, gcTainted: BYTES ? gcTainted : undefined } : {}),
+      ...(MODE === "stamp" ? { stamp: STAMP, bytes: BYTES, steps: STEPS, warm: WARM, windowCount: WINDOWS_STAMP, minted, stepsUsed, windows, gcTainted: BYTES ? gcTainted : undefined } : {}),
       results,
     }, null, 2));
   }
