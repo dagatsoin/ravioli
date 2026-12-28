@@ -3,6 +3,7 @@
  * reads and the observers of the Crafter container, unchanged; the members that write (`transaction`, `hold`, `held`,
  * `applyBatch`, `applyPatches`, `reconcile`, `fork`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
  */
+import { getSnapshot } from '@warfog/crafter'
 import type { AnyType, Atom, Batch, Computed, Container, Hydration, InputOf, Instance, SnapshotOf, StepChanges } from '@warfog/crafter'
 import { RavioliCode, ravioliError } from './errors'
 
@@ -45,8 +46,11 @@ const readOnly = (member: string, instead: string): never => {
   throw ravioliError(RavioliCode.containerReadOnly, `\`instance.container.${member}\` is closed, the container of an instance is read-only (CONTAINER_READ_ONLY): ${instead}`)
 }
 
-/** The one frozen facade of a Crafter container: the same for the life of the instance (A2-F1). */
-export function readFacade<M extends AnyType>(raw: Container<M>): ReadContainer<M> {
+/**
+ * The one frozen facade of a Crafter container: the same for the life of the instance (A2-F1). `model` is given when the
+ * history is on: `root` and `getSnapshot` then show the model, not the root model (TL25).
+ */
+export function readFacade<M extends AnyType>(raw: Container<any>, model?: unknown): ReadContainer<M> {
   const facade: any = {
     get root() { return raw.root },
     get batchId() { return raw.batchId },
@@ -65,6 +69,10 @@ export function readFacade<M extends AnyType>(raw: Container<M>): ReadContainer<
     stepChanges: () => raw.stepChanges(),
     createAtom: (name: string) => raw.createAtom(name),
     create: (type: any, input: any) => raw.create(type, input),
+  }
+  if (model !== undefined) {
+    Object.defineProperty(facade, 'root', { enumerable: true, get: () => model })
+    Object.defineProperty(facade, 'getSnapshot', { enumerable: true, value: () => getSnapshot(model) })
   }
   for (const [member, instead] of REFUSED) {
     // not enumerable: printing or comparing the facade calls none of them

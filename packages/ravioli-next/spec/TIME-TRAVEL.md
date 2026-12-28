@@ -876,7 +876,10 @@ Daniel on that point would change, and nothing waits for it.
     refusal names `state.model`. No stamp is ever taken from `data`. **A `data` that is not plain data**
     (`null`, a number, an array, an instance) is `INVALID_VALUE`, as with the history off
     (`packages/crafter/src/index.ts:257-261`): Ravioli judges it with the `$id`, before it reconciles,
-    since Crafter, given it under the field `model`, would answer with another code.
+    since Crafter, given it under the field `model`, would answer with another code. "An instance" is any
+    instance but the node of the instance's own model: that one is taken as the root is with the history
+    off (the lines cited accept `entry === root`), and the landing changes nothing in the model; only the
+    stamp is written (ruled at lot 3's code review, 2026-12-28).
   - **The count of the proposals** goes on from the ids of the `data` of a `restore` or of a `reset`
     (TL4, `[Daniel-7]`): the `$id`s of `data` are read once, after Crafter has taken it.
   - **Ids, on and off** (Finding 17). The root model is one node more of the tree built at construction,
