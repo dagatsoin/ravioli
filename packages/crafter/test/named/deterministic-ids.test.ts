@@ -1,7 +1,8 @@
 /**
  * Decision (A) of Daniel, 2026-12-17 (spec/API.md section 6 "Ids", section 4 "Step key", choices 42 to 47):
  * id = origin + step key + creation rank in the root step. A refused step leaves no trace, a replay or a later step
- * of the same key mints the same ids, and a duplicate of an id still held by the container is `DUPLICATE_ID`.
+ * of the same key mints the same ids, and a duplicate of an id still held by the container is `DUPLICATE_ID` under a key
+ * given (with no key the id takes the next free rank: spec/FREE-RANK.md).
  * Public API only. Written before the core follows the decision: some tests are red until it does.
  */
 import { createContainer, idOf, isAlive } from '../../src'
