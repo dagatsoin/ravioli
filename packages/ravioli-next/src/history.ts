@@ -18,7 +18,7 @@ export interface History {
   readonly oldest: number
   /** the step of the head, `oldest + length` */
   readonly tip: number
-  /** the `id` of the last batch the timeline made (a step, a `restore`, a `reset`), never a navigation's; a plain read */
+  /** the `id` of the last batch the timeline made (a step, a `restore`, a `reset`, a `fork`), never a navigation's; a plain read */
   readonly lastStepBatch: number | undefined
 }
 
@@ -32,6 +32,8 @@ export interface Entry {
 export interface Cut { entries: Entry[]; start: number; base: number; baseStates: ReadonlyArray<string> }
 
 interface Atom { reportObserved(): void; reportChanged(): void }
+
+const NO_STATES: ReadonlyArray<string> = Object.freeze([])
 
 export class Timeline {
   readonly view: History
@@ -48,6 +50,12 @@ export class Timeline {
   private baseStates: ReadonlyArray<string>
   /** The control states of the base before the last `push` moved it; undefined when that push pushed nothing out. */
   private under: ReadonlyArray<string> | undefined
+  /** TL6: the control states of the step before the base; what a `fork` made at the base gives its reactions. */
+  private beforeStates: ReadonlyArray<string> = NO_STATES
+  /** `beforeStates` before the last `push` that moved the base, or before the last `cut`, to give back. */
+  private underBefore: ReadonlyArray<string> = NO_STATES
+  /** `under` before the last `drop`, to give back. */
+  private underDropped: ReadonlyArray<string> | undefined
   private lastStepBatch: number | undefined
   private readonly lengthAtom: Atom
   private readonly oldestAtom: Atom
@@ -88,6 +96,11 @@ export class Timeline {
     return step === this.base ? this.baseStates : this.entries[this.start + step - this.base - 1].states
   }
 
+  /** The control states recorded for the step before a step of the path (TL11). */
+  statesBefore(step: number): ReadonlyArray<string> {
+    return step === this.base ? this.beforeStates : this.statesAt(step - 1)
+  }
+
   /** The batch of the step `step` of the path, `oldest < step <= tip`: it leads from `step - 1` to `step`, and its inverse back. */
   batchAt(step: number): Batch {
     const batch = this.entries[this.start + step - this.base - 1]?.batch
@@ -114,6 +127,8 @@ export class Timeline {
       return
     }
     this.under = this.baseStates
+    this.underBefore = this.beforeStates
+    this.beforeStates = this.baseStates
     this.baseStates = this.entries[this.start].states
     this.base++
     this.start++
@@ -126,6 +141,7 @@ export class Timeline {
       this.start--
       this.base--
       this.baseStates = this.under
+      this.beforeStates = this.underBefore
       this.under = undefined
     }
     return entry
@@ -135,7 +151,7 @@ export class Timeline {
   repush(entry: Entry): void { this.add(entry) }
 
   /** A landing of `restore` or `reset`: the path is emptied, its base is the landing (TL6). */
-  cut(step: number, states: ReadonlyArray<string>): Cut {
+  cut(step: number, states: ReadonlyArray<string>, before: ReadonlyArray<string>): Cut {
     const saved: Cut = { entries: this.entries, start: this.start, base: this.base, baseStates: this.baseStates }
     const length = this.length
     const tip = this.tip
@@ -144,6 +160,8 @@ export class Timeline {
     this.base = step
     this.baseStates = states
     this.under = undefined
+    this.underBefore = this.beforeStates
+    this.beforeStates = before
     if (length !== 0) this.lengthAtom.reportChanged()
     if (step !== saved.base) this.oldestAtom.reportChanged()
     if (step !== tip) this.tipAtom.reportChanged()
@@ -155,6 +173,27 @@ export class Timeline {
     this.start = saved.start
     this.base = saved.base
     this.baseStates = saved.baseStates
+    this.beforeStates = this.underBefore
+  }
+
+  /**
+   * A landing of `fork` on `step` (TL6): the branch ahead leaves, the path below is kept. Returns what left, to give back;
+   * nothing is made at the tip. The cost is that of what leaves, not of the path below (M-fork-2).
+   */
+  drop(step: number): Entry[] | undefined {
+    if (step === this.tip) return undefined
+    const dropped = this.entries.splice(this.start + step - this.base)
+    this.underDropped = this.under
+    this.under = undefined
+    this.lengthAtom.reportChanged()
+    this.tipAtom.reportChanged()
+    this.detachedAtom.reportChanged()
+    return dropped
+  }
+
+  undrop(dropped: Entry[]): void {
+    for (const entry of dropped) this.entries.push(entry)
+    this.under = this.underDropped
   }
 
   /** A navigation step moved the instance from `from` to `to`. */

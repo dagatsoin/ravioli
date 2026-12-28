@@ -1,0 +1,144 @@
+/**
+ * The ids and the default keys across epochs (spec/API.md, choice 71 as lot 2 reads it: EP19, EP20; test 39 is amended by
+ * lot 2). The numbers are those of "Tests to write" of choice 71. Public API only, through `any`. Written before the
+ * code: red until `fork` and the key that carries the epoch exist (35 and parts of 39 and 41 guard what is today's).
+ */
+import { idOf, isAlive } from '../../src'
+import { copyOf, expectCode, idsOf, Todo, todo } from './fixtures'
+import { addTodo, ERig, forkTo, fromHydration, last, nameStep, pair, rig, run } from './epoch-rig'
+
+const nothing = (): undefined => undefined
+
+/** The ids of every todo alive on the rig. */
+const live = (r: ERig): string[] => [...idsOf(r.root.todos), ...idsOf(r.root.archive)]
+
+const todoById = (r: ERig, id: string): any => r.root.todos.toArray().find((t: any) => idOf(t) === id)
+
+describe('ids across epochs (choice 71, EP19, EP20)', () => {
+  it('35 [EP19] in epoch 0 the ids are those of today: a pinned list on the rig', () => {
+    const r = rig('listener')
+    expect(addTodo(r, 'a')).toBe('o:1:0')
+    expect(addTodo(r, 'b')).toBe('o:2:0')
+    const two = r.c.transaction(() => {
+      const x = r.c.create(Todo, todo('x'))
+      const y = r.c.create(Todo, todo('y'))
+      r.root.todos.push(x)
+      r.root.todos.push(y)
+      return [idOf(x), idOf(y)]
+    })
+    expect(two).toEqual(['o:3:0', 'o:3:1'])
+  })
+
+  it('36 [EP19] after a fork to k: a node made inside the fork has the key <epoch>.<k>, one made by the next step the key <epoch>.<k + 1>', () => {
+    const r = rig('listener')
+    run(r, 3)
+    const inside = r.c.fork(() => addTodo(r, 'in'), { step: 2 })
+    expect(inside).toBe('o:1.2:0')
+    expect(addTodo(r, 'next')).toBe('o:1.3:0')
+    const again = r.c.fork(() => addTodo(r, 'in again'), { step: 5 })
+    expect(again).toBe('o:2.5:0')
+    expect(addTodo(r, 'next again')).toBe('o:2.6:0')
+  })
+
+  it('37 [EP19, EP20] a fork to step 0 of a wire state that holds nodes minted under the keys 1 and 2: the next two steps create nodes with no DUPLICATE_ID, under ids no live node has', () => {
+    const r = rig('listener')
+    const a = addTodo(r, 'a')
+    const b = addTodo(r, 'b')
+    expect([a, b]).toEqual(['o:1:0', 'o:2:0'])
+    r.saved[2] = copyOf(r.c.getHydration().state)
+    r.c.fork(() => { r.c.reconcile(copyOf(r.saved[2])) }, { step: 0 })
+    expect(pair(r.c)).toEqual([1, 0])
+    const taken = live(r)
+    const c = addTodo(r, 'c')
+    const d = addTodo(r, 'd')
+    expect([c, d]).toEqual(['o:1.1:0', 'o:1.2:0'])
+    expect(taken).not.toContain(c)
+    expect(taken).not.toContain(d)
+    expect(new Set(live(r)).size).toBe(live(r).length)
+  })
+
+  it('38 [EP19, EP20] (0, 2) abandoned and (1, 2): two ids; a fork to the saved state of (0, 2) gives a node with the first id, and the second node is dead', () => {
+    const r = rig('listener')
+    run(r, 1)
+    const first = addTodo(r, 'first')
+    expect(first).toBe('o:2:0')
+    r.saved[2] = copyOf(r.c.getHydration().state)
+    forkTo(r, 1)
+    const second = addTodo(r, 'second')
+    expect(pair(r.c)).toEqual([1, 2])
+    expect(second).toBe('o:1.2:0')
+    expect(second).not.toBe(first)
+    const secondNode = todoById(r, second)
+    r.c.fork(() => { r.c.reconcile(copyOf(r.saved[2])) }, { step: 2 })
+    expect(idsOf(r.root.todos)).toContain(first)
+    expect(idsOf(r.root.todos)).not.toContain(second)
+    expect(isAlive(secondNode)).toBe(false)
+    expect(todoById(r, first).title).toBe('first')
+  })
+
+  it('39 [EP19, amended by lot 2] a key given by the caller gives the same ids in every epoch, and resent after a fork while its nodes live it is DUPLICATE_ID', () => {
+    const plain = rig('listener')
+    const forked = rig('listener')
+    forked.c.fork(nothing, { step: 0 })
+    expect(addTodo(plain, 'k', { key: 'k' })).toBe('o:k:0')
+    expect(addTodo(forked, 'k', { key: 'k' })).toBe('o:k:0')
+    forked.c.fork(nothing, { step: 1 })
+    const before = copyOf(forked.c.getHydration())
+    expectCode(() => addTodo(forked, 'again', { key: 'k' }), 'DUPLICATE_ID')
+    expect(forked.c.getHydration()).toEqual(before)
+  })
+
+  it('39b [EP19, amended by lot 2] in epoch 1, a key given as the very number the default would use, batchId + 1: the id carries no epoch', () => {
+    const make = (): ERig => {
+      const r = rig('listener')
+      r.c.fork(nothing, { step: 7 })
+      expect(pair(r.c)).toEqual([1, 7])
+      return r
+    }
+    expect(addTodo(make(), 'default')).toBe('o:1.8:0')
+    expect(addTodo(make(), 'given', { key: 8 })).toBe('o:8:0')
+    // the same number given as text is the caller's too
+    expect(addTodo(make(), 'text', { key: '8' })).toBe('o:8:0')
+  })
+
+  it('40 [EP17, EP19] a container hydrated in epoch 1 mints at its next step the ids the source mints', () => {
+    const r = rig('listener')
+    run(r, 3)
+    forkTo(r, 2)
+    const other = fromHydration(r.c.getHydration())
+    const a = addTodo(r, 'x')
+    expect(a).toBe('o:1.3:0')
+    expect(addTodo(other, 'x')).toBe(a)
+    expect(last(other)).toEqual(last(r))
+  })
+
+  it('41 [EP19] the same calls on a fresh container of the same origin give the same pairs and the same ids', () => {
+    const build = (): any => {
+      const r = rig('listener')
+      const seen: any[] = []
+      seen.push(addTodo(r, 'a'), pair(r.c))
+      run(r, 1)
+      seen.push(r.c.fork(() => addTodo(r, 'f'), { step: 1 }), pair(r.c))
+      seen.push(addTodo(r, 'b'), pair(r.c))
+      nameStep(r, 'n')
+      seen.push(r.c.fork(() => addTodo(r, 'g'), { step: 0 }), pair(r.c))
+      return seen
+    }
+    const first = build()
+    expect(build()).toEqual(first)
+    expect(first[2]).toBe('o:1.1:0')
+    expect(first[6]).toBe('o:2.0:0')
+  })
+
+  it('42 [EP19, EP21] a held step undone in epoch 1: the next step takes its key and its ids, with no DUPLICATE_ID', () => {
+    const r = rig('listener')
+    run(r, 2)
+    forkTo(r, 1)
+    const held = r.c.hold(() => addTodo(r, 'held'))
+    expect(held).toBe('o:1.2:0')
+    expect(r.c.held.undo()).toBe(true)
+    expect(pair(r.c)).toEqual([1, 1])
+    expect(addTodo(r, 'retried')).toBe(held)
+    expect(pair(r.c)).toEqual([1, 2])
+  })
+})

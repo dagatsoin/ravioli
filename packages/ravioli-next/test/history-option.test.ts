@@ -188,7 +188,8 @@ describe('the buffer', () => {
     f.fastForward()
     await f.actions.setCount(4)
     f.restore(given)
-    expect(seen).toEqual([[1, 1], [2, 2], [3, 3], [4, 3], [5, 3], [6, 6], [7, 7]])
+    // the restore lands the container on step 1 of a new epoch: its batch is number 1 (TL20)
+    expect(seen).toEqual([[1, 1], [2, 2], [3, 3], [4, 3], [5, 3], [6, 6], [1, 1]])
 
     // a held step: during the hold the one of the step before; the subscriber reads the new one when the batch arrives
     const writes: Write[] = []

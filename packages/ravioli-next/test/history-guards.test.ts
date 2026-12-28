@@ -57,4 +57,17 @@ describe('the guards at a position of the past', () => {
     f.fastForward()
     expect(f.representation.big).toBe(false)
   })
+
+  it('F34 [TL11, G8 to G10] after a fork() on the past the tag is that of the position and the action is presented', async () => {
+    const f = await twoSteps()
+    f.rewindTo(1)
+    expect(f.actions.big.enabled).toBe(true)
+    const reader = onModel(f, () => { void f.actions.big.enabled })
+    f.fork()
+    expect(f.actions.big.enabled).toBe(true)
+    expect(reader.runs()).toBe(1)
+    await f.actions.big()
+    expect(f.lastProposal.status).toBe('stepped')
+    expect([f.stepId, f.epoch]).toEqual([2, 1])
+  })
 })

@@ -439,7 +439,8 @@ export class Hold {
       // nothing was queueing: a number may have been taken with no batch (HS6). HS16 wins: a listener never receives a
       // number that is missing, so what waited before such a number is dropped (HS9 b)
       const w = this.waiting
-      if (w.length > 0 && w[w.length - 1].id !== this.core.batchId) w.length = 0
+      const last = w[w.length - 1]
+      if (last !== undefined && (last.id !== this.core.batchId || (last.epoch ?? 0) !== this.core.epoch)) w.length = 0
       this.gate.push(this.gateFn)
     }
   }

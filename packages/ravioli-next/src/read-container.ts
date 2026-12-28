@@ -1,7 +1,7 @@
 /**
  * The read facade of an instance (spec/RAVIOLI-NEXT.md, "2.0.0-alpha.2", A2-F1 to A2-F5): what `instance.container` is. The
  * reads and the observers of the Crafter container, unchanged; the members that write (`transaction`, `hold`, `held`,
- * `applyBatch`, `applyPatches`, `reconcile`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
+ * `applyBatch`, `applyPatches`, `reconcile`, `fork`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
  */
 import type { AnyType, Atom, Batch, Computed, Container, Hydration, InputOf, Instance, SnapshotOf, StepChanges } from '@warfog/crafter'
 import { RavioliCode, ravioliError } from './errors'
@@ -12,6 +12,8 @@ export interface ReadContainer<M extends AnyType> {
   readonly batchId: number
   /** Beside `batchId`, the pair (epoch, step) of the batches (API.md, A2-B1). */
   readonly epoch: number
+  /** The fork step of the epoch the container is in, `undefined` in epoch 0 (TL20); a plain read. */
+  readonly forkFrom: number | undefined
   readonly lastBatch: Batch | undefined
   readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'
   getSnapshot(): SnapshotOf<M>
@@ -36,6 +38,7 @@ const REFUSED: ReadonlyArray<readonly [string, string]> = [
   ['reconcile', 'use `instance.restore({ data, controlStates })` or `instance.reset(entry)`'],
   ['held', 'the held step is Ravioli\'s: use an `awaited` step reaction; to know whether a step is held, `getHydration()` throws `STEP_HELD`'],
   ['applyPatches', 'declare an acceptor and call an action; to see a step of the past, `instance.rewindTo(step)` (`history` on at `create`)'],
+  ['fork', 'use `instance.fork()` to make the position the head of a new epoch (`history` on at `create`), or `instance.restore` to land on a given state'],
 ]
 
 const readOnly = (member: string, instead: string): never => {
@@ -48,6 +51,7 @@ export function readFacade<M extends AnyType>(raw: Container<M>): ReadContainer<
     get root() { return raw.root },
     get batchId() { return raw.batchId },
     get epoch() { return raw.epoch },
+    get forkFrom() { return raw.forkFrom },
     get lastBatch() { return raw.lastBatch },
     get activity() { return raw.activity },
     getSnapshot: () => raw.getSnapshot(),

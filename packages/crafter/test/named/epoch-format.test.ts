@@ -4,6 +4,7 @@
  * is test/replay/epoch-format-replay.test.ts). Public API only, through `any` so that the suite compiles before the
  * members exist. Written before the code: every case that reads `epoch`, builds a batch in an epoch above 0 or applies a
  * batch of another pair is red today.
+ * Lot 2 of time travel (choice 71) reads 12, 15 and 16 again: they are red until the fork exists.
  *
  * "At (e, s)" is a container made from `{ batch: s, epoch: e, state }`, the state copied from a twin that took s steps.
  * Each case that reads a batch runs with one listener, with `alwaysEmit` and no listener, and with `inverse: true`
@@ -233,25 +234,29 @@ describe('the step and its epoch (choice 73)', () => {
       expect(replica.c.batchId).toBe(17)
     })
 
-    // 12
-    it('12. a batch of the expected pair that carries forkFrom, base and hash is applied and given as it is; the same fields on a batch of another epoch change nothing to BATCH_GAP', () => {
+    // 12, read again by lot 2 (choice 71, EP11): forkFrom and base are judged from now on, hash still travels unread
+    it('12. a batch of the expected pair that carries hash is applied and given as it is; a malformed forkFrom or base is BAD_PATCH, in any epoch; hash on a batch of another epoch changes nothing to BATCH_GAP', () => {
       const [b8] = sourceBatches(3, 7, 1)
-      const extra = { forkFrom: { epoch: 2, id: 5 }, base: 'abc', hash: 'h-8' }
+      const malformed = { forkFrom: { epoch: 2, id: 5 }, base: 'abc' }
       const replica = at(3, 7, mode, 'r')
-      const received = { ...copyOf(b8), ...extra }
+      const untouched = shown(replica)
+      expectCode(() => replica.c.applyBatch({ ...copyOf(b8), ...malformed, hash: 'h-8' }), 'BAD_PATCH')
+      expect(shown(replica)).toBe(untouched)
+      const received = { ...copyOf(b8), hash: 'h-8' }
       replica.c.applyBatch(received)
       expect([replica.c.epoch, replica.c.batchId]).toEqual([3, 8])
       if (LISTENING.includes(mode)) {
         expect(replica.got[0]).toBe(received)
-        expect(replica.got[0]).toMatchObject(extra)
+        expect(replica.got[0]).toMatchObject({ hash: 'h-8' })
       }
       const other = at(3, 7, mode, 'r')
       const before = shown(other)
       for (const e of [0, 2, 4, undefined]) {
-        const b: any = { ...copyOf(b8), ...extra }
+        const b: any = { ...copyOf(b8), hash: 'h-8' }
         if (e === undefined) delete b.epoch
         else b.epoch = e
         expectCode(() => other.c.applyBatch(b), 'BATCH_GAP')
+        expectCode(() => other.c.applyBatch({ ...b, ...malformed }), 'BAD_PATCH')
         expect(shown(other)).toBe(before)
       }
     })
@@ -397,42 +402,38 @@ describe('the step and its epoch (choice 73)', () => {
     t.dispose()
   })
 
-  // 15
-  it('15. ids: at (3, 7) a node created by the next step has the key 8, as in epoch 0', () => {
-    for (const e of [0, 3]) {
+  // 15, read again by lot 2 (choice 71, EP19): the default key carries the epoch above 0
+  it('15. ids: at (3, 7) a node created by the next step has the key 3.8; in epoch 0 it has the key 8', () => {
+    for (const [e, key] of [[0, '8'], [3, '3.8']] as Array<[number, string]>) {
       const r = at(e, 7, 'listener', 'p')
       const ids = r.c.transaction(() => {
         const t = r.c.create(Todo, todo('new'))
         r.root.todos.push(t)
         return [idOf(t)]
       })
-      expect(ids).toEqual(['p:8:0'])
+      expect(ids).toEqual([`p:${key}:0`])
       expect(r.c.epoch).toBe(e)
     }
   })
 
-  // 16
-  it('16. the stated limit: from { batch: 0, epoch: 1 } whose state holds the node o:1:0, a step that creates a node is refused DUPLICATE_ID and writes nothing; the same step with a key given passes', () => {
+  // 16, read again by lot 2 (choice 71, EP19): the stated limit of A2-B9 is gone
+  it('16. from { batch: 0, epoch: 1 } whose state holds the node o:1:0, a step that creates a node passes and mints o:1.1:0; the same step with a key given passes', () => {
     const twin = boardRig({ origin: 'o' })
     twin.c.transaction(() => { twin.root.todos.push(twin.c.create(Todo, todo('x'))) })
     expect(idOf(twin.root.todos.at(3))).toBe('o:1:0')
     const state = copyOf(twin.c.getHydration().state)
     const r = fromHydration({ batch: 0, epoch: 1, state }, 'listener', 'o')
     expect(r.c.epoch).toBe(1)
-    const before = shown(r)
-    const create = (): void => r.c.transaction(() => { r.root.todos.push(r.c.create(Todo, todo('again'))) })
-    expectCode(create, 'DUPLICATE_ID')
-    expect(shown(r)).toBe(before)
-    expect(r.c.batchId).toBe(0)
-    expect(r.got).toHaveLength(0)
-    const id = r.c.transaction(() => {
+    const create = (options?: any): string => r.c.transaction(() => {
       const t = r.c.create(Todo, todo('again'))
       r.root.todos.push(t)
       return idOf(t)
-    }, { key: 'k' })
-    expect(id).toBe('o:k:0')
+    }, options)
+    expect(create()).toBe('o:1.1:0')
     expect(r.c.batchId).toBe(1)
     expect(r.got[0]).toMatchObject({ id: 1, epoch: 1 })
+    expect(create({ key: 'k' })).toBe('o:k:0')
+    expect(r.c.batchId).toBe(2)
   })
 
   // 17

@@ -63,8 +63,10 @@ describe('what a restore does to the model', () => {
     expect(sorted(f.controlStates)).toEqual(['BIG'])
   })
 
-  it('T43 [RS5][RS5b][Q 7] after a restore the step number is the one the given step carries (outcome.step), not one more than before; the next step takes that number plus one; a restore to the state and the number the instance has leaves the number; the batch number of the container goes on by one per batch', async () => {
+  it('T43 [RS5][TL20][Q 7] after a restore the step number is the one the given step carries (outcome.step), not one more than before, and the batch number is that number in a new epoch; the next step takes it plus one; a restore to the state and the number the instance has leaves the number and gives one batch more, in one epoch more', async () => {
     const { f } = build(boardBase(), boardInput())
+    const batches: any[] = []
+    f.container.subscribe((b: any) => { batches.push(b) })
     await f.actions.setCount(1)
     const given = nowOf(f, { outcome: f.lastProposal }) // recorded at step 1: outcome.step is 1
     await f.actions.setCount(2)
@@ -74,13 +76,17 @@ describe('what a restore does to the model', () => {
     f.restore(given)
     expect(f.model.count).toBe(1)
     expect(f.stepId).toBe(1) // the number of the given state: not 4
-    expect(f.container.batchId).toBe(4) // the batch number goes on (RS5b)
+    expect(f.container.batchId).toBe(1) // the fork lands the container on the step (TL20)
+    expect(f.container.epoch).toBe(1)
+    const sent = batches.length
     f.restore(nowOf(f, { outcome: given.outcome })) // the state and the number the instance has: the number stays
     expect(f.stepId).toBe(1)
-    expect(f.container.batchId).toBe(4) // nothing differs: no batch
+    expect(batches).toHaveLength(sent + 1) // one batch per landing, also when nothing differs
+    expect(f.container.batchId).toBe(1)
+    expect(f.container.epoch).toBe(2)
     await f.actions.setCount(8)
     expect(f.stepId).toBe(2) // k + 1
-    expect(f.container.batchId).toBe(5) // one per batch
+    expect(f.container.batchId).toBe(2)
   })
 
   it('T44 [RS4] an observer of the model, stepId, the control states and lastProposal runs once for the whole restore', async () => {
@@ -97,7 +103,7 @@ describe('what a restore does to the model', () => {
     expect(observer.runs()).toBe(2)
   })
 
-  it('T45 [RS6][C68] a subscriber receives one batch, numbered next, that holds the differences only; a replica that applies it has the given state; no batch when nothing differs', async () => {
+  it('T45 [RS6][TL20][C68] a subscriber receives one fork batch, numbered as the step landed on, that holds the differences only; a replica that applies it has the given state and the pair; one batch with no patch when nothing differs', async () => {
     const { f } = build(boardBase(), boardInput())
     const replica = crafterContainer(Board, { hydration: f.container.getHydration() })
     const batches: any[] = []
@@ -106,20 +112,24 @@ describe('what a restore does to the model', () => {
     const given = wireOf(f)
     await f.actions.setCount(1)
     const before = batches.length
-    const previous = f.container.batchId
-    f.restore(given)
+    f.restore(given) // no outcome: it lands on step 0
     expect(batches).toHaveLength(before + 1)
     const batch = batches[batches.length - 1]
-    expect(batch.id).toBe(previous + 1)
-    expect(f.container.batchId).toBe(previous + 1)
+    expect([batch.id, batch.epoch, batch.forkFrom]).toEqual([0, 1, 0])
+    expect(batch.base).toEqual({ epoch: 0, id: 2 })
+    expect(f.container.batchId).toBe(0)
     expect(batch.patches).toHaveLength(1) // the count only
     expect(batch.patches[0].op).toBe('replace')
     expect(batch.patches[0].value).toBe(5)
     expect(replica.getSnapshot()).toEqual(getSnapshot(f.model))
-    expect(f.container.getHydration().batch).toBe(previous + 1)
+    expect([replica.epoch, replica.batchId]).toEqual([1, 0])
+    const hydration: any = f.container.getHydration()
+    expect([hydration.batch, hydration.epoch, hydration.forkFrom]).toEqual([0, 1, 0])
     f.restore(wireOf(f)) // nothing differs
-    expect(batches).toHaveLength(before + 1)
-    expect(f.container.batchId).toBe(previous + 1)
+    expect(batches).toHaveLength(before + 2)
+    const empty = batches[batches.length - 1]
+    expect(empty.patches).toEqual([])
+    expect([empty.id, empty.epoch]).toEqual([0, 2])
   })
 
   it('T46 [RS8][Q 9] after a restore lastProposal is undefined and the journal has no line for it; the next record takes the next seq', async () => {
@@ -502,7 +512,7 @@ describe('the pair (epoch, step) after a jump (RS5, RS5b)', () => {
     expect(reader.runs()).toBe(4)
   })
 
-  it('T64 [RS5b][RS6] a replica fed by the batches follows a restore and the steps after it with no BATCH_GAP: at step 3, back to the state of step 1, the batch of the jump is batch 4 and the batch of step 2 is batch 5, while stepId reads 1 then 2', async () => {
+  it('T64 [TL20][RS6] a replica fed by the batches follows a restore and the steps after it with no BATCH_GAP: at step 3, back to the state of step 1, the batch of the jump is batch 1 of epoch 1, forked from 1 on (0, 3), and the batch of step 2 is batch 2 of epoch 1', async () => {
     const { f } = build(boardBase(), boardInput())
     const replica = crafterContainer(Board, { hydration: f.container.getHydration() })
     const batches: any[] = []
@@ -515,13 +525,16 @@ describe('the pair (epoch, step) after a jump (RS5, RS5b)', () => {
     expect(batches.map(b => b.id)).toEqual([1, 2, 3])
     f.restore(given)
     expect(f.stepId).toBe(1)
-    expect(batches.map(b => b.id)).toEqual([1, 2, 3, 4]) // the batch of the jump
+    expect(batches.map(b => b.id)).toEqual([1, 2, 3, 1]) // the batch of the jump
     expect(replica.getSnapshot()).toEqual(getSnapshot(f.model))
     await f.actions.setNote('after')
     expect(f.stepId).toBe(2)
-    expect(batches.map(b => b.id)).toEqual([1, 2, 3, 4, 5]) // the batch of step 2
-    expect(f.container.batchId).toBe(5)
-    expect(replica.batchId).toBe(5)
+    expect(batches.map(b => b.id)).toEqual([1, 2, 3, 1, 2]) // the batch of step 2
+    expect(batches.slice(3).map(b => b.epoch)).toEqual([1, 1])
+    expect(batches[3].forkFrom).toBe(1)
+    expect(batches[3].base).toEqual({ epoch: 0, id: 3 })
+    expect([f.container.batchId, f.container.epoch]).toEqual([2, 1])
+    expect([replica.batchId, replica.epoch]).toEqual([2, 1])
     expect(replica.getSnapshot()).toEqual(getSnapshot(f.model))
   })
 

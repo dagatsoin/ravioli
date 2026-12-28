@@ -17,6 +17,14 @@
 //                       there and goes to `creationMs`
 //   --slots             no timing: per case, `slots` (patches per call) and `stepsPerOp` (move of stepId per call), over 20 calls
 //
+// Time travel, lot 2 (TIME-TRAVEL.md "The bench commit of lot 2", TIME-TRAVEL-VIEWS.md TV24; bench/README.md), 2.0 only; with
+// none of these flags the file runs what it ran before:
+//   --epoch 1           one landing after the creation of each rig and before its warm-up (a `restore` of its own state with the
+//                       history off, a `fork()` with it on); fails when `hero.epoch` is not 1 then, or the build has no `fork()`
+//   --view              every rig declares one filtered and sorted view of the list (the build's views.js)
+//   --subscriber        every rig has one batch subscriber on `hero.container`, for times and --bytes; refused with --slots
+//   --no-reaction       the base step reaction (the one that does nothing) is not declared
+//
 // What is measured is what pas.js measures: one step through the action `live`, which runs the adventure in the acceptor
 // `live`, with one step reaction that does nothing; per case, the mean time of `steps` steps after `warm` steps.
 // 1.8.0: `await hero.attempt.live(fn)`; 2.0: `await hero.actions.live(fn)`, the action proposing the mutation `live`.
@@ -49,6 +57,14 @@ const MIXED = args.includes("--mixed");
 const BYTES = args.includes("--bytes");
 const SLOTS = args.includes("--slots");
 if (LIB !== "next" && (HISTORY !== undefined || AWAITED || MIXED || SLOTS)) throw new Error("--history, --awaited, --mixed, --slots need --lib next");
+const VIEW = args.includes("--view");
+const EPOCH = args.includes("--epoch");
+if (EPOCH && opt("--epoch") !== "1") throw new Error("--epoch 1");
+const SUBSCRIBER = args.includes("--subscriber");
+const NO_REACTION = args.includes("--no-reaction");
+if (LIB !== "next" && (VIEW || EPOCH || SUBSCRIBER || NO_REACTION)) throw new Error("--view, --epoch, --subscriber, --no-reaction need --lib next");
+if (SUBSCRIBER && SLOTS) throw new Error("--subscriber is refused with --slots, which subscribes itself");
+let subscriberSink = 0;
 if (BYTES && typeof global.gc !== "function") throw new Error("--bytes needs node --expose-gc");
 const MAX_WINDOW_BYTES = 96 * 1048576;
 const SLOT_CALLS = 20;
@@ -113,6 +129,13 @@ function adapterNext() {
   const Meta = model("Meta", { id: num });
   const Item = model("Item", { id: num, name: str, tags: list(str), meta: Meta });
   const Root = model("Root", { counter: num, list: list(Item), byId: map(Item), party: set(num) });
+  // --view: the views of the same build as the instance (they fill the slot that its factory reads)
+  let view;
+  if (VIEW) {
+    const entry = path.join(PKG, "views.js");
+    if (!fs.existsSync(entry)) throw new Error(`--view needs the views entry in the build: ${entry} is missing`);
+    view = require(entry).view;
+  }
   return {
     version: "ravioli-next",
     // A2-G8 (c): a Crafter list gives its element by `.at(i)`; `list[i]` is undefined on 2.0
@@ -130,8 +153,8 @@ function adapterNext() {
       let cur = () => {};
       let f = R.createContainer(Root)
         .addAcceptor("live", { mutator: (data) => { cur(data); } })
-        .addActions({ live: () => [{ type: "live", payload: 0 }] })
-        .addStepReaction({ do: () => {} });
+        .addActions({ live: () => [{ type: "live", payload: 0 }] });
+      if (!NO_REACTION) f = f.addStepReaction({ do: () => {} });
       if (extra === "queue") {
         f = f.addAcceptor("set", { mutator: (data, n) => { data.counter = n; } })
           .addActions({
@@ -156,6 +179,8 @@ function adapterNext() {
           .addControlState("BIG", ({ data }) => data.counter > 100);
         if (exclusion) f = f.addExclusion(["EVEN", "ODD"]);
       }
+      // --view: one item in four left out, sorted by id
+      if (VIEW) f = f.setRepresentation(({ data }) => ({ rows: view(data.list).where((t) => t.id % 4 !== 3).map((t) => ({ key: t.id, name: t.name })).orderBy("key") }));
       // the awaited cases and their plain baseline run with a journal and an onError that do nothing (the undo needs the journal;
       // a failed save goes to onError instead of rejecting the call), so the only difference between them is the awaited reaction.
       const history = forceHistory ? true : HISTORY;
@@ -168,6 +193,7 @@ function adapterNext() {
         hero = history === undefined ? f.create(input) : f.create(input, { history });
       }
       if ((history !== undefined) !== (hero.history !== undefined)) throw new Error("history arm mismatch");
+      if (VIEW && !(hero.representation.rows.length > 0)) throw new Error("--view: the view shows no row");
       return {
         mk: (x) => hero.container.create(Item, x),
         run: (adventure) => { cur = adventure; return hero.actions.live(); },
@@ -180,6 +206,21 @@ function adapterNext() {
 }
 
 const lib = LIB === "18" ? adapter18() : adapterNext();
+
+// What a rig gets after its creation, outside the timed creation and before its warm-up: the subscriber of --subscriber, and with
+// --epoch 1 one landing on its own state and step number
+async function landed(rig) {
+  if (SUBSCRIBER) rig.hero.container.subscribe((batch) => { subscriberSink += batch.patches.length; });
+  if (!EPOCH) return rig;
+  const hero = rig.hero;
+  if (typeof hero.fork !== "function") throw new Error("--epoch 1 needs a build with fork() (lot 2): this build has none");
+  await new Promise(setImmediate);
+  if (hero.history !== undefined) hero.fork();
+  else hero.restore({ data: hero.container.getHydration().state, controlStates: hero.controlStates.slice(), outcome: { step: hero.stepId } });
+  await new Promise(setImmediate);
+  if (hero.epoch !== 1) throw new Error(`--epoch 1: hero.epoch is ${hero.epoch} after the landing`);
+  return rig;
+}
 
 async function each(what, rig, adventure, steps = STEPS, status) {
   if (ONLY && !ONLY.includes(what)) return;
@@ -264,7 +305,7 @@ function refused(what, rig) {
   console.warn = () => {};
   console.log(`ravioli ${lib.version}, ${NODES} nodes, ${STEPS} steps per case, warm ${WARM}, node ${process.version}`);
   if (MIXED) {
-    const other = lib.make(22, false, false, undefined, true);
+    const other = await landed(lib.make(22, false, false, undefined, true));
     // step + 1: each of the 2 000 writes differs from the value held, the first one included
     for (let step = 0; step < 2000; step++) await other.run((data) => { data.counter = step + 1; });
     if (other.hero.history.length !== 256) throw new Error(`--mixed: the history of the other rig holds ${other.hero.history.length} steps, not 256`);
@@ -274,6 +315,7 @@ function refused(what, rig) {
   const rig = lib.make(NODES);
   if (BYTES || SLOTS) creationMs = now() - start;
   else say("creation", now() - start);
+  await landed(rig);
 
   await each("root field", rig, (data, step) => {
     data.counter = step;
@@ -300,21 +342,21 @@ function refused(what, rig) {
   }, SORT_STEPS);
 
   for (const nodes of [22, 200, 2000]) {
-    const small = lib.make(nodes);
+    const small = await landed(lib.make(nodes));
     await each(`small model of ${nodes} nodes, one field`, small, (data, step) => {
       data.counter = step;
     }, STEPS * 20);
   }
   // Extras (the review's risk on small cases): three control states, and (2.0 only) one exclusion on top.
   for (const nodes of [22, 200]) {
-    const small = lib.make(nodes, true);
+    const small = await landed(lib.make(nodes, true));
     await each(`small model of ${nodes} nodes, one field, 3 control states`, small, (data, step) => {
       data.counter = step;
     }, STEPS * 20);
   }
   if (LIB === "next") {
     for (const nodes of [22, 200]) {
-      const small = lib.make(nodes, true, true);
+      const small = await landed(lib.make(nodes, true, true));
       await each(`small model of ${nodes} nodes, one field, 3 control states + exclusion`, small, (data, step) => {
         data.counter = step;
       }, STEPS * 20);
@@ -337,12 +379,12 @@ function refused(what, rig) {
       } catch (e) { if (e && e.gate) throw e; failures[what] = String(e && e.message); console.log(`  ${what}: FAILED ${e && e.message}`); }
     };
     for (const nodes of [22, 2000]) {
-      const q = lib.make(nodes, false, false, "queue");
+      const q = await landed(lib.make(nodes, false, false, "queue"));
       await eachCall(`small model of ${nodes} nodes, action call, queue idle`, q, "bump", STEPS * 20);
       await eachCall(`small model of ${nodes} nodes, action called from an action (two steps per call)`, q, "outer", STEPS * 20);
     }
     // a big model, ten reactions whose `when` says no, one root field per step (compare "root field", which has one `do` reaction)
-    const big = lib.make(NODES, false, false, "reactions");
+    const big = await landed(lib.make(NODES, false, false, "reactions"));
     await eachCall("big model, ten reactions whose when says no, root field", { call: (_n, step) => big.run((data) => { data.counter = step; }) }, "x", STEPS, big.hero);
     if (big.spy.fired !== 0) console.log(`  WARNING: ${big.spy.fired} reactions ran although their when says no`);
   }
@@ -354,7 +396,7 @@ function refused(what, rig) {
       for (const [kind, label, status] of [["plain-j", "plain step, journal + onError", "stepped"],
         ["aw-sync", "awaited reaction, no thenable", "stepped"], ["aw-resolved", "awaited reaction, resolved promise", "stepped"],
         ["aw-undo", "awaited reaction rejects, step undone", "undone"]]) {
-        const rig = lib.make(nodes, false, false, kind);
+        const rig = await landed(lib.make(nodes, false, false, kind));
         await each(`small model of ${nodes} nodes, one field, ${label}`, rig, (data, step) => { data.counter = step; }, STEPS * 20, status);
       }
     }
@@ -364,6 +406,7 @@ function refused(what, rig) {
     fs.writeFileSync(JSON_OUT, JSON.stringify({
       version: lib.version, node: process.version, nodes: NODES, steps: STEPS,
       history: HISTORY === undefined ? null : HISTORY, mixed: MIXED, bytes: BYTES, slots: SLOTS,
+      epoch: EPOCH ? 1 : undefined, view: VIEW || undefined, subscriber: SUBSCRIBER || undefined, noReaction: NO_REACTION || undefined,
       stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs, failures, results,
     }, null, 2));
   }
