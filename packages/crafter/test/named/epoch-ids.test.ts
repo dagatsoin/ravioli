@@ -7,9 +7,10 @@
  * no key takes the next free rank; the pin of FR-T13 (a fork given a key stays loud) is green before it.
  * FR-T16 (FR9: the boolean is cleared when the function of the fork throws or refuses) is added to the list of section 5
  * after its review; green before the code, it catches a boolean left set.
+ * FR-T17 to FR-T20 are hardening tests owed by the review of the code: written after it, green with it.
  */
-import { idOf, isAlive, isRefusal, refuse } from '../../src'
-import { copyOf, expectCode, idsOf, Todo, todo } from './fixtures'
+import { createContainer, idOf, isAlive, isRefusal, refuse } from '../../src'
+import { copyOf, expectCode, idsOf, Pair, Todo, todo } from './fixtures'
 import { addTodo, ERig, forkTo, fromHydration, last, nameStep, pair, rig, run, shown } from './epoch-rig'
 
 const nothing = (): undefined => undefined
@@ -216,5 +217,71 @@ describe('a landing on a state that holds the ids of its key (FREE-RANK.md, FR9)
     expectCode(() => addTodo(r, 'after', { key: 'k' }), 'DUPLICATE_ID')
     expect(pair(r.c)).toEqual([0, 1])
     expect(shown(r)).toBe(before)
+  })
+
+  /** The keys of the cells of `tags`, from the wire form. */
+  const tagKeys = (r: ERig): string[] => r.c.getHydration().state.tags.$list.map((e: any) => e.$id)
+
+  it('[FR9, FR1] FR-T17: the mint of an entry in a landing with no key: plain data pushed on a state that holds o:1.0:0 is the node o:1.0:1', () => {
+    const r = rig('listener')
+    holding(r, '1.0')
+    r.c.fork(() => { r.root.todos.push(todo('plain')) }, { step: 0 })
+    expect(pair(r.c)).toEqual([1, 0])
+    const born = r.root.todos.at(r.root.todos.length - 1)
+    expect(born.title).toBe('plain')
+    expect(idOf(born)).toBe('o:1.0:1')
+    expect(live(r)).toContain('o:1.0:0')
+  })
+
+  it('[FR9, FR3] FR-T17: the mint of a cell in a landing with no key: a primitive pushed into a list that holds the cell o:1.0:0 takes the key o:1.0:1', () => {
+    const r = rig('listener')
+    r.c.transaction(() => { r.root.tags.push('held') }, { key: '1.0' })
+    expect(tagKeys(r)).toContain('o:1.0:0')
+    r.c.fork(() => { r.root.tags.push('new') }, { step: 0 })
+    expect(pair(r.c)).toEqual([1, 0])
+    expect(r.root.tags.toArray().slice(-2)).toEqual(['held', 'new'])
+    expect(tagKeys(r).slice(-2)).toEqual(['o:1.0:0', 'o:1.0:1'])
+  })
+
+  it('[FR9, FR4] FR-T18: a fork given { step: 0, key: undefined } is a fork with no key: its node is o:1.0:1', () => {
+    const r = rig('listener')
+    holding(r, '1.0')
+    expect(r.c.fork(() => addTodo(r, 'in'), { step: 0, key: undefined })).toBe('o:1.0:1')
+    expect(pair(r.c)).toEqual([1, 0])
+  })
+
+  it('[FR9, FR5] FR-T19: after a fork with no key whose commit is refused (REQUIRED_SLOT_VACATED), a step given a key that meets a held id is DUPLICATE_ID, nothing written', () => {
+    const c: any = createContainer(Pair, { input: { a: todo('a'), b: todo('b') } as any, origin: 'o' })
+    const batches: any[] = []
+    c.subscribe((b: any) => { batches.push(b) })
+    c.transaction(() => { c.root.a = c.create(Todo, todo('held')) }, { key: 'k' })
+    expect(idOf(c.root.a)).toBe('o:k:0')
+    const read = (): string => JSON.stringify({ h: c.getHydration(), s: c.getSnapshot(), n: batches.length })
+    const before = read()
+    expectCode(() => c.fork(() => { c.root.a = c.root.b }, { step: 0 }), 'REQUIRED_SLOT_VACATED')
+    expect(read()).toBe(before)
+    expectCode(() => c.transaction(() => { c.root.a = c.create(Todo, todo('after')) }, { key: 'k' }), 'DUPLICATE_ID')
+    expect(pair(c)).toEqual([0, 1])
+    expect(read()).toBe(before)
+  })
+
+  it('[FR9] FR-T20: a fork with no key asked by an observer while observers are woken is queued, then lands with its node under o:1.0:1', () => {
+    const errors: any[] = []
+    const r = rig('listener', { onError: (e: unknown) => { errors.push(e) } })
+    holding(r, '1.0')
+    let armed = false
+    let id = ''
+    r.c.subscribe(() => {
+      if (!armed) return
+      armed = false
+      expect(r.c.fork(() => { id = addTodo(r, 'queued') }, { step: 0 })).toBeUndefined()
+      expect(id).toBe('')
+    })
+    armed = true
+    nameStep(r, 'wake')
+    expect(errors).toEqual([])
+    expect(id).toBe('o:1.0:1')
+    expect(pair(r.c)).toEqual([1, 0])
+    expect(live(r)).toContain('o:1.0:1')
   })
 })
