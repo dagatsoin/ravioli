@@ -755,8 +755,8 @@ Daniel on that point would change, and nothing waits for it.
     `:61`), that has the form the key of this clause gives an id under Crafter's written form
     (`API.md`, section 6, "Ids": exactly `<origin>:<key>:<rank>`, `\` and `:` escaped by a backslash in
     origin and key): the escaped origin, `:`, the escaped origin, `#`, digits, `:`, digits; or the same
-    with a reserved end (TL38): the escaped origin, `:`, the escaped origin, `#`, digits, `.`, any text
-    that holds no `#`, no `:` and no `\`, `:`, digits. Its number is the run of digits that follows that
+    with a reserved end (TL38): the escaped origin, `:`, the escaped origin, `#`, digits, `.`, any text,
+    empty or not, that holds no `#`, no `:` and no `\`, `:`, digits. Its number is the run of digits that follows that
     `#` (the one after the second escaped origin: never a digit of the origin), up to the `:` or the
     `.`, when it is a safe integer. Nothing else of an id is read.
   - **It is the one place where Ravioli reads an id, and it reads only the key it wrote.** TL20's
@@ -2545,7 +2545,8 @@ but where said. In Crafter's bench: `root field, fork`, `root field, epoch 1`, `
 
 Written on 2026-12-28, on the code of `f357de9` (lot 2's head on this branch). **Read, nothing run.** The
 rules are TL3, TL4 and TL24 to TL29, and from the night of 2026-12-28 TL37 to TL39 (the relay's
-decision: three clauses that add nothing to write); what the views change is `TIME-TRAVEL-VIEWS.md`,
+decision: three clauses that store nothing; one line of `src`, the second form of TL4's count read,
+TL38); what the views change is `TIME-TRAVEL-VIEWS.md`,
 "Lot 3: the stamp".
 The line references are lines of `f357de9`.
 
@@ -2926,7 +2927,8 @@ state compared with a literal. The older files keep the rule of lots 1 and 2 (no
     are one more, and it goes on with `n` 41, as S34 (j). The same with `40.zz`: 41 (the end is not
     read). (With S34 (j), the second place where a test builds an id from another; it compares none
     with a literal.)
-  - (d) a reserved end that names no number: with `x40`, and in another life with `40.1#2`: it goes on
+  - (d) keys that name no number: `x40` (reserved, not of the derived shape), and in another life
+    `40.1#2` (by TL38 a plain key of another origin, `<origin>#40.1`): it goes on
     with `n` 4. With a second cell whose digits are `7` beside the `x40` one: `n` 8.
 
 **`test/history-mirror.test.ts`**
@@ -3503,8 +3505,8 @@ tests; each goes in the release notes and is Daniel's to change.
    "nothing parses an id". How the protection of question 7 is built is the arbiter's; that the flow
    works is the answer retained for question 7.
 10. **Decided by the relay on 2026-12-28, night, on behalf of Daniel, and not by the arbiter: the
-    format of lot 3 keeps room for a later answer on where the reactions run, and writes nothing in
-    it.** The stamp is an open record (TL37), the end of a key is reserved (TL38), `origin` and `n`
+    format of lot 3 keeps room for a later answer on where the reactions run, and stores nothing in
+    it (one line of `src`: TL4's second form, arbitration M1).** The stamp is an open record (TL37), the end of a key is reserved (TL38), `origin` and `n`
     name a proposal and not one step (TL39); tests S35 and S36, one case in AS1. The relay's safety
     rule is in TL37, word for word: a field that is not known, and is carried without being refused,
     never changes the state, the order of the steps, or any decision of the reader. It leaves open the
