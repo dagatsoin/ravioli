@@ -2,7 +2,7 @@
 // Lot 2 adds the modes `fork` and `forkheap` and the option --view (bench/README.md).
 //
 //   node --expose-gc history.js --pkg <build folder of ravioli-next> --mode kept|heap|nav|fork|forkheap --history <true|N|off>
-//                               [--nodes 2000] [--json out.json] [--view]
+//                               [--nodes 2000] [--json out.json] [--view] [--epoch 1] [--arm on|off]
 //
 //   kept  (M-on-1) bytes kept per step; with the history on, the JSON size and the patches of the batch of a step
 //   heap  (M-on-5) the collected heap after 1 000 and after 10 000 steps (`all`: after 300 and after 600)
@@ -10,8 +10,11 @@
 //         (with --view, --history off runs the one case "step, history off", G2-view-2)
 //   fork  (M-fork-1, M-fork-2) us per `fork()`, timed around `fork()` alone; --history true. The two "fork round" cases of
 //         M-fork-2 create their instance with history 4096, and run at --nodes 2000 without --view only
-//   forkheap (M-fork-4) the collected heap after 100 and after 1 000 rounds; --history 16 is the arm on, off the arm off
+//   forkheap (M-fork-4) the collected heap after 100 and after 1 000 rounds; --history 16 in both arms. --arm on: ten steps,
+//         rewindTo(tip - 5), fork() per round; --arm off: ten steps per round. The case "root field", and with --view "element field" too
 //   --view   every instance declares one filtered and sorted view of the list (the build's views.js); not in mode heap
+//   --epoch 1 (mode kept only, G2-on) one landing after the creation and before the warm-up: a `fork()` with the history on, a
+//         `restore` of its own state with it off; fails when `hero.epoch` is not 1 then, or the build has no `fork()`
 //
 // The model and the first six writes are COPIED from gate.js (`plainModel`, the rig of `adapterNext().make` with no extra, and the
 // bodies of the cases "root field", "element field", "push / pop", "map value", "set member of 1000 (toggle 7)", "list sort").
@@ -37,7 +40,11 @@ if (HISTORY_ARG === undefined) throw new Error("--history true | N | off");
 const HISTORY = HISTORY_ARG === "off" ? undefined : HISTORY_ARG === "true" ? true : Number(HISTORY_ARG);
 if (MODE === "nav" && HISTORY !== true && !(VIEW && HISTORY === undefined)) throw new Error("--mode nav runs with --history true");
 if (MODE === "fork" && HISTORY !== true) throw new Error("--mode fork runs with --history true");
-if (MODE === "forkheap" && HISTORY !== 16 && HISTORY !== undefined) throw new Error("--mode forkheap runs with --history 16 | off");
+const ARM = opt("--arm");
+if (MODE === "forkheap" && HISTORY !== 16) throw new Error("--mode forkheap runs with --history 16, in both arms");
+if (MODE === "forkheap" ? ARM !== "on" && ARM !== "off" : args.includes("--arm")) throw new Error("--arm on|off is of --mode forkheap, which needs it");
+const EPOCH = args.includes("--epoch");
+if (EPOCH && (opt("--epoch") !== "1" || MODE !== "kept")) throw new Error("--epoch 1, with --mode kept only");
 if (MODE === "heap" && VIEW) throw new Error("--view is not asked of --mode heap");
 if (typeof global.gc !== "function") throw new Error("run node with --expose-gc");
 
@@ -140,6 +147,16 @@ function driver(body) {
   };
 }
 
+// --epoch 1, as `landed` of gate.js: one landing on the instance's own state and step number
+async function land(hero) {
+  if (typeof hero.fork !== "function") throw new Error("--epoch 1 needs a build with fork() (lot 2): this build has none");
+  await new Promise(setImmediate);
+  if (hero.history !== undefined) hero.fork();
+  else hero.restore({ data: hero.container.getHydration().state, controlStates: [], outcome: { step: hero.stepId } });
+  await new Promise(setImmediate);
+  if (hero.epoch !== 1) throw new Error(`--epoch 1: hero.epoch is ${hero.epoch} after the landing`);
+}
+
 // a measure of refusals or failures says so (the guard of gate.js)
 function guard(what, hero) {
   const last = hero.lastProposal;
@@ -150,6 +167,7 @@ async function kept(what) {
   const d = driver(WRITES[what]);
   const all = what === "all";
   const count = all ? 50 : what === "list sort" ? 100 : 2000;
+  if (EPOCH) await land(d.hero);
   await d.play(all ? 20 : 200);
   guard(what, d.hero);
   gc2();
@@ -328,9 +346,9 @@ async function forks(results) {
   } else console.log("  fork round (M-fork-2): not run (2 000 nodes without --view only)");
 }
 
-// ---- forkheap (M-fork-4): one case, the root field; the arm is the --history flag
-async function forkheap() {
-  const on = HISTORY !== undefined;
+// ---- forkheap (M-fork-4, M-fork-4v): history 16 in both arms; the arm is --arm
+async function forkheap(what) {
+  const on = ARM === "on";
   const rig = make();
   let step = 1; // at 0 the root field would be written with the value it holds
   let done = 0;
@@ -338,7 +356,7 @@ async function forkheap() {
     for (; done < upTo; done++) {
       for (let i = 0; i < 10; i++) {
         const s = step++;
-        await rig.run((data) => WRITES["root field"](data, s, rig.mk));
+        await rig.run((data) => WRITES[what](data, s, rig.mk));
       }
       if (on) {
         rig.hero.rewindTo(rig.hero.history.tip - 5);
@@ -347,16 +365,17 @@ async function forkheap() {
     }
   };
   await rounds(100);
-  guard("root field", rig.hero);
+  guard(what, rig.hero);
   gc2();
   const a = heapUsed();
   await rounds(1000);
   gc2();
   const b = heapUsed();
-  guard("root field", rig.hero);
-  // on: one epoch per round, five steps kept of ten; off: ten steps per round
+  guard(what, rig.hero);
+  // on: one epoch per round, five steps kept of ten; off: ten steps per round, no epoch
   const wantStep = on ? 5000 : 10000;
-  if (rig.hero.stepId !== wantStep || (on && rig.hero.epoch !== 1000)) throw new Error(`forkheap: step ${rig.hero.stepId}, epoch ${rig.hero.epoch}`);
+  const wantEpoch = on ? 1000 : 0;
+  if (rig.hero.stepId !== wantStep || rig.hero.epoch !== wantEpoch) throw new Error(`case "${what}": step ${rig.hero.stepId}, epoch ${rig.hero.epoch}; ${wantStep} and ${wantEpoch} expected`);
   return { r100: a, r1000: b, growth: b - a };
 }
 
@@ -369,8 +388,11 @@ async function forkheap() {
   if (MODE === "nav") await nav(results);
   else if (MODE === "fork") await forks(results);
   else if (MODE === "forkheap") {
-    results["root field"] = await forkheap();
-    console.log(`  root field: ${JSON.stringify(results["root field"])}`);
+    // a branch that wrote nothing of the list leaves nothing in a view: with --view the element field is read too (TV24)
+    for (const what of VIEW ? ["root field", "element field"] : ["root field"]) {
+      results[what] = await forkheap(what);
+      console.log(`  ${what}: ${JSON.stringify(results[what])}`);
+    }
   } else {
     for (const what of Object.keys(WRITES)) {
       results[what] = await (MODE === "kept" ? kept : heap)(what);
@@ -379,7 +401,7 @@ async function forkheap() {
   }
   if (JSON_OUT) {
     fs.writeFileSync(JSON_OUT, JSON.stringify({
-      pkg: PKG, node: process.version, nodes: NODES, mode: MODE, history: HISTORY === undefined ? "off" : HISTORY, view: VIEW || undefined, results,
+      pkg: PKG, node: process.version, nodes: NODES, mode: MODE, history: HISTORY === undefined ? "off" : HISTORY, view: VIEW || undefined, epoch: EPOCH ? 1 : undefined, arm: ARM, results,
     }, null, 2));
   }
 })().catch((e) => { console.log("FAILED", e); process.exit(1); });

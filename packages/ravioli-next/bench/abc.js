@@ -21,6 +21,7 @@
 //
 // Time travel, lot 2 (TIME-TRAVEL.md "The bench commit of lot 2", TIME-TRAVEL-VIEWS.md TV24; bench/README.md):
 //   cases "C <label>: restore, nothing differs"  run after all the others, each on its own instance
+//   case "C <label>: restore, one leaf differs"  its counter no longer restarts at each window (it wrote the values held)
 //   --epoch 1           one landing after the creation of each rig and before its warm-up (a `restore` of its own state with the
 //                       history off, a `fork()` with it on); fails when `hero.epoch` is not 1 then, or the build has no `fork()`
 //   --view              G2-view-3 alone: the case "restore, one leaf differs", history off, with one view of the list, timed
@@ -364,7 +365,18 @@ function finish() {
     const hero = await landed(make(withRep));
     const snap = () => getSnapshot(hero.model);
     jump(`C ${label}: restore to the same state (snapshot)`, hero, () => hero.restore({ data: snap(), controlStates: [] }), reps);
-    jump(`C ${label}: restore, one leaf differs`, hero, (i) => { const s = snap(); s.items[i % 50].name = "d" + i; hero.restore({ data: s, controlStates: [] }); }, reps);
+    // one counter that never restarts, so the name written is never the one held, in the warm-up and in every window
+    let written = 0;
+    const oneLeaf = () => { const s = snap(); s.items[written % 50].name = "d" + written; written++; hero.restore({ data: s, controlStates: [] }); };
+    const oneLeafName = `C ${label}: restore, one leaf differs`;
+    if (selected(oneLeafName)) {
+      let patches = 0;
+      const off = hero.container.subscribe((b) => { patches += b.patches.length; });
+      oneLeaf();
+      off();
+      if (patches !== 1) throw new Error(`case "${oneLeafName}": ${patches} patches, 1 expected`);
+    }
+    jump(oneLeafName, hero, oneLeaf, reps);
     jump(`C ${label}: restore, wire form (ids), same state`, hero, () => hero.restore({ data: hero.container.getHydration().state, controlStates: [] }), reps);
     jump(`C ${label}: restore, every leaf differs`, hero, (i) => { const s = snap(); for (const it of s.items) it.name = "e" + i; hero.restore({ data: s, controlStates: [] }); }, Math.max(3, reps / 5));
     jump(`C ${label}: restore, list reversed`, hero, () => { const s = snap(); s.items.reverse(); hero.restore({ data: s, controlStates: [] }); }, Math.max(3, reps / 5));
