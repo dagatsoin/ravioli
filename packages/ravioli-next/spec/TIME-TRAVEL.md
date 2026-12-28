@@ -55,7 +55,25 @@ every clause and test that depends on one carries its tag (`[Daniel-1]` to `[Dan
 by the session before any code**: the reading of G-off-1 that the layout needs (G3-off-1). What this writing
 changed in the clauses of lots 1 and 2 is "Edits of lot 3".
 
-No question is put to Daniel (his standing rule; lot 3 departs from it, as said above). **His points are the grid**, the newer over the older:
+**Lot 3 arbitrated on 2026-12-28**, after commit `ce1a68e`, on the reading of an Opus contradictor
+(`~/dev/_perf-ravioli/TT-LOT3-CONTRA-OPUS.md`: one blocker, six major points, twelve minor ones; the
+rulings, one per objection: `~/dev/_perf-ravioli/TT-LOT3-RULINGS.md`). **Read, nothing run**, as the
+writing. What it changed, each said in the second table of "Edits of lot 3": **the recommended answer to
+question 1 is reversed**: an accepted proposal that changes nothing of the model stays `unchanged` when the
+history is on, as it is when it is off (TL24), so the sentence "no `unchanged`" of the row of the lot and
+of the first TL3 is withdrawn, until Daniel answers; **a seventh question** is added, for the blocker (a
+state saved with its ids and restored in a new session: TL4, `[Daniel-7]`); **the reading of G-off-1 is
+ruled by the arbiter** (G3-off-1, item 7: nine changed lines, none added, and why that is no relaxation),
+so nothing is owed by the session any more; the measure of the stamp gains a case that mints.
+**Three points go to Daniel, not six**, on the relay's instruction of the same day (only what a user of
+Ravioli sees and has to choose): questions 1, 3 and 7, tagged `[Daniel-1]`, `[Daniel-3]` and
+`[Daniel-7]`. The four others of the first writing (the fields of the stamp, a read of the stamp on the
+instance, the public names, the error of a `restore` given the whole state) are ruled by the arbiter
+("Lot 3: decided by the arbiter"); their tags `[Daniel-2]`, `[Daniel-4]`, `[Daniel-5]` and `[Daniel-6]`
+stay on the clauses and the tests, so that what a later word of Daniel would change is found by a search.
+
+No question is put to Daniel (his standing rule; lot 3 departs from it for three points, as said above).
+**His points are the grid**, the newer over the older:
 
 | date | point |
 |---|---|
@@ -623,8 +641,11 @@ They hold on every instance, history on or off, where they speak of `restore` an
 
 Rewritten in full on 2026-12-28, with the lot ("Lot 3: the stamp"). What the first text said and what
 changed is in "Edits of lot 3". The line references are those of `f357de9`. In this part "on" and "off" are
-said of an instance whose history is on, or off. A tag `[Daniel-N]` marks what stands on the recommended
-answer of question N of "Questions for Daniel (lot 3)": it is provisional until he answers.
+said of an instance whose history is on, or off. A tag `[Daniel-N]` marks what stands on the answer to
+point N of the first writing. Points 1, 3 and 7 are put to Daniel ("Questions for Daniel (lot 3)"): what
+carries their tag stands on the recommended answer and is provisional until he answers. Points 2, 4, 5
+and 6 are ruled by the arbiter ("Lot 3: decided by the arbiter"): their tag marks what a later word of
+Daniel on that point would change, and nothing waits for it.
 
 - **TL3. The stamp, in a root model that Ravioli declares.** On, Ravioli gives Crafter a root model of its
   own, declared with Crafter's public constructors around the user's schema (`model`, `frozen`:
@@ -653,14 +674,17 @@ answer of question N of "Questions for Daniel (lot 3)": it is provisional until 
   **When it is written.** In the root transaction of every step that stands and of every landing, and
   nowhere else. A step that stands carries exactly one patch whose path is `/stamp`, a `replace` whose value
   is the stamp, among the patches of its batch, and exactly one in its `inverse`, whose value is the stamp
-  of before. A proposal of which nothing is accepted writes no stamp. A step that is undone, or refused at
+  of before. A proposal of which nothing is accepted writes no stamp, and neither does one that is accepted
+  and changes nothing of the model (TL24). A step that is undone, or refused at
   its commit, leaves the stamp of before: the stamp is state, and Crafter takes it back with the rest. A
   navigation writes no new stamp: it puts back the one of the step it lands on (TL28).
   **The invariant.** At rest, attached or detached, `stamp.step` is `instance.stepId`. So a hydration
   carries its position: its epoch is the hydration's own ("The pair of the batches"), its step is the
   stamp's (TL28).
-  **Consequences, on an instance whose history is on**, each said in full by its clause: an accepted
-  proposal always changes the state, so the outcome `unchanged` no longer occurs (TL24); the application is
+  **Consequences, on an instance whose history is on**, each said in full by its clause: a proposal is a
+  step exactly when it is one with the history off, and the stamp is written for a step only (TL24; the
+  first text had "an accepted proposal always changes the state, so the outcome `unchanged` no longer
+  occurs": withdrawn by the arbitration, `[Daniel-1]`); the application is
   still handed its model, and the wire is the root model's: every path of a patch of the model starts with
   `/model`, the state of a hydration is `{ $id, model, stamp }` (TL25); `factory.historySchema` gives the
   root model, for a mirror (TL26); an instance whose history is on and one whose history is off apply
@@ -688,28 +712,55 @@ answer of question N of "Questions for Daniel (lot 3)": it is provisional until 
   with a literal: a test reads rule K by what it gives (S18, S19).
   A landing and a navigation step keep Crafter's default key. Off, a step takes no key (TL29). The stamp
   carries the id, and `on` (TL3).
+  **The count goes on from a restored step** `[Daniel-7]` (added by the arbitration: the blocker B1). `n`
+  starts at 0 in every instance (`factory.ts:513`) and a landing leaves it, so a second life of the
+  application, created with the same origin and put by `restore` on a state saved with its ids, would give
+  its first proposals the numbers of the first life, and a step that mints would meet a node that still
+  holds that id: `DUPLICATE_ID`. Until this lot the step number in the default key kept the two apart when
+  the state was given with its `outcome` (TL20, "Ids"; F39): the key of TL4 no longer reads the step. So,
+  **on an instance whose history is on, a `restore` that lands and whose `outcome` carries a `proposalId`
+  of the instance's own origin leaves the count at `outcome.proposalId.n` when it was below**: the next
+  proposal takes the number after it. It is the rule of RS5 for the step number ("the step number of the
+  given state is `outcome.step`"), said of the proposal number; the count never goes down, and a landing
+  that is refused leaves it (RS7). An `outcome` that is absent, that carries no `proposalId`, or whose
+  origin is another, moves nothing. **The limit that stays is today's, and the ways round are today's**
+  (TL20): a state given with its ids, with no such `outcome`, to an instance of the same origin that did
+  not mint them may meet `DUPLICATE_ID` at a later step that mints (test S34 pins it); give the `outcome`
+  with the state, or create with another `origin` and give the state without its top `$id`. **The
+  `outcome` that protects** is one whose `proposalId.n` is at or above the number of every proposal
+  that minted a node of the state: `instance.lastProposal` read with the state, when the last thing the
+  instance did is a proposal that was examined. `lastProposal` carries no such number after a landing
+  (it is absent: `run-state.ts:93-97`) nor after a discarded call (`queue.ts:111-114`): a state saved at
+  those two moments, with what `lastProposal` reads then, is inside the limit. After a landing it is so
+  today (F39, its first half). After a discarded call it is new: the record of a discard carries its
+  step, which protected until this lot, and no proposal number. The count travelling with the state
+  itself, with no `outcome` to give, is for the lot that creates an instance from a hydration (lot 6,
+  TL19: the stamp is in that state); Finding 24. Off, nothing changes: the count of an off instance is
+  not moved by a `restore`, and its ids do not read it.
 - **TL5. Acceptors are deterministic**: the rule is alpha.2's (A2-D1 to A2-D5). **In a replay the acceptors run,
   and the guards are asked** (lot 5): see TL12.
-- **TL24. On, an accepted proposal is always a step** `[Daniel-1]`. As soon as one mutation of a proposal is
-  accepted the stamp is written, so the state changed: the outcome is `stepped`, never `unchanged`
-  (`factory.ts:1816`, `:1834`: the status is read from Crafter's net change, which the stamp makes true).
-  What that gives for a proposal that is accepted and changes nothing of the model, each a consequence and
-  none a rule of its own:
-  - `stepId` is one more, and `outcome.step` with it; the journal line says `stepped`;
-  - the control states are computed and the exclusions judged (`factory.ts:1818`: "for a net change only");
-  - the history takes an entry (TL6): `length` and `tip` move, and a `rewindTo` crosses a step at which
-    nothing of the model differs;
-  - a batch leaves, whose only patch is the stamp's; the readers of a leaf of the model do not wake (none
-    changed), the readers of `stepId` and of `lastProposal` do;
-  - the reactions run, the transformation runs at the end of the chain, and a cancelable call in flight is
-    stale (U13).
-
-  A proposal of which nothing is accepted is `rejected`, as today: no stamp, no step, no batch. A group that
-  is refused takes its stamp back with the rest of its writes; if nothing else is accepted the proposal is
-  `rejected`. Off, `unchanged` occurs as today, and the type of `status` keeps it. *Why a step:* the step is
-  the one thing a follower receives; an accepted proposal that left no batch could not be told from one
-  still waiting by whoever proposed it (lots 4 and 5). An application that does not want such a step
-  refuses the mutation in the `condition` of its acceptor: it is then `rejected`.
+- **TL24. On, a proposal is a step exactly when it is one off** `[Daniel-1]` (rewritten by the arbitration
+  of 2026-12-28: the first text had "an accepted proposal is always a step", and the row of the lot "no
+  `unchanged`"). **The stamp is written when, and only when, the model has a net change**: at the end of
+  a proposal the stamp of the proposal is in the state if what the proposal wrote in the model leaves a
+  net change (Crafter's own answer, NC1 to NC4 of `API.md`), and the stamp of before is there otherwise.
+  The status is read as today (`factory.ts:1816`, `:1834`), so it is the same on as off: `rejected` when
+  nothing is accepted; `unchanged` when what is accepted leaves the model as it was (the value already
+  there, or mutations of the proposal that cancel each other); `stepped` otherwise. An `unchanged`
+  proposal, on as off: no step, no batch, no entry in the history, no stamp, no control state computed, no
+  reaction, no run of the transformation; it takes its number `n` (A2-P3), so the numbers of the stamps
+  may skip. **Turning `history` on changes neither the status of a proposal nor which reactions run.**
+  *Why* (the contradictor's M1, read on the code): a chain of reactions ends today at the first proposal
+  that changes nothing (`factory.ts:1878`, `:1886`: the reactions run for a step that stands only). Were
+  such a proposal a step, a reaction that calls, at each step, an action whose value is already there
+  would go on to the cascade limit and fail with `REACTIONS_DID_NOT_SETTLE` (`factory.ts:1141-1149`) on
+  the day `history` is turned on; steps at which nothing shows would fill the history and push real ones
+  out of it; each would make the cancelable calls in flight stale (U13). *What it leaves to lot 4*
+  (Finding 25): an accepted proposal that changes nothing leaves nothing on the wire, so whoever proposed
+  it is told that it was examined by another way than a batch.
+  *How, with no line in `Engine`* (Choice 48): the stamp is written by the class of an instance whose
+  history is on, after each accepted mutation, by Crafter's `hasNetChange()` read with the stamp of
+  before in place; a refused group takes back what it wrote, the stamp with it.
 - **TL25. What the instance shows, and what the wire shows** `[Daniel-3]`, `[Daniel-4]`.
   - **The application is handed its model, never the root model**: `instance.model`; the `data` of a
     reaction, of a transformation (a static one too) and of a control-state predicate; the first argument
@@ -721,18 +772,29 @@ answer of question N of "Questions for Daniel (lot 3)": it is provisional until 
     (`read-container.ts:51`, `:57`). Its type does not change (`ReadContainer<M>`), and with no
     transformation `instance.representationContainer.root` is still `instance.representation` (V3, V4).
   - **The wire is the root model's.** `getHydration().state` is `{ $id, model, stamp }`. Every path of a
-    patch, in a batch given to `subscribe` or read by `lastBatch`, is `/stamp` or starts with `/model/`.
-    Crafter's `pathOf` of a node of the model starts with `/model`; `stepChanges()` speaks of the nodes
-    of the container. `batchId`, `epoch`, `forkFrom`, `activity` and the observers are unchanged. So a
-    path of a patch is resolved from the state of a hydration or on a mirror, not from `container.root`.
+    patch, in a batch given to `subscribe` or read by `lastBatch`, is `/stamp`, or starts with `/model/`,
+    or is one of Crafter's own limbo paths (`/$limbo/…`, the two ends of a move through no place:
+    `packages/crafter/src/emit.ts:311-320`), as with the history off.
+    Crafter's `pathOf` of a node of the model starts with `/model`. `batchId`, `epoch`, `forkFrom`,
+    `activity` and the observers are unchanged. So a path of a patch is resolved from the state of a
+    hydration or on a mirror, not from `container.root`.
+  - **So the facade is the model's for two reads and the container's for the rest**, and it is said
+    (question 3): `root` and `getSnapshot()` are the model's; `getHydration()`, `subscribe`, `lastBatch`,
+    `hasNetChange()` and `stepChanges()` are the container's (`read-container.ts:58-65`).
+    `stepChanges()`, read inside a step, names the write of the stamp with the others. `hasNetChange()`
+    answers as it does with the history off wherever the status is read (TL24 keeps the stamp out of the
+    state while the model has no net change); read by an acceptor in the middle of a proposal whose
+    earlier mutations it takes back, it may still count the stamp they wrote. No test pins that read.
   - **No member of the instance reads the stamp in this lot** `[Daniel-4]`. It is read in the state of a
     hydration, in the `/stamp` patch of a batch, and on a mirror (`mirror.root.stamp`, an observable
     read of the mirror). `getSnapshot(instance.model)` never shows it.
 - **TL26. `factory.historySchema`, and the mirror** `[Daniel-5]`. A read of every factory: the root model,
   the one type Ravioli gives Crafter for each instance of that factory whose history is on. It is the same
   object at each read, it exists whether or not an instance was created, and reading it creates nothing
-  else. Its two fields are named `model` and `stamp`; the name of the type itself is no contract. The
-  package exports the type `Stamp`. A mirror of an instance whose history is on (A2-F7) is:
+  else. **There is one root model per user schema**: each declaration makes a new factory
+  (`factory.ts:263-355`), and every factory made from the same schema reads the same object. Its two
+  fields are named `model` and `stamp`; the name of the type itself is no contract. The package exports
+  the type `Stamp`. A mirror of an instance whose history is on (A2-F7) is:
 
   ```ts
   // createContainer is Crafter's
@@ -767,14 +829,21 @@ answer of question N of "Questions for Daniel (lot 3)": it is provisional until 
     reconciles, because Crafter, given at a node field an entry whose `$id` no instance holds, would make
     a new node there: `API.md`, "Which node a model entry is for"). The whole state of a hydration,
     `{ $id, model, stamp }`, is therefore refused: its `$id` is the root model's. The message of the
-    refusal names `state.model`. No stamp is ever taken from `data`.
+    refusal names `state.model`. No stamp is ever taken from `data`. **A `data` that is not plain data**
+    (`null`, a number, an array, an instance) is `INVALID_VALUE`, as with the history off
+    (`packages/crafter/src/index.ts:257-261`): Ravioli judges it with the `$id`, before it reconciles,
+    since Crafter, given it under the field `model`, would answer with another code.
+  - **The count of the proposals** goes on from the `outcome` of a `restore` (TL4, `[Daniel-7]`).
   - **Ids, on and off** (Finding 17). The root model is one node more of the tree built at construction,
     so the nodes of the model do not have the ids they have in a twin whose history is off, and the id
     of the root of the container is not the id of the model. A wire form does not pass between
     the two, nor between any two containers that do not share their ids: with its top `$id` it is
-    refused as above; without it the outcome is Crafter's (RC5) and is not a way. The way is the snapshot
-    without ids, `getSnapshot(instance.model)`.
-  - A landing that is refused changes nothing, the stamp included (RS7).
+    refused as above; without it the outcome is Crafter's (RC5) and is not a way. The way is the snapshot,
+    `getSnapshot(instance.model)`, which carries no `$id`. **It still names ids where the model holds
+    references** (`{ $ref: id }`): such a snapshot passes only between containers that hold those ids,
+    which is the case of ids the application gives itself, and is not the case of minted ones.
+  - A landing that is refused changes nothing, the stamp included (RS7); a `fork()` that is refused also
+    gives the entry of its step the stamp of a fork it held before (TL28), as it gives the branch back.
 - **TL28. A navigation, and the stamp.**
   - **A visit puts the stamp back.** The stamp is in the patches and in the inverse of each entry, so
     after a visit of step j the stamp is the one of step j. A navigation that moves `stepId` therefore
@@ -789,7 +858,9 @@ answer of question N of "Questions for Daniel (lot 3)": it is provisional until 
     `history.oldest`, which no walk reaches from below), **and a navigation that crosses that entry
     upward writes it after the patches of the entry, in the same transaction**. From above, the inverse
     of entry k + 1 already gives it. Below k, a position (e + 1, j) shows the content of (e, j), its
-    stamp included (TL21, 3).
+    stamp included (TL21, 3). **A `fork()` that is refused** (TL20: what it cut comes back,
+    `factory.ts:2132`) gives the entry back what it held before the call: the stamp of an earlier fork
+    made on that step, or none.
   - **A hydration carries its position.** At rest, attached or detached, (`hydration.epoch ?? 0`,
     `hydration.state.stamp.step`) is (`instance.epoch`, `instance.stepId`), whatever `hydration.batch`
     reads: ENTORSE 1 stays as written for `batch` and for the `id` of a batch, and the step is now told.
@@ -1022,14 +1093,42 @@ Written with "Lot 3: the stamp". The clauses of lots 1 and 2 are unchanged but w
 | "Lots", row 3 | The clauses, the tests, the views | |
 | "Provisional choices, to show Daniel" | State on 2026-12-28; "Questions for Daniel (lot 3)", "Lot 3: decided by the writer", "Lot 3: the estimate" | |
 
+**The arbitration of 2026-12-28** (after `ce1a68e`; the objections are those of
+`~/dev/_perf-ravioli/TT-LOT3-CONTRA-OPUS.md`, the rulings `~/dev/_perf-ravioli/TT-LOT3-RULINGS.md`):
+
+| Place | Edit | Objection |
+|---|---|---|
+| Status | One paragraph: the arbitration; three points to Daniel, not six | the relay's instruction |
+| TL3, "When it is written", "Consequences" | No stamp for an accepted proposal that changes nothing; "no `unchanged`" withdrawn | M1, M2 |
+| TL4 | New paragraph: the count of the proposals goes on from the `outcome` of a `restore` | B1 |
+| TL24 | Rewritten: on, a proposal is a step exactly when it is one off; the stamp is written when the model has a net change, and only then | M1, M2 |
+| TL25 | The limbo paths; the facade is the model's for two reads and the container's for the rest (`hasNetChange()`, `stepChanges()`) | minors 1, 2 |
+| TL26 | One root model per user schema | minor 8 |
+| TL27 | A `data` that is not plain data; the count; the snapshot still names ids where the model holds references; a refused `fork()` | minors 3, 4, 5; B1 |
+| TL28 | A refused `fork()` gives the entry back the stamp it held | minor 5 |
+| Findings 17, 21, 22 | 17: references in a snapshot. 21: ruled, with the two precedents. 22: rewritten on the new TL24 | minor 3; M5; M1 |
+| Findings 24, 25 | New: a state saved and restored in a new life; an `unchanged` proposal leaves nothing on the wire | B1; M2 |
+| Choices 48, 58, 62 | Rewritten | M2; minor 8; the relay |
+| Choices 63, 64 | New: the reading of G-off-1; the count | M3, M5; B1 |
+| "Lots", row 3 | `unchanged` stays; S1 to S34 | M1 |
+| "Lot 3: the stamp": the gate | (b) is ruled; (c) names questions 1, 3 and 7 | |
+| The same: `src` | Nine lines, `:660` among them; the landing takes `data` and `outcome`; the walk is `Engine.navigationStep`, which asks the timeline; item 8 writes the stamp by the net change; the twin copies `transform` too | M3; minors 4, 6; M2 |
+| The same: the tests | S5, S6, S7, S26 rewritten; S3, S22 allow the limbo paths; S19, S20, S32 corrected; S34 new; H8 stays whole; T-c and the wider search | M1, M4; minors 1, 9, 10, 11; B1 |
+| The same: G3-off-1 | Item 2: nine lines, worded as they are. Item 7: the ruling | M3, M5; minor 7 |
+| The same: M-stamp-1 | The forecast corrected; "no user subscriber"; a case that mints | M6; minor 12 |
+| "Questions for Daniel (lot 3)" | Three, in the relay's form; the four others to "Lot 3: decided by the arbiter" | the relay |
+| "Lot 3: the estimate" | 34 to 50 hours | the contradictor's count |
+
 **Tests of lots 1 and 2 that lot 3 reads again** are listed with their new reading in "Lot 3: the stamp"
-(H8, H29, F17, F37, F38, TV-T6, and the rig).
+(H29, T-c, F17, F37, F38, TV-T6, and the rig; H8 stays as it is since the arbitration).
 
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing: its text is true of the
 code as it stands): A2-F7 (`factory.historySchema` is added; the mirror of an instance whose history is on
-is made with it); A2-P3 (`unchanged` does not occur on such an instance); RS1 (the wire form of the model
-on such an instance, and the top `$id`); A2-F2 (what `root` and `getSnapshot` of the facade show, and that
-the paths of the batches are the root model's). **In `API.md`: nothing.** Crafter gains nothing in this lot.
+is made with it); RS1 (the wire form of the model on such an instance, the top `$id`, and the count of
+the proposals read from the `outcome`); A2-F2 (what `root` and `getSnapshot` of the facade show, and that
+the paths of the batches are the root model's); the note of F39 on the ids across two lives (TL4).
+A2-P3 is not amended: `unchanged` occurs on as off (TL24). **In `API.md`: nothing.** Crafter gains nothing
+in this lot.
 
 ## ENTORSES (real departures from the grid)
 
@@ -1167,7 +1266,11 @@ Added with lot 3 (2026-12-28; read on the code of `f357de9`, nothing run):
     on the code, not run; no test reads a rank). A wire form taken from one is not an
     entry for the other (TL27); F39's way round "with another `origin`" already asks for the state
     without its top `$id`. Crafter gives no way to choose the id of a node at construction, and the lot
-    asks nothing of Crafter: the limit is stated, and the way is the snapshot without ids.
+    asks nothing of Crafter: the limit is stated, and the way is the snapshot, which carries no `$id`.
+    (Arbitration: a snapshot still names an id where the model holds a reference, `{ $ref: id }`,
+    `packages/crafter/src/snapshot.ts:26`. So the way holds for a model with no reference, and for one
+    whose references name ids the application gave; between two containers that minted their ids apart,
+    a state that holds references to minted nodes does not pass, on or off. It is today's limit, said.)
 18. **Without one reference more, a fork step would have two contents.** A `fork()` in place writes its
     stamp and is no entry (TL6); a walk that comes back to the fork step from below would then find the
     stamp of the step as the epoch before made it, under the pair that the fork gave another stamp. TL16
@@ -1181,16 +1284,49 @@ Added with lot 3 (2026-12-28; read on the code of `f357de9`, nothing run):
     transaction opens, on an instance whose history is on only. It is in what M-stamp-1 bounds.
 21. **The layout of the lot changes lines of `Engine` that an off instance runs, and adds none**
     (G3-off-1). G-off-1 as TL2 writes it counts lines "more" and tests; G2-off-1, lot 2's own guard, said
-    "none is changed". Whether a changed line that adds no line and no test meets G-off-1 is not the
-    writer's to rule: it is owed by the session before the code, as `GOFF` 1.3 was. The layout with no
-    changed line is named with its price (the twin).
-22. **With the history on, an "undo" can cross a step at which nothing shows** (TL24): an action that
-    proposes the value already there is a step. It is question 1 for Daniel. The house way to avoid it
-    exists today: the `condition` of the acceptor refuses a mutation that would change nothing.
+    "none is changed". The first writing left the reading to the session. **Ruled by the arbiter on
+    2026-12-28** (G3-off-1, item 7; Choice 63): nine changed lines that only put the read of one field
+    fixed at `create` where the root of the container was read, or pass one such field to a call the
+    parent already makes, are no line more and no test. The two precedents are read there: `GOFF` 1.1,
+    reason 3 (a reading that turns a miss into a pass is Daniel's), and L2-03 (Finding 11: a changed
+    line of `Engine.call` that carried one comparison more was refused). The layout with no changed line
+    is named with its price (the twin), and is where the lot goes if G3-off-2 reads a `LOSS`.
+22. **Had an accepted proposal always been a step, turning the history on would have changed what an
+    application does** (the first TL24, withdrawn): a chain of reactions that ends today on a proposal
+    that changes nothing would have run to the cascade limit; an "undo" would have crossed steps at
+    which nothing shows, and those steps would have pushed real ones out of the history. It is question
+    1 for Daniel, written on the answer that keeps `unchanged`. What the other answer would have given
+    is said there.
 23. **The stamp alone does not tell a navigation batch from a step.** A navigation batch carries the
     stamp of the step visited, a step of the past. A follower that has no read of the instance needs
     more to publish (a rule on `step` and on the proposal ids it saw): it is lot 4's and the link's.
     Lot 3 keeps `history.lastStepBatch` as the way (TL26).
+
+Added by the arbitration of lot 3 (2026-12-28):
+
+24. **The key of TL4 moves the guard of the ids across two lives from the step onto the proposal
+    number** (the contradictor's B1). Until lot 3 a second life of an application, created with the same
+    origin and given by `restore` a state saved with its ids and its `outcome`, mints under keys that
+    read the epoch and the step (`<epoch>.<step>`, EP19), which the landing put above those of the first
+    life: F39's first way round ("give the `outcome` with the state",
+    `test/history-fork-wire.test.ts:450-457`). With the key `<origin>#<n>` the step is no longer read,
+    and `n` starts at 0 in every instance (`factory.ts:513`): the first step of the second life that
+    mints would fail `DUPLICATE_ID`. "Save, reload, restore, act" is an ordinary flow. Closed by TL4,
+    "The count goes on from a restored step" (`[Daniel-7]`); test S34. What stays is a limit, stated:
+    a state given with its ids and without an `outcome` that carries the proposal number. **It is wider
+    than today's on two moments, and it is said**: a state saved with no `outcome` by a first life that
+    never landed passes today at its first reload (the landing of the second life puts its keys in epoch
+    1) and fails at the second (F39); from lot 3, on an instance whose history is on, it fails at the
+    first. And a state saved when `lastProposal` is the record of a discarded call has a step and no
+    proposal number. The documented way, the `outcome` of an examined proposal given with the state,
+    works as it does today. **For lot 6**: the state of a hydration holds the stamp, so the count can
+    travel with the state when an instance is created from a hydration (TL19), with nothing for the
+    application to keep beside it; it is noted for that lot, not opened here.
+25. **For lot 4: an accepted proposal that changes nothing leaves nothing on the wire** (TL24). No
+    batch leaves, so a proposer that waits for the authority's step to learn that its proposal was
+    examined waits for nothing. Lot 4 says how it is told (an answer to the proposal, not a step);
+    lot 3 does not make a step for it, because that would change what an application does with no
+    follower at all (Finding 22).
 
 ## Choices (each open point, decided, with its reason)
 
@@ -1308,10 +1444,23 @@ Added by the arbitration of lot 2 (2026-12-27):
 Added with lot 3 (2026-12-28). Those that stand on a recommended answer are tagged; the others are
 internal, and the writer's:
 
-48. The stamp is written when a mutation is accepted, by the class of an instance whose history is on,
-    not at the end of the root closure of `step`. *The status of the outcome is read from Crafter's net
-    change (`factory.ts:1816`), so a stamp written before that read makes "no `unchanged`" with no line
-    in `Engine.step`; a refused group takes it back with its savepoint.*
+48. (Rewritten by the arbitration.) The stamp is written by the class of an instance whose history is
+    on, after each mutation that is accepted, and only when the model has a net change: Crafter's
+    `hasNetChange()` is read with the stamp of before in place, and the stamp of the proposal is written
+    when it answers true. *The status of the outcome is read from the same answer at the end of the
+    items (`factory.ts:1816`): the stamp is in the state exactly when the model changed, so the status
+    is the one of an off instance, with no line in `Engine.step`; a refused group takes the stamp back
+    with its savepoint.* **It is exact**: when the stamp of the proposal is already in place and another
+    mutation is accepted, the stamp of before is written back (the same reference: no net change of
+    that field, NC2), the answer is read, and the stamp of the proposal is written again when it is
+    true. So a proposal whose mutations cancel each other is `unchanged`, on as off (S7, e). The
+    contradictor's version (write once, never take back) left such a proposal `stepped` on and
+    `unchanged` off: refused, the two must not differ. *Declared before any figure:* the smallest step
+    pays one read of `hasNetChange()` more; a proposal of several mutations pays, for each accepted
+    mutation after the first that changed the model, two writes of a `frozen` field and that read. If
+    G3-on-2 sends the lot back on that cost, the fallback the arbiter names is the contradictor's
+    version, with its limit written in TL24 and S7 (e) pinned the other way on: it is the arbiter's to
+    take, not the coder's.
 49. One field of the engine, fixed at `create`, is the node the application is handed: the root of the
     container when the history is off, the node of `model` when it is on. *Ten places hand the root
     today; one rule, checked by a search, and one load where there were two.*
@@ -1335,8 +1484,11 @@ internal, and the writer's:
     true, and turning `history` on changes no read of the instance: only the wire.*
 57. No read of the stamp on the instance. `[Daniel-4]` *"Lay the minimum now"; a read can be added
     later with no break.*
-58. `factory.historySchema` is a read of every factory, built once. *The option `history` is given at
-    `create`, so a factory does not know it; a mirror needs the type before it has an instance.*
+58. `factory.historySchema` is a read of every factory, built once per user schema and kept by the
+    schema, not by the factory. *The option `history` is given at `create`, so a factory does not know
+    it; a mirror needs the type before it has an instance; each declaration makes a new factory
+    (`factory.ts:263-355`), and two factories of one schema must give one type, or a mirror made from
+    one would not be the type of an instance made by the other.*
 59. A wire form does not pass between an instance whose history is on and one whose history is off.
     *TL3 already says they do not apply each other's hydration; the ids differ (Finding 17).*
 60. The tests of lot 3 pin the wire of the root model, in the two new files and nowhere else; no test
@@ -1344,8 +1496,22 @@ internal, and the writer's:
     the older files keep the rule of lots 1 and 2, so that they need no edit.*
 61. One threshold is new, the bytes the stamp allocates per step (M-stamp-1), and it is fixed before
     any figure; the others are lot 1's and lot 2's, taken by name. *No written threshold is moved.*
-62. Six points go to Daniel, and the contract is written on the recommended answer of each. *The
-    instruction given with the lot; the tags tell the tests that an answer would change.*
+62. (Rewritten by the arbitration.) Three points go to Daniel: what an action that changes nothing
+    does when the history is on (1), what `instance.container` shows (3), and a state saved and restored
+    in a new life (7). The contract is written on the recommended answer of each. The fields of the
+    stamp, a read of the stamp on the instance, the public names and the error of a `restore` given the
+    whole state are the arbiter's. *The relay's instruction of 2026-12-28: only what a user of Ravioli
+    sees and has to choose; the tags tell the tests that an answer would change.*
+63. A changed line of `Engine`, on the step path, that only puts the read of one field fixed at `create`
+    where the root of the container was read, or passes one such field to a call the parent already
+    makes, is no line more (G3-off-1, item 7). The layout is the changed lines, nine of them, not the
+    twin. *G-off-1 counts lines more and tests, and none of either is added; G3-off-2 still measures
+    the path; the twin writes about 250 lines of the core twice, in the methods that lots 4 and 5 change
+    next.* It is a choice of layout, which no user of Ravioli sees: the arbiter's, not a question.
+64. On an instance whose history is on, the count of the proposals goes on from the `outcome` of a
+    `restore` (TL4). `[Daniel-7]` *The key of a step no longer reads the step, so the rule that RS5
+    gives the step number is given to the proposal number; without it the documented way to restore a
+    saved state in a new life stops working (Finding 24).*
 
 ## Lots
 
@@ -1383,7 +1549,7 @@ fork" of `TIME-TRAVEL-VIEWS.md` are lines of `400c080`.
 |---|---|---|---|---|
 | **1. Looking at the past** | C72: `container.applyPatches`. Then Ravioli: the option `history`; the buffer on one path; `instance.history` (`size`, `length`, `oldest`, `tip`, `lastStepBatch`); `instance.detached`; `rewindTo`, `fastForward`; the read-only gate; `restore` and `reset` cut the path; the guards G-off and the measures M-on | `API.md` AP1 to AP8; TL1, TL2, TL6 (one path), TL7, TL8 (five reads), TL10, TL10b, TL11 (the two calls), TL16 (but "After a correction") | `applyPatches` (choice 72) | Crafter: `test/named/apply-patches.test.ts`, `test/types/apply-patches.ts`, `test/replay/apply-patches-replay.test.ts`. Ravioli: `test/history-rig.ts`, `test/history-option.test.ts`, `test/history-off.test.ts`, `test/history-rewind.test.ts`, `test/history-detach.test.ts`, `test/history-representation.test.ts`, `test/history-walk.test.ts`, `test/types/history.ts`, `test/history-guards.test.ts` (on the alpha.6 guards, merged) |
 | **2. Writing from the past** | C71: Crafter's `fork`, the fork batch, `forkFrom`, the dated hydration, the epoch in the default keys (choice 71 read again: "Lot 2: the Crafter half"). Then Ravioli: `fork()`; `restore`, `reset` and `fork()` land by Crafter's fork, so the pair of the batches is the pair of the timeline; the buffer across a fork; `forkFrom` and `fork` on the facade; the guards G2-off and the measures M-fork | TL11 (`fork`), TL6 (the cut of a fork), TL8 (`lastStepBatch`), TL16 (the pair of the batches), TL17 (made here, in place), TL20 to TL23; EP1 to EP22 of choice 71 as amended | `fork`, the fork batch and its `applyBatch`, `forkFrom`, the dated hydration, the epoch in the default key, `FORK_NOT_AT_REST` (choice 71, on `feature/crafter-epoques`, less `opener`) | Crafter: 51 tests ("Lot 2: the Crafter half"). Ravioli, F1 to F43: `test/history-fork.test.ts`, `test/history-fork-wire.test.ts`, `test/history-fork-arrival.test.ts`, `test/history-fork-representation.test.ts`, `test/history-fork-journal.test.ts`, `test/types/history-fork.ts`, and F34 in `test/history-guards.test.ts` (on the alpha.6 guards, merged); the tests of the parent read again (T43, T45, T64 of `test/restore.test.ts` and those listed with them). The views across a fork (`TIME-TRAVEL-VIEWS.md`, "Lot 2: fork", TV16 to TV24): TV-T41 to TV-T58 in six files `test/history-view-fork*.test.ts`, and AF1 to AF6 in `packages/projections/test/adapter-fork.test.ts` |
-| **3. The stamp** | The root model `{ model, stamp }`; the key of the step transaction; `factory.historySchema`; no `unchanged`; the stamp of a landing and across a navigation; the guards G3-off and the measures M-stamp ("Lot 3: the stamp") | TL3, TL4, TL24 to TL29; TL6 (the stamp of a fork on its entry) | nothing (public constructors, `frozen`, the transaction key) | S1 to S33: `test/history-stamp.test.ts`, `test/history-mirror.test.ts`, `test/types/history-stamp.ts`; the rig and the tests of lots 1 and 2 read again (H8, H29, F17, F37, F38, TV-T6). The views (`TIME-TRAVEL-VIEWS.md`, "Lot 3: the stamp", TV25 to TV29): TV-T59 to TV-T63 in `test/history-view-stamp.test.ts`, and AS1 to AS3 in `packages/projections/test/adapter-stamp.test.ts` |
+| **3. The stamp** | The root model `{ model, stamp }`; the key of the step transaction, and the count of the proposals across a `restore`; `factory.historySchema`; `unchanged` stays, the stamp is written for a step only (the first row had "no `unchanged`": withdrawn by the arbitration, `[Daniel-1]`); the stamp of a landing and across a navigation; the guards G3-off and the measures M-stamp ("Lot 3: the stamp") | TL3, TL4, TL24 to TL29; TL6 (the stamp of a fork on its entry) | nothing (public constructors, `frozen`, the transaction key, `hasNetChange`) | S1 to S34: `test/history-stamp.test.ts`, `test/history-mirror.test.ts`, `test/types/history-stamp.ts`; the rig and the tests of lots 1 and 2 read again (H29, T-c, F17, F37, F38, TV-T6). The views (`TIME-TRAVEL-VIEWS.md`, "Lot 3: the stamp", TV25 to TV29): TV-T59 to TV-T63 in `test/history-view-stamp.test.ts`, and AS1 to AS3 in `packages/projections/test/adapter-stamp.test.ts` |
 | **4. Predicting** | `history.confirmed`, `confirm`, `instance.pending`, sibling entries, `history.compareTo`, `localFork` | TL6 (siblings), TL8, TL9, TL11 (`localFork`) | nothing | `test/history-pending.test.ts`, `test/history-compare.test.ts`, `test/history-local-fork.test.ts` |
 | **5. The correction** | `correct`, the queue, `trajectory`, the race, `DUPLICATE_ACTION`, the guards at a replay; needs alpha.6 | TL5, TL10c, TL12 to TL15, TL16 (after a correction) | nothing | `test/history-correct.test.ts`, `test/history-queue.test.ts`, `test/history-trajectory.test.ts`, `test/history-replay-guards.test.ts`, `test/history-correct-walk.test.ts` |
 | **6. A fork received, a new node** | The fork batch through `correct`; `create` with a hydration | TL17 (received), TL18, TL19 | nothing | `test/history-fork-batch.test.ts`, `test/history-hydration.test.ts` |
@@ -2159,20 +2325,20 @@ The line references are lines of `f357de9`.
 **The gate, and the parent.** The parent of lot 3 is the head of lot 2 once green, called **`LOT2`** here
 (today lot 2 has its code in and its suites green, and owes its measures). **No code of lot 3 starts and
 no test of lot 3 is run before:** (a) lot 2 is green: its report is read and none of its guards or measures
-sends it back; (b) the session has ruled the reading that G3-off-1 needs (Finding 21); (c) Daniel has
-answered questions 1 and 3 of "Questions for Daniel (lot 3)", or the session takes their recommended
-answers as provisional and writes that it did: they are the two that decide code, the other four decide
-names and tests. The tests may be written ahead as lot 2's were: committed alone, before any code, nothing
-run before the gate; a test that an answer or a ruling changes goes back to its author.
+sends it back; (b) (ruled on 2026-12-28, nothing owed: the reading that G3-off-1 needs is its item 7);
+(c) Daniel has answered questions 1, 3 and 7 of "Questions for Daniel (lot 3)", or the session takes
+their recommended answers as provisional and writes that it did: each of the three decides code. The
+tests may be written ahead as lot 2's were: committed alone, before any code, nothing run before the
+gate; a test that an answer changes goes back to its author.
 
 ### What changes in `src`, and what must not
 
 Written on the two classes of `GOFF` 1.4: an instance whose history is off is a plain `Engine`, one whose
 history is on is a `TimedEngine` (`factory.ts:358-363`, `:2083`). A step of an instance whose history is
 on needs three things that a step of today has not: the key at the open of the root transaction (TL4); the
-stamp, written **before** Crafter's net change is read (`factory.ts:1816`), since that read decides the
-status (TL24); and the node of `model` handed to the application where the root is handed today (TL25).
-None may cost an off instance a line or a test.
+stamp, in the state exactly when the model has a net change, and settled **before** Crafter's net change
+is read for the status (`factory.ts:1816`; TL24); and the node of `model` handed to the application where
+the root is handed today (TL25). None may cost an off instance a line or a test.
 
 **In `Engine`, for every instance:**
 
@@ -2188,35 +2354,50 @@ None may cost an off instance a line or a test.
      instance, whose `key` the subclass sets before each step.
 2. **The reads that hand the root to the application read the node**: `:609`, `:622`, `:628`, `:660`,
    `:1290`, `:1426`, `:1665`, `:1897`, `:1918`, and in `examine` the two calls of `:1700` and `:1703` (the
-   parameter of `:1698` is no longer read). **Three places keep the container and its root**: `:677` and
-   `:736` (`engine.judge` walks the path of a source from the root of the container), and `:688` (the
-   views are given the container).
+   parameter of `:1698` is no longer read). **Seven of those lines are on the step path of an off
+   instance**: `:660` (`transform`, which the end of a chain runs: `finish`, `present` `:715`, `show`
+   `:727`), `:1665`, `:1698`, `:1700`, `:1703`, `:1897` and `:1918`; with the two opens of item 3 they
+   are the nine lines of G3-off-1. **Three places
+   keep the container and its root**: `:677` and `:736` (`engine.judge` walks the path of a source from
+   the root of the container), and `:688` (the views are given the container).
 3. **The two opens of a step** (`:1846`, `:1847`) pass the options field as their second argument.
 4. `private` becomes `protected` on what the subclass reads or overrides: `examine`, `step` or `stepOnce`,
    `nap`, `proposals`, `origin`, `state`, and nothing that is not read there.
 5. **The landing** (`jump`, `:1378-1394`; not a step path): the reconcile of `:1382` is made by one
-   protected method, whose body in `Engine` is that line. No test of the history field is added.
-6. **Nothing else.** `step` and its root closure gain no line; `:1816`, `:1834` and `:1843` are
+   protected method, given `data`, whose body in `Engine` is that line. No test of the history field is
+   added. `arrive` (`:1414`) is protected already and is given the `outcome`.
+6. **The walk** (`navigationStep`, `:1522-1563`; private, behind the test of `moveTo`, `:1457`, and on no
+   step path; an off instance never runs it): after the patches of an entry crossed upward (`:1539`), it
+   asks the timeline for the stamp of a fork that the entry keeps, and writes it when there is one. It
+   stays in `Engine`, where the walk is; no override.
+7. **Nothing else.** `step` and its root closure gain no line; `:1816`, `:1834` and `:1843` are
    untouched; the one test of the history field on the step path stays lot 1's push (`GOFF` 1.2, test 3).
 
 **In `TimedEngine`, for an instance whose history is on:**
 
-7. **Before a step**: the key is set to `<origin>#<n>`, n being the number the proposal is about to take
-   (`proposals + 1`: what `:1832` will write), and `from` is noted: `'reaction'` when the batch presented
-   is the list the calls of the reactions were gathered in (`:998`, `:1921`, `:1950`), `'action'`
-   otherwise. By an override of `step`, of `stepOnce` or of `submit`: the coder's choice among the three.
-8. **`examine` is overridden**: when `super.examine` answers "accepted", the stamp of the proposal is
-   written at `stamp` of the root. One stamp object per proposal at most, the same for each of its
-   accepted mutations; a write of the object already there is not made. Written there, the stamp is inside
-   the savepoint of a group (`:1798`), so a refused group takes it back, and it is before `:1816`.
-9. **The landing**: the override of item 5 judges the top `$id` of `data` (TL27), then reconciles
-   `{ model: data, stamp }`. `forkHere` (`:2116-2124`) writes the stamp of the fork, and gives it to the
-   entry of the step forked on (TL28).
-10. **The walk** (`navigationStep`, `:1531-1551`; it is behind the test of `moveTo`, `:1457`, and on no
-    step path): after the patches of an entry crossed upward, the stamp of a fork that the entry keeps.
+8. **Before a step**: the key is set to `<origin>#<n>`, n being the number the proposal is about to take
+   (`proposals + 1`: what `:1832` will write), the stamp in place is noted as the stamp of before, and
+   `from` is noted: `'reaction'` when the batch presented is the list the calls of the reactions were
+   gathered in (`:998`, `:1921`, `:1950`), `'action'` otherwise. By an override of `step`, of `stepOnce`
+   or of `submit`: the coder's choice among the three.
+9. **`examine` is overridden** (TL24, Choice 48): when `super.examine` answers "accepted", the stamp is
+   settled. If the stamp of the proposal is in place, the stamp of before is written back. Then
+   `hasNetChange()` is read, and when it answers true the stamp of the proposal is written at `stamp`
+   of the root. One stamp object per proposal at most, built at its first write. Which stamp is in
+   place is read on the state, not kept in a flag: a refused group may have taken it back. Settled
+   there, the stamp is inside the savepoint of a group (`:1798`), so a refused group takes it back, and
+   it is before `:1816`: at that line the answer is true exactly when the model changed. A mutation that
+   is refused or fails wrote nothing that stays (its own nested transaction, `:1698`), and settles
+   nothing.
+10. **The landing**: the override of item 5 judges `data` (plain data; its top `$id`: TL27), then
+    reconciles `{ model: data, stamp }`. **The count** (TL4) is raised in an override of `arrive`,
+    before the arrival is replayed: it runs only when the landing has committed, so a refused landing
+    has nothing to give back, and the reactions of the arrival propose under the raised count.
+    `forkHere` (`:2116-2124`) writes the stamp of the fork and gives it to the entry of the step forked
+    on (TL28); refused, it gives the entry back what it held (beside the `undrop` of `:2132`).
 
-**Elsewhere:** `history.ts`: an entry may keep the stamp of a fork (`:25-29`). `read-container.ts`: the
-facade of an instance whose history is on shows the node at `root` and by `getSnapshot` (`:51`, `:57`;
+**Elsewhere:** `history.ts`: an entry may keep the stamp of a fork (`:25-29`), and gives it to the walk.
+`read-container.ts`: the facade of an instance whose history is on shows the node at `root` and by `getSnapshot` (`:51`, `:57`;
 `[Daniel-3]`), by a facade built so at `create`, not by a test at each read; the facade of an off instance
 is today's, to the character. `Factory`: the read `historySchema`. `index.ts`: the type `Stamp`. A new
 file may hold the root model and the stamp.
@@ -2225,24 +2406,25 @@ file may hold the root model and the stamp.
 `view-engine.ts`, of `view-slot.ts`, of `views.ts` (G3-view-1). No line of `run-state.ts`. In `Engine`,
 but for a `private` that becomes `protected`: `call`, `callAsync`, `enqueue`, `submit`, `drain`, the two
 chains, `stepOnce`, `runPass`, `complete`, the release of a held step. No test of the history field, nor
-of either new field, anywhere in `Engine` but in its constructor. Nothing computes a fingerprint or a "provisional" mark (points 2 and 3 of "Provisional
-choices", held until lot 4).
+of either new field, anywhere in `Engine` but in its constructor. Nothing computes a fingerprint or a
+"provisional" mark (points 2 and 3 of "Provisional choices", held until lot 4).
 
-**The other layout, named with its price: the twin.** If the reading of G3-off-1 is not granted,
-`TimedEngine` overrides `step`, `examine`, `evaluate` and `plainPass` whole, with their own copies. Then
-`Engine` has no changed line on a step path, and lot 1's push can leave it too (no test at all for an off
-instance). The price: about 260 lines of the core written twice, in the method that lots 4 and 5 change
-next; an equivalence test off against on that must then be kept for good (S26, widened); 10 to 14 hours
-more. The writer recommends the layout above. The choice is the session's, with the reading.
+**The other layout, named with its price: the twin.** `TimedEngine` overrides `step`, `examine`,
+`evaluate`, `plainPass` and `transform` whole, with their own copies. Then `Engine` has no changed line
+on a step path, and lot 1's push can leave it too (no test at all for an off instance). The price: about
+230 to 260 lines of the core written twice, in the methods that lots 4 and 5 change next; an equivalence
+test off against on that must then be kept for good (S26, widened); 10 to 14 hours more. **Ruled by the
+arbiter on 2026-12-28: the layout is the one above, the changed lines** (G3-off-1, item 7; Choice 63).
+The twin is where the lot goes if G3-off-2 reads a `LOSS` on arm L or on arm M that the reruns leave.
 
 ### The tests to write
 
 A test author who is not the coder. One commit of tests alone, before any code; none is run before the
 gate opens. Each title starts with its number and the clauses it pins; a test that stands on a recommended
 answer carries its tag. **Red by construction**: every test that reads a stamp, `historySchema`, or a path
-`/stamp`. **Pins, expected green before any code** (one that is red then is a finding): S25, and the "off"
-half of S5. **One test is there for a form the code must not take**: S19 fails with the key `<origin>.<n>`
-of the first text, and passes with rule K.
+`/stamp`. **Pins, expected green before any code and after** (one that is red is a finding): S25, S5, the
+last case of S34. **One test is there for a form the code must not take**: S19 fails with the key
+`<origin>.<n>` of the first text, and passes with rule K.
 
 **The rig.** In `test/history-rig.ts`, those of lots 1 and 2 are unchanged but the three said:
 - `TimedBoard`: `boardBase().historySchema`, read once.
@@ -2264,7 +2446,8 @@ In `test/r5-rig.ts`: `wireOf` gives the wire form **of the model**: `getHydratio
 
 **What a test may pin.** In the two new files and in `test/history-view-stamp.test.ts`: the keys of the
 state of a hydration; a stamp, by value; the path `/stamp`; that every other path of a patch starts with
-`/model/`. Nowhere: an id compared with a literal or parsed (TL20); a whole batch or a whole state
+`/model/` or with `/$limbo/` (TL25; "a path of the model" below). Nowhere: an id compared with a literal
+or parsed (TL20); a whole batch or a whole state
 compared with a literal. The older files keep the rule of lots 1 and 2 (no `patches`, no `state`).
 `st[k]` is `stampOf(f)` taken after step k (`st[0]` at creation). The origin of the board is the default,
 `'o'`.
@@ -2280,25 +2463,35 @@ compared with a literal. The older files keep the rule of lots 1 and 2 (no `patc
 - S3 [TL3, TL25] one `replace` per step. `kept = batchesOf(f.container)`; `setCount(1)`, `addTodo('d')`,
   `toggle(0)`. For each batch: `stampIn(batch)` equals the stamp read after its step;
   `stampBefore(batch)` equals the stamp read before it; every other patch of `patches` and of `inverse`
-  has a path that starts with `/model/`.
+  has a path of the model.
 - S4 [TL3, TL4] a rejected proposal. `await f.actions.never()`: no batch; `stampOf(f)` equals `st[0]`.
   Then `setCount(1)`: the stamp has `n` 2 and `step` 1.
-- S5 [TL24] `[Daniel-1]` an accepted proposal that changes nothing. A reader `onModel` of `count`, one of
-  `stepId`, a reaction counted. `await setCount(0)` on a count of 0: the last line of the journal is
-  `stepped` with `step` 1; `stepId` 1; `history.length` 1 and `tip` 1; one batch, and `onlyStamp` of it;
-  `getSnapshot(f.model)` is what it was; the reader of `count` did not run, the reader of `stepId` ran
-  once more; the reaction ran once and its `outcome.status` is `stepped`. Then `rewindTo(0)`: one batch,
-  `stepId` 0, `detached` `true`. **Off, the same call** (a pin): the line is `unchanged`, no batch,
-  `stepId` 0, the reaction did not run.
-- S6 [TL24] the control states at such a step. A base whose control-state predicate counts its runs.
-  `setCount(1)`; the count of runs read; `setCount(1)` again: the predicate ran again; `controlStates` is
-  the same content; the reaction of that step is given `previousControlStates` equal to `controlStates`.
+- S5 [TL24] `[Daniel-1]` an accepted proposal that changes nothing: on as off (a pin; it reads no stamp).
+  The same test run on `hist(true)` and on a board whose history is off. A reader `onModel` of `count`,
+  one of `stepId`, a reaction counted, a control-state predicate that counts its runs,
+  `kept = batchesOf(f.container)`. `await setCount(0)` on a count of 0: the last line of the journal is
+  `unchanged` with `step` 0; `stepId` 0; no batch; neither reader ran; the reaction did not run; the
+  predicate did not run. On: `history.length` 0 and `tip` 0. Then a reaction that calls
+  `actions.setCount(1)` after every step (the case of the contradictor's M1): `await setCount(1)`,
+  `settle()`: the journal holds one `stepped` line and one `unchanged` line, `errors` is empty (no
+  `REACTIONS_DID_NOT_SETTLE`), on as off.
+- S6 [TL24, TL3, TL4] the stamp across such a proposal. `await setCount(1)`; `await setCount(1)` again
+  (`unchanged`): `stampOf(f)` equals `st[1]`, and the state of the hydration is what it was. `await
+  setCount(2)`: the stamp is `{ step: 2, origin: 'o', n: 3, from: 'action', on: { epoch: 0, step: 1 } }`
+  (the number 2 was taken by the proposal that changed nothing).
 - S7 [TL24, TL3] lists and groups, with `f.compose` and `all`. (a) `compose(a => [a.never(),
-  a.setCount(0)])` on a count of 0: `stepped`; one batch, `onlyStamp`. (b) `compose(a => all(a.setCount(5),
-  a.never()))`: `rejected`; no batch; the stamp is what it was; the count is what it was. (c)
-  `compose(a => [all(a.setCount(5), a.never()), a.setTitle('t')])`: `stepped`; the count is what it was,
-  the title is `t`; the batch has exactly one `/stamp` patch. (d) `compose(a => [a.setCount(1),
-  a.setTitle('u')])`: exactly one `/stamp` patch.
+  a.setCount(0)])` on a count of 0: `unchanged`; no batch; the stamp is what it was. (b)
+  `compose(a => all(a.setCount(5), a.never()))`: `rejected`; no batch; the stamp is what it was; the
+  count is what it was. (c) `compose(a => [all(a.setCount(5), a.never()), a.setTitle('t')])`: `stepped`;
+  the count is what it was, the title is `t`; the batch has exactly one `/stamp` patch. (d)
+  `compose(a => [a.setCount(1), a.setTitle('u')])`: exactly one `/stamp` patch. (e) mutations that
+  cancel: on a count of c, `compose(a => [a.setCount(c + 4), a.setCount(c)])`: `unchanged`; no batch;
+  the stamp is what it was; `stepId` is what it was. (f) the same inside a group, then a change:
+  `compose(a => [all(a.setCount(c + 4), a.setCount(c)), a.setTitle('v')])`: `stepped`; exactly one
+  `/stamp` patch, whose value is the stamp of that proposal. (g) a change, then a group that is refused:
+  `compose(a => [a.setTitle('w'), all(a.setCount(c + 4), a.never())])`: `stepped`; exactly one `/stamp`
+  patch; the count is c. Each of (a), (b) and (e) has the status of the same call on a board whose
+  history is off.
 - S8 [TL3] `from`. (a) A base with a reaction that calls `actions.setTitle('r')` once, after the first
   step that accepted a `setCount`. `kept = batchesOf(f.container)`; `await setCount(1)`, `settle()`: two
   batches; the stamps are `{ step: 1, origin: 'o', n: 1, from: 'action', on: { epoch: 0, step: 0 } }` and
@@ -2358,12 +2551,16 @@ compared with a literal. The older files keep the rule of lots 1 and 2 (no `patc
   step 1, at step 2, and when the batch number ran ahead). Then on B: `rewindTo(0)`, `f.fork()`,
   `addTodo('e')`: its id is none of the others. No id is compared with a literal.
 - S19 [TL4, rule K; Finding 14] an origin that looks like an epoch. Created with `origin: '1'`.
-  `setCount(1)`; `addTodo('d')` (the second proposal). `w` is the wire form of the model with one todo
-  more, given without `$id`, at the end of `todos`; `f.restore({ data: w, controlStates: […],
-  outcome: f.lastProposal })`: it lands on (1, 2) and returns; the todos are five, their ids are five
-  different texts, and the fourth is `d`. `await addTodo('f')`: `stepped`.
+  `setCount(1)`; `addTodo('d')` (the second proposal, at step 2); `d = f.model.todos.at(3)`.
+  `given = nowOf(f, { outcome: f.lastProposal })`: a snapshot, which names no id anywhere; one todo more
+  is appended to `given.data.todos`, a plain object of the shape of the others. `f.restore(given)`: it
+  lands on (1, 2) and returns (the todo that is new is minted by the landing, under Crafter's default
+  key for that pair); the todos are five, `f.model.todos.at(3)` is `d` (identity), and the ids of the
+  five are five different texts. `await addTodo('f')`: `stepped`. (With the key `<origin>.<n>` the
+  landing meets the id of `d` and is refused `DUPLICATE_ID`.)
 - S20 [TL3] no clock, no chance. Two instances, the same input, the same origin, the same six actions of
-  H16: after each action the two states of hydration are equal.
+  H16; around the second one, `Date.now` is stubbed to return another fixed time and `Math.random`
+  another fixed value (restored after): after each action the two states of hydration are equal.
 - S21 [TL25] `[Daniel-3]` what the instance shows. `is(f.container.root, f.model)`;
   `f.container.getSnapshot()` equals `getSnapshot(f.model)`; with no transformation
   `is(f.representation, f.model)` and `is(f.representationContainer.root, f.model)`. On bases that record
@@ -2371,7 +2568,25 @@ compared with a literal. The older files keep the rule of lots 1 and 2 (no `patc
   control-state predicate, and the first argument of an acceptor's `condition` and of its `mutator`, are
   each `f.model`. `[Daniel-4]` `'stamp' in f` is `false`, and `f.history` has no key `stamp`.
 - S22 [TL25] the paths. `addTodo('d')`, `toggle(0)`, `removeFirst()`, `reverse()`: every path of every
-  patch, `from` of a `move` included, is `/stamp` or starts with `/model/`.
+  patch, `from` of a `move` included, is `/stamp`, or starts with `/model/`, or starts with `/$limbo/`;
+  none is a path of the user's model as an off instance writes it (`/count`, `/todos/…`).
+- S34 [TL4, TL27; Finding 24; F39 read for an instance whose history is on] `[Daniel-7]` a state saved
+  and restored in a new life. Every life is `hist(true)` on the same input, with the default origin but
+  the fourth. Life 1: `await addTodo('d')`; `idD` is the id of that todo; `saved = wireOf(f)`;
+  `outcome = f.lastProposal`. (a) Life 2: `g.restore({ ...copy(saved), outcome })`: it lands,
+  `[g.epoch, g.stepId]` is `[1, 1]`, the id of `g.model.todos.at(3)` is `idD`. `await addTodo('e')`:
+  `stepped`; `g.lastProposal.proposalId` equals `{ origin: 'o', n: 2 }`; the id of the new todo is not
+  `idD`; `stampOf(g).n` is 2. (b) the count never goes down: on life 2, three steps more, then
+  `g.restore({ ...wireOf(g), outcome })` (the outcome of life 1, whose `n` is 1), then `setCount(7)`:
+  its `proposalId.n` is 6. (c) the limit, pinned as it is: life 3, `h.restore(copy(saved))` with no
+  outcome: it lands on (1, 0); `await addTodo('e')` resolves, the last line of the journal holds one
+  failed part whose error code is `DUPLICATE_ID`, `stepId` is 0 and the todos are four. (d) another
+  origin: life 4, created with `origin: 'other'`; `saved` less its top `$id`, with the same `outcome`:
+  it lands; `await addTodo('e')`: `stepped`, and its `proposalId` equals `{ origin: 'other', n: 1 }`
+  (an outcome of another origin moves nothing). (e) a refused landing leaves the count: on a fresh
+  life, a `restore` of `saved` with its top `$id` replaced by `'nobody'` and the same `outcome`:
+  `INVALID_VALUE`; then `setCount(1)`: its `proposalId.n` is 1. (f) off, a pin: the flow of (a) on two
+  boards whose history is off: the `proposalId.n` of the step of the second life is 1.
 
 **`test/history-mirror.test.ts`**
 - S23 [TL26] `[Daniel-5]` the read. `base.historySchema` is the same object at two reads, on a factory
@@ -2385,9 +2600,10 @@ compared with a literal. The older files keep the rule of lots 1 and 2 (no `patc
   `kept = batchesOf(f.container)`; the same six actions: `same(f, m)` after each; the state of the
   hydration has no key `stamp`; the batch of `setCount(1)` has one patch, whose path is `/count`; no path
   of any batch starts with `/model` or is `/stamp`.
-- S26 [TL24, TL29; H16 read again] off against on. The six actions of H16, then `setCount(1)` a second
-  time. After each action the two `getSnapshot(f.model)` are equal. The two journals have the same
-  `status` and `step`, line by line, **but the last**: `unchanged` at step 5 off, `stepped` at step 6 on.
+- S26 [TL24, TL29; H16 read again] `[Daniel-1]` off against on. The six actions of H16, then
+  `setCount(1)` a second time, then `never()`. After each action the two `getSnapshot(f.model)` are
+  equal. The two journals have the same `status`, the same `step` and the same `proposalId.n`, line by
+  line, **every line**: the seventh is `unchanged` on both, the eighth `rejected` on both.
 - S27 [TL26, TL27, TL28] a mirror follows the visits and the landings. Five steps; then, in order,
   `rewindTo(2)`, `fastForward(4)`, `rewindTo(1)`, `f.fork()`, `setCount(9)`, a `restore` of the state
   taken after step 1, `setCount(3)`, `f.reset(boardInput())`. After each: `same(f, m)`;
@@ -2412,39 +2628,57 @@ compared with a literal. The older files keep the rule of lots 1 and 2 (no `patc
 
 **`test/types/history-stamp.ts`** (the idiom of `test/types/history.ts`)
 - S32 [TL26] `factory.historySchema` is accepted as the first argument of Crafter's `createContainer`; on
-  the container made, `root.model` is `Instance<M>` and `root.stamp` is the exported type `Stamp`; `Stamp`
-  is `{ readonly step: number; readonly origin: string | null; readonly n: number | null; readonly from:
-  'action' | 'reaction' | 'fork' | null; readonly on: { readonly epoch: number; readonly step: number }
-  | null }`; an assignment to `root.stamp.step` is an error.
+  the container made, `root.model` is `Instance<M>`, and `root.stamp` **is assignable to** the exported
+  type `Stamp` (Crafter types a `frozen` field as its own deep read-only form: the test is of
+  assignability, in that direction, not of identity). `Stamp` is a type alias, and a value of the shape
+  `{ step: number; origin: string | null; n: number | null; from: 'action' | 'reaction' | 'fork' | null;
+  on: { epoch: number; step: number } | null }` is assignable to it; an assignment to `root.stamp.step`
+  is an error, and so is one to the `step` of a value typed `Stamp`.
 - S33 [TL25, TL24] `[Daniel-3]` `instance.container.root` is `Instance<M>` and `instance.container
   .getSnapshot()` is `SnapshotOf<M>`, as today; `[Daniel-4]` `instance.history` has no member `stamp`;
   the type of `status` of an outcome still holds `'unchanged'`.
 
 **Tests of lots 1 and 2 read again** (edited by the test author in the same commit; each is a change of
 the contract, not a regression):
-- H8: its first half stays (`never()` adds nothing). Its second half goes to S5: on, `setCount(0)` on a
-  count of 0 is a step.
+- H8 **stays as it is, whole** (arbitration: an accepted proposal that changes nothing adds no entry,
+  on as off; the first writing moved its second half to S5).
 - H29: "no batch, `batchId` unmoved" becomes "one batch, `batchId` one more; `getSnapshot(f.model)`
   equals `s[0]`"; the rest stays. S11 pins what the batch holds.
+- T-c (`test/history-rewind.test.ts:408-416`; the contradictor's M4): the patch it writes by hand on an
+  instance whose history is on, `{ op: 'remove', path: '/meta' }`, becomes `{ op: 'remove',
+  path: '/model/meta' }`, and its twin, the plain Crafter container of line 409, is made with
+  `base.historySchema` and the input `{ model: input }`. Its expectation, `REQUIRED_SLOT_VACATED`,
+  stays. Left as it is, the path names nothing under the root model and the test reads `BAD_PATCH`.
+  `nope()` (the path `/nope`) stays: it is `BAD_PATCH` on both.
 - F17, F38, and the counter-case of F37: the Crafter containers they make from a hydration take
   `TimedBoard`; where they compare a `getSnapshot()` of such a container with `f.container
   .getSnapshot()`, they compare the two states of hydration.
 - F37: `m.mirror.getSnapshot()` becomes `modelOf(m)`; nothing else.
 - TV-T6: `TIME-TRAVEL-VIEWS.md`, TV26.
-- **Stay as they are**: H16 (none of its six actions is accepted with no change); H28 and F38's state
-  compared with a twin's (a hydration with a hydration); H35 and TV-T11 (`[Daniel-3]`, `[Daniel-4]`: they
-  hold on the recommended answers, and change with the other ones); F4 (`fastForward()` at the head moves
-  nothing); F19 and every test that gives `wireOf(f)` to `restore` (the rig); F39 (history off).
-- The author searches the suites for any other test that expects, on an instance whose history is on, the
-  status `unchanged`, or no batch from a navigation that moves `stepId`, and lists what he finds in the
-  message of the commit.
+- **Stay as they are**: H8 and H16; every test that expects `unchanged` on an instance whose history is
+  on (TL24); H28 and F38's state compared with a twin's (a hydration with a hydration); H35 and TV-T11
+  (`[Daniel-3]`, `[Daniel-4]`: they hold on the answers taken, and change with the other ones); F4
+  (`fastForward()` at the head moves nothing); F19 and every test that gives `wireOf(f)` to `restore`
+  (the rig); F39 (history off; S34 is its reading for an instance whose history is on).
+- **The search** (widened by the arbitration). The author searches the suites of lots 1 and 2, and
+  lists what he finds, with what he did, in the message of the commit: (1) every test that expects no
+  batch from a navigation that moves `stepId`; (2) every path of a patch written by hand and given to
+  an instance whose history is on, or to a container made from one (`applyPatches`, `applyBatch`, a
+  batch built in the test); (3) every Crafter container made with the user's schema (`Board`, `Doc`, or
+  the schema of a base of the file) from the hydration, the batches or the snapshot of an instance
+  whose history is on; (4) every test that reads `getHydration().state` of such an instance as the
+  state of the user's model. G3-off-3 holds him to that list: a test of lots 1 and 2 that is red after
+  the code and is not on it is a finding, not an edit.
 
 **Conditions of the lot, not jest tests.** The guards and the measures below.
 
 **Not tested, and said.** A wire form without its top `$id` passed between an instance whose history is on
 and one whose history is off (TL27: the outcome is Crafter's, by ids that no test may read). `stepChanges()`
-on the facade. The stamp of a navigation cut in two transactions (AP8): its first batch carries the stamp
-of the step it stopped on, which follows from S10 and is not pinned twice. What `on` reads after a replay
+and `hasNetChange()` on the facade, read inside a step (TL25). A snapshot that holds references to minted
+nodes, passed between two containers (Finding 17). A state saved when `lastProposal` is the record of a
+discarded call (TL4: inside the stated limit). The stamp of a navigation cut in two transactions (AP8):
+its first batch carries the stamp of the step it stopped on, which follows from S10 and is not pinned
+twice. What `on` reads after a replay
 (lot 5). A mirror that publishes without a read of the instance (Finding 23). The message of the errors
 Crafter gives at `create` when the input of the model is wrong: their code is today's, their text may name
 the field `model`.
@@ -2456,11 +2690,15 @@ Lot 1's and lot 2's guards stay; these are theirs, read on lot 3's diff.
   packages/projections/src`, read by the reviewer on the uncommitted diff:
   1. `packages/crafter/src` and `packages/projections/src`: no line.
   2. Inside the methods of `Engine` that a step that stands runs (the reading of `GOFF` 1.1; the list of
-     G2-off-1), **no line is added. The lines changed are these and no other**: in `examine`, `:1698`,
-     `:1700`, `:1703`; in `evaluate`, `:1665`; in `step`, `:1846`, `:1847` and `:1897`; in `plainPass`,
-     `:1918`. Six of them replace a read of the root of the container by the read of one field fixed at
-     `create`; the two opens gain one argument, the read of one field fixed at `create`. On none: a test,
-     a call, an allocation or a `try` that `LOT2` has not.
+     G2-off-1), **no line is added. The lines changed are these nine and no other**: in `transform`,
+     `:660` (it is on the path: the end of a chain runs it by `finish`, `present`, `show`); in
+     `evaluate`, `:1665`; in `examine`, `:1698`, `:1700`, `:1703`; in `step`, `:1846`, `:1847` and
+     `:1897`; in `plainPass`, `:1918`. **What each change is, and nothing else**: at `:660`, `:1665`,
+     `:1897` and `:1918`, the read `this.raw.root` becomes the read of one field fixed at `create`; at
+     `:1700` and `:1703`, the parameter `root` of the closure becomes the read of that field, and at
+     `:1698` the closure no longer names the parameter; at `:1846` and `:1847`, the call gains one
+     argument, the read of one field fixed at `create`, which is `undefined` when the history is off.
+     On none: a test, a call, an allocation or a `try` that `LOT2` has not.
   3. The tests of the history field on that path are one, lot 1's push, untouched (`GOFF` 1.2, test 3).
      Neither new field is tested anywhere on that path.
   4. `private` that becomes `protected` is no line of the path (`GOFF` 1.4, item 3).
@@ -2468,12 +2706,34 @@ Lot 1's and lot 2's guards stay; these are theirs, read on lot 3's diff.
      `history.ts` or in a new file.
   6. Off a step path, in `Engine`: the constructor, the one protected method of the landing, the stamp of
      a fork in the walk. No test of the history field is added but in the constructor.
-  7. **The reading that is owed** (Finding 21). TL2 writes G-off-1 as "no line more than its parent's, or
-     one test of a field fixed at `create`"; `GOFF` 1.1 reads it over the whole path; G2-off-1 wrote, for
-     lot 2, "no line is added and none is changed". Item 2 changes eight lines and adds none. **The
-     writer does not rule that this meets G-off-1**: he may not relax a guard, and "none is changed" was
-     never a rule of this contract, only lot 2's own. The session rules it before the code; if it rules
-     "none is changed", the layout is the twin.
+  7. **The reading, ruled by the arbiter on 2026-12-28** (Finding 21, Choice 63; the first writing left
+     it owed by the session). TL2 writes G-off-1 as "the step path of an instance that is off has no
+     line more than its parent's, or one test of a field fixed at `create`"; `GOFF` 1.1 reads it over
+     the whole path; G2-off-1 wrote, for lot 2, "no line is added and none is changed". Item 2 changes
+     nine lines and adds none. **The ruling: a changed line that only substitutes the read of one field
+     fixed at `create` for a read of the root of the container, or passes one such field as an argument
+     to a call the parent already makes, is not a line more.** The layout of the lot is item 2, not the
+     twin. Why it relaxes nothing, against the two precedents:
+     - *The sentence.* G-off-1 counts lines more and tests. Item 2 adds no line and no test, and item 3
+       keeps the tests of the history field at one. "None is changed" was lot 2's own guard, written
+       for a lot that needed no line there; it was never the sentence of TL2.
+     - *L2-03* (Finding 11) refused one changed line of `Engine.call` because the change was one
+       comparison more, `|| this.clock !== clock`: a test, which the sentence counts. The nine lines
+       carry no comparison, no branch and no call more. The two rulings agree: what a changed line
+       adds is judged, not the fact that it changed.
+     - *`GOFF` 1.1, reason 3* ("between two readings, the one that turns a miss into a pass is
+       Daniel's to choose, not the arbiter's") was said of a reading that would have excused three
+       tests already in the code. Here no code exists, no count of lines or of tests rises under either
+       reading, and the ruling is written before any figure. `GOFF` 1.4 itself read a changed line
+       that adds nothing, `private` into `protected`, as no line of the path (item 4).
+     - *What still decides.* G3-off-2 measures the path on arm L and on arm M, time and bytes; item 2
+       is checked on the diff by the reviewer, line by line, against this list. A tenth line, or a
+       test, a call, an allocation or a `try` on one of the nine, is a miss of G3-off-1 that nobody
+       rules away. A `LOSS` that the reruns leave brings the layout back to the arbiter, and the twin
+       is then the way.
+     - *Whose it is.* The sentence of G-off-1 is Daniel's to change (`GOFF` 1.3), and it is not
+       changed. A layout of classes is no point a user of Ravioli sees: by Daniel's rule of
+       functional-only questions and the relay's instruction of 2026-12-28, it is not put to him.
 - **(G3-off-2) Against `LOT2`, by the protocol of `GOFF` 3, taken by name**, as G2-off-2 takes it (the
   arms: P is `LOT2`; L the lot, history off; M the lot, history off, beside an instance whose history is
   on; H the lot, `history: true`; the series, the aggregator, the words and the case list; at 2 000 and
@@ -2491,38 +2751,61 @@ Lot 1's and lot 2's guards stay; these are theirs, read on lot 3's diff.
   emits it, the `/stamp` patch and its inverse included.
 - **(G3-on-2)** M-on-2 is read again on the lot, `med(H) / med(L) <= 2.00` on the step that writes one
   root field, and holds; above, the lot comes back to the arbiter before it ships, and nobody moves the
-  number. **Declared before any figure:** the stamp adds to the smallest step one write of a `frozen`
-  field (two objects scanned and frozen, `dsl.ts:86-91`), the text of a key, one patch and one inverse
-  patch. The writer expects the ratio to rise and does not know that it stays under 2.00: lot 1's and
-  lot 2's own readings of M-on-2 are not in. The remedies he sees are the arbiter's to take, not the
-  coder's: a stamp with no object inside (`on` as two fields), which changes `[Daniel-2]`; a key taken
-  only when a step mints, which asks something of Crafter.
+  number. **Declared before any figure:** the stamp adds to the smallest step one read of
+  `hasNetChange()` (TL24), one write of a `frozen` field (two objects scanned and frozen,
+  `dsl.ts:86-91`), the text of a key, one patch and one inverse patch, and one segment more in the
+  path of each patch of the model. The writer expects the ratio to rise and does not know that it
+  stays under 2.00: lot 1's and lot 2's own readings of M-on-2 are not in. The remedies are the
+  arbiter's to take, not the coder's, and are named now, in the order he would take them: the stamp
+  written once and never taken back (Choice 48, its fallback: saves nothing on the smallest step, and
+  is named for a proposal of several mutations); a stamp with no object inside, `on` as two fields
+  `onEpoch` and `onStep` (it changes the form of the stamp, `[Daniel-2]`, which the arbiter rules: one
+  object less scanned and frozen per step); a key taken only when a step mints, which asks something
+  of Crafter and is not this lot's.
 - M-on-3 to M-on-5 are read again and decide the default of `history` only, as in lot 1.
 
 ### The measures of the stamp, written before any figure is read
 
 A board with no reaction and no transformation. The words, the passes and the machine are those of `GOFF`
 3 (three passes for bytes, the two arms alternating). Every number is fixed here.
-- **(M-stamp-1) The bytes the stamp allocates.** `root field`, `history: true`, with a batch subscriber
-  and without, at 2 000 and at 50 000 nodes. Arm H2 is `LOT2`, arm H3 the lot.
+- **(M-stamp-1) The bytes the stamp allocates.** `root field`, `history: true`, with a user's batch
+  subscriber and with none (the history itself always subscribes, `history.ts:80`: "without" is said
+  of the user), at 2 000 and at 50 000 nodes. Arm H2 is `LOT2`, arm H3 the lot.
   `extra = med(H3) − med(H2)`, in bytes allocated per step. **Holds when `extra <= 256` on each of the
   four cases**; above, `MORE`, and the lot comes back with its figures. The forecast, made before any
-  figure: the stamp, its object `on`, the text of the key, the patch and the inverse patch: about 180.
+  figure and corrected by the arbitration: the stamp, its object `on`, the text of the key, the patch
+  and the inverse patch of the stamp: about 180; the paths of the patch and of the inverse of the
+  model, one segment longer each (`/model/count`): two to four texts more, about 60. **About 180 to
+  240, under 256 by a thin margin, and it is said before any figure.** The number is not raised for
+  it: a threshold is not moved because a forecast comes near it. Above 256 the lot comes back with its
+  figures, and the first remedy is the form of the stamp (G3-on-2).
   Printed beside it and no criterion: the ratio of the medians of the time of the two arms.
+- **(M-stamp-1b) A step that mints** (added by the arbitration: the contradictor's M6). The key of a
+  step is in every id the step mints (`<origin>:<origin>#<n>:<rank>`, TL4), where `LOT2` has a number
+  or `<epoch>.<number>`. The case `push` of the bench (it mints one node: M-fork-3), `history: true`,
+  with a user's subscriber and with none, at 2 000 and at 50 000 nodes; the origin of the bench
+  instance is one character, in epoch 0. `extra = med(H3) − med(H2)`, in bytes per step. **Holds when
+  `extra <= 256 + 24 × n`, n being the count of nodes the step mints: 280 for `push`**: the allowance
+  of the smallest step, and 24 bytes per node minted, for its longer id and the longer path of its
+  patch (the figure per node created that the relay ruled for G2-off-2 on 2026-12-27, taken by
+  precedent, not measured). Above, `MORE`, and the lot comes back with its figures.
+- **Not bounded, and said**: a step of several patches of the model (each pays its longer path); a
+  long origin (the key holds it once per id). They are printed when the bench has the case, with no
+  verdict.
 - **(M-stamp-2) A fork still writes no node.** M-fork-1, M-fork-2 and M-fork-4 are read again on the lot,
   as written, and hold: a `fork()` now writes one leaf, which does not follow the size of the model nor
   the length of the path.
 - **Not measured, and said.** The time of a visit, which applies one patch more per entry crossed. The
   time of a landing, which writes one leaf more. `noop, accepted` (a root field written with the value it
-  has, which is a step when the history is on) is run and printed with no verdict: `GOFF` 2 found that
-  the bench has no such case today.
+  has: `unchanged`, on as off, and on it now pays the read of `hasNetChange()` of TL24) is run on both
+  arms and printed with no verdict: `GOFF` 2 found that the bench has no such case today.
 
 One missed: the lot comes back to the arbiter before it ships; no threshold is moved by whoever measures.
 The cases with a view are in `TIME-TRAVEL-VIEWS.md` (G3-view-1, G3-view-2).
 
 **The bench commit of lot 3**, by a bench author who is not the author of the code, alone in its commit,
-read before any figure counts (as `GOFF` 3.1 and 3.2). `history.js` gains `--mode stamp`: the two cases
-of M-stamp-1, and `noop, accepted`; on the lot the bench fails when the state of the hydration of its rig
+read before any figure counts (as `GOFF` 3.1 and 3.2). `history.js` gains `--mode stamp`: the cases
+of M-stamp-1 and of M-stamp-1b, and `noop, accepted`; on the lot the bench fails when the state of the hydration of its rig
 has no `stamp`, and on `LOT2` when it has one, so that each arm measures what its name says. Nothing is
 added for an instance whose history is off: its cases are those of G2-off-2.
 
@@ -2546,7 +2829,8 @@ fingerprint or a "provisional" mark, and no test of lot 2 reads one.
 stamp is no fingerprint (it names a step and who made it; it says nothing of the content, and nothing
 compares two of them), and nothing of lot 3 computes or reads a "provisional" mark. Point 4 stands, and
 lot 3 gives what it lacked: the step is told by the stamp, in a batch and in a hydration (TL28). Lot 3 has
-its own questions, in "Questions for Daniel (lot 3)", at the end.
+its own questions, in "Questions for Daniel (lot 3)", at the end: three since the arbitration of the same
+day, the rest in "Lot 3: decided by the arbiter".
 
 1. **Undo, then act, on a stand-alone instance, is a fork** (validated by Daniel, 2026-12-26). An instance that follows nobody is its own
    authority: each of its steps is definitive, so writing from a step of the past is `fork()`, which opens an
@@ -2697,111 +2981,105 @@ bench commit and in the sitting). **To plan on for lot 2 with the views: 50 to 6
 
 ### Questions for Daniel (lot 3)
 
-Written on 2026-12-28, on the instruction given with the lot: what a user of Ravioli would see and that
-no decision of his fixes is asked, not decided. Each has its options and a recommendation; **the contract
-is written on the recommended option, marked provisional by its tag**, so that the work goes on. Questions
-1 and 3 decide code; 2, 4, 5 and 6 decide names, one error and tests. Each is asked with what the
-application does, not with how it is built.
+Rewritten on 2026-12-28 by the arbitration, on the relay's instruction of that day: only the real
+product choices, what a user of Ravioli will see; for each, one sentence, a short example, the
+recommendation. **Three** (the first writing had six; the four others are in "Lot 3: decided by the
+arbiter"). They keep the numbers of the first writing, which the tags carry: 1, 3 and 7. **The contract
+is written on the recommended answer of each, marked provisional by its tag.** Each of the three decides
+code.
 
-**1. An action that proposes what is already there, on an instance whose history is on.**
-
-```ts
-const f = base.create(input, { history: true })   // an "undo" button calls f.rewindTo(f.stepId - 1)
-await f.actions.rename('Report')                  // the title is already 'Report': accepted, nothing changes
-```
-
-- **A, in the contract (TL24).** It is a step. `stepId` moves, the journal says `stepped`, the reactions
-  run (a save is made again), and the history takes a step: one press of "undo" then changes nothing on
-  the screen. With the history off the same call stays `unchanged`, as today.
-- **B.** It stays `unchanged`, on as off: no step, no reaction, nothing in the history. An accepted
-  proposal then leaves nothing on the wire, so lots 4 and 5 need another way to tell whoever proposed it
-  that it was examined, to be designed then. And the stamp must be written after the model is known to
-  have changed, which the layout of this lot cannot do without a line in the step of every instance.
-
-*Recommended: A.* One rule, "accepted is a step", announced with the lot since 2026-12-26 (Finding 4).
-An application that does not want the step refuses the mutation in the `condition` of its acceptor,
-which is one line. B changes TL24, the tests S5, S6, S7 (a), S26 and TV-T60, and the layout.
-
-**2. What the stamp says, and the names of its fields.**
+**1. With the history on, is an action that asks for what is already there a step, or nothing?**
 
 ```ts
-{ step: 12, origin: 'tab-3', n: 40, from: 'action', on: { epoch: 2, step: 11 } }   // a step
-{ step: 12, origin: null, n: null, from: 'fork', on: { epoch: 2, step: 15 } }      // a restore, a reset, a fork()
-{ step: 0, origin: null, n: null, from: null, on: null }                           // at creation
+const f = base.create(input, { history: true })
+await f.actions.rename('Report')   // the title is already 'Report'
+f.lastProposal.status
+// recommended: 'unchanged', exactly as with the history off: no step, nothing to undo, no reaction runs
+// the other answer: 'stepped': one more step in the history, and the reactions run again
 ```
 
-- **A, in the contract (TL3).** These five fields. `from` tells an action from a reaction and from a
-  landing; `on` is the position the instance stood on when the proposal was examined, or when the landing
-  was made.
-- **B.** The least: `{ step, origin, n }`. `from` and `on` come with lot 5, which is the first to read
-  them. The wire of an instance whose history is on then changes a second time at lot 5.
-- **C.** A, but for an asynchronous action `on` is the position at the call (where the user clicked), not
-  where the proposal was judged. It costs one number kept per call in flight.
+*Recommended: `unchanged`, the same as with the history off* (in the contract: TL24). Turning the
+history on must not change what an application does. With the other answer, a press of "undo" could
+change nothing on the screen, such steps would push real ones out of the history, and a
+reaction that asks again for a value already there, which settles today, would run until it fails with
+`REACTIONS_DID_NOT_SETTLE`. What the recommended answer leaves for later: when instances follow each
+other (lot 4), a proposal that changed nothing sends nothing, so its proposer is told by an answer, not
+by a step (Finding 25). (The first writing recommended the other answer; the contradictor showed the
+loop, and the arbiter reversed it.) The other answer changes TL24, TV27 and the tests S5, S6, S7, S26
+and TV-T60.
 
-*Recommended: A.* The wire changes once. That he asked for these fields in the state is his point of
-2026-12-21 ("the action id, the origin and the logical time are fields of Ravioli's state"); their names
-and their exact meaning are what is asked here. B and C change S2, S8, S9, S12, S13 and S32.
-
-**3. What `instance.container` shows when the history is on.**
+**3. With the history on, does `instance.container` still show your model, or the wrapper that
+travels?**
 
 ```ts
-f.container.root                    // A: f.model              B: { model: f.model, stamp }
-f.container.getSnapshot()           // A: the model's          B: { model: …, stamp: … }
-f.container.getHydration().state    // A and B: { $id, model, stamp }
-// a patch of a batch, A and B:        { op: 'replace', path: '/model/title', value: 'Report' }
+f.container.root                   // recommended: f.model           the other answer: { model: f.model, stamp }
+f.container.getSnapshot()          // recommended: the model's       the other answer: { model: …, stamp: … }
+f.container.getHydration().state   // both: { $id, model, stamp }
+// a patch of a batch, both:          { op: 'replace', path: '/model/title', value: 'Report' }
 ```
 
-- **A, in the contract (TL25).** `root` and `getSnapshot()` show the model, as they do with the history
-  off. Turning `history` on changes nothing that an application reads on the instance; it changes what
-  travels, the batches and the hydrations. The price: a path of a patch is resolved on a mirror or in the
-  state of a hydration, not from `container.root`.
-- **B.** The facade shows the container as it is. `root` is the root model, `f.model` is
-  `f.container.root.model`, and the stamp is read at `f.container.root.stamp`, observable, with no new
-  member (it answers question 4). The price: code that reads `container.root` or
-  `container.getSnapshot()` breaks the day `history` is turned on; the type of the facade is wrong for
-  such an instance unless the type of `create` follows the option; with no transformation,
-  `representationContainer.root` is no longer `representation`.
+*Recommended: your model, as with the history off* (in the contract: TL25). Code that reads
+`container.root` or `container.getSnapshot()` keeps working the day the history is turned on. The
+price, said: what travels (the batches, the hydrations, and `stepChanges()`) speaks of the wrapper, so
+a path of a patch starts with `/model/` and is resolved on a mirror made with `factory.historySchema`,
+not from `container.root`. The other answer shows one thing everywhere, and breaks every read of
+`container.root` when the option is turned on; it changes TL25, S21, S33 and H35.
 
-*Recommended: A.* An option that keeps a history should not change what the instance reads. B changes
-TL25, the tests S21 and S33, and H35; `read-container.ts` then stays as it is, and question 4 falls.
-
-**4. A read of the stamp on the instance.**
-
-- **A, in the contract (TL25).** None in this lot. The stamp is read where it travels: in a batch, in a
-  hydration, on a mirror.
-- **B.** `instance.history.stamp`: the frozen object, observable.
-
-*Recommended: A.* Nothing an application does today needs it: `stepId`, `epoch` and
-`lastProposal.proposalId` say the same, but `from`. It can be added later with no break ("lay the minimum
-now"). B is one getter; it changes the end of S21, S33, and TV-T11 (six keys).
-
-**5. The names: `factory.historySchema`, the fields `model` and `stamp`, the type `Stamp`.**
-
-The two field names show in every path of a batch (`/model/title`, `/stamp`) and in every hydration.
-
-- **A, in the contract (TL26).** As written. `historySchema` is the name that `RAVIOLI-NEXT.md` (A2-F7)
-  and this file have carried since alpha.2.
-- **B.** Other names, for instance `data` for the field of the model (the name a reaction and a
-  transformation are given the model under), or `factory.mirrorSchema` for the read (what it is for).
-
-*Recommended: A.* `model` is the name of the instance's own read, `instance.model`. Renaming later is a
-change of the wire.
-
-**6. `restore` given the whole state of a hydration.**
+**7. A state saved with its ids in one session and restored in the next: does it work?**
 
 ```ts
-const h = f.container.getHydration()
-f.restore({ data: h.state, controlStates })         // A: INVALID_VALUE      B: lands
-f.restore({ data: h.state.model, controlStates })   // A and B: lands
+// session 1 (history on): what the application saves
+const saved = { data: f.container.getHydration().state.model, controlStates: f.controlStates, outcome: f.lastProposal }
+
+// session 2, after a reload, same origin
+const g = base.create(input, { history: true })
+g.restore(saved)
+await g.actions.addTodo('milk')
+// recommended: it works, the proposal numbers go on from saved.outcome
+// the other answer: the step fails with DUPLICATE_ID; only a snapshot without ids, getSnapshot(f.model),
+// may be saved and restored
 ```
 
-- **A, in the contract (TL27).** Refused, nothing changed: `data` is always an entry of the user's model,
-  and the message names `state.model`.
-- **B.** Accepted: when `data` carries the `$id` of the root of the container, its `model` is taken and
-  its `stamp` is ignored.
+*Recommended: it works, when the saved `outcome` is given back with the state* (in the contract: TL4,
+TL27), which is the way documented today (F39). Without the rule, the new ids of lot 3 make this
+ordinary flow fail at the first node created. What stays a limit, said: the same state restored
+without its `outcome` (it fails at the first reload, where today it fails at the second), and a state
+saved right after a `restore`, a `reset`, a `fork()` or a discarded call, when `lastProposal` carries
+no proposal number. The other answer changes TL4 and the test S34, and the documentation then says
+that only a snapshot passes between two sessions.
 
-*Recommended: A.* One meaning for `data`, on as off. With B a state given without its `$id` cannot be
-told from a model that has fields named `model` and `stamp`. A changes nothing; B changes S15 (c).
+### Lot 3: decided by the arbiter
+
+Added on 2026-12-28. What the first writing asked Daniel and the relay's instruction leaves to the
+arbiter (names, forms, one error), and the choice of layout. Each keeps its tag in the clauses and the
+tests; each goes in the release notes and is Daniel's to change.
+
+1. **The stamp is `{ step, origin, n, from, on: { epoch, step } }`** (TL3; the tag `[Daniel-2]`). The
+   wire changes once: lot 5 is the first to read `from` and `on`, and they are written now. Not taken:
+   the least stamp `{ step, origin, n }` (the wire would change again at lot 5); `on` read at the call
+   of an asynchronous action (one number kept per call in flight, and a position the proposal was not
+   judged on). **A flat `on`** (`onEpoch`, `onStep`: the contradictor's option D) is not taken now, and
+   is the remedy the arbiter names if G3-on-2 or M-stamp-1 sends the lot back: the form of the stamp
+   then changes before it ships, never after.
+2. **`from` says `'action'` for an asynchronous action, also when a reaction started it** (Choice 51).
+   Its proposal arrives when no reaction runs, and the engine keeps no field on a call to say who made
+   it. `'reaction'` means: proposed by the reactions of a step, in the step that follows.
+3. **No read of the stamp on the instance** (TL25; `[Daniel-4]`). `stepId`, `epoch` and
+   `lastProposal.proposalId` say the same but `from`; a read can be added later with no break.
+4. **The names: `factory.historySchema`, the fields `model` and `stamp`, the type `Stamp`** (TL26;
+   `[Daniel-5]`). `historySchema` is the name `RAVIOLI-NEXT.md` has carried since alpha.2 (A2-F7);
+   `model` is the name of the instance's own read.
+5. **`restore` given the whole state of a hydration is refused, `INVALID_VALUE`**, and the message
+   names `state.model` (TL27; `[Daniel-6]`). `data` has one meaning, on as off: an entry of the user's
+   model.
+6. **The layout is the changed lines, nine of them, not the twin** (G3-off-1, item 7; Choice 63;
+   Finding 21). No user of Ravioli sees it. The twin's price: about 230 to 260 lines of the core
+   written twice, 10 to 14 hours, and lots 4 and 5 written twice from then on.
+7. **The stamp is settled after each accepted mutation, exactly** (Choice 48): a proposal whose
+   mutations cancel each other is `unchanged` on, as it is off. The contradictor's cheaper version is
+   the named fallback, with its limit, if a measure sends the lot back.
+8. **The bound of M-stamp-1 stays 256 bytes** with a forecast of 180 to 240; a case that mints is
+   added with 24 bytes per node. A threshold is not moved because a forecast comes near it.
 
 ### Lot 3: decided by the writer
 
@@ -2821,14 +3099,16 @@ ships the lot, and each is his to change.
    instance whose history is on. Nothing parses an id. *TL4; "the action id, the origin and the logical
    time are fields of Ravioli's state" (2026-12-21).*
 5. **A wire form does not pass between an instance whose history is on and one whose history is off**;
-   the snapshot without ids does. *TL3: they do not read each other's hydration; Finding 17.*
+   the snapshot does, when it holds no reference to a node whose id was minted. *TL3: they do not read
+   each other's hydration; Finding 17.*
 6. **No origin is refused.** *Finding 14 is closed by the form of the key, not by a rule on origins.*
 7. **At a step that a `fork()` was made on, the stamp says `from: 'fork'`, however the step is reached.**
    *TL16: a pair has one content.*
 8. **`from` says `'reaction'` only for what the reactions called while they ran.** An asynchronous action
    that a reaction started says `'action'`. *What the engine knows of a call (Choice 51).*
-9. **The control states are computed, and the reactions and the transformation run, at a step that
-   changes nothing of the model.** *What a step is; it follows the answer to question 1.*
+9. (Withdrawn by the arbitration: there is no step that changes nothing of the model made by a
+   proposal, TL24. What stays true: **a navigation and a landing that change nothing of the model
+   still send a batch**, items 2 and 3.)
 10. **A wrong input at `create`, with the history on, is refused with today's code**; the text of
     Crafter's message may name the field `model`.
 11. **Nothing changes for an instance whose history is off.** *TL2; G3-off-1 to G3-off-3.*
@@ -2839,23 +3119,27 @@ In hours of session work, counted from the day the gate of "Lot 3: the stamp" op
 1, about 24 hours in all; lot 2, 42 planned, 50 to 66 with the views. Lot 3 asks nothing of Crafter and
 nothing of the projections: it is one half, in Ravioli.
 
-| Work | Hours | What gates it |
-|---|---|---|
-| The contract read by a contradictor, its rulings; the reading of G3-off-1 | 3 | the session |
-| 33 tests, the rig, six tests of lots 1 and 2 read again | 5 | red by construction |
-| The root model, the node field, the constructor, the facade, `historySchema`, the types | 3 | G3-off-1 on the uncommitted diff |
-| `TimedEngine`: the key, the stamp at an acceptance, `from`, the landings, the stamp of a fork on its entry and in the walk | 5 | G3-off-1 |
-| Review, fixes | 3 | |
-| The views: 5 tests, 3 of the adapter, the cases with a view | 2 | G3-view-1 |
-| The bench commit, by its own author, read | 2 | |
-| Suites, then one sitting: G3-off-2, arm M, G3-on, M-stamp, the M-fork read again, with a view; the report | 4 | G3-off-2, G3-off-3, G3-on, M-stamp |
-| `RAVIOLI-NEXT.md` (four clauses), the release notes | 2 | |
-| **Total, nothing coming back** | **29** | |
+| Work | First writing | After the arbitration | What gates it |
+|---|---|---|---|
+| The contract read by a contradictor, its rulings; the reading of G3-off-1 | 3 | 3 (done) | the session |
+| 34 tests, the rig, the tests of lots 1 and 2 read again and the search | 5 | 7 | red by construction |
+| The root model, the node field, the constructor, the facade, `historySchema`, the types | 3 | 3 | G3-off-1 on the uncommitted diff |
+| `TimedEngine`: the key, the stamp settled by the net change, `from`, the landings and the count, the stamp of a fork on its entry and in the walk | 5 | 7 to 10 | G3-off-1 |
+| Review, fixes | 3 | 4 | |
+| The views: 5 tests, 3 of the adapter, the cases with a view | 2 | 2 | G3-view-1 |
+| The bench commit, by its own author, read | 2 | 2 | |
+| Suites, then one sitting: G3-off-2, arm M, G3-on, M-stamp, the M-fork read again, with a view; the report | 4 | 4 | G3-off-2, G3-off-3, G3-on, M-stamp |
+| `RAVIOLI-NEXT.md` (four clauses), the release notes | 2 | 2 | |
+| **Total, nothing coming back** | **29** | **34 to 37** | |
 
-**The figure to plan on: 29 to 43 hours**, which is 3.5 to 5.5 working days of 8 hours, or 1.5 to 2.5
-days at the pace of 2026-12-26. What makes the upper end: G3-on-2 coming back (M-on-2 is the one measure
-the writer does not expect to hold with certainty: 4 to 8 hours and a ruling), or the reading of G3-off-1
-refused (the twin: 10 to 14 hours more, and the code of lots 4 and 5 written twice from then on). An
-answer of Daniel other than the recommended one costs: question 1, B: the layout, 6 to 10 hours;
-question 3, B: 2 hours and four tests; the others, under an hour each. Not counted: lot 2's own measures,
-which gate this lot.
+**The figure to plan on: 34 to 50 hours** (the first writing had 29 to 43; the contradictor counted 34
+to 50, and the arbiter takes his figure: the tests are about 7 hours, not 5, `TimedEngine` about 7, not
+5, and the count of the proposals across a `restore` adds 2 to 3). It is about 4.5 to 6 working days of
+8 hours. What makes the upper end: G3-on-2 or M-stamp-1 coming back (M-on-2 is the one measure the
+writer does not expect to hold with certainty, and the forecast of M-stamp-1 is near its bound: 4 to 8
+hours and a ruling), or a `LOSS` of G3-off-2 that sends the layout to the twin (10 to 14 hours more,
+and the code of lots 4 and 5 written twice from then on: outside the figure). An answer of Daniel
+other than the recommended one costs: question 1, the other answer: 3 to 5 hours (the stamp at every
+acceptance is the simpler code; the tests S5, S6, S7, S26 and TV-T60 go back to their author);
+question 3, the other answer: 2 hours and four tests; question 7, the other answer: 2 hours less, and
+the documentation. Not counted: lot 2's own measures, which gate this lot.

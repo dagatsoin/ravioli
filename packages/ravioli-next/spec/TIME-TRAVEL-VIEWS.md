@@ -26,6 +26,12 @@ section "Lot 3: the stamp", at the end, TV25 to TV29, with its tests (TV-T59 to 
 guards. **Read, nothing run** (the writer had no shell). TV1 to TV24 are unchanged but two sentences, said
 there. **Lot 3 asks no change of `src` for the views**: the root model and its stamp must not make a view
 read them, run for them or be built again, and by reading they do not.
+**Arbitrated on 2026-12-28** with lot 3 of `TIME-TRAVEL.md` (after `ce1a68e`; the rulings:
+`~/dev/_perf-ravioli/TT-LOT3-RULINGS.md`). One thing changes here: an accepted proposal that changes
+nothing of the model is `unchanged` on an instance whose history is on, as it is off (TL24, rewritten),
+so **TV27 is rewritten** (nothing runs for it), and with it the last bullet of TV26, the tests TV-T60 and
+TV-T61, and the first point of "For Daniel". The paths a test allows now name Crafter's limbo paths
+(TL25). Nothing else of TV25 to TV29 moved.
 
 ## Words
 
@@ -1015,7 +1021,8 @@ the field `model`, and Ravioli writes `stamp` in the root transaction of every s
 (TL3). This section says what that changes for the views: **nothing that a developer can see, and no line
 of their code.** It is written so that the tests prove it and the guards keep it. The line references are
 lines of `f357de9`. The tags `[Daniel-1]` and `[Daniel-3]` are those of "Questions for Daniel (lot 3)" of
-`TIME-TRAVEL.md`: what stands on a recommended answer is provisional.
+`TIME-TRAVEL.md`: what stands on a recommended answer is provisional. (`[Daniel-4]` marks a point the
+arbiter ruled: "Lot 3: decided by the arbiter" there.)
 
 ### The rules
 
@@ -1044,21 +1051,26 @@ lines of `f357de9`. The tags `[Daniel-1]` and `[Daniel-3]` are those of "Questio
   - a `restore` or a `reset` that changes nothing of the model (TV18: "feeds none either");
   - a navigation whose steps cancel each other in the model (TL28): **TV-T6 is read again**: one batch of
     the model's container where it expected none; none of the representation's, no function of a view,
-    the same rows, as it says;
-  - a step that changes nothing of the model (TV27).
+    the same rows, as it says.
+
+  An accepted proposal that changes nothing of the model is not among them: it sends no batch at all
+  (TV27).
 
   The adapter judges a batch by its pair and by its `base`, never by its patches (TV18;
   `adapters/container.ts:176-208`): the stamp changes no judgment of a successor.
-- **TV27. A step that changes nothing of the model, with views** `[Daniel-1]` (TL24). On an instance whose
-  history is on it is a step that stands: the end of the chain runs once for it (VW10), so the
-  transformation runs, the views are flushed under the date of the new position (TV5), and the landing is
-  made. Nothing was fed but the stamp: no function of a view runs, each row is the same object, and when
-  the result of the transformation is what it was, no batch of the representation's container leaves and
-  no reader of the representation wakes. Two dates then name equal rows; no date names two contents
-  (TV17). With the history off the same call is `unchanged` and nothing runs, as today.
+- **TV27. A proposal that changes nothing of the model, with views** `[Daniel-1]` (TL24; rewritten by the
+  arbitration of 2026-12-28). On an instance whose history is on it is `unchanged`, as it is with the
+  history off: no step, no batch of the model's container, no stamp. **So nothing runs for it**: the end
+  of the chain does not run (`factory.ts:1872`, `:1878`: for a step that stands only), the transformation
+  does not run, the views are not flushed, no date is made, no function of a view runs, no batch of the
+  representation's container leaves and no reader wakes. With views, turning the history on changes
+  nothing of what such a call does. (The first text made it a step: the transformation ran once more
+  and one date more named equal rows. Withdrawn with the first TL24; it is what the other answer to
+  question 1 would give.) A navigation that crosses steps whose changes cancel each other is another
+  thing, and still sends its batch (TV26; TV-T61).
 - **TV28. With no view; history off.** An instance with a history and no view is the instance of lot 3 of
   `TIME-TRAVEL.md`, whether `@warfog/ravioli-next/views` is loaded or not (TV15, TV22): for the same calls
-  the same states, stamps, representation, batches of both containers and errors; what S1 to S33 pin holds
+  the same states, stamps, representation, batches of both containers and errors; what S1 to S34 pin holds
   in both. An instance whose history is off has no root model and no stamp (TL29): with views, nothing of
   it differs from lot 2, to the character.
 - **TV29. Memory.** TV14 and TV23 stand. The stamp of a step is in the batch of its entry, by reference,
@@ -1096,7 +1108,7 @@ The bench commit of lot 3 gains the two cases with a view, by its own author.
 |---|---|
 | TV25 | `factory.ts:688`: the views are given the container; `view-engine.ts:92-115` (`sourcePath`: `pathOf(source)`, walked from the root it is given: `view-engine.ts:179`, `factory.ts:677`, `:736`); `adapters/container.ts:167-173` (the path of a source), `:109`, `:158` (`wireAt` in the state of a hydration). With a root model the path starts with `/model`, the walk goes through the field `model`, and the state holds the model under `model` |
 | TV26 | `view-engine.ts:149-151` (every batch is fed); `core/feed.ts:286-300` (`relation(s, p.path) === null`: the patch is passed); `adapters/container.ts:176-208` (the successor, by the pair and by `base`) |
-| TV27 | `factory.ts:1872` (a step that stands makes the end of the chain run), `:715-724` (`present`), `:727-740` (`show`); `view-engine.ts:173-185` |
+| TV27 | `factory.ts:1816`, `:1834` (the status, from Crafter's net change, which the stamp does not make true: TL24), `:1872`, `:1878` (the end of the chain and the reactions run for a step that stands only) |
 | TV28 | `factory.ts:671-675`, `:729-732` (the slot empty); `view-engine.ts:149` (the adapter is attached with the first view) |
 | TV29 | `core/feed.ts:286-300`: nothing is kept of a patch that is passed; `history.ts:25-29` |
 
@@ -1112,11 +1124,11 @@ lot 3: if it is red, it is a finding of the projections, and comes back to the a
 
 ### The tests to write
 
-A test author who is not the coder; committed alone, with S1 to S33, before the code; none is run before
-the gate of lot 3 opens. **Red by construction**: TV-T60 and TV-T61 (a step that changes nothing is
-`unchanged` before lot 3), and what reads a stamp. **Pins, expected green before any code**: AS1 to AS3
-(the adapter on a Crafter container whose root is declared as Ravioli's root model will be), and TV-T62
-but for its last sentence. The rig is that of lots 1 and 2 (`test/history-view-rig.ts`, `test/view-rig.ts`)
+A test author who is not the coder; committed alone, with S1 to S34, before the code; none is run before
+the gate of lot 3 opens. **Red by construction**: TV-T61 (before lot 3 a visit over steps that cancel
+sends no batch), and what reads a stamp. **Pins, expected green before any code and after**: AS1 to AS3
+(the adapter on a Crafter container whose root is declared as Ravioli's root model will be), TV-T60
+(nothing runs for a proposal that changes nothing, on as off), and TV-T62 but for its last sentence. The rig is that of lots 1 and 2 (`test/history-view-rig.ts`, `test/view-rig.ts`)
 with `stampIn` and `onlyStamp` of `test/history-rig.ts`; no id is parsed or compared with a literal.
 
 **`test/history-view-stamp.test.ts`** (`timed(standard(runs))`, counted; unless said, the five steps of
@@ -1124,27 +1136,30 @@ with `stampIn` and `onlyStamp` of `test/history-rig.ts`; no id is parsed or comp
 `batchesOf(f.container)`)
 - TV-T59 [TV25, TV26] a step is followed by its changes, with the stamp in its batch. `clear(runs)`,
   `await f.actions.setText(1, 'Z')`: each of the three runs is `['Z']`; `shown` gained one batch; the last
-  batch of `kept` holds one `/stamp` patch (`stampIn`) and its other paths start with `/model/`; `errors`
-  is empty. Then `rewindTo(2)`: `noIds(repOf(f))` equals `r[2]`; `fastForward()`: the texts of `open` hold
+  batch of `kept` holds one `/stamp` patch (`stampIn`) and its other paths start with `/model/` (or
+  with `/$limbo/`: TL25); `errors` is empty. Then `rewindTo(2)`: `noIds(repOf(f))` equals `r[2]`; `fastForward()`: the texts of `open` hold
   `Z`.
-- TV-T60 [TV26, TV27; TL24] `[Daniel-1]` a step that changes nothing of the model. `rows =
-  rowsOf(f.representation.open)`, `rep = f.representation`; an `onRep` reader of `title`, of the texts of
-  `open` and of `openCount`; the spy of the dates of `history-view-date.test.ts`; `clear(runs)`.
-  `await f.actions.setTitle(t)`, `t` being the title the model has: `stepId` is one more; `onlyStamp` of
-  the last batch of `kept`; the transformation ran once more; the three runs are empty; `shown` gained
-  nothing; the reader did not run; each row of `open` is the object of `rows` at its rank;
-  `f.representation` is `rep`; one date more, `[0, stepId]`; `errors` is empty.
-- TV-T61 [TV26; TL28] a visit that changes the stamp alone. After TV-T60's step, `clear(runs)`,
-  `rewindTo(f.stepId - 1)`: one batch of the model's container, `onlyStamp` of it; none of the
-  representation's; the three runs are empty; the rows are the same objects; `detached` is `true`.
-  `fastForward()`: the same.
+- TV-T60 [TV27; TL24] `[Daniel-1]` a proposal that changes nothing of the model: nothing runs, on as off
+  (a pin). The same test on `timed(standard(runs))` and on `timed(standard(runs), { history: false })`.
+  `rows = rowsOf(f.representation.open)`, `rep = f.representation`; an `onRep` reader of `title`, of the
+  texts of `open` and of `openCount`; the spy of the dates of `history-view-date.test.ts`; a count of the
+  runs of the transformation; `clear(runs)`. `await f.actions.setTitle(t)`, `t` being the title the
+  model has: the last line of the journal is `unchanged`; `stepId` is what it was; `kept` gained
+  nothing and `shown` gained nothing; the transformation did not run; the three runs are empty; the
+  reader did not run; each row of `open` is the object of `rows` at its rank; `f.representation` is
+  `rep`; no date more; `errors` is empty.
+- TV-T61 [TV26; TL28] a visit that changes the stamp alone. Two steps that cancel each other in the
+  model: `await f.actions.setTitle('x')`, then `await f.actions.setTitle(t)`, `t` being the title before.
+  `clear(runs)`, `rewindTo(f.stepId - 2)`: one batch of the model's container, `onlyStamp` of it; none of
+  the representation's; the three runs are empty; the rows are the same objects; `detached` is `true`.
+  `fastForward()`: the same, and `detached` is `false`.
 - TV-T62 [TV25, TV28] on against off, with views. Two instances, `timed(standard(runsOn))` and
   `timed(standard(runsOff), { history: false })`, the same eight calls (`setText`, `toggle`, `addTodo`,
   `setTitle`, `removeTodo`, and three more of the author's choice, none that changes nothing): after each
   call, `noIds(repOf(f))` is equal on both, the three runs are equal on both, and `shown` gained the same
   count on both. The same with `yard(named(runs))` and the six steps of `history-view-join.test.ts`:
   `runs.key` and `runs.map` are equal on both after each. Last, on the instance whose history is on: the
-  path of every patch of `kept` is `/stamp` or starts with `/model/`.
+  path of every patch of `kept` is `/stamp`, or starts with `/model/`, or starts with `/$limbo/`.
 - TV-T63 [TV25; TL25] `[Daniel-3]` what the views are given. A transformation that records its `data`:
   it is `f.model` (by `is`), at creation, after a step, after a visit and after a `fork()`.
   `is(f.container.root, f.model)` and `is(f.container.root.todos, f.model.todos)`: the list a chain is
@@ -1178,12 +1193,13 @@ but TV-T6.
 
 ### For Daniel (what a developer can see)
 
-**No question of its own.** Two of the six questions of lot 3 (`TIME-TRAVEL.md`, "Questions for Daniel (lot
-3)") show with views, and the tests they decide are tagged:
+**No question of its own.** Two of the three questions of lot 3 (`TIME-TRAVEL.md`, "Questions for Daniel
+(lot 3)") show with views, and the tests they decide are tagged:
 
-1. **Question 1.** With the recommended answer, an action that proposes what is already there, on an
-   instance whose history is on, makes the transformation run once more and updates nothing on the screen
-   (TV27). With the other answer nothing runs, as with the history off.
+1. **Question 1.** With the recommended answer (since the arbitration: `unchanged`, on as off), an
+   action that proposes what is already there runs nothing: no transformation, no view, no date (TV27).
+   With the other answer, on an instance whose history is on, the transformation runs once more and
+   nothing is updated on the screen.
 2. **Question 3.** With the recommended answer, a transformation and a view are written the same with the
    history on or off: `data` is the model. With the other answer too: `data` stays the model; only
    `instance.container.root` differs.
@@ -1204,5 +1220,5 @@ no update, no rebuild, at a step, a visit or a fork.
 
 ### The estimate, inside that of lot 3
 
-About 2 hours of the 29 of `TIME-TRAVEL.md` ("Lot 3: the estimate"): TV-T59 to TV-T63 and AS1 to AS3, and
+About 2 hours of the 34 to 50 of `TIME-TRAVEL.md` ("Lot 3: the estimate"): TV-T59 to TV-T63 and AS1 to AS3, and
 the two cases with a view in the bench commit and in the sitting. No code.
