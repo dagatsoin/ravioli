@@ -4,6 +4,11 @@ By the design arbiter (Fable 5.2), 2026-12-28. Written on the code of `82502cc` 
 branch `fix/crafter-newid-bytes`. **Read, nothing run.** Source: `~/dev/_perf-ravioli/TT-LOT2-RULINGS.md`,
 the sitting on `86d9cc4` and its owed list; figures from `tt-lot2-measures/unpacked-fix-all/out/agg.md`.
 
+**Amended the same day**, after the contradiction (Opus, on `5c2718c`: pass with changes, the design
+stands): NB2 (where the fields are declared, the order of the tests), the limit of section 3 on a batch
+number that is not a number, what "mints" is, NB-T4 split, NB-T5, how G-NB-2 (b) reads an `UNRESOLVED`,
+`readonly origin`, and what the lot keeps per container.
+
 **Status.** A small defect lot, asked by the relay: the 48 bytes of `newId`, nothing else. Order: this
 contract; the tests, by another author, red on `82502cc`, committed; the code, reviewed on the uncommitted
 diff, then committed; the gate later, on PC1. It merges after the free-rank lot and lot 3.
@@ -46,6 +51,17 @@ a key given (`FREE-RANK.md`, section 4): it never takes this path.
   (one method of the kernel), and writes both. **No writer of `epoch` clears anything**: the five places that
   move the epoch (`fork.ts:78`, `apply.ts:96`, `index.ts:152`, `:449`, `observable.ts:95`) are not touched,
   so none can be forgotten. Epoch 0 never reads the head, so `0` is a safe first value.
+  - **Where they are declared.** In the body of the class `Core`, each with its initializer (`idHead = ''`,
+    `idHeadEpoch = 0`), beside `idPrefix` and `idRank` (`core.ts:256-260`). Forbidden: a declaration with
+    `!:` and no initializer; the out-of-line method being the one that creates them. *Every kernel has one
+    shape from its construction, whatever its epoch: the rule of M-fork-3, applied to the kernel.*
+  - **The order of the tests in `newId`.** First `stepKey === undefined && epoch !== 0`, then the tag
+    (`idHeadEpoch === epoch`). So epoch 0 and a key given read neither field.
+  - **`origin` becomes `readonly`** (`core.ts:233`; its one write is in the constructor, `:369`). A word of
+    the type, no emitted line: the compiler then holds what section 4 stands on.
+  - **What is kept, declared.** Two fields on every kernel (16 bytes per container, in every epoch), and the
+    head itself on a container that minted under the default key above epoch 0: one string, 24 bytes while
+    it has at most 8 characters, replaced at the first such mint of a later epoch. Nothing per step.
 - **NB3. Built only by what needs it.** A container that stays in epoch 0 never builds a head. Neither does a
   key given, nor a landing (its key is handed to `begin` as a text, `fork.ts:39`: a key given for `newId`),
   nor a step that mints nothing. So a landing allocates what it allocates today.
@@ -59,9 +75,14 @@ a key given (`FREE-RANK.md`, section 4): it never takes this path.
 
 ## 3. What does not change
 
-- **Every id, to the character.** The key `<epoch>.<n>` is the text of two numbers and a dot: it holds no
-  `\` and no `:`, so `escapeId` returns it as it is, and the head can hold its first half unescaped. A
-  number joined by `+` and one written in a template give the same text.
+- **Every id, to the character, where the batch number is a number.** The key `<epoch>.<n>` is then the
+  text of two numbers and a dot: it holds no `\` and no `:`, so `escapeId` returns it as it is, and the head
+  can hold its first half unescaped. A number joined by `+` and one written in a template give the same text.
+  - **Outside the contract: a hydration whose `batch` is not a number.** The epoch is checked (`epochOf`);
+    `batch` is copied as given (`index.ts:156`, `:451`, `observable.ts:107`). With `batch: 'x:'` in epoch 1
+    the id is `o:1.x\:1:0` today and `o:1.x:1:0` after. The type `Hydration` says `batch: number`
+    (`index.ts:34`); such a container is already outside it, and the lot does not escape the number again to follow it (that call is
+    what NB1 removes). No test pins either text. Checking `batch` at the hydration is not this lot's.
 - **A step that mints nothing**: no line of `begin` changes (`:900-904`); `newId` is not called.
 - **Batches**: no literal of a batch, no file that builds one. Lot 2's rule stands (one literal per batch
   kind, no field added after it; `test/named/batch-shape.test.ts` stays green, untouched).
@@ -82,23 +103,32 @@ the same steps to the same ids. A stale head would need an origin that changes: 
 
 New: `packages/crafter/test/named/newid-head.test.ts` (jest; it reads `c.core`, as
 `held-id-index-internals.test.ts` does; epoch 1 is reached by `fork(() => {}, { step: 0 })`, as in
-`batch-shape.test.ts`). "Mints" is a step with no key that mints one id (`create`, or plain data pushed).
-The header says which tests are red on `82502cc`.
+`batch-shape.test.ts`). **"Mints"** is a step with no key that pushes one new node into the tree: one id,
+and a net change. *The batch number moves only on a net change (`core.ts:1307-1311`): a `create` whose node
+is left unattached mints an id and leaves the number where it was, so the next key would be the same.*
+**"A head planted"** is `core.idHead = 'X:9.'` written by the test after a first mint in epoch 1,
+`idHeadEpoch` left at 1. The header says which tests are red on `82502cc`.
 
-- NB-T1 [NB1; **red**] the planted head. Origin `o`, epoch 1. A first mint: `o:1.1:0`. The test then writes
-  `core.idHead = 'X:9.'` and leaves `idHeadEpoch` at 1. The next mint is `X:9.2:0`: the prefix was read
-  from the head, not built again. On `82502cc` it is `o:1.2:0`.
+- NB-T1 [NB1; **red**] the planted head. Origin `o`, epoch 1. A first mint: `o:1.1:0`. A head planted. The
+  next mint is `X:9.2:0`: the prefix was read from the head, not built again. On `82502cc` it is `o:1.2:0`.
 - NB-T2 [NB2; **red**] the text and its epoch: after the first mint in epoch 1, `idHead` is `o:1.` and
   `idHeadEpoch` is 1. With the origin `a:b\c`: `a\:b\\c:1.`, and the id is `a\:b\\c:1.1:0`.
 - NB-T3 [NB3; **red**] nothing built where nothing is needed: `idHead` is `''` and `idHeadEpoch` is 0 after
-  mints in epoch 0 (with and without a key), after a landing that mints (with and without a key), after a
-  mint under a key given in epoch 1, after a step in epoch 1 that mints nothing.
-- NB-T4 [NB2] the head follows the epoch. A head planted in epoch 1, then a second landing: the next mint is
-  `o:2.1:0`, the head `o:2.`. A container made from a hydration in epoch 2 at batch 3: `o:2.4:0`. A replica
-  (origin `r`) that applied a fork batch, then mints: `r:<its epoch>.<its batch + 1>:0`.
-- NB-T5 [section 3; pins, green before and after] ids to the character: three mints in one step share the
-  prefix (ranks 0, 1, 2); the default key in epochs 1, 2 and 10; a key given in epoch 1, a number, a text,
-  a text with `:` and `\`, the text `1.2` itself; a mint that meets a held id in epoch 1 takes the next rank.
+  steps that push a node in epoch 0 (with and without a key), after a landing that pushes one (with and
+  without a key), after a step under a key given that pushes one in epoch 1, after a step with no key in
+  epoch 1 that mints nothing.
+- NB-T4 [NB2; **red**, by its reads of the head] the head follows the epoch, three scenarios. (i) A head
+  planted, then a second landing, then a mint: `idHead` is `o:2.`, `idHeadEpoch` is 2. (ii) A container
+  made from a hydration in epoch 2 at batch 3, then a mint: `o:2.`, 2. (iii) A replica (origin `r`) that
+  applied a fork batch, then mints: `r:<its epoch>.`, its epoch.
+- NB-T4p [NB2; pins, green before and after] the ids of the same three scenarios, in tests of their own so
+  that the red of NB-T4 is seen to be the head's: (i) `o:2.1:0`; (ii) `o:2.4:0`; (iii) `r:<its epoch>.<its batch + 1>:0`. After the code,
+  (i) is what shows that a head built for another epoch is not used.
+- NB-T5 [section 3; pins, green before and after] ids to the character. **Epoch 0, default key**: three
+  nodes pushed in the first step are `o:1:0`, `o:1:1`, `o:1:2`, and one in the next step is `o:2:0` (no test
+  of `deterministic-ids.test.ts` pins these texts: they are pinned here). Epoch 1: three in one step share
+  the prefix (ranks 0, 1, 2); the default key in epochs 1, 2 and 10; a key given in epoch 1, a number, a
+  text, a text with `:` and `\`, the text `1.2` itself; a mint that meets a held id takes the next rank.
 - NB-T6 [section 4] twins: A lands and mints; B is made from `A.getHydration()` taken after the landing,
   same origin; the same three minting steps on both give equal hydrations and equal batches after each.
 
@@ -118,7 +148,8 @@ hash is written here then). *Each lot pays for its own lines.* If `git diff 8250
 is not empty, this file is read again by the arbiter first.
 
 - **G-NB-1. By reading, on the diff.** Only `core.ts` changes in `src`: `newId`, two fields, one method out of
-  line. NB1 and NB5 are checked by counting the concatenations of each branch. Nothing of `begin`.
+  line, the word `readonly`. NB1 and NB5 are checked by counting the concatenations of each branch; NB2 by
+  the two initializers in the class body and the order of the tests. Nothing of `begin`.
 - **G-NB-2. The line of the lot: bytes, `push, epoch 1`**, variants `crafter` and `crafterSub`, 2 000 and
   50 000 nodes, run as lot 2's M-fork-3 ran its Crafter cases (a process per arm, alternating). Two readings:
   (a) on the lot, `push, epoch 1` against `push / pop`: `extra <= 24` bytes per operation on the four cases
@@ -126,6 +157,14 @@ is not empty, this file is read again by the arbiter first.
   (b) the lot against P on `push, epoch 1`: `LESS` on the two cases at 2 000 nodes, `LESS` or `EQUAL` on the
   two at 50 000. *A lot that does not allocate less on its own line has no reason to merge.*
   Forecast, not a threshold: 72 B less per push, 36 per operation.
+  **An `UNRESOLVED` at 2 000 nodes, fixed here before any figure.** It is to be expected for `crafterSub`:
+  on `86d9cc4` the ranges of `push, epoch 1` were 19 B wide (`crafter`) and 33 B wide (`crafterSub`), a
+  process holds a level of its own, and `LESS` asks `max(L) < min(P)` for a gain forecast at 36. It is run
+  again as G-FR's rulings say; if it stays `UNRESOLVED`, the case holds when the three are true: (a) holds
+  on that case; `d = med(L) − med(P) <= −18`; `max(L) <= max(P)`. *The one number that is new, declared:
+  18 is half the forecast. Two of the three strings gone read −24, one alone −12: it tells them apart.*
+  Otherwise, and for an `EQUAL` or a `MORE` at 2 000 nodes, it is a miss. An `UNRESOLVED` at 50 000 nodes is
+  read as G-FR's rulings read one (`max(L) <= max(P) + tol`, to the relay with the figures).
 - **G-NB-3. Everything else: equal.** G-FR-2 (time: no `LOSS`, every set) and G-FR-3 (bytes: `EQUAL` or
   `LESS`) as they are written, against P; `root field, epoch 1` among the bytes cases (it mints nothing).
 - **No Ravioli sitting.** No line of `ravioli-next` changes. `abc.js`, `B <label>: push alone` under
@@ -135,7 +174,7 @@ is not empty, this file is read again by the arbiter first.
 
 ## 7. Files touched, and the three other items of lot 2's owed list
 
-- `packages/crafter/src/core.ts`: `newId`, its comment, two fields, one method.
+- `packages/crafter/src/core.ts`: `newId`, its comment, two fields, one method, `readonly` on `origin`.
 - `packages/crafter/test/named/newid-head.test.ts` (new). This file. No line of `API.md`, no release note:
   nothing an application sees.
 
@@ -158,6 +197,11 @@ Not in this lot, because none is the same place of code:
    would save the string `o:` on every minting step of epoch 0 and of a keyed step, by the same reading;
    it changes the line every mint of the alpha runs. A later item, to decide on the figures of this lot.*
 3. The red test is the planted head (section 5). *The most stable; the bytes belong to the gate.*
-4. The line of the lot must read `LESS` where lot 2 missed (G-NB-2). *No new number: lot 2's words.*
+4. The line of the lot must read `LESS` where lot 2 missed (G-NB-2). *Lot 2's words; one number is new,
+   the −18 that reads an `UNRESOLVED` at 2 000 nodes, declared there with its reason.*
+5. A batch number that is not a number is outside the contract (section 3). *Escaping it again would put
+   back the call the lot removes, for a container the type `Hydration` does not allow.*
+6. The two fields are born with the kernel (NB2). *One shape of `Core`; a field added by the method that
+   builds the head would give a second one to every container that landed.*
 
 Nothing here is a product choice for Daniel: no id changes, and an application sees nothing.
