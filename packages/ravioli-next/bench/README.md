@@ -1,3 +1,43 @@
+# Time travel, lot 3: the stamp
+
+Sources: `spec/TIME-TRAVEL.md` ("Lot 3: the stamp": G3-off, G3-on, M-stamp-1, 1b, 2, "The bench commit of lot 3") and
+`spec/TIME-TRAVEL-VIEWS.md` (G3-view-1 to 3). The parent is `LOT2` (`86d9cc4`). The specs prevail. The sections
+below this one are lot 2's and stand.
+
+## What lot 3 adds: `history.js --mode stamp`
+
+```
+node --expose-gc history.js --pkg <build> --mode stamp --history true --stamp on|off [--nodes 2000|50000] [--view]
+                            [--steps 1000] [--warm 20000] [--windows 5] [--json out.json]
+node --expose-gc --min-semi-space-size=256 --max-semi-space-size=256 history.js ... --bytes
+```
+
+`--stamp on` is said of the lot and `--stamp off` of the parent: the bench fails when the state of the hydration of a
+rig has no `stamp` under `on`, and when it has one under `off`, so that each arm measures what its name says. One
+file for both arms: that of the lot. The board has no reaction and no transformation; `history: true`; one instance per
+case. Without `--bytes` the figure is us per step, with it bytes allocated per step (median of the windows).
+
+| case | what | feeds |
+|---|---|---|
+| `root field`, `root field, subscriber` | a root field written with a new value, with no user batch subscriber and with one | M-stamp-1 |
+| `push`, `push, subscriber` | a push alone of an item of one node: one id minted per step (checked, `minted` in the JSON); the pops are made after what is measured | M-stamp-1b |
+| `noop, accepted` | a root field written with the value it has (`unchanged`, `stepId` unmoved) | printed, no verdict |
+| `--view`: the two `root field` cases alone | the view of TV24 declared | G3-view-3 (M-stamp-1 with a view) |
+
+A bytes figure of `push` is read only when `stepsUsed` is the `--steps` of its command.
+
+The bounds, `extra = med(lot) - med(parent)` in bytes per step: `root field` <= 256; `push` <= 256 + 24 x 1 = 280;
+`root field` with `--view` <= 256.
+
+`push` is an item of a list of its own (`pins`, in the root model of this mode only). The `push / pop` item of the
+other modes holds a nested model and mints two ids; M-stamp-1b asks for one node.
+
+**Also changed for lot 3:** `--mode kept`, case `all`, with the history on: the batch of a step of the lot carries
+the `/stamp` patch too, so one patch per item plus one is expected when the state holds a `stamp`.
+
+**Not changed, and known:** `abc.js --history true` does not run its C cases on the lot (a landing's batch holds the
+`/stamp` patch, and `getHydration().state` is no longer what `restore` takes). No line of G3 runs it.
+
 # Time travel, lot 2: the cases of the bench commit
 
 Sources: `spec/TIME-TRAVEL.md` (G2-off, G2-on, M-fork-1 to 4, "The bench commit of lot 2") and
