@@ -439,10 +439,12 @@ async function stampCase(name, kind, subscriber) {
   if (kind === "push") {
     for (let i = 0; i < WARM; i += 2) { await push(); await pop(); }
     await push();
-    const pins = check("after one push").pins;
-    const last = pins[pins.length - 1];
-    minted = (JSON.stringify(last).match(/"\$id"/g) || []).length;
-    if (minted !== 1) throw new Error(`case "${name}": a push mints ${minted} ids, 1 expected`);
+    // the wire form of a list is `{ $list: [{ $id, value }] }`; a cell of a list of models and its node may share an id
+    const cells = check("after one push").pins.$list;
+    const last = cells[cells.length - 1];
+    const ids = new Set([last.$id, last.value.$id]);
+    minted = ids.size;
+    if (minted !== 1) throw new Error(`case "${name}": a push mints ${minted} ids, 1 expected (${[...ids].join(", ")})`);
     // from lot 3 the key of the step `<origin>#<n>` is in every id the step mints (TL4)
     if (String(last.$id).includes("#") !== (STAMP === "on")) throw new Error(`case "${name}": the id of the pushed item is ${last.$id}, not the form of --stamp ${STAMP}`);
     await pop();
