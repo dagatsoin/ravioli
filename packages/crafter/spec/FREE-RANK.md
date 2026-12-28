@@ -5,7 +5,9 @@ By the design arbiter (Fable 5.2), 2026-12-28. Written on the code of `1e7b62b` 
 1 to 3 (written at `f357de9`, on lot 2's code: read again here, see section 9).
 
 **Amended the same day**, after the contradiction (Opus, on `7cebb12`: pass with changes; it checked the
-seven mints and confirms section 4) and after the session's ruling on the order.
+seven mints and confirms section 4) and after the session's ruling on the order. **Amended again** on
+the review of the tests (`ed59aa1`): FR4 corrected, FR-L4 and FR-T15 added, FR-R3 given a scenario that
+is red on `DEV2`, and the rule that no code is written here before the branch holds `DEV2` (section 8).
 
 **The base of the lot is `dev` after lot 2's merge**, called `DEV2` here (its hash is written here when
 the merge exists). *Ruled by the session: lot 2 merges first, because its measures are fixed against
@@ -56,8 +58,11 @@ life later: it is test F39. The cause is the same.
   does not count. Nodes and cells share the counter of the step, as today. (One more thing stops the
   search, for an entry: FR11.)
 - **FR4. "With no key"** is: `transaction(fn)`, `transaction(fn, {})`, `transaction(fn, { key: undefined })`,
-  `hold(fn)` the same, the root transaction a write of an `observable()` object opens, the write of the
-  owner of a free container, and (FR9) a fork given no key. What is built at construction is not
+  `hold(fn)` the same; on an `observable()` container, the two root transactions it opens by itself:
+  `observable(value)` called outside a step (`observable.ts:143`) and a function made by `update(fn)`
+  (`:175`, `:216`); the write of the owner of a free container; and (FR9) a fork given no key. (A write of
+  an `observable()` object outside a step opens nothing: it is `WRITE_OUTSIDE_STEP`, `core.ts:364-365`.
+  The first text of this clause said otherwise.) What is built at construction is not
   concerned: the tree of `createContainer` and the first content of a free container are minted under the
   key `0`, which is a key given (`index.ts:425-427`), and nothing is held when they are.
 - **FR5. A key given by the caller stays loud.** Under a `{ key }` given to the **root** transaction
@@ -121,6 +126,16 @@ life later: it is test F39. The cause is the same.
   so a landing on it mints nothing). A finding for a later lot.
 - **FR-L3. A cell removed earlier in the step no longer holds its key** (it left the index of the list):
   its key can be minted again in that step, as today.
+- **FR-L4. `list.set(i, primitive)` mints a key it does not use** (ruled on the review of the tests).
+  It goes through the place of an insertion (`nodes.ts:617`, then `:452-453`): a key is minted, tested
+  against the list, then dropped, and the value is written in the cell in place, under that cell's own
+  key. So today it uses a rank, and it is refused with `DUPLICATE_ID` when the key it drops is one the
+  list holds. With no key FR1 applies as at any mint: the search runs, the `set` passes, and the ranks it
+  used are holes, the same on every container that runs the step (a replica receives a `replace` on the
+  key of the cell: nothing of it shows). **Under a key given it is still refused, for an id it never
+  uses**: today's, kept (FR5). Not repaired here: a `set` that mints nothing would move the rank of every
+  id minted after it in the step, so it would change ids where the id is free, which section 3 forbids
+  to this lot. A later lot's, with its own decision on ids that change from one version to the next.
 
 ## 4. Determinism: two containers that replay the same steps mint the same ids
 
@@ -221,6 +236,10 @@ hydration `{ batch: 0, state }` whose state holds ids of the form `o:1:<r>`, con
 - FR-T12 [FR7] an `observable()` container made from a hydration whose state holds the id its next write
   would mint: the write that makes an object passes, under the next rank; a replica follows. (The free
   container is test 53, below.)
+- FR-T15 [FR-L4] `set` of a primitive. A list of primitives holds the cell `o:1:0`. With no key,
+  `set(0, x)` then a `push` in one step: the step passes, the cell keeps the key `o:1:0` and holds `x`,
+  the pushed cell is `o:1:2` (the `set` used the ranks 0 and 1). Under `{ key: 1 }` the `set` alone is
+  `DUPLICATE_ID`, nothing written: today's, pinned as it is.
 
 **Crafter, new, in lot 2's file `packages/crafter/test/named/epoch-ids.test.ts`.**
 - FR-T13 [FR9] a landing. A state that holds `o:1.0:0`; `fork(fn, { step: 0 })`, `fn` creating a node:
@@ -263,12 +282,25 @@ todos are distinct, the todos of the saved state keep their ids.
 - FR-R2 (fiche 1.3, first case: the outcome is absent). Life 2 restores `saved` given with the outcome of
   life 1's last step, then saves at once, as an application that saves on every change does:
   `wireOf(f, { outcome: f.lastProposal })`. Life 3 restores that, and adds.
-- FR-R3 (fiche 1.3, second case: a life that landed twice). Life 2 restores `saved` with its outcome,
-  adds, restores its own first save again with its outcome (a revert), adds, saves with its outcome. Life
-  3 restores that with its outcome, and adds.
+- FR-R3 (fiche 1.3, second case: a life that landed twice, **the second landing bringing the number
+  down**). Rewritten on the review of the tests: the first scenario (a revert by `restore` with its
+  outcome) is green on `DEV2`, because an outcome given at every landing keeps the number going up (life
+  3 landed on (1, 9), above every id held). The case of the fiche needs a landing on a low number over a
+  state that still holds the nodes: a `reset`. Every save carries its outcome.
+  - Life 1: build, `restore(wireOf(f))`, adds. On `DEV2`: (1, 0), then the keys `1.1` to `1.3`.
+  - Life 2: a new build, `restore(saved)` with life 1's outcome: (1, 3). Adds: `1.4` to `1.6`. Then
+    `reset(wireOf(f).data)`, its own state with its ids: (2, 0), the nine todos alive under their ids.
+    Adds: `2.1` to `2.3`. It saves with its outcome, whose step is 3.
+  - Life 3: a new build, `restore` of that save with its outcome: (1, 3). Adds: the first takes the key
+    `1.4`, and `o:1.4:0` is held by a todo of life 2. Red before the code; after it, `o:1.4:1`.
 
-The author sets the number of adds so that each case is red before the code; one that cannot be made red
-says so in its title and is kept as a guard.
+  The first scenario stays in the file as a guard, its title saying so ("green before the code: the
+  outcome protects").
+
+The author sets the number of adds so that each case is red on `DEV2` before the code. **The scenario of
+FR-R3 above is traced by reading** (TL20: a `restore` lands on the step of its outcome, a `reset` on 0;
+EP19: the key is `<epoch>.<batch + 1>`), not run. If it is green on `DEV2` before the code, it is titled a
+guard too and nothing comes back to the arbiter: FR-R1 and FR-R2 are red there and carry the defect.
 
 ## 6. Documentation owed (listed here; applied by this lot after its code, not in this commit)
 
@@ -343,8 +375,15 @@ gate; against `1e7b62b` they would be charged here.*
 ## 8. Files touched, and what crosses lots 2 and 3
 
 **Order (ruled by the session).** Lot 2 merges into `dev` first: `DEV2`. This branch then takes `DEV2`
-(it holds this file alone: nothing to resolve) and does its work there. Lot 3 comes after, on its own
-branch.
+and does its work there. Lot 3 comes after, on its own branch.
+
+**No code of the lot is written on this branch before it holds `DEV2`.** The branch holds this file and
+the tests (`ed59aa1`), red, and nothing else until then. Two reasons, found by the review of the tests:
+- at `1e7b62b`, test 16 of `epoch-format.test.ts` pins the refusal this lot removes (`:415`): the code
+  would turn it red. On `DEV2` lot 2 has rewritten it, and it stays true;
+- at `1e7b62b`, `begin` turns an absent key into the number (`core.ts:867`), so the kernel cannot tell
+  `{ key: 1 }` from no key, and FR-T5 cannot pass without a change of `begin`. On `DEV2` lot 2's `begin`
+  keeps the key as given: nothing of `begin` is touched (G-FR-1).
 
 **This lot touches**, on `DEV2`:
 - `packages/crafter/src/core.ts`: the search, one method out of line; one boolean (FR9). Nothing of
@@ -428,6 +467,10 @@ the `dev` that holds this lot.
 7. The Ravioli tests are scenarios in a new file; F39 is rewritten on lot 2's text, in this branch.
    *Lot 3's branch is not edited from here: what it owes is listed in section 8.*
 8. The parent of the gate is `DEV2` (section 7). *Each lot pays for its own lines.*
+9. FR-R3 takes a scenario that is red on `DEV2`, by a `reset`; the first one stays as a guard (section 5).
+   *A revert by `restore` with its outcome never brings the number down: it could not show the case.*
+10. `set` of a primitive is a stated limit, FR-L4, with its test; not repaired. *The repair changes ids
+    where the id is free.*
 
 Decided by the session, not by the arbiter: the order (lot 2 first).
 
