@@ -32,6 +32,9 @@ nothing of the model is `unchanged` on an instance whose history is on, as it is
 so **TV27 is rewritten** (nothing runs for it), and with it the last bullet of TV26, the tests TV-T60 and
 TV-T61, and the first point of "For Daniel". The paths a test allows now name Crafter's limbo paths
 (TL25). Nothing else of TV25 to TV29 moved.
+**The relay's decision, 2026-12-28, night** (`TIME-TRAVEL.md`, TL37 to TL39): a stamp may one day hold a
+field that a reader does not know; it is carried, and changes nothing. No rule changes here: a view
+reads no stamp, whatever it holds (TV26). **AS1 gains one case**, a pin, which says it at the adapter.
 
 ## Words
 
@@ -1127,8 +1130,9 @@ lot 3: if it is red, it is a finding of the projections, and comes back to the a
 ### The tests to write
 
 A test author who is not the coder; committed alone, with S1 to S34, before the code; none is run before
-the gate of lot 3 opens. **Red by construction**: TV-T59 and TV-T61 (they read a stamp; before lot 3 a
-visit over steps that cancel sends no batch), and the second test of TV-T62 (the paths). **Pins, green
+the gate of lot 3 opens. (The case added to AS1 on 2026-12-28, night, goes with S35 and S36, in their
+commit; it is a pin, as AS1 is.) **Red by construction**: TV-T59 and TV-T61 (they read a stamp; before
+lot 3 a visit over steps that cancel sends no batch), and the second test of TV-T62 (the paths). **Pins, green
 before any code and after** (corrected on the tests of `d11ccc7` and their review: the first list
 lacked TV-T63 and did not say that TV-T62 is two tests): AS1 to AS3 (the adapter on a Crafter
 container whose root is declared as Ravioli's root model will be), TV-T60 (nothing runs for a proposal
@@ -1188,7 +1192,16 @@ root model's), and green after it. No id is parsed or compared with a literal.
 `root.model`)
 - AS1 [TV26] a step that writes `stamp` alone (`root.stamp = { step: n }`): the flush reports `idle`; no
   function of the chain ran. A step that writes one item and the stamp: `delta`; the functions ran for
-  that item alone; the content equals `recompute`.
+  that item alone; the content equals `recompute`. **One case more, added on the relay's decision of
+  2026-12-28, night** [`TIME-TRAVEL.md`, TL37]: a step that writes alone a stamp holding fields that
+  are not known (`root.stamp = { step: n, extra: { deep: [1] }, on: { more: 'x' } }`): `idle`; no
+  function of the chain ran; the content is the one before the step. Then a step that writes one item
+  and such a stamp: `delta`, the functions ran for that item alone, and the content equals `recompute`
+  and equals the content of a second container and adapter, made alike, whose same step wrote
+  `{ step: n }`. A pin, green before the code and after, as AS1 is. It is here, and not in S35 or S36,
+  that the views are pinned: no instance of lot 3 can hold such a stamp (a landing takes none: TL27),
+  and only this world can hand a view a stamp made by hand. (The `frozen` of this world names `step`
+  alone in its type: the value is written through a cast.)
 - AS2 [TV26; TV18] a fork that writes `stamp` alone (`container.fork(() => { root.stamp = … },
   { step: k })`, k below the number, and at the number): `idle` both times; no function ran; the next
   step is `delta`.
