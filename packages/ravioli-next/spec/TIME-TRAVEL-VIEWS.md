@@ -1127,11 +1127,26 @@ lot 3: if it is red, it is a finding of the projections, and comes back to the a
 ### The tests to write
 
 A test author who is not the coder; committed alone, with S1 to S34, before the code; none is run before
-the gate of lot 3 opens. **Red by construction**: TV-T61 (before lot 3 a visit over steps that cancel
-sends no batch), and what reads a stamp. **Pins, expected green before any code and after**: AS1 to AS3
-(the adapter on a Crafter container whose root is declared as Ravioli's root model will be), TV-T60
-(nothing runs for a proposal that changes nothing, on as off), and TV-T62 but for its last sentence. The rig is that of lots 1 and 2 (`test/history-view-rig.ts`, `test/view-rig.ts`)
-with `stampIn` and `onlyStamp` of `test/history-rig.ts`; no id is parsed or compared with a literal.
+the gate of lot 3 opens. **Red by construction**: TV-T59 and TV-T61 (they read a stamp; before lot 3 a
+visit over steps that cancel sends no batch), and the second test of TV-T62 (the paths). **Pins, green
+before any code and after** (corrected on the tests of `d11ccc7` and their review: the first list
+lacked TV-T63 and did not say that TV-T62 is two tests): AS1 to AS3 (the adapter on a Crafter
+container whose root is declared as Ravioli's root model will be), TV-T60 (nothing runs for a proposal
+that changes nothing, on as off), **the first test of TV-T62** (on against off: the same
+representation, runs and batches of the representation), and **TV-T63** (its two tests: what the views
+and the transformation are given is the model today, and must stay so). **TV-T62 is written as two
+tests**, so that its pin is read green by itself: "TV-T62 but for its last sentence" could not be a
+pin inside one test. A pin that is red before the code is a finding; red after the code, a miss of the
+lot.
+The rig is that of lots 1 and 2 (`test/history-view-rig.ts`, `test/view-rig.ts`) with `stampIn` and
+`onlyStamp` of `test/history-rig.ts`, **and one change: the `wireOf` of `test/view-rig.ts`** gives the
+wire form of the model, `getHydration().state.model`, when `f.history` is defined, as that of
+`test/r5-rig.ts` does (`TIME-TRAVEL.md`, "The rig"; TL27). The tests with views that restore an instance
+whose history is on read it: TV-T55, TV-T56, and those of `history-view-landing`, `history-view-fork`,
+`history-view-fork-date`, `history-view-fork-entry`, `history-view-fork-equivalence`,
+`history-view-date`, `history-view-reader-call` and `history-views-entry`. They are unchanged, **red
+between the commit of the tests and the code** (the `data` they give is absent until the wire is the
+root model's), and green after it. No id is parsed or compared with a literal.
 
 **`test/history-view-stamp.test.ts`** (`timed(standard(runs))`, counted; unless said, the five steps of
 `history-views.test.ts`; `shown` is `batchesOf(f.representationContainer)`, `kept` is

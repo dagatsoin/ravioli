@@ -1157,6 +1157,17 @@ Written with "Lot 3: the stamp". The clauses of lots 1 and 2 are unchanged but w
 | S34 | Rewritten, eleven cases, final | the same |
 | "Not tested", "Not measured" | A discard record given as `outcome`; the walk of `data` at a landing | the same |
 
+**After the tests of `d11ccc7` and their review** (the rulings: the same file, "Third
+sitting"). No rule and no test changed; what the contract said of the tests before the code was wrong
+in places, and is corrected:
+
+| Place | Edit | Reason |
+|---|---|---|
+| "The tests to write", the head | The list of what is green before the code: S5, S19, S20, S21, S25, S26, S34 (c), (i), (k), and S33 by its content; S34's red cases named; the tests of lots 1 and 2 that the rig and the edits turn red until the code | the test author's premises 1 and 2, and the review |
+| The same, the rig | `test/view-rig.ts` has a `wireOf` of its own, changed as that of `r5-rig.ts` | premise 3 |
+| S16, S29 | One sentence each: why S16 holds; S29's codes stay unpinned until the first green run | premises 4, 5 |
+| `TIME-TRAVEL-VIEWS.md`, "The tests to write" | TV-T62 is two tests, the first a pin; TV-T63 is a pin; the `wireOf` of `view-rig.ts` | premises 1, 3, 6 |
+
 **Tests of lots 1 and 2 that lot 3 reads again** are listed with their new reading in "Lot 3: the stamp"
 (H29, T-c, F17, F37, F38, TV-T6, and the rig; H8 stays as it is since the arbitration).
 
@@ -2493,12 +2504,43 @@ other.
 
 A test author who is not the coder. One commit of tests alone, before any code; none is run before the
 gate opens. Each title starts with its number and the clauses it pins; a test that stands on an answer
-retained for Daniel carries its tag. **Red by construction**: every test that reads a stamp,
-`historySchema`, or a path `/stamp`, and every case of S34 but (k) (with the rig of this lot, `wireOf`
-reads the wire of the root model; and before the code the proposals of a new life are numbered from 1
-whatever it restores). **Pins, expected green before any code and after** (one that is red is a
-finding): S25, S5, and the case (k) of S34. **One test is there for a form the code must not take**:
-S19 fails with the key `<origin>.<n>` of the first text, and passes with rule K.
+retained for Daniel carries its tag.
+
+**What is red and what is green before the code** (corrected after the tests were written, on the tests of `d11ccc7`
+and their review: the first list named three pins and called every case of S34 but (k) red; the test
+author doubted it and was right on each point).
+- **Red by construction**: every test that reads a stamp, `historySchema`, a path `/stamp` or a path
+  under `/model`, and the cases (a), (b), (d), (e), (f), (g), (h) and (j) of S34 (with the rig of this
+  lot, `wireOf` of an instance whose history is on reads `state.model`, which is absent before the
+  code; and the proposals of a new life are then numbered from 1 whatever it restores).
+- **Pins, green before any code and after**: the tests of what lot 3 must not change. With the answers
+  retained for questions 1 and 3, turning the history on changes no read of the instance and no status,
+  so a good part of the lot is proved by tests that pass today. They are, and no other: **S5** (on and
+  off), **S19** (before the code a step takes Crafter's default key, which the landing does not meet;
+  the test is there for a form the code must not take: it fails with the key `<origin>.<n>` of the
+  first text), **S20** (two instances alike hold equal states: it holds with no stamp, and from the
+  code on it holds of the stamp, which is in the state compared), **S21** (its four tests: the facade,
+  what the functions are given, no read of the stamp), **S25**, **S26**, and of S34 the cases **(c)**
+  (a snapshot names no id and is not read through `wireOf`), **(i)** (before the code the `data` the
+  test gives is the one key `$id: 'nobody'`, which Crafter refuses as it refuses any top `$id` that is
+  not the root's, `packages/crafter/src/index.ts:263-265`; after the code Ravioli refuses the same
+  entry, TL27) and **(k)** (off). **S33** is a pin by its content, in a file that does not compile
+  before the code (S32 reads `historySchema`). With the views: `TIME-TRAVEL-VIEWS.md` (TV-T60, the
+  first test of TV-T62, TV-T63, AS1 to AS3).
+- **A pin that is red before the code is a finding** of the parent, and comes back to the arbiter. **A
+  pin that is red after the code is a miss of the lot**, as any red test is.
+- **Tests of lots 1 and 2 that are red between the commit of the tests and the code**, by the rig and
+  by the edits of "Tests of lots 1 and 2 read again", and by nothing else. Named so that a red there
+  is not read as a regression, and a red elsewhere is a finding. (1) Through `mirrorOf` with its
+  default, which is now the root model, absent before the code: the helper `mirrored()` of
+  `test/history-fork-wire.test.ts` and the tests that go through it or make such a mirror: F15, F17,
+  F18, F22, F37, F38. (2) Through `wireOf` on an instance whose history is on, whose `data` is absent
+  before the code: F19 on such an instance, and with the views TV-T55, TV-T56 and the tests of
+  `history-view-landing`, `history-view-fork`, `history-view-fork-date`, `history-view-fork-entry`,
+  `history-view-fork-equivalence`, `history-view-date`, `history-view-reader-call` and
+  `history-views-entry` that restore. (3) By their own edit: H29, T-c, TV-T6. The list is the review's
+  of `d11ccc7` and a search of `wireOf(` in the suites; the arbiter did not run it. After the code,
+  G3-off-3 judges: all of them green.
 
 **The rig.** In `test/history-rig.ts`, those of lots 1 and 2 are unchanged but the three said:
 - `TimedBoard`: `boardBase().historySchema`, read once.
@@ -2514,9 +2556,11 @@ S19 fails with the key `<origin>.<n>` of the first text, and passes with rule K.
   returns its value; `stampBefore(batch)`: the same on `batch.inverse`.
 - `onlyStamp(batch)`: expects that `batch.patches` holds that one patch and no other.
 
-In `test/r5-rig.ts`: `wireOf` gives the wire form **of the model**: `getHydration().state.model` when
-`f.history` is defined, `getHydration().state` otherwise (TL27). Every test that gives `wireOf(f)` to
-`restore` stays as it is.
+In `test/r5-rig.ts` **and in `test/view-rig.ts`, which has a `wireOf` of its own** (added after the tests of `d11ccc7`:
+the first text named `r5-rig.ts` alone; the tests with views that restore an instance whose history is
+on read the second one): `wireOf` gives the wire form **of the model**: `getHydration().state.model`
+when `f.history` is defined, `getHydration().state` otherwise (TL27). Every test that gives `wireOf(f)`
+to `restore` stays as it is.
 
 **What a test may pin.** In the two new files and in `test/history-view-stamp.test.ts`: the keys of the
 state of a hydration; a stamp, by value; the path `/stamp`; that every other path of a patch starts with
@@ -2612,7 +2656,10 @@ state compared with a literal. The older files keep the rule of lots 1 and 2 (no
   landing (TL27).
 - S16 [TL27; Finding 17] on and off. `g` is a board whose history is off, with the same input.
   `f.restore(wireOf(g))`: `INVALID_VALUE`, `still`. `g.restore(wireOf(f))`: `INVALID_VALUE`, and `g` is
-  unmoved. `f.restore(nowOf(g))` and `g.restore(nowOf(f))` land.
+  unmoved. `f.restore(nowOf(g))` and `g.restore(nowOf(f))` land. (Why the two refusals hold, with the
+  same input and origin: a node takes its id before its children are built,
+  `packages/crafter/src/build.ts:63-66`, so on, the root model has the id the model has off, and the
+  model has a later one: each top `$id` is not the id of the node it is given to. Finding 17.)
 - S17 [TL3] a step that does not stand leaves the stamp. (a) A held step that is undone (the idiom of
   `test/undo-step.test.ts`): after the undo `stampOf(f)` equals the stamp of before; the next step that
   stands has the `step` that was given back and an `n` one above the `n` of the undone proposal. (b) A
@@ -2716,7 +2763,9 @@ state compared with a literal. The older files keep the rule of lots 1 and 2 (no
   off instance, made with `Board`, given a JSON copy of the batch of the same step made by an instance
   whose history is on: `applyBatch` throws, and the snapshot of the mirror is what it was. The codes are
   Crafter's: the author reads them at the first run after the code and pins them as they are, with a
-  note; before the code, (a) and (c) do not throw.
+  note; before the code, (a) and (c) do not throw. (Confirmed on the tests: `d11ccc7` asserts the
+  throw and no code, which is what this says. The pin is one later commit of the test file, by its
+  author, alone.)
 - S30 [TL26] a mirror made late. Five steps, `rewindTo(3)`; `m = mirrorOf(f)` made now, detached:
   `m.mirror.root.stamp.step` is 3; `fastForward()`, `setCount(6)`: `same(f, m)`.
 - S31 [TL26, TL20] a mirror across an in-place fork and a walk back (S14 seen from the mirror):
