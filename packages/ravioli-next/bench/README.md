@@ -1,8 +1,9 @@
 # Time travel, lot 2: the cases of the bench commit
 
 Sources: `spec/TIME-TRAVEL.md` (G2-off, G2-on, M-fork-1 to 4, "The bench commit of lot 2") and
-`spec/TIME-TRAVEL-VIEWS.md` (TV24), as amended on 2026-12-28 (`TT-LOT2-RULINGS.md`, "The bench commit"). The parent
-is `LOT1`; the protocol, the words (`LOSS`, `EQUAL`, `LESS`, `MORE`) and the machine are those of `TT-LOT1-GOFF` 3:
+`spec/TIME-TRAVEL-VIEWS.md` (TV24), as amended on 2026-12-28 (`TT-LOT2-RULINGS.md`, "The bench commit", "The parent
+of the sitting", "The relay's ruling on the push and the pop"). The parent is `LOT1`, which is dev `1e7b62b` (lot 1,
+the views, `join` with `by`); the protocol, the words (`LOSS`, `EQUAL`, `LESS`, `MORE`) and the machine are those of `TT-LOT1-GOFF` 3:
 on a PC, never on the Mac. Thresholds below come from the specs, which prevail. The aggregator and the sitting scripts
 are not part of the bench.
 
@@ -21,6 +22,7 @@ ones.
 | `history.js` | `--mode nav --history true --view` | `step, history on` | G2-view-2 |
 | `history.js` | `--mode nav --history off --view` | `step, history off` | G2-view-2 |
 | `abc.js` | none | `C …: restore to the same state (snapshot)`, `C …: restore, wire form (ids), same state`, `C …: restore, nothing differs` (each label) | G2-off-2, under G5.12 |
+| `abc.js` | `--epoch 1` against none, `--history true` and without | `B …: push alone`, `B …: pop alone` (each label) | M-fork-3 (the bytes of a push and of a pop after a landing) |
 | `abc.js` | `--view` (runs this case alone) | `restore, one leaf differs` | G2-view-3 |
 | `history.js` | `--mode kept --history 4096` and `off`, `--epoch 1` | the writes of lot 1 | G2-on (M-on-1 in epoch 1) |
 | `history.js` | `--mode kept --view`, `--history 4096` and `off` | `root field`, `element field` | `k` of M-fork-4v |
@@ -63,8 +65,11 @@ All at 2 000 and 50 000 nodes, but M-fork-2 (2 000). In the table, `\|` is a pla
   two ids (the item and its `meta`), a pop none, n̄ = 1, **24 bytes per operation**. A bytes figure of this case from a
   window of an odd count of operations is not read: the process is run again.
 - **The steps after a landing** (bytes; `gate.js` and `abc.js`, `--epoch 1` against the same case without it, history
-  off and on): `extra <= tol`, with `8 × ceil(stepsPerOp)` at the floor for a call of several steps. `B …: push / pop`
-  of `abc.js` mints one id per push: n̄ = 0.5, 12 bytes. Their times carry no verdict, nor do the jumps under
+  off and on): `extra <= tol`, with `8 × ceil(stepsPerOp)` at the floor for a call of several steps. For the push and
+  the pop of `abc.js`, both labels: `B …: push alone` holds when `extra <= 24` per push (a push mints one id there);
+  `B …: pop alone` holds when `extra <= tol`, `tol = max(8, 0.001 × med(E0))`; `B …: push / pop` is printed with its
+  extra per push and has no verdict. A figure is read only when its window has the same count of operations in both
+  arms (`stepsUsed`); otherwise the process is run again. Their times carry no verdict, nor do the jumps under
   `--epoch 1`.
 - **M-fork-4**, **M-fork-4v**: `g = med(growth, on) − med(growth, off)`, holds when `g <= T5`,
   `T5 = max(65 536, 0.05 × 9 000 × max(k, 0))`, `k` being the one of epoch 0 for the same write (read with the view
@@ -81,13 +86,18 @@ representation, on the list of the bench model (`list` in `gate.js` and `history
 One build per arm for the whole sitting, from the `git archive` of its commit, same `tsc` and recipe: Crafter,
 `@warfog/projections` (with its `owner` entry) of that commit, and ravioli-next with `index.js` and `views.js`. The
 processes without `--view` do not load `views.js`. Kept with the results: `diff -rq` of the two builds of
-`projections` (expected: `adapters/container` alone).
+`projections`, of `1e7b62b` and of the lot (expected: `adapters/container` alone).
 
-`BENCH` is the last commit of the bench author. No output expected from
-`git diff --stat 1381d0c~1 BENCH -- packages/crafter/src packages/ravioli-next/src packages/projections/src`.
+`BENCH` is the last commit of the bench author. Two checks:
+
+- `git diff --stat 1e7b62b BENCH -- "packages/*/src/*"` lists exactly these ten files: `apply.ts`, `core.ts`,
+  `fork.ts`, `hold.ts`, `index.ts`, `schema.ts` of `packages/crafter/src`; `adapters/container.ts` of
+  `packages/projections/src`; `factory.ts`, `history.ts`, `read-container.ts` of `packages/ravioli-next/src`.
+  (The pathspec `"packages/*/src"`, quoted, matches nothing: keep the final `/*`.)
+- `git show --stat` of each bench commit lists files under `bench/` only.
 
 ## Running on the parent
 
-`LOT1` has no `fork()`: `--epoch 1`, `--mode fork` and `--mode forkheap` stop with a message that says so, and the
+`LOT1` (dev `1e7b62b`) has no `fork()`: `--epoch 1`, `--mode fork` and `--mode forkheap` stop with a message that says so, and the
 three Crafter cases print `error: this build has no fork() (lot 2)`. `--view`, `--subscriber`, `--no-reaction`,
 `--mode nav` and the cases of `abc.js` run on it.
