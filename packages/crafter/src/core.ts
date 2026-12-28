@@ -248,6 +248,11 @@ export class Core {
    * one, built by `newId` at the first id of the step (EP19).
    */
   stepKey: string | number | undefined = 0
+  /**
+   * True while the function of a fork given no key runs (written by fork.ts alone): the key it handed to `begin` is a
+   * default one. Read only when a minted id is already held (`freeRank`; FREE-RANK.md, FR9).
+   */
+  landing = false
   idPrefix: string | null = null
   idRank = 0
   batchId = 0
@@ -391,6 +396,18 @@ export class Core {
     // the default key is the pair the step would produce (EP19); `batchId` does not move before the last id of a step
     if (p === null) p = this.idPrefix = `${escapeId(this.origin)}:${escapeId(String(this.stepKey ?? (this.epoch === 0 ? this.batchId + 1 : `${this.epoch}.${this.batchId + 1}`)))}:`
     return p + this.idRank++
+  }
+
+  /**
+   * The id just minted is already held. Under a key given by the caller: `DUPLICATE_ID` (FREE-RANK.md, FR5). With no key,
+   * the next rank whose id is free in `held` and is not a name of the entry in hand (FR1, FR11); the counter is left one
+   * above it (FR2). Out of line on purpose: the places that mint keep their shape.
+   */
+  freeRank(id: string, held: { has(id: string): boolean }, holder: 'container' | 'list', named: Set<string> | null = null): string {
+    if (this.stepKey !== undefined && !this.landing) this.fail('DUPLICATE_ID', `id "${id}" is already held by the ${holder}`)
+    let next = this.newId()
+    while (held.has(next) || (named !== null && named.has(next))) next = this.newId()
+    return next
   }
 
   // ---- channels --------------------------------------------------------------------------------------
