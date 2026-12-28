@@ -1,0 +1,331 @@
+# Free rank: under the default key, an id already held takes the next free rank
+
+By the design arbiter (Fable 5.2), 2026-12-28. Written on the code of `1e7b62b` (`dev`), branch
+`fix/crafter-free-rank`. **Read, nothing run.** Line references are lines of `1e7b62b` unless a branch is
+named. Source: `~/dev/_perf-ravioli/FICHE-RESTORE-OFF.md`, sections 1 to 3 (written at `f357de9`, on lot 2's
+code: read again here, see "What the fiche said and what `1e7b62b` says").
+
+**Status.** A defect fix, approved by the relay ("identifier already held under the default key → next free
+rank"), to finish before the alpha. This file is the contract. Order of work: this contract; a contradiction
+(Opus) before any test; tests first, by another author; the code; Crafter's own gate on PC1; a local merge
+that can be reverted, if all holds.
+
+## 1. The defect
+
+An id is `<origin>:<key>:<rank>` (`API.md`, section 6, "Ids"). With no key given, the key is the next batch
+number (`core.ts:867`), and a container always starts at batch 0. So a second life of an application,
+created with the same origin and given a state saved with its ids, mints the ids the first life minted, and
+the step fails with `DUPLICATE_ID` while those nodes are in the state.
+
+At `1e7b62b`, with Ravioli (history off, origin `o`; `restore` is one root transaction that reconciles the
+given state, `ravioli-next/src/factory.ts:1358-1362`):
+
+| Life | What happens | Ids |
+|---|---|---|
+| 1 | three steps, each adds a todo | `o:1:0`, `o:2:0`, `o:3:0` |
+| 2 | `restore(saved)`: batch 1, the todos born with their ids. Then "add a todo": key 2 | `o:2:0`, held: `DUPLICATE_ID` |
+
+The failure is quiet (a failed part of the proposal, the promise resolves) and the action stays dead: a
+refused step makes no batch, so the next try mints the same id. On lot 2's code the mechanism differs (the
+landing is a fork, the key carries the epoch) and the case is test F39; the cause is the same.
+
+## 2. The rule
+
+- **FR1. The rule.** In a root transaction opened **with no key**, when the id about to be minted is
+  already held, Crafter takes the next rank, and the next, until the id is free. The node or the cell is
+  made under that id. Nothing fails.
+- **FR2. The counter.** The search goes up from the rank the step is at; the counter is left one above the
+  rank taken. A rank found held is not tried again in the step. Ranks stay in creation order, with holes.
+  A nested transaction that is abandoned gives back the counter it found (as today, `core.ts:801`), so the
+  mints that follow search again from there and find the same ranks.
+- **FR3. "Held" is today's test, unchanged.** For a node: the container holds a live instance with that id
+  (attached; detached earlier in the step and not yet dead; born earlier in the step, minted or with a
+  `$id` given). For a cell of a list of primitives: **that list** holds a cell with that key; another list
+  does not count. Nodes and cells share the counter of the step, as today.
+- **FR4. "With no key"** is: `transaction(fn)`, `transaction(fn, {})`, `transaction(fn, { key: undefined })`,
+  `hold(fn)` the same, the root transaction a write of an `observable()` object opens, the write of the
+  owner of a free container, and (FR9) a fork given no key. The tree built at construction (key `0`) is
+  not concerned: nothing is held when it is minted.
+- **FR5. A key given by the caller stays loud.** Under `{ key }`, of `transaction` or of `hold`, a minted
+  id already held is `DUPLICATE_ID`, the step refused, nothing written, as today to the character. **Also
+  when the key given is the very text the default would be** (`{ key: 1 }` at batch 0). So a step resent
+  with its key is still refused, and a replay with its key mints its ids or fails: it never renames.
+- **FR6. An id that is given is never changed.** The `$id` of an entry, the id of a wire form, of a patch,
+  of a hydration are taken as they are. What they do today when the id is held stays: an entry's `$id`
+  held is that node (choice 55, RC19); a wire form or an `add` whose id is held is `BAD_PATCH`
+  (`build.ts:252`).
+- **FR7. Every container.** One kernel, one rule: the container of `createContainer`, an `observable()`
+  container, a free container. RC18 is amended ("an id minted for a new object that meets one a live
+  object holds takes the next free rank").
+- **FR8. No trace, as today.** A refused step gives back the ids it minted and moves no counter. The same
+  step again, on the same state, finds the same ranks held and takes the same ids.
+- **FR9. A landing (lot 2).** The key a fork builds when its caller gave none (`<epoch + 1>.<step>`, EP19
+  of `API.md` on lot 2) is a default key: FR1 applies to what the landing itself mints. **Not buildable at
+  `1e7b62b`** (no fork there): owed at the merge with lot 2, with its test (section 8).
+- **FR10. The cost is bounded.** In one root step, the ranks found held are at most the ids that begin
+  with the prefix of the step and that the container (for a node) or the list (for a cell) holds. Where no
+  id is held, nothing more is done than today (section 7, G-FR-1).
+
+## 3. What does not change
+
+- **Where the id is free, the id is today's, to the character.** Every existing test that meets no
+  collision stays as it is.
+- `batchId`, the epoch, the default key, the origin, the form of an id, the wire form, a batch, the error
+  codes. `DUPLICATE_ID` stays in the table of section 7 of `API.md`: under a key given.
+- A replica mints nothing. `applyBatch` and `applyPatches` take their ids from the patches.
+- No line of `packages/ravioli-next/src`, of `packages/projections/src`.
+
+**Limits that stay, stated.**
+- **FR-L1. Ids are not unique across lives.** Two lives that start from the same saved state, with the
+  same origin, mint the same ids for their next steps: that is determinism itself (section 4). Restoring
+  the state of one into the other then matches two different nodes by id (the content is right, the object
+  and its observers are reused). Only an origin per life removes it. Today's, and FR1 reaches it in cases
+  that failed before.
+- **FR-L2. An id that the entry being read names further on, and that no node holds yet, is not "held".**
+  The mint of an entry tests the index of the container, not the names of the entry (`reconcile.ts:372`,
+  `:382`; the names are in `ctx.named`). An entry that mixes items without `$id` and items whose `$id` has
+  the form of a default id of the step can still meet it. Not specified by `API.md`, not changed here, not
+  on the path of the defect (a saved wire form carries every id, so the landing mints nothing). A finding
+  for a later lot.
+- **FR-L3. A cell removed earlier in the step no longer holds its key** (it left the index of the list):
+  its key can be minted again in that step, as today.
+
+## 4. Determinism: two containers that replay the same steps mint the same ids
+
+**Verdict: it holds.** The statement, which is `API.md:3109` kept ("the same step on the same state mints
+the same ids"):
+
+> The ids a root step mints are a function of the origin, the key, the order of the mints in the step, and
+> the ids the container holds when each is minted. Two containers with the same origin, the same batch
+> number and the same wire form, given the same step, mint the same ids.
+
+FR1 adds no input to that function: "is this id held?" is already read at every mint today, where it
+decides between the id and `DUPLICATE_ID`. The rule changes the value of the function only where it is a
+failure today. Two containers that mint the same ids today still do; two that both failed now both take
+the same rank.
+
+**What the argument stands on (read, to be pinned by FR-T7 and FR-T10).** Between two root steps the ids a
+container holds are exactly the ids of its wire form (`getHydration().state`): an instance leaves the index
+at its death, at a rollback, at an abandon (`core.ts:1183`, `:1044`, `:797`); a node killed by a held commit
+leaves a marker that `has` reads as absent (`nodes.ts:241-248`); a list holds the keys of its live cells.
+So nothing a hydration does not carry can move a rank.
+
+The cases the relay named:
+
+| Case | What happens | Holds |
+|---|---|---|
+| **Does a receiver mint?** | No. `apply.ts` calls `newId` nowhere; its nodes come from `fromWire`, its cell keys from the paths. The seven calls of `newId` are `build.ts:66`, `:210`, `nodes.ts:452`, `:503`, `reconcile.ts:372`, `:780`, `free.ts:386`: all behind a write of the application. | yes |
+| **Received batches** (a replica, a mirror) | The ids are those of the patches, free ranks included. The producer alone searched. | yes |
+| **A receiver holds an id the producer does not** | It cannot after a hydration (same wire form). If it does (it was written by another hand), a received `add` of that id is `BAD_PATCH`, as today: a receiver never renames (FR6). | yes, loud |
+| **The order cells are minted within one batch** | It matters on the producer only (creation order, as today). The receiver reads the keys. | yes |
+| **A node deleted, then its id free** | In the same step the node is still held until the commit: the new node takes the next rank, on every container that runs the step. In a later step the key has moved on. | yes |
+| **A replay under the default key** | After a refusal: same key, same state, same ids (FR8). After the step was accepted: the batch number moved, so it is another key; no id of the first is met. A hydrated twin (same origin) given the same step: same ids. | yes |
+| **A replay under a key given** (a proposal resent; from lot 3, every step of an instance whose history is on, key `<origin>#<n>`; the replay of lot 5) | FR1 does not apply. Same ids, or `DUPLICATE_ID`. | yes, loud |
+| **The link between machines** (lots 4 to 6 of `TIME-TRAVEL.md`, as lot 3's branch writes them) | An instance whose history is off follows nobody (TL19); what follows it applies batches. A node of the link has its history on: its steps carry a key (TL4); a batch of the authority, and a fork received, are written by `applyPatches` (TL12, TL18). No id minted under a default key is ever expected to be minted again on another machine. | yes |
+
+**What is not promised, and was not before.** Two containers whose states have the same content under
+different ids (one restored from the wire form of an earlier life, one built from a snapshot) may mint
+different ids for the same step, where one of them failed before. They did not hold the same ids to begin
+with, and list paths carry ids, so no batch of one applied on the other already.
+
+**What is lost, said plainly.** Two containers that should be alike and are not (one holds an id the
+other does not) could, by chance, be told apart by a `DUPLICATE_ID` on one of them. With no key that
+chance signal goes: both step, under different ids. Nothing relies on it. The signals that are relied on
+stay: `BATCH_GAP` (the pair), `BAD_PATCH` (an id received that is held, a path that names an id that is
+not there), `DUPLICATE_ID` under a key given.
+
+**One sentence of `API.md` becomes false and is amended**: "Two containers with the same origin mint the
+same ids for the same key and rank" (`:3124`). The rank is no longer the creation index alone; the
+sentence becomes "for the same key, on the same state".
+
+## 5. The tests to write (before the code, by another author)
+
+**Crafter, new: `packages/crafter/test/named/free-rank.test.ts`.** Public API only. "State S" is a
+hydration `{ batch: 0, state }` whose state holds ids of the form `o:1:<r>`, container made with origin `o`.
+
+- FR-T1 [FR1, FR3] a node by `create`: S holds `o:1:0`; the step with no key that creates a node commits;
+  its id is `o:1:1`; one batch, `id` 1, whose `add` carries that id; `batchId` is 1.
+- FR-T2 [FR1] a node made by an entry, three ways: plain data pushed in a list, plain data assigned to a
+  model field, `container.reconcile` of an entry without `$id` at a place S left empty. Each: `o:1:1`.
+- FR-T3 [FR1, FR3] a cell: a list of primitives of S holds the cell `o:1:0`. `push`, `unshift` or
+  `splice`, and the by-value reconcile of the list each give the new cell `o:1:1`. The same push in
+  another list of the same state, which holds no such cell, gives `o:1:0`.
+- FR-T4 [FR2] the counter: S holds `o:1:0` and `o:1:2`; a step that creates three nodes gives `o:1:1`,
+  `o:1:3`, `o:1:4`. A node and a cell minted in one step share it.
+- FR-T5 [FR5] a key given stays loud: on S, the creating step under `{ key: 1 }`, under `{ key: '1' }`,
+  and by `hold(fn, { key: 1 })` is `DUPLICATE_ID`; state, `batchId` and listeners unchanged. The same step
+  with no key then passes.
+- FR-T6 [FR6] an id given is not changed: an entry whose `$id` is `o:1:0` is the node of S, no new node;
+  a replica of S applying an `add` whose id is `o:1:0` is `BAD_PATCH`; `applyPatches` of the same `add`
+  inside a step with no key is `BAD_PATCH`.
+- FR-T7 [FR8; section 4] two containers alike: A from S; B from `A.getHydration()`, same origin. The same
+  three steps on both, the first of which meets held ids: after each, the two hydrations are equal and the
+  two batches are equal. Then a step that takes free ranks and throws, on A alone: A's hydration is as
+  before, and the same step again gives the ids B gets for it.
+- FR-T8 [section 4] a mirror follows: a replica with another origin applies every batch of A through those
+  steps: no `BATCH_GAP`, no `BAD_PATCH`, its wire form is A's after each, no id of it carries its origin.
+- FR-T9 [FR2, FR3] inside the step: a node removed earlier in the step still holds its id, so the new
+  node takes the next rank (with no key; the test with `{ key: 'k' }` of `deterministic-ids.test.ts:190`
+  stays). A nested transaction that took free ranks and is abandoned: the next mint takes the first of
+  them again.
+- FR-T10 [FR1, `hold`] a held step with no key takes free ranks; after `undo()` the same step with no key
+  gives the same ids.
+
+**Crafter, new: `packages/crafter/test/replay/free-rank-replay.test.ts`.** Generated runs, with its own
+small driver (`tools/exec.ts` is not edited). The start state holds ids `p:<n>:<r>` for the next twenty
+batch numbers. Random steps with no key: creates, pushes of primitives, entries, removals, refusals,
+abandoned nested transactions. After each step: (a) the ids of the live nodes are distinct, the keys of
+each list are distinct; (b) a twin hydrated before the step and given the same step has the same hydration
+after it; (c) a replica that applies the batch equals the source.
+
+**Crafter, rewritten in place.**
+- `test/named/epoch-format.test.ts`, test 16 (`:415`, A2-B9): the step with no key passes and mints
+  `o:1:1`; the half with a key given stays.
+- `test/named/free-ids.test.ts`, test 53 (`:233`, RC18): the first half (`INVALID_VALUE`) stays; the
+  reconcile that mints beside the given `o:1:0` passes, and the new object has the id `o:1:1`.
+
+**Ravioli, new: `packages/ravioli-next/test/restore-ids.test.ts`** (rig `r5-rig.ts`: `build`, `boardBase`,
+`boardInput`, `wireOf`; default origin). Written as scenarios, so that each is red on `1e7b62b` and on lot
+2's head alike, and green on both after. "Adds" is `await f.actions.addTodo(label)`, three times. Each test
+reads, after every add: the status is `stepped`, `failed` is empty, one todo more, the ids of the todos are
+distinct, the todos of the saved state keep their ids.
+
+- FR-R1 (F39 at `1e7b62b`: the second life goes on). Twice: history off, and on. Life 1: build,
+  `restore(wireOf(f))`, adds, `saved = wireOf(f)`. Life 2: a new build, `restore(saved)`, adds. Life 3:
+  the same on the state life 2 saved.
+- FR-R2 (fiche 1.3, first case: the outcome is absent). Life 2 restores `saved` given with the outcome of
+  life 1's last step, then saves at once, as an application that saves on every change does:
+  `wireOf(f, { outcome: f.lastProposal })`. Life 3 restores that, and adds.
+- FR-R3 (fiche 1.3, second case: a life that landed twice). Life 2 restores `saved` with its outcome,
+  adds, restores its own first save again with its outcome (a revert), adds, saves with its outcome. Life
+  3 restores that with its outcome, and adds.
+
+At `1e7b62b` the three are red for one reason (the batch number starts again, whatever the outcome): FR-R2
+and FR-R3 tell their own case apart on lot 2's code only, where the outcome gives the landing its number.
+They are written now so that the merge has them. Their author sets the number of adds so that each is red
+before the code on both; a case that cannot be made red on one of the two says so in its title.
+
+**Owed where the code lives, at the merge with lot 2** (section 8): F39 itself rewritten
+(`ravioli-next/test/history-fork-wire.test.ts`, `:429-457` at `f357de9`, amended by lot 3 in `d11ccc7`):
+life 2's `addTodo('e')` steps, `stepId` is 1, five todos, the id of `e` is not `idD`; lives 3 and 4 stay.
+And one Crafter test for FR9 in `test/named/epoch-ids.test.ts`: a fork with no key whose function makes a
+node, on a state that holds `o:1.0:0`, lands and gives `o:1.0:1`; with `{ key }` given it is
+`DUPLICATE_ID`.
+
+## 6. Documentation owed (listed, not applied here)
+
+`packages/crafter/spec/API.md`, at `1e7b62b`; all in text that lot 2 left as it is:
+- section 6, "Ids" (`:3093-3126`): **Rank** (holes; "the next free rank" with no key); **Key**; **No
+  trace**; **Duplicate** (under a key given); **Origins** (the sentence of section 4);
+- section 7, the row `DUPLICATE_ID` (`:3462`): "under a key given by the caller";
+- RC18 (`:2939-2949`), and the titles of the tests it lists (`:7658`);
+- choice 45 (`:3715`); a new choice 75, a few lines that point to this file, after choice 47;
+- A2-B9 (`:8474-8481`): the stated limit goes; the list of its tests (`:8552`, `:8568`).
+
+On lot 2's branch, at the merge: EP19 and EP20 of `API.md` (`:8574-8596` there): "a key 91 collides with
+a default key", the landing key (FR9).
+
+`packages/ravioli-next/spec/TIME-TRAVEL.md`, on lots 2 and 3 only (at `1e7b62b` the file states no such
+limit): TL20, "Ids" (the limit and its ways round); TL4, the two bullets "Off, nothing changes" and "What
+stays a limit, on as off"; Choice 44; the text of F39 in "Lot 2: the tests to write"; the row "TL20,
+'Ids'; F39, the fourth life". The ways round stay true and become advice for FR-L1, not a need.
+
+Release notes: one line ("a state saved with its ids, restored in a new session, no longer makes the next
+creations fail").
+
+## 7. The gate (rules fixed before any figure)
+
+Crafter's own gate, the judge of `bench/README.md` ("Judging a lot of the split"): `bench/judge/judge-pc1.sh`
+then `bench/judge/judge-agg.js`, **parent `1e7b62b` against the head of the lot**, on PC1, the machine
+alone, never the Mac. Ten alternated passes (`bench/results/glados/AA-PASS.md`), 2 000 and 50 000 nodes.
+
+- **G-FR-1. By reading, on the diff (the reviewer).** At each place that mints, the path where the id is
+  free gains no test, no call, no allocation: the new work is inside the branch that fails today. No field
+  on a node, a cell, a collection. `begin` gains no line: its line of the key becomes `this.stepKey = key`
+  (one test fewer), and `newId` builds the default text at the first id of a step, where it builds the
+  prefix today. A line needed elsewhere comes back to the arbiter before the code.
+- **G-FR-2. Time: no `LOSS`, every set.** A `LOSS` is a median ratio above 1.05 with ranges that do not
+  overlap (`min(lot) > max(parent)`); it is run again alone before it counts (A2-G2 of `API.md`). The
+  cases that are read first, because they mint or pay a fixed cost per root transaction: `push / pop`,
+  `insert at head`, `types xK create` (K = 1, 4, 8, 16), `person add / delete (no reference)`, `reference
+  nullify (add target / delete target)`, the three `branch replace …` cases (an instance is created at
+  each step), the same under `crafterSub` (`sub-main`, `sub-types8`, `sub-branch`); `step without change`,
+  `root field`, `applyBatch root field`; and of `nested.js`: `empty`, `flat10`, `action5`, `push5`,
+  `push5Root`, `unshift1`. A `slow?` on a case that `AA-PASS.md` calls noisy (`crafterSub push / pop`) is
+  run again alone, twelve passes, before it is read.
+- **G-FR-3. Bytes: equal.** `bench.js --bytes` (with the semi-space of `bench/README.md`) on the minting
+  cases above and on `step without change` and `root field`; the byte cases of `nested.js`. Equal is
+  within `max(8, 0.001 × med(parent))` bytes per step, the rule lot 2's G2 uses.
+- **G-FR-5. The entry mint, by a witness.** Every case above mints by `create`. The judge has no case
+  that mints by an entry (plain data pushed: `reconcile.ts:372`, the path of Ravioli's acceptors) and none
+  that pushes a primitive (`nodes.ts:503`). For the first: `packages/ravioli-next/bench/abc.js`, case
+  `pushpop`, the same two commits of Crafter under the same build of `ravioli-next`, time and `--bytes`,
+  read by G-FR-2 and G-FR-3. The second stands on G-FR-1 alone; said here so that nobody reads the judge
+  as covering it.
+- **G-FR-4. The collision path has no threshold.** It runs where a step fails today, so it has no parent
+  to be compared with; FR10 bounds it and the reviewer checks FR2 on the diff (the counter is left above
+  the rank taken, the search never starts again from 0).
+- **What a miss does.** A `LOSS` confirmed by its rerun, or bytes that are not equal, suspends the merge
+  and comes back to the arbiter with the figures, as for lot 2.
+- Suites: the whole of Crafter's and of `ravioli-next`'s, green on a PC, with the new tests.
+
+## 8. Files touched, and what crosses lots 2 and 3
+
+**This lot touches.** `packages/crafter/src`: `core.ts` (the key kept as given, `newId`, the search),
+`build.ts` (`:66-67`), `nodes.ts` (`:452-453`, `:503-504`), `reconcile.ts` (`:372` with `:382`, `:780-781`),
+`free.ts` (`:386`). Tests: the three new files and the two tests rewritten of section 5. Docs: this file,
+then `API.md` (section 6).
+
+**How the kernel knows that no key was given (ruled).** By lot 2's own lines (Choice 45 of
+`TIME-TRAVEL.md` there): `begin` keeps the key as it is given, `undefined` when none; `newId` builds the
+default text. "No key" is then `stepKey === undefined`, read only in the branch that fails today. No new
+field, and the two branches change `begin` to the same line.
+
+**Lot 2** (`spec/time-travel-lot2`; its diff of `crafter/src` against `1e7b62b`: `apply.ts`, `core.ts`,
+`fork.ts`, `hold.ts`, `index.ts`, `schema.ts`).
+
+| File | Overlap | A real conflict? |
+|---|---|---|
+| `core.ts` | The same three places: the field `stepKey` (`:234-235`), `newId` (`:372-376`), `begin` (`:867`) | Of text, yes, small; of meaning, no. `begin` and `stepKey`: the same change. `newId`: lot 2's line wins (it carries the epoch); the search of this lot is kept beside it |
+| `fork.ts` | None in text (the file is lot 2's). **In meaning, yes**: it passes the landing key to `begin` as a key given (`begin(key ?? …)`, `:39` there), so FR1 would not apply to a landing | Owed at the merge: the landing key is told as a default one when the caller gave none (FR9), with its test. A few lines of `fork.ts`, off every step path |
+| `apply.ts`, `hold.ts`, `index.ts`, `schema.ts` | None | No |
+| `test/named/epoch-format.test.ts`, test 16 | Both rewrite it | Of text. Lot 2's text wins (in epoch 1 the key is `1.1`, the id is free); FR-T1 keeps this lot's case |
+| `test/replay/tools/exec.ts` | None (not edited here) | No |
+| `spec/API.md` | None expected: section 6, the row of section 7, RC18, choice 45 and A2-B9 read the same at lot 2's head | No; EP19 and EP20 are amended at the merge |
+
+**Lot 3** (`spec/time-travel-lot3`, contract "Lot 3" of `TIME-TRAVEL.md`).
+
+| What | Overlap | A real conflict? |
+|---|---|---|
+| Code | None. Lot 3 changes no line of `crafter/src`; this lot changes no line of `ravioli-next/src` | No |
+| Rule | None. From lot 3 the steps of an instance whose history is on carry a key: FR1 does not apply to them (FR5), and lot 3's own protection (TL4, the count goes on from the ids of a state given) stays needed there. Off, FR1 is the protection | No: the two complete each other |
+| `ravioli-next/test/history-fork-wire.test.ts`, F39 | Lot 3 amended F39 (`d11ccc7`); this lot makes its first refusal false | Not in this branch (the file is not at `1e7b62b`). F39 is rewritten once, on lot 3's text, at the merge |
+| `TIME-TRAVEL.md` | TL4, TL20, Choice 44 name the limit this lot removes | Of documentation, at the merge (section 6) |
+
+**Order.** This lot merges into `dev` first. Lot 2 then takes `dev`: it resolves `core.ts` as the table
+says and owes FR9, F39 and the amendments of EP19, EP20, TL20 and Choice 44. Until then F39 is green on
+lot 2's branch as it is written, and is the one test that turns red when the two meet.
+
+## 9. What the fiche said and what `1e7b62b` says
+
+- The fiche named four places and excluded `reconcile.ts:382`. At `1e7b62b` that line serves both an id
+  given by an entry and an id minted for an entry (`:372`), and the free root (`free.ts:386`): the mint of
+  an entry is a fifth place, and it is the one Ravioli's acceptors use (`todos.push({ … })`). The id given
+  (`:362`) stays outside the rule (FR6).
+- The fiche described the collision by the fork and the epoch (lot 2). At `1e7b62b` there is no fork: the
+  collision comes one life earlier (table of section 1). The rule is the same on both.
+- "Cost on the step path: none" stands, with the form ruled in section 8.
+
+## 10. Decided by the arbiter
+
+1. The rule applies to every container (FR7). *One kernel; an exception would be a second rule.*
+2. A key given equal to the default text is still a key given (FR5). *It is the only reading under which
+   "a caller's key is always loud" is true; lot 2 already tells the two apart.*
+3. Skipped ranks are not reused in the step (FR2). *The search stays linear in what is held.*
+4. FR-L2 is left out. *The relay approved "already held"; the case is off the path of the defect, and its
+   fix adds a test where the id is free.*
+5. No new bench case (G-FR-4). *A threshold with no parent would be invented.*
+6. The Ravioli tests are scenarios in a new file; F39 is rewritten where it lives. *One text holds on both
+   mechanisms; no file of lot 2 or lot 3 is edited from this branch.*
+
+Nothing here is a product choice for Daniel: an application sees the fix, and ids it never parses.
