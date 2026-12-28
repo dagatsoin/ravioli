@@ -1132,9 +1132,14 @@ export class Core {
       if (this.subscribers.length > 0 || this.alwaysEmit) {
         const patches = this.emit(this.beforeView, this.afterView)
         if (patches.length > 0) {
-          batch = { id: this.batchId + 1, origin: this.origin, patches }
-          if (this.epoch !== 0) batch.epoch = this.epoch
-          if (this.inverse) batch.inverse = this.emit(this.afterView, this.beforeView)
+          const id = this.batchId + 1
+          const origin = this.origin
+          const epoch = this.epoch
+          // one literal per kind of batch: a field added after a literal gives the batch another hidden class (M-fork-3)
+          if (this.inverse) {
+            const inverse = this.emit(this.afterView, this.beforeView)
+            batch = epoch === 0 ? { id, origin, patches, inverse } : { id, origin, patches, epoch, inverse }
+          } else batch = epoch === 0 ? { id, origin, patches } : { id, origin, patches, epoch }
           if (this.alwaysEmit) this.lastBatch = batch
         }
       } else if (this.hasNet(this.beforeView, this.afterView)) {
