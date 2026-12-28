@@ -88,10 +88,10 @@ run**). Three clauses and two tests are added to lot 3, so that its format leave
 answer to lot 4's question on where the reactions run, whichever it is: **TL37** (the stamp is an open
 record: a field that is not known is carried, never refused, and changes nothing), **TL38** (the end of
 a key is reserved) and **TL39** (`origin` and `n` name a proposal, not one step); tests **S35** and
-**S36**, and one case more in AS1 (`TIME-TRAVEL-VIEWS.md`). Nothing is written in the room kept: no
-field, no version number, one line of `src` (the second form of the count read, TL38), no byte per
-step; no rule of TL3, TL4 and TL24 to TL29
-changes, and no guard or measure moves. The study that led to it is on the branch
+**S36**, and one case more in AS1 (`TIME-TRAVEL-VIEWS.md`). Nothing is stored in the room kept: no
+field, no version number, no byte per step; one line of `src` is written (the second form of the
+count read, TL38, arbitration M1). No rule of TL3 and TL24 to TL29 changes, one of TL4 does (the count
+read also counts a key of the reserved form), and no guard or measure moves. The study that led to it is on the branch
 `spec/time-travel-lot4` ("Room for C in lot 3's format"). **So lot 3's code waits for the merge of lot
 2, and for nothing else**: that question stays open with Daniel and is settled before lot 4's code,
 not lot 3's. The test list is S1 to S36.
@@ -920,11 +920,11 @@ to TL36 are taken by the contract of lot 4, on the branch `spec/time-travel-lot4
 next ones so that the two texts meet with no number used twice.) *Why they are here*: the question of lot
 4 on where the reactions of a model run has an answer under which the step of a reaction is numbered from
 the proposal that triggered it, with a rank; it would need one field more in the stamp and one suffix more
-in the key. These clauses keep that room in the format of lot 3 **and write nothing in it**: no field, no
-version number, one line of `src` (the second form of the count read, TL38), no byte per step. They
-leave the three answers to that question open, so lot 3's code does not wait for it. They change no
-rule of TL3 and TL24 to TL29, and one of TL4: the count read also counts a key of the reserved form
-(TL38): lot 3 writes exactly what those clauses say.
+in the key. These clauses keep that room in the format of lot 3 **and store nothing in it**: no field, no
+version number, no byte per step; one line of `src` is written (the second form of the count read,
+TL38). They leave the three answers to that question open, so lot 3's code does not wait for it. They
+change no rule of TL3 and TL24 to TL29, and one of TL4: the count read also counts a key of the
+reserved form (TL38). Lot 3 writes exactly what those clauses say.
 
 - **TL37. The stamp is an open record.** Lot 3 writes exactly the five fields of TL3, and `epoch` and
   `step` in `on`; it builds each stamp from those values, never from the stamp of before. A stamp may one
@@ -1308,6 +1308,12 @@ clauses and two tests are added; no rule of lot 3 changes, and no existing test:
 | `TIME-TRAVEL-VIEWS.md`, AS1 | One case more, a pin: a stamp that holds a field more runs nothing | the views, among the readers of TL37 |
 | "Lot 3: decided by the arbiter", item 10 | The decision, marked as the relay's; what was not taken | the relay |
 | "Lot 3: the estimate" | About 1.5 hours more, in the tests; the figure to plan on does not move | |
+
+**After the arbitration of 2026-12-28 (M1, M2; Opus review, Fable ruling).** The row "What changes in
+`src`" above is history: there is now one line to write, the second form of TL4's count read (TL38),
+and TL4 changes by that form. TL37 gains its last paragraph on the walk of the field and the debt of a
+later version that adds one (M2); S36 (c) and (d) count a reserved key by its number; "Not bounded, and
+said" gains the stamp given with a field more.
 
 **Not edited in place, and owed by lot 4's text**: TL9 here still reads "value by value, the stamp
 with them". The text of lot 4 is on the branch `spec/time-travel-lot4`, where TL9 and TL34 are rewritten
