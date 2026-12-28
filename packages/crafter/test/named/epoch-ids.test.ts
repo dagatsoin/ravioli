@@ -5,8 +5,10 @@
  *
  * FR-T13 and FR-T14 are those of spec/FREE-RANK.md (FR9, a landing), written before its code: red until a landing with
  * no key takes the next free rank; the pin of FR-T13 (a fork given a key stays loud) is green before it.
+ * FR-T16 (FR9: the boolean is cleared when the function of the fork throws or refuses) is added to the list of section 5
+ * after its review; green before the code, it catches a boolean left set.
  */
-import { idOf, isAlive } from '../../src'
+import { idOf, isAlive, isRefusal, refuse } from '../../src'
 import { copyOf, expectCode, idsOf, Todo, todo } from './fixtures'
 import { addTodo, ERig, forkTo, fromHydration, last, nameStep, pair, rig, run, shown } from './epoch-rig'
 
@@ -196,5 +198,23 @@ describe('a landing on a state that holds the ids of its key (FREE-RANK.md, FR9)
     expect(errors.map(e => e.code)).toEqual(['DUPLICATE_ID'])
     expect(shown(r)).toBe(landed)
     expect(pair(r.c)).toEqual([1, 0])
+  })
+
+  const thrower = (r: ERig): void => {
+    expect(() => r.c.fork(() => { r.root.name = 'thrown'; throw new Error('the fork throws') }, { step: 0 })).toThrow('the fork throws')
+  }
+  const refuser = (r: ERig): void => {
+    expect(isRefusal(r.c.fork(() => { r.root.name = 'refused'; return refuse('no') }, { step: 0 }))).toBe(true)
+  }
+
+  it.each([['throws', thrower], ['returns a refusal', refuser]] as Array<[string, (r: ERig) => void]>)('[FR9, FR5] FR-T16 pin, green before the code: after a fork with no key whose function %s, a step given a key that meets a held id is DUPLICATE_ID, nothing written', (_name, landing) => {
+    const r = rig('listener')
+    holding(r, 'k')
+    const before = shown(r)
+    landing(r)
+    expect(shown(r)).toBe(before)
+    expectCode(() => addTodo(r, 'after', { key: 'k' }), 'DUPLICATE_ID')
+    expect(pair(r.c)).toEqual([0, 1])
+    expect(shown(r)).toBe(before)
   })
 })
