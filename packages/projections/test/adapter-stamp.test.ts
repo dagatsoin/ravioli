@@ -92,6 +92,31 @@ it('AS1 [TV26] a step that writes the stamp alone: idle, no function runs; with 
   expectAt(a)
 })
 
+// a pin, green before the code of lot 3 and after
+it('AS1 [TV26; TL37] a stamp that holds fields not known: idle, no function runs; with one item too: that item alone', () => {
+  const open = (step: number): any => ({ step, extra: { deep: [1] }, on: { more: 'x' } })
+  const a = attach(containerOf())
+  const twin = attach(containerOf())
+
+  a.c.transaction((r: any) => { r.stamp = open(1) })
+  expect(flushed(a)).toBe('idle')
+  expect(a.ran).toEqual([])
+  expect(a.sink.calls).toEqual([])
+  // the content is the one before the step: that of a world made alike that has not stepped
+  expect(contentDiff(a.view.content(), twin.view.content())).toBeNull()
+
+  a.c.transaction((r: any) => { r.model.units.at(1).score = 999; r.stamp = open(2) })
+  expect(flushed(a)).toBe('delta')
+  expect(a.ran).toEqual(['u1'])
+  expectAt(a)
+
+  stamp(twin.c, 1)
+  flushed(twin)
+  both(twin.c, 1, 999, 2)
+  flushed(twin)
+  expect(contentDiff(a.view.content(), twin.view.content())).toBeNull()
+})
+
 it('AS2 [TV26; TV18] a fork that writes the stamp alone, below the number and at it: idle, no function runs; the next step is delta', () => {
   const a = attach(containerOf())
   for (let k = 1; k <= 3; k++) {

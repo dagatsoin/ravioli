@@ -1,7 +1,7 @@
 /**
- * Time travel, lot 3: the stamp (spec/TIME-TRAVEL.md, TL3, TL4, TL24, TL25, TL27, TL28; tests S1 to S22 and S34). Written before
- * the code: red until `factory.historySchema` and the root model exist, but S5, S19, S20, S21, S34 (c), S34 (i) and S34 (k),
- * which pin or guard what an instance does today.
+ * Time travel, lot 3: the stamp (spec/TIME-TRAVEL.md, TL3, TL4, TL24, TL25, TL27, TL28, TL37, TL38; tests S1 to S22, S34 and
+ * S36). Written before the code: red until `factory.historySchema` and the root model exist, but S5, S19, S20, S21, S34 (c),
+ * S34 (i) and S34 (k), which pin or guard what an instance does today.
  *
  * The tags `[Daniel-1]`, `[Daniel-3]` and `[Daniel-7]` mark what stands on an answer retained by the relay, changeable by Daniel
  * ("Questions for Daniel (lot 3)"); the tests of one answer are grouped. A test compares a stamp by value, the keys of a
@@ -645,35 +645,62 @@ describe('what the instance shows', () => {
   })
 })
 
+// ---- the two lives of S34 and S36 ----------------------------------------------------------------------------------------------
+
+const ids = (f: any): string[] => f.model.todos.toArray().map((t: any) => f.idOf(t))
+
+const life = (options: any = {}): { run: any; f: any } => {
+  const run = hist(true, boardBase(), boardInput(), options)
+  return { run, f: run.f }
+}
+
+/** Life 1: `setCount(1)` (proposal 1, it mints nothing), `addTodo('d')` (2), `addTodo('e')` (3). */
+async function first(options: any = {}): Promise<{ run: any; f: any; saved: any; outcome: any }> {
+  const { run, f } = life(options)
+  await f.actions.setCount(1)
+  await f.actions.addTodo('d')
+  await f.actions.addTodo('e')
+  return { run, f, saved: wireOf(f), outcome: f.lastProposal }
+}
+
+/** The new life goes on: the next step stands, fails nothing, mints a new id, and takes the number `n`. */
+async function goesOn(run: any, n: number): Promise<void> {
+  const f: any = run.f
+  const given = ids(f)
+  await f.actions.addTodo('x')
+  expect(last(run.journal).status).toBe('stepped')
+  expect(last(run.journal).failed).toEqual([])
+  expect(f.model.todos.length).toBe(given.length + 1)
+  expect(given).not.toContain(f.idOf(f.model.todos.at(given.length)))
+  expect(f.lastProposal.proposalId.n).toBe(n)
+}
+
+/**
+ * A copy of `saved` with one cell more in the list of todos per entry of `ends`: a copy of the last cell, in which every `$id`
+ * equal to the id of that todo takes the entry in place of the digits that follow its `#`. The one place where a test builds an
+ * id from another; it compares none with a literal.
+ */
+function withCells(saved: any, ...ends: string[]): any {
+  const out = copy(saved)
+  const cells = out.data.todos.$list
+  const source = cells[cells.length - 1]
+  const id: string = source.value.$id
+  for (const end of ends) {
+    const made = id.replace(/#\d+/, `#${end}`)
+    expect(made).not.toBe(id)
+    const cell = copy(source)
+    const rename = (node: any): void => {
+      if (node === null || typeof node !== 'object') return
+      if (node.$id === id) node.$id = made
+      Object.keys(node).forEach(k => rename(node[k]))
+    }
+    rename(cell)
+    cells.push(cell)
+  }
+  return out
+}
+
 describe('[Daniel-7] S34 [TL4, TL27; Finding 24] a state saved and restored in a new life', () => {
-  const ids = (f: any): string[] => f.model.todos.toArray().map((t: any) => f.idOf(t))
-
-  const life = (options: any = {}): { run: any; f: any } => {
-    const run = hist(true, boardBase(), boardInput(), options)
-    return { run, f: run.f }
-  }
-
-  /** `setCount(1)` (proposal 1, it mints nothing), `addTodo('d')` (2), `addTodo('e')` (3). */
-  async function first(options: any = {}): Promise<{ f: any; saved: any; outcome: any }> {
-    const { f } = life(options)
-    await f.actions.setCount(1)
-    await f.actions.addTodo('d')
-    await f.actions.addTodo('e')
-    return { f, saved: wireOf(f), outcome: f.lastProposal }
-  }
-
-  /** The new life goes on: the next step stands, fails nothing, mints a new id, and takes the number `n`. */
-  async function goesOn(run: any, n: number): Promise<void> {
-    const f: any = run.f
-    const given = ids(f)
-    await f.actions.addTodo('x')
-    expect(last(run.journal).status).toBe('stepped')
-    expect(last(run.journal).failed).toEqual([])
-    expect(f.model.todos.length).toBe(given.length + 1)
-    expect(given).not.toContain(f.idOf(f.model.todos.at(given.length)))
-    expect(f.lastProposal.proposalId.n).toBe(n)
-  }
-
   it('S34 (a) [TL4] [Daniel-7] with no outcome: the count goes on from the ids of the state', async () => {
     const one = await first()
     const two = life()
@@ -755,19 +782,7 @@ describe('[Daniel-7] S34 [TL4, TL27; Finding 24] a state saved and restored in a
   it('S34 (j) [TL4] [Daniel-7] the highest number, also from an id the application made', async () => {
     const one = await first()
     const two = life()
-    const saved = copy(one.saved)
-    const cells = saved.data.todos.$list
-    const cell = copy(cells[cells.length - 1])
-    const id: string = cell.value.$id
-    const made = id.replace(/#\d+/, '#40')
-    const rename = (node: any): void => {
-      if (node === null || typeof node !== 'object') return
-      if (node.$id === id) node.$id = made
-      Object.keys(node).forEach(k => rename(node[k]))
-    }
-    rename(cell)
-    cells.push(cell)
-    two.f.restore(saved)
+    two.f.restore(withCells(one.saved, '40'))
     expect(two.f.model.todos.length).toBe(one.f.model.todos.length + 1)
     await goesOn(two.run, 41)
   })
@@ -785,5 +800,64 @@ describe('[Daniel-7] S34 [TL4, TL27; Finding 24] a state saved and restored in a
     await g.actions.addTodo('x')
     expect(last(two.journal).status).toBe('stepped')
     expect(g.lastProposal.proposalId.n).toBe(1)
+  })
+})
+
+describe('S36 [TL37, TL38; TL27, TL4] a field that is not known cannot enter by a landing; a reserved key counts by its number', () => {
+  const FIVE = ['from', 'n', 'on', 'origin', 'step']
+  const keysOf = (f: any): [string[], string[]] => [sorted(Object.keys(stampOf(f))), sorted(Object.keys(stampOf(f).on))]
+
+  // red by construction: it reads `state.stamp`, and before the code the message names no `state.model`
+  it('S36 (a) [TL37, TL27] [Daniel-6] the whole state, its stamp with a field more, is refused as the whole state is', async () => {
+    const { run, f, saved } = await first()
+    const h = copy(f.container.getHydration())
+    const whole = { ...h.state, stamp: { ...h.state.stamp, extra: 'x' } }
+    const kept = batchesOf(f.container)
+
+    const withField = still(run, () => f.restore({ ...copy(saved), data: whole }))
+    expect(withField?.code).toBe('INVALID_VALUE')
+    expect(withField?.message).toContain('state.model')
+    const without = still(run, () => f.restore({ ...copy(saved), data: h.state }))
+    expect([without?.code, without?.message]).toEqual([withField?.code, withField?.message])
+
+    expect(copy(f.container.getHydration())).toEqual(h)
+    expect(kept).toHaveLength(0)
+    await f.actions.setCount(6)
+    expect(f.lastProposal.proposalId.n).toBe(4)
+    expect(keysOf(f)).toEqual([FIVE, ['epoch', 'step']])
+  })
+
+  // red by construction: it reads the stamp
+  it('S36 (b) [TL37, TL27] a landing writes its own stamp, and a step after it too: the five fields', async () => {
+    const one = await first()
+    const two = life()
+    two.f.restore(copy(one.saved))
+    expect([two.f.epoch, two.f.stepId]).toEqual([1, 0])
+    expect(keysOf(two.f)).toEqual([FIVE, ['epoch', 'step']])
+    await two.f.actions.addTodo('x')
+    expect(keysOf(two.f)).toEqual([FIVE, ['epoch', 'step']])
+  })
+
+  // red by construction: the ids of today hold no `#`, and the count is not read
+  it('S36 (c) [TL38, TL4] [Daniel-7] a key `40.1` or `40.zz` is counted by its number: the next n is 41', async () => {
+    const one = await first()
+    for (const end of ['40.1', '40.zz']) {
+      const two = life()
+      two.f.restore(withCells(one.saved, end))
+      expect([end, two.f.model.todos.length]).toEqual([end, one.f.model.todos.length + 1])
+      await goesOn(two.run, 41)
+    }
+  })
+
+  // red by construction, as (c)
+  it('S36 (d) [TL38, TL4] [Daniel-7] the keys `x40` and `40.1#2` name no number; a `7` beside `x40` is counted', async () => {
+    const one = await first()
+    const cases: Array<[string[], number]> = [[['x40'], 4], [['40.1#2'], 4], [['x40', '7'], 8]]
+    for (const [ends, n] of cases) {
+      const two = life()
+      two.f.restore(withCells(one.saved, ...ends))
+      expect([ends, two.f.model.todos.length]).toEqual([ends, one.f.model.todos.length + ends.length])
+      await goesOn(two.run, n)
+    }
   })
 })

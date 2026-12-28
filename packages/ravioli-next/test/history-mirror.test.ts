@@ -1,6 +1,7 @@
 /**
- * Time travel, lot 3: `factory.historySchema` and the mirror (spec/TIME-TRAVEL.md, TL3, TL24, TL26 to TL29; tests S23 to S31).
- * Written before the code: red until the root model exists, but S25 (a pin) and S26, which hold what an instance does today.
+ * Time travel, lot 3: `factory.historySchema` and the mirror (spec/TIME-TRAVEL.md, TL3, TL24, TL26 to TL29, TL37, TL39; tests
+ * S23 to S31 and S35). Written before the code: red until the root model exists, but S25 (a pin) and S26, which hold what an
+ * instance does today.
  * The codes of the errors of Crafter in S29 are read at the first run after the code and pinned then.
  */
 import {
@@ -187,5 +188,115 @@ describe('a mirror', () => {
     expect(m.mirror.root.stamp.from).toBe('fork')
     same(f, m)
     expect(sorted(Object.keys(m.mirror.getHydration().state))).toEqual(['$id', 'model', 'stamp'])
+  })
+})
+
+/**
+ * S35: red by construction (the containers are made with `TimedBoard`, absent before the code), and a pin by its content: what it
+ * asserts is what Crafter does with a `frozen` value of any shape. Red after the code, it is a finding about Crafter.
+ */
+describe('S35 [TL37, TL39; TL26] at a mirror, a field of a stamp that is not known is carried and changes nothing', () => {
+  const EXTRA = { deep: [1] }
+  const stampPatches = (patches: any[]): any[] => patches.filter(p => p.path === '/stamp')
+  const known = (s: any): unknown => [s.step, s.origin, s.n, s.from, s.on.epoch, s.on.step]
+
+  interface World { container: (h?: any) => any; b1: any; b2: any; b3: any; e1: any }
+
+  /** Three steps of an instance, and containers made from its creation and fed by hand; `e1` is `b1` with two unknown fields. */
+  async function world(): Promise<World> {
+    const f: any = hist(true).f
+    const h0 = copy(f.container.getHydration())
+    const kept = batchesOf(f.container)
+    await f.actions.setCount(1)
+    await f.actions.addTodo('d')
+    await f.actions.setTitle('t')
+    const [b1, b2, b3] = kept as any[]
+    const e1 = copy(b1)
+    const value = stampPatches(e1.patches)[0].value
+    value.extra = copy(EXTRA)
+    value.on.more = 'x'
+    const container = (h: any = h0): any => (crafterContainer as any)(TimedBoard, { hydration: copy(h) })
+    return { container, b1, b2, b3, e1 }
+  }
+
+  /** `plain`, the control, has applied `b1`; `open` has applied `e1`. */
+  async function fed(): Promise<World & { plain: any; open: any }> {
+    const w = await world()
+    const plain = w.container()
+    const open = w.container()
+    plain.applyBatch(copy(w.b1))
+    open.applyBatch(w.e1)
+    return { ...w, plain, open }
+  }
+
+  it('S35 (a) [TL37] applyBatch: the fields are carried and sent on, nothing else moves', async () => {
+    const { container, b1, e1 } = await world()
+    const plain = container()
+    const open = container()
+    const sent = batchesOf(open)
+    plain.applyBatch(copy(b1))
+    open.applyBatch(e1)
+
+    expect(open.root.stamp.extra).toEqual(EXTRA)
+    expect(open.root.stamp.on.more).toBe('x')
+    expect(sent).toHaveLength(1)
+    const patches = stampPatches((sent[0] as any).patches)
+    expect(patches).toHaveLength(1)
+    expect([patches[0].value.extra, patches[0].value.on.more]).toEqual([EXTRA, 'x'])
+
+    expect(known(open.root.stamp)).toEqual(known(plain.root.stamp))
+    expect(open.getSnapshot().model).toEqual(plain.getSnapshot().model)
+    expect([open.epoch, open.batchId]).toEqual([plain.epoch, plain.batchId])
+  })
+
+  it('S35 (b) [TL37] a hydration holds the field, and so does a container made from it', async () => {
+    const { container, plain, open } = await fed()
+    const h1 = copy(open.getHydration())
+    expect(h1.state.stamp.extra).toEqual(EXTRA)
+    expect(h1.state.model).toEqual(copy(plain.getHydration()).state.model)
+    const late = container(h1)
+    expect(late.root.stamp.extra).toEqual(EXTRA)
+  })
+
+  it('S35 (c) [TL37] the next batch is accepted by all, and its stamp replaces the whole of the one before', async () => {
+    const { container, b2, plain, open } = await fed()
+    const late = container(copy(open.getHydration()))
+    const all = [plain, open, late]
+    for (const c of all) c.applyBatch(copy(b2))
+
+    const [first, ...others] = all.map(c => copy(c.root.stamp))
+    for (const stamp of others) expect(stamp).toEqual(first)
+    for (const c of all) {
+      expect(Object.keys(c.root.stamp)).not.toContain('extra')
+      expect(Object.keys(c.root.stamp.on)).not.toContain('more')
+    }
+    expect(open.getSnapshot().model).toEqual(plain.getSnapshot().model)
+    expect(late.getSnapshot().model).toEqual(plain.getSnapshot().model)
+  })
+
+  it('S35 (d) [TL37] applyPatches: the same', async () => {
+    const { container, e1, plain } = await fed()
+    const byPatches = container()
+    byPatches.applyPatches(e1.patches)
+    expect(byPatches.root.stamp.extra).toEqual(EXTRA)
+    expect(known(byPatches.root.stamp)).toEqual(known(plain.root.stamp))
+    expect(byPatches.getSnapshot().model).toEqual(plain.getSnapshot().model)
+  })
+
+  it('S35 (e) [TL39] two steps that carry one pair are two steps', async () => {
+    const { b2, b3, plain, open } = await fed()
+    plain.applyBatch(copy(b2))
+    open.applyBatch(copy(b2))
+    const pair = stampPatches(b2.patches)[0].value
+    const e3 = copy(b3)
+    const value = stampPatches(e3.patches)[0].value
+    value.origin = pair.origin
+    value.n = pair.n
+
+    plain.applyBatch(copy(b3))
+    open.applyBatch(e3)
+    expect([plain.root.stamp.step, open.root.stamp.step]).toEqual([3, 3])
+    expect(open.root.stamp.n).toBe(pair.n)
+    expect(open.getSnapshot().model).toEqual(plain.getSnapshot().model)
   })
 })
