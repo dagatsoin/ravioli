@@ -6,12 +6,16 @@
  * R7 (docs/design/R7-STEP-CHANGES.md, section 3, test 17): `stepChanges` joins the member list (test 2), and test 13 reads it
  * from mutators. Written before the code: red until the facade passes `stepChanges` through.
  *
+ * Time travel lot 2 (spec/TIME-TRAVEL.md, TL10b, TL20; "the tests of the parent read again"): `forkFrom` joins the reads, `fork`
+ * and `applyPatches` are among the writers (seven), and test 12 reads the epoch of the container after a jump.
+ *
  * Reading of the contract where it is silent (reported with the tests):
  *  - "the message names the member and its replacement": the message must contain the name of the member, and one word of the
  *    replacement of the migration table (transaction: action/acceptor; hold: awaited; applyBatch: mirror/restore; reconcile:
- *    restore/reset; held: awaited/getHydration). The exact wording is the code's.
- *  - "its members are exactly the list of A2-F2 to A2-F4": the enumerable members (a `for in`, own or inherited) are the sixteen
- *    names of the interface `ReadContainer`; the five writers exist (`in`) as own, NON enumerable properties.
+ *    restore/reset; held: awaited/getHydration; applyPatches: action/acceptor/rewindTo; fork: restore). The exact wording is the
+ *    code's.
+ *  - "its members are exactly the list of A2-F2 to A2-F4": the enumerable members (a `for in`, own or inherited) are the seventeen
+ *    names of the interface `ReadContainer`; the seven writers exist (`in`) as own, NON enumerable properties.
  */
 import { inspect } from 'util'
 import { CrafterError, custom } from '@warfog/crafter'
@@ -24,9 +28,9 @@ import { bag, Item } from './rig'
 beforeEach(quiet)
 afterEach(() => { jest.restoreAllMocks() })
 
-const WRITERS = ['transaction', 'hold', 'applyBatch', 'reconcile', 'held'] as const
+const WRITERS = ['transaction', 'hold', 'applyBatch', 'reconcile', 'held', 'applyPatches', 'fork'] as const
 const READS = [
-  'activity', 'autorun', 'batchId', 'computed', 'create', 'createAtom', 'epoch', 'getHydration', 'getSnapshot', 'hasNetChange',
+  'activity', 'autorun', 'batchId', 'computed', 'create', 'createAtom', 'epoch', 'forkFrom', 'getHydration', 'getSnapshot', 'hasNetChange',
   'lastBatch', 'root', 'stepChanges', 'subscribe', 'tracker', 'untracked',
 ]
 /** One word of the replacement the message must give (migration table of the contract). */
@@ -36,15 +40,19 @@ const REPLACEMENT: Record<string, RegExp> = {
   applyBatch: /mirror|restore/i,
   reconcile: /restore|reset/i,
   held: /awaited|getHydration/i,
+  applyPatches: /action|acceptor|rewindTo/i,
+  fork: /restore/i,
 }
 
-/** Calls (or reads) one of the five writers on `container`. */
+/** Calls (or reads) one of the seven writers on `container`. */
 function touch(container: any, name: string): unknown {
   switch (name) {
     case 'transaction': return container.transaction(() => undefined)
     case 'hold': return container.hold(() => undefined)
     case 'applyBatch': return container.applyBatch({ id: 99, origin: 'x', patches: [] })
     case 'reconcile': return container.reconcile({})
+    case 'applyPatches': return container.applyPatches([])
+    case 'fork': return container.fork(() => undefined, { step: 0 })
     default: return container.held
   }
 }
@@ -87,7 +95,7 @@ describe('the read facade (A2-F)', () => {
   })
 
   // 2
-  it('2. its members are exactly the list of A2-F2 to A2-F4, and the five that write are not enumerable', () => {
+  it('2. its members are exactly the list of A2-F2 to A2-F4 (forkFrom among the reads), and the seven that write are not enumerable', () => {
     const { f } = hero()
     const c = f.container
     const enumerable: string[] = []
@@ -109,14 +117,14 @@ describe('the read facade (A2-F)', () => {
   })
 
   // 3
-  it('3. transaction, hold, applyBatch and reconcile throw CONTAINER_READ_ONLY at rest: the model, stepId, batchId, lastProposal and the journal are as before, no batch leaves; the message names the member and its replacement', async () => {
+  it('3. transaction, hold, applyBatch, reconcile, applyPatches and fork throw CONTAINER_READ_ONLY at rest: the model, stepId, batchId, lastProposal and the journal are as before, no batch leaves; the message names the member and its replacement', async () => {
     const run = hero()
     const { f } = run
     await f.actions.hit(1)
     const batches: any[] = []
     f.container.subscribe((b: any) => { batches.push(b) })
     const before = shown(run, batches)
-    for (const name of ['transaction', 'hold', 'applyBatch', 'reconcile']) {
+    for (const name of ['transaction', 'hold', 'applyBatch', 'reconcile', 'applyPatches', 'fork']) {
       const error = caught(() => touch(f.container, name))
       expect([name, error instanceof CrafterError]).toEqual([name, true])
       expect([name, error.code]).toEqual([name, 'CONTAINER_READ_ONLY'])
@@ -146,7 +154,7 @@ describe('the read facade (A2-F)', () => {
     expect(writes).toHaveLength(1) // the step is held: its awaited reaction has not ended
     expect(caught(() => f.container.getHydration())?.code).toBe('STEP_HELD')
     expect(caught(() => touch(f.container, 'held'))?.code).toBe('CONTAINER_READ_ONLY')
-    for (const name of ['transaction', 'hold', 'applyBatch', 'reconcile']) {
+    for (const name of ['transaction', 'hold', 'applyBatch', 'reconcile', 'applyPatches', 'fork']) {
       expect([name, caught(() => touch(f.container, name))?.code]).toEqual([name, 'CONTAINER_READ_ONLY'])
     }
     writes[0].done()
@@ -155,7 +163,7 @@ describe('the read facade (A2-F)', () => {
   })
 
   // 5
-  it('5. the same five throw CONTAINER_READ_ONLY in a mutator (the mutation is in failed, N21; the other items go on), in an observer that wakes, in a computed and in a reaction; nothing is queued', async () => {
+  it('5. the same seven throw CONTAINER_READ_ONLY in a mutator (the mutation is in failed, N21; the other items go on), in an observer that wakes, in a computed and in a reaction; nothing is queued', async () => {
     type Where = 'mutator' | 'observer' | 'computed' | 'reaction'
     const wheres: Where[] = ['mutator', 'observer', 'computed', 'reaction']
     for (const where of wheres) {
@@ -379,7 +387,7 @@ describe('the read facade (A2-F)', () => {
   })
 
   // 12
-  it('12. epoch on the facade is 0 for the life of the instance; after a restore instance.epoch is 1 and container.epoch is 0 (A2-B12)', async () => {
+  it('12. epoch on the facade is 0 until a jump; after a restore container.epoch is 1 and equals instance.epoch, after a reset 2, and the hydration carries it (TL20, TL21)', async () => {
     const { f } = build(boardBase(), boardInput())
     expect(f.container.epoch).toBe(0)
     expect(f.epoch).toBe(0)
@@ -389,13 +397,13 @@ describe('the read facade (A2-F)', () => {
     expect(f.container.epoch).toBe(0)
     f.restore(given)
     expect(f.epoch).toBe(1)
-    expect(f.container.epoch).toBe(0)
+    expect(f.container.epoch).toBe(1)
     await f.actions.setCount(3)
     f.reset(boardInput())
     expect(f.epoch).toBe(2)
-    expect(f.container.epoch).toBe(0)
-    expect(f.container.getHydration().epoch).toBeUndefined()
-    expect(Object.keys(f.container.getHydration()).sort()).toEqual(['batch', 'state'])
+    expect(f.container.epoch).toBe(2)
+    expect(f.container.getHydration().epoch).toBe(2)
+    expect(Object.keys(f.container.getHydration()).sort()).toEqual(['batch', 'epoch', 'forkFrom', 'state'])
   })
 
   // 13. R7 design §3 test 17 (S4, S5), §7.4

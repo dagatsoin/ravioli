@@ -28,6 +28,20 @@ function waitingOf(patches: Patch[], limbo: Map<string, { v: any }>): Waiting {
   }
 }
 
+const isIndex = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0
+
+/** A batch that has `forkFrom` or `base` is a fork batch, well formed or `BAD_PATCH` (EP11). */
+function checkForkBatch(batch: Batch, epoch: number): void {
+  const base: any = batch.base
+  if (!isIndex(batch.forkFrom) || batch.forkFrom !== batch.id) {
+    throw new CrafterError('BAD_PATCH', 'the forkFrom of a fork batch is its id, a non-negative safe integer, and comes with a base')
+  }
+  if (base === null || typeof base !== 'object' || !isIndex(base.epoch) || !isIndex(base.id)) {
+    throw new CrafterError('BAD_PATCH', 'the base of a fork batch is { epoch, id }, two non-negative safe integers')
+  }
+  if (!(epoch > base.epoch)) throw new CrafterError('BAD_PATCH', 'the epoch of a fork batch is above the epoch of its base')
+}
+
 export const ApplyOps = {
   // ---- replica: applying a received batch ---------------------------------------------------------
 
@@ -41,18 +55,47 @@ export const ApplyOps = {
       throw new CrafterError('BAD_PATCH', 'a batch is { id, origin, patches }')
     }
     const epoch = batch.epoch === undefined ? 0 : epochOf(batch.epoch, 'a batch')
-    if (batch.id !== this.batchId + 1 || epoch !== this.epoch) {
-      throw new CrafterError('BATCH_GAP', `the container is at (epoch ${this.epoch}, step ${this.batchId}), the batch is (epoch ${epoch}, step ${batch.id}): expected (epoch ${this.epoch}, step ${this.batchId + 1})`)
+    const forkFrom = batch.forkFrom
+    // the form is judged before the pair (EP11)
+    if (forkFrom !== undefined || batch.base !== undefined) checkForkBatch(batch, epoch)
+    const at = this.batchId
+    const atEpoch = this.epoch
+    // the expected pair (EP13): a fork batch is judged by its base, the other batches by their own pair
+    const expected = forkFrom === undefined
+      ? epoch === atEpoch && batch.id === at + 1
+      : batch.base!.epoch === atEpoch && batch.base!.id === at
+    if (!expected) {
+      const base = forkFrom === undefined ? '' : ` on base (epoch ${batch.base!.epoch}, step ${batch.base!.id})`
+      throw new CrafterError('BATCH_GAP', `the container is at (epoch ${atEpoch}, step ${at}), the batch is (epoch ${epoch}, step ${batch.id})${base}: it does not follow`)
     }
-    const expected = this.batchId
     try {
-      this.rootStep(() => this.applyPatches(batch.patches), batch)
+      if (forkFrom === undefined) this.rootStep(() => this.applyPatches(batch.patches), batch)
+      else this.applyForkBatch(batch, epoch, forkFrom)
     } catch (e) {
-      // the batch is acquired (its number advanced): what comes out is the error of an observer, as it is
-      if (this.batchId !== expected) throw e
+      // the batch is acquired (the pair moved): what comes out is the error of an observer, as it is
+      if (this.batchId !== at || this.epoch !== atEpoch) throw e
       if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
       throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))
     }
+  },
+
+  /**
+   * A received fork batch (EP14): the root step of any received batch, with the epoch and the fork step moved once the
+   * commit cannot fail, before `seal` calls the listeners.
+   */
+  applyForkBatch(this: Core, batch: Batch, epoch: number, forkFrom: number): void {
+    this.begin()
+    try {
+      this.applyPatches(batch.patches)
+      if (this.doomed || this.rootDoomed) throw new CrafterError('TRANSACTION_DOOMED', 'a write failed in this transaction (or an object could not be given its state back): it is refused')
+      this.prepare(batch)
+    } catch (e) {
+      this.rollback()
+      throw e
+    }
+    this.epoch = epoch
+    this.forkFrom = forkFrom
+    this.seal(batch)
   },
 
   idsOfNode(this: Core, n: any, into: Set<string>): void {

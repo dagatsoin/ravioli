@@ -8327,6 +8327,634 @@ A choice that opens with **Validated by Daniel (2026-12-17).** was approved by D
        of what made an update that changes nothing 3 to 6 times slower than on a declared container, and data
        computed by a function holds values, not getters.
 
+### Added with the decisions of Daniel of 2026-12-20 and 2026-12-21, read again for lot 2 of time travel: the pair (epoch, step), the fork batch, the dated hydration (a contract, no code yet; tests to write: `test/named/epoch-pair.test.ts`, `test/named/epoch-batches.test.ts`, `test/named/epoch-hydration.test.ts`, `test/named/epoch-ids.test.ts`, `test/named/epoch-hold.test.ts`, `test/types/epoch.ts`, `test/replay/epoch-replay.test.ts`)
+
+71. **Contract by the design arbiter (Fable), 2026-12-21, on the decision of Daniel of 2026-12-20 (functional
+    question 12: branches are placed by a pair (epoch, step), as in Raft; "(0, 100), then a return to the state of
+    step 90, then (1, 91)") and on his go of 2026-12-21 (the pair in batches and in the hydration, `forkFrom` on the
+    first batch of an epoch, the dated hydration).**
+
+    **Amended by lot 2 (2026-12-27).** This is the text of `feature/crafter-epoques` at `635f4e9`, brought here as
+    the Crafter half of lot 2 of the time-travel contract (`packages/ravioli-next/spec/TIME-TRAVEL.md`, "Lot 2: the
+    Crafter half"). Every passage marked **[lot 2]** differs from that text. **[lot 2] Not built (TL23): the option
+    `opener`, `container.opener`, `container.origin`, rules WO1 to WO7, rule RV7, decision 8, tests 47 to 59 and
+    61.** They return as they are written on that branch the day a layer asks for them.
+
+    **Status: a contract, no code yet.** What Daniel decided is applied as he said it. Every point a developer
+    sees that his decisions do not settle is closed by the arbiter, on Daniel's standing rule of 2026-12-21 (no
+    question is put to him: his vision is the grid, each point is decided from it and can only be contested): the
+    list is "Choices made, open to challenge", at the end of this choice; a rule that rests on one says so,
+    "(decision n)", n being its number in that list. The points marked **(arbiter's choice)** are internal: no
+    developer sees them.
+    **Not part of this choice: the naming of projection semantics.** Daniel set it aside on 2026-12-21: he awaits a
+    study of Jean-Jacques Dubray's language. Nothing below names a projection or constrains one.
+    The lot is **C71**. It is what Crafter exposes to the link package (`ROADMAP.md`, "The link package": the rows
+    "(epoch, step) on batches", "Catch-up", "One writer or several", "The optimistic layer", "Signed steps"), the
+    deliverables of `RAVIOLI-NEXT.md`, RS5b.
+
+    **Why.**
+    1. **Ravioli carries the pair alone** (RS5, RS5b: provisional). After a jump the batch number of the container
+       is no longer the step number (at step 100, back to the state of step 90: the jump is batch 101 and step 91
+       is batch 102); nothing a subscriber, a replica or a hydration receives says that a jump happened, nor on
+       which pair the instance is.
+    2. **The link package orders batches between nodes by the pair**, resumes a node from a dated snapshot, and
+       must tell a node's own writes from the writes it replicates. Crafter keeps the fields and their check; the
+       link package keeps their use (order, buffer, resend, the answer to a gap).
+
+    **What Daniel decided, as applied here.** The pair, its order, and the example (EP1, EP2); the number that
+    restarts after the fork step (EP6, EP13); `BATCH_GAP` judged on pairs (EP13); `forkFrom` on the first batch of
+    an epoch, and the pair in the hydration (EP9, EP16); ids that include the epoch (EP19); the undo of a held step
+    that gives its number back in the same epoch (EP21); an optional field for a signed hash, turned on later with
+    peer-to-peer (EP22); and, from the recommendations of lot R5 applied for the alpha (RS5): a jump takes no step
+    number of its own, `reset` lands on 0, every jump that lands opens an epoch, also when nothing differs.
+
+    **Words.** The **pair** of a container is (epoch, step): its **epoch**, a count of the jumps it lived through,
+    and its **step number**, which `batchId` already names. A **fork** is the act that opens a new epoch: one root
+    transaction that puts the container on a given state and on a given step number (Ravioli's `restore` and
+    `reset`; "jump" and "landing" stay Ravioli's words). The **fork step** of an epoch is the step number it starts
+    from. The **fork batch** is the batch of a fork, the first batch of its epoch. The **base** of a fork batch is
+    the pair its patches apply on: the pair the container had before the fork.
+
+    **A fork of Crafter is the authority's; a local fork is Ravioli's** (added with the consolidation of
+    2026-12-21; nothing else of this choice changed with it). `fork` opens an epoch and sends its fork batch, which
+    every node that follows the container applies (EP4 to EP14). A node that corrects its own prediction opens no
+    epoch and calls no `fork`: it writes patches by ordinary transactions (`applyPatches`, choice 72), and the
+    timeline it moves on (the buffer, the position, the branch it left) is kept by Ravioli. A node that looks at its
+    past does the same, on the same container: there is no second container and no copy. **[lot 2]** The sentences
+    of this paragraph on `instance.stepId` and `instance.position` ("`instance.stepId` is `container.batchId`, as
+    everywhere, and only goes up in an epoch; the step of the timeline is Ravioli's `instance.position`, the only
+    number that goes back") are replaced by TL16 and TL21 of the time-travel contract: the step is the tick, and
+    it goes back with a navigation. **Its last rule stands as it was written: nothing is written below the
+    confirmed step without a fork that opens an epoch** (restored on 2026-12-27; in the time-travel contract it is
+    `fork()` for an instance that follows nobody, Choice 18, and the bound of `localFork` and `correct`, TL11,
+    TL12). Nothing of Crafter knows which case it is in.
+    **Such a node follows the authority's fork by a `fork` of its own container**, on the step of the fork batch,
+    with the patches of that batch written by `applyPatches`: its pair is its own count, which no `base` names, so
+    `applyBatch` would answer `BATCH_GAP`. The epoch it opens is the authority's, and after it its pair and its
+    position are one again (`RAVIOLI-NEXT.md`, TL17 and TL18). A replica that only mirrors keeps EP13 and EP14.
+
+    **Signatures** (the names are decisions 2, 3, 4, 7 and 9).
+
+    ```ts
+    interface Container<M> {
+      readonly epoch: number                    // 0 until the first fork; with `batchId`, the pair (EP1)
+      readonly forkFrom: number | undefined     // the fork step of the epoch the container is in; undefined in epoch 0
+      fork<R>(fn: (root: Instance<M>) => R, options: ForkOptions): R   // a root transaction that opens an epoch (EP4)
+    }
+    type ForkOptions = TransactionOptions & { step: number }   // the step number the container lands on
+
+    type Batch = {
+      id: number; epoch?: number; origin: string; patches: Patch[]; inverse?: Patch[]   // [lot 2] epoch left out at 0
+      forkFrom?: number                         // on a fork batch only: the fork step (equal to `id`)
+      base?: { epoch: number; id: number }      // on a fork batch only: the pair the patches apply on
+      hash?: string                             // reserved: never written nor read by Crafter (EP22)
+    }
+    type Hydration = { batch: number; epoch?: number; forkFrom?: number; state: Wire }   // [lot 2] epoch optional
+    ```
+
+    The types say what Crafter builds. At run time a batch or a hydration without `epoch` is read as epoch 0
+    (EP12, EP17).
+
+    **The pair** (deliverable 1 of RS5b).
+
+    - **EP1. A container is at a pair.** `container.epoch` is a non-negative integer, `container.batchId` is the
+      step number; a container created from an `input` or from the defaults is at (0, 0). After every batch a
+      container builds or applies, it is at (`batch.epoch`, `batch.id`), **[lot 2]** an absent `epoch` being 0 (the
+      branch wrote `epoch` in every batch; it is left out at 0 since alpha.2: A2-B3). Both are plain
+      reads, as `batchId` is today: not tracked, without effect, never throwing. The name `batchId` stays, and it is
+      the step number again after a jump (decision 7).
+    - **EP2. Pairs compare by epoch, then by step; a higher epoch is the newer branch**, whatever the steps: (1, 91)
+      is after (0, 100). Inside one epoch the steps are consecutive. Crafter exports no function for it (two
+      comparisons of integers).
+    - **EP3. What moves the pair.** A step: (e, s) to (e, s + 1) (T24, unchanged). A fork: (e, s) to (e + 1, k)
+      (EP6). A batch applied: to the pair of that batch (EP13). The undo of a held step: (e, s) to (e, s - 1)
+      (EP21). Nothing else. The epoch of a container never goes down. For whoever is outside the container (a
+      listener, a replica, a hydration) the pairs only move forward: this is D5's clock, and where HS16 and section
+      4 say "the numbers only move forward", it is read "the pairs".
+      **[lot 2]** The paragraph "A published step is never taken back ... its pair is never produced again" is
+      replaced by TL16 of the time-travel contract: the step is the tick and goes back with a navigation (Daniel,
+      2026-12-22). Whoever needs "nothing changed since" compares the pair, never a step number alone.
+
+    **A fork** (deliverable 2).
+
+    - **EP4. `fork(fn, { step: k, key? })` is a root `transaction(fn, { key })`** in everything this choice does not
+      name: what it returns (T2), a refusal (T4, T5), the errors (T13, T14), the nested transactions opened inside
+      it, the commit checks (T22), `reconcile` (RC1 to RC9) and every other write (**[lot 2]** `applyPatches`,
+      choice 72, among them), `hasNetChange()` (which answers for the model: `false` says that the fork batch will
+      have no patch, not that nothing will leave). Called while observers wake it is queued as `transaction` is
+      (T26: it returns `undefined`). Called from the function of a computed it throws `TRANSACTION_IN_COMPUTED`
+      (T27). **[lot 2]** On a container created with `owned: true`, `fork` is a call of its owner as `transaction`
+      is (OW1). Its form, a call of its own beside `transaction` and `hold`, is decision 4.
+    - **EP5. At rest, or nothing.** Called while a transaction of the container is open (root or nested, in `hold`,
+      in another fork) it throws `FORK_NOT_AT_REST`: nothing is opened, the function is not run, the open
+      transaction is not doomed. Called while a step is held it throws `STEP_HELD` before the function runs, and
+      the step stays held and undoable. A `step` that is absent or is not a non-negative safe integer is
+      `INVALID_VALUE`, the function not run. **The refusals are judged in the order of `hold` (HS3)**:
+      `TRANSACTION_IN_COMPUTED`; then `INVALID_VALUE` (the step, a key that is not one) when no transaction is
+      open; then, when observers wake, the call is queued and the rest is judged when it runs (a failure then goes
+      to `onError`); then `FORK_NOT_AT_REST`; `STEP_HELD` last. (The new code is decision 4.)
+    - **EP6. The landing.** When the transaction commits (its function returned something that is not a refusal,
+      it is not doomed, the commit checks pass), the container is at **(e + 1, k)**, e being its epoch before:
+      whatever k is (below the number it had, that number, a number above, 0), and whether or not anything of the
+      model differs. `container.forkFrom` is k. **A fork is not a step and takes no step number of its own**: the
+      next step is k + 1 in the new epoch. Nothing compares k with a number the container had, and Crafter does
+      not check that the state given is the state any earlier step had: the fork step is what the caller says.
+    - **EP7. A fork that does not commit leaves no trace** (T25): refused, failed, doomed or stopped by a commit
+      check, it leaves the pair, `forkFrom`, `lastBatch`, the state, the identities and the ids as they were; no
+      batch leaves; the next step has the number, the key and the ids it would have had.
+    - **EP8. Observers.** One wake phase after the commit, on the net change, with the observers of the atoms the
+      fork reported changed (AT4); a fork in which nothing of the model differs wakes no reader of the model. The
+      pair is not observable by itself (EP1): a layer that wants readers of its own epoch woken reports an atom
+      inside the fork, as Ravioli does for `instance.epoch`.
+
+    **The fork batch** (deliverable 3).
+
+    - **EP9. A fork that commits always has a batch, the first batch of its epoch**:
+      `{ id: k, epoch: e + 1, origin, patches, forkFrom: k, base: { epoch: e, id: s } }`, (e, s) being the pair of
+      before, with `inverse` when the option is set. `patches` is the net change of the root transaction by the
+      emission rule (section 6): the differences between the state of before and the state the fork leaves, and
+      **`[]` when nothing differs** (the one batch whose `patches` may be empty; its `inverse` is `[]` too). It is
+      built by the rule of every batch (a listener is subscribed, or `alwaysEmit`; the pair moves either way),
+      given once to each listener after the commit and before the observers wake, and is `lastBatch` with
+      `alwaysEmit`. It is a batch of its own, never merged with the first step of the epoch (decision 1). Example,
+      origin `o`, at (0, 100), `c.fork(() => c.reconcile(stateOfStep90), { step: 90 })`, then one step:
+
+      ```json
+      { "id": 90, "epoch": 1, "origin": "o", "forkFrom": 90, "base": { "epoch": 0, "id": 100 }, "patches": [ "...the differences..." ] }
+      { "id": 91, "epoch": 1, "origin": "o", "patches": [ "...step 91..." ] }
+      ```
+    - **EP10. Every batch carries its pair.** **[lot 2]** (against "present in every batch, 0 included", decision 3)
+      `epoch` is left out when it is 0, as choice 73 shipped it (A2-B3, A2-B4); a fork batch always carries it, its
+      epoch being above 0. A batch that is not a fork batch carries neither `forkFrom` nor `base`: the presence of
+      `forkFrom` is what says "fork batch". `forkFrom` is the fork step, the number Daniel gave it ("`forkFrom:
+      90`"); on a batch it equals `id`. `base` is what `applyBatch` needs and `forkFrom` does not say (decision 2).
+
+    **`applyBatch` on pairs** (deliverables 1 and 3).
+
+    - **EP11. The form is judged first: `BAD_PATCH`, nothing changes.** An `epoch` that is present and is not a
+      non-negative safe integer; a `forkFrom` that is not one, or that differs from `id`; `forkFrom` without
+      `base`, or `base` without `forkFrom`; a `base` that is not `{ epoch, id }` with two non-negative safe
+      integers; an `epoch` that is not above `base.epoch` (a fork never stays in its epoch nor goes back to one).
+      A batch that is malformed and out of sequence is `BAD_PATCH`. **[lot 2]** This amends A2-B7: `forkFrom` and
+      `base` are read and judged from now on; `hash`, and a field Crafter does not know, still travel unread.
+    - **EP12. A batch without `epoch` is of epoch 0** (the batches of the alpha 2.0).
+    - **EP13. The expected pair: `BATCH_GAP`, nothing changes** (state, pair, `forkFrom`, snapshot, listeners; the
+      undo of a held step stays open: HS8). A replica at (e, s) applies:
+
+      | the batch | the replica at (e, s) |
+      |---|---|
+      | ordinary, `epoch` e, `id` s + 1 | applies it: (e, s + 1) |
+      | fork batch whose `base` is exactly (e, s) | applies it: (`batch.epoch`, `batch.id`) (EP14) |
+      | ordinary, `epoch` e, `id` above s + 1 | `BATCH_GAP`: a batch is missing |
+      | ordinary, `epoch` e, `id` s or below | `BATCH_GAP`: it holds that batch already |
+      | ordinary, `epoch` below e | `BATCH_GAP`, whatever its `id`: a batch of an older branch |
+      | ordinary, `epoch` above e | `BATCH_GAP`, whatever its `id`: the replica missed the fork batch of that epoch |
+      | fork batch, `base.epoch` e, `base.id` below s | `BATCH_GAP`: the replica is ahead of the base (local steps, or batches the producer did not see) |
+      | fork batch, `base.epoch` e, `base.id` above s | `BATCH_GAP`: the replica is behind the base |
+      | fork batch, `base.epoch` other than e | `BATCH_GAP`: another epoch (the same fork batch given twice included) |
+
+      So **a new epoch starts at fork step + 1, and that is not a gap**: after the fork batch (1, 90) the replica
+      expects (1, 91). One code for every row (decision 5); the message gives the pair the replica is at and the
+      pair (and the base) of the batch.
+    - **EP14. Applying a fork batch.** One root transaction, as for any batch: the patches are the net change from
+      the state at the base to the state of the fork, so the replica lands on that state without holding any
+      state of the past (it does not go back by itself, and needs no buffer). The instances the state still names
+      are the same objects (RC7). Then the replica is at (`batch.epoch`, `batch.id`), its `forkFrom` is
+      `batch.forkFrom`, the observers wake on the net change (nobody when `patches` is empty), and its own
+      listeners receive the batch as is. A replica learns the new pair also when the fork changed nothing.
+      **[lot 2]** The pair and `forkFrom` have moved when the listeners are called, and the pair is what says that
+      the batch was acquired: a fork batch made at the tip has the number the replica already has, and an error of a
+      listener or of an observer comes out as it is, never `BAD_PATCH`.
+    - **EP15. What Crafter does not do.** It does not order, buffer nor ask again; it does not turn a gap into a
+      hydration; it does not drop a batch of an older branch in silence; it does not compare origins. All of it
+      is the link package's, which reads `container.epoch`, `container.batchId`, the batch, and the code. A
+      replica that wrote locally, by a step or by a fork, moved its pair by itself: **the batch its source sends
+      next** is `BATCH_GAP`, as today (section 3, "A replica"; test 27). **[lot 2, amended on 2026-12-27]** (against
+      "is no longer at a pair the batches of its source expect") **Nothing more is promised: the pair counts, it
+      does not compare contents.** A replica that stepped once by itself from (0, 2) to (0, 3) refuses the source's
+      batch (0, 3), and would take the source's batch (0, 4), or a fork batch whose base is (0, 3), on a state the
+      source never had; it is so today for an ordinary batch, and a fork batch adds nothing to it. Crafter does not
+      detect it and no test asks it to. A replica that is fed is not written by its holder: that rule is the
+      holder's (the link package's; in Ravioli the mirrors are fed only, and the container of an instance is
+      `owned`). Telling two states at one pair apart is the signed hash, whose name EP22 keeps and which this lot
+      does not build. **Limit, stated:** two writers that each open the epoch e + 1
+      from the same base build batches that the pair alone does not tell apart; the tie-break by origin
+      (`ROADMAP.md`, use case 1) and the signed hash are the link package's, and peer-to-peer is not in 2.0.
+
+    **The dated hydration** (deliverable 4).
+
+    - **EP16. `getHydration()`** **[lot 2]** (against "`{ batch, epoch, state }`" always) is `{ batch, state }` in
+      epoch 0 and `{ batch, epoch, state }` above, as A2-B5 has it, the pair the container is at, **with `forkFrom`
+      when the container has one** (EP6, EP14, EP17: never in epoch 0). The key `batch` keeps its name (decision 3).
+      It throws `STEP_HELD` while a step is held, as today (HS6).
+    - **EP17. A container created from it starts at that pair**: `epoch` is `hydration.epoch` (0 when absent: a
+      hydration of the alpha), `batchId` is `hydration.batch`, `forkFrom` is `hydration.forkFrom`; it mints
+      nothing, and its next default key is the key of the pair (epoch, batch + 1) (EP19), so that it goes on
+      exactly as the source would have. **[lot 2]** A hydration of an epoch above 0 that has no `forkFrom` (one that
+      alpha.2 accepts) is accepted: `forkFrom` is `undefined`. **What "dated" means**: the hydration holds every
+      batch up to its pair on its branch; what such a container applies next is the batch (epoch, batch + 1), or a
+      fork batch whose base is (epoch, batch); the batch of its own pair, and any batch of an older branch, is
+      `BATCH_GAP` (EP13). `forkFrom` is carried and never judged by Crafter: it tells a node of the link package
+      which of the batches it kept from the epoch before are still ancestors (those up to the fork step). Malformed,
+      `BAD_PATCH` and no container: an `epoch` or a `forkFrom` that is not a non-negative safe integer, a `forkFrom`
+      above `batch`, a `forkFrom` with epoch 0.
+    - **EP18. The other containers.** **[lot 2]** (against "carry `epoch` too, always 0") The batches and the
+      hydration of an `ObservableContainer` and of a free container build no `epoch` key at epoch 0 and keep the
+      read `epoch` (A2-B8); their `applyBatch` follows EP11 to EP13. Neither has the member `fork` nor the read
+      `forkFrom` in this lot (decision 10), and their hydration never carries `forkFrom`: the representation
+      container of Ravioli keeps its own numbering, which a jump does not touch (RS5b). **How this stands with
+      EP14** (stated on 2026-12-27): such a container, as a replica, applies a fork batch on its base and is then
+      at its pair, so its read `epoch` moves, and its listeners receive the batch as is, `forkFrom` and `base`
+      included. EP14's "its `forkFrom` is `batch.forkFrom`" is of the kernel, one code for every container with no
+      test of the kind; a container with a schema reads it and writes it in its hydration (EP6, EP16), these two do
+      neither. Test 34 pins the epoch 0 part; no test asks more.
+
+    **Ids** (deliverable 5).
+
+    - **EP19. The default key of a root transaction is the pair it would produce.** In epoch 0 it is the number
+      `batchId + 1`, as today: **the ids of a container that never forks are those of today, to the character.**
+      In an epoch e above 0 it is the text `<e>.<batchId + 1>`; for a fork it is `<e + 1>.<k>`. The form of an id
+      does not change: `<origin>:<key>:<rank>`. Origin `o`: a node made by step (1, 91) is `o:1.91:0`, one made
+      inside the fork that landed on (1, 90) is `o:1.90:0`, where step (0, 91) made `o:91:0`. A key given by the
+      caller is used as given, in every epoch (**[lot 2]** also when it is the very number the default would use):
+      replaying a proposal with its key gives its ids again, and `DUPLICATE_ID` still refuses a step resent while
+      its nodes live. The tree built at creation keeps the key `0`. (The form is decision 6.) **[lot 2]** This
+      replaces A2-B9 and its stated limit. The number in the key is the batch's, `batchId + 1`: on a container that
+      Ravioli navigates it runs ahead of the step (ENTORSE 1 of the time-travel contract), and the keys stay unique,
+      because inside an epoch `batchId` goes down only at the undo of a held step, whose nodes are dead (HS13 c).
+    - **EP20. Why, and what a developer sees.** The check Daniel asked for: without the epoch, two failures. (1) A
+      fork to step 0 of a wire state that holds nodes minted under the keys 1 and 2 (a `reset` given a state with
+      its ids): the next steps mint `o:1:0`, `o:2:0` again while those nodes live, and are refused with
+      `DUPLICATE_ID`. (2) A node made by (0, 91), abandoned by a return to the state of step 90, and a node made
+      by (1, 91) would share an id: a later return to a saved state of (0, 95) would reconcile by id the node of
+      one branch with the content of the other, and keep its readers on it. With EP19 each pair is produced by one
+      committed root transaction in the life of a container (an epoch never comes back; inside an epoch the only
+      number given back is the one of an undone held step, whose nodes are dead: HS13 c), so two default keys
+      never meet. **Ids do show the epoch to a developer**: `idOf(node)`, `$id` in the wire form and in the
+      patches, the segment of a list item in a path. Only for a node minted after the first fork, and "consumers
+      never parse them" (section 6) holds. A key the caller gives that equals such a text (`'1.91'`, or the number
+      1.91) collides with it as a key 91 collides with a default key today: the caller's to avoid.
+
+    **A held step** (deliverable 6).
+
+    - **EP21. Choice 67 is as it is, read on pairs.** `held.id` is the step number of the held step; `undo()` gives
+      that number back **in the same epoch** (HS13 e: `batchId` is `id - 1`, `epoch` and `forkFrom` do not move);
+      HS16 reads "a pair that left the container never comes back". A fork is refused while a step is held (EP5)
+      and `hold` is refused inside a fork, so a held step never straddles a fork of its own container, and a fork
+      is never held nor undone (the roadmap item "a restore which is taken back" stays). A fork batch **applied**
+      while a step is held is a received batch like another (HS8): it is applied, it closes the undo, and it
+      waits behind the held batch. The rule of HS9 b compares pairs.
+
+    **The hash field.**
+
+    - **EP22. `hash` is reserved** in a batch for the signed hash of a step and of its parent (Daniel,
+      2026-12-20). Crafter never writes it, never reads it and never judges it: a received batch that carries it
+      is applied by the rules above and given to the listeners as is, the field with it, as any field Crafter does
+      not know. Who signs, what is hashed, and what a receiver does with a hash that does not chain are the link
+      package's, later (`ROADMAP.md`, "Signed steps"). No batch built by Crafter carries it. (The name is
+      decision 9.)
+
+    **Wire format, and compatibility with the alpha 2.0.** **[lot 2]**
+
+    | | built by this lot | an alpha's, read by this lot | this lot's, read by an alpha |
+    |---|---|---|---|
+    | ordinary batch | `epoch` above 0 only | no `epoch`: epoch 0 (EP12) | alpha.1: `epoch` is not read, applied by `id`. alpha.2: judged on the pair (A2-B6), so applied when the reader is in that epoch, `BATCH_GAP` otherwise |
+    | fork batch | `forkFrom`, `base`, `epoch` above 0 | an alpha builds none | judged by `id` alone: `BATCH_GAP` unless k is its next number (then applied as an ordinary batch, the state right, the epoch unknown). An alpha.2 judges the pair: always `BATCH_GAP` |
+    | hydration | `epoch` and `forkFrom` in an epoch above 0 | no `epoch`: epoch 0 (EP17) | alpha.1: `batch` and `state` read, the rest not: the container goes on by number, in epoch 0. alpha.2: `epoch` is read too (A2-B5: the container starts at the pair); `forkFrom` is not |
+    | ids | epoch 0: unchanged; above 0: the key is the pair | kept as they are | kept as they are (never parsed) |
+    | `hash` | never | absent | not read |
+
+    A node that does not judge forks cannot follow a jump: after its `BATCH_GAP` it starts again from a hydration.
+    **Two breaks for whoever built on the alpha with Ravioli** (the first was dropped when this choice was brought
+    to this branch; restored on 2026-12-27). (1) After a jump `batch.id`, `batchId` and `getHydration().batch` are
+    the step number again (RS5b had them go on: batch 101 for the jump, 102 for step 91); **[lot 2]** they stay so
+    until the instance navigates in its history, where a navigation batch takes a number (time-travel contract,
+    TL16, TL21; ENTORSE 1). (2) A jump in which nothing differs now sends a batch (RS6 sent none). The release
+    notes say both.
+
+    **Errors.** One new code (decision 4); the others are reused, and the table of section 7 is amended with the
+    code, not before.
+
+    | code | | raised when |
+    |---|---|---|
+    | `BATCH_GAP` | reused, the rule widened | `applyBatch` of a batch that is not the one the pair expects (EP13) |
+    | `BAD_PATCH` | reused | a batch whose `epoch`, `forkFrom` or `base` is malformed (EP11); a hydration whose `epoch` or `forkFrom` is malformed (EP17) |
+    | `INVALID_VALUE` | reused | `fork` with a `step` that is absent or is not a non-negative safe integer (EP5) |
+    | `STEP_HELD` | reused | `fork` while a step is held (EP5) |
+    | `TRANSACTION_IN_COMPUTED` | reused | `fork` from the function of a computed (EP4) |
+    | `FORK_NOT_AT_REST` | new | `fork` while a transaction of the container is open (EP5). Nothing is opened, nothing changes, nothing is doomed |
+
+    **The six deliverables of RS5b.** 1 (the pair on the container, its order, `BATCH_GAP` on the pair): EP1, EP2,
+    EP13. 2 (a landing for the owner, on (epoch + 1, k), also when nothing differs and when k is the number it has
+    or above): EP4 to EP8. 3 (what a replica receives, the first step of the new epoch with no gap, the pair
+    learnt when nothing changed): EP9, EP13, EP14. 4 (the pair in the hydration, and a container that goes on
+    from it): EP16, EP17. 5 (ids and default keys unique across epochs): EP19, EP20. 6 (the undo of a held step
+    as it is): EP21.
+
+    **What Ravioli must change** (with lot C71 coded; its own contract, tests first, by its lane: TL20 to TL23 of
+    the time-travel contract take RV1 to RV6 and RV8). **RS5 stays; RS5b goes, replaced by these.**
+    - **RV1. The landing is a fork.** `restore` and `reset` open `container.fork(fn, { step: k })` where they open
+      `container.transaction(fn)`; the function is the one of RS4. Ravioli no longer counts the epoch:
+      `instance.epoch` reads `container.epoch`, and stays observable by the atom it reports in the landing (EP8)
+      (decision 7).
+    - **RV2. One number again** until a navigation (**[lot 2]**, TL21): `stepId` and `container.batchId` are one
+      number after a jump as before it (row 36), with the limit lot R3 left open (a write made outside a step).
+      **[lot 2]** On the container of an instance that limit is closed since choice 74: the container is `owned`
+      and takes no write outside a step of its owner (OW1, OW4). The sentence of RS5b "the batch number goes on"
+      goes, with "two numbers after it".
+    - **RV3. RS6, what leaves**: the fork batch, numbered (epoch + 1, k), which says that it opens an epoch
+      (`forkFrom`, `base`); **one also when nothing differs** (RS6 said none); `getHydration()` then gives the
+      given state under the pair, with `forkFrom`. A replica that applies it is on the same pair (RS5b, third
+      point, goes).
+    - **RV4. RS7, a landing that fails**: Ravioli gives back its own values (the control states, `lastProposal`,
+      the counter of RS14); the pair is Crafter's and did not move (EP7).
+    - **RV5. RS3**: `fork` is queued while observers wake (EP4); Ravioli refuses before that, by `activity`, with
+      `INSTANCE_BUSY`, as today. RS12 stands: a jump is never held (EP21).
+    - **RV6. Ids**: the point "Ids stay unique" of RS5b is EP19; the ids of what a step creates after a jump show
+      the epoch.
+    - **[lot 2] RV7: not built** (TL23; it rests on `opener`).
+    - **RV8. The tests of lot R5 that read a batch after a jump** are re-read by their author on RV2 and RV3: T43
+      ("the batch number of the container goes on by one per batch"), T45 ("no batch when nothing differs"), T64
+      ("the batch of the jump is batch 4 and the batch of step 2 is batch 5"), and the count of gate G5.11 ("no
+      batch" for a `restore` to the state the instance has: it is now one batch without a patch).
+    - **Left to Ravioli's own lot, not settled here**: whether a record (`lastProposal`, the journal) carries the
+      epoch; what an instance fed by the batches of another shows, and the follower of question 11 of lot R3 (the
+      link package's role, `ROADMAP.md`).
+
+    **Choices of the arbiter** (internal, or forced by what is decided; the reasons).
+    - **A fork batch of its own, at the fork** (EP9; decision 1). "The first batch of an epoch carries `forkFrom`"
+      could be read as the batch of step 91. RS12 has the batch of a jump leave at its commit, before the
+      reactions, and deliverable 3 wants a replica to learn the pair when no step follows: so the jump has a batch,
+      and it is the first of its epoch.
+    - **The fork batch is numbered (e + 1, k)**, the pair the container lands on, so that one sentence holds for
+      every batch: after it, the container is at its pair (EP1). Set aside: numbering it (e, s + 1), the next
+      number of the branch it leaves (the check would be today's, but there is no step 101: RS5).
+    - **`fork` leaves `transaction` as it is.** A call of its own, as `hold` (choice 67): an option read by
+      `transaction`, or a write that marks the open transaction, is a test at every commit, and a mark needs a
+      savepoint in every nested level. At rest or nothing for the same reason, and because it can be relaxed
+      later without breaking anybody.
+    - **Refused while a step is held**, although HS8 could carry it (the fork batch waiting behind the held one):
+      one rule, nothing to specify about a held step whose epoch closed under it, and Ravioli never does it (RS3).
+    - **The key of an explicit transaction takes no epoch** (EP19): the duplicate check of a resent step is by
+      key, and a key is the caller's.
+    - **Set aside**: an id counter that never goes back, carried in the hydration, in place of the epoch in the
+      key (ids would not show the epoch, but the hydration would carry a third number and a key would no longer
+      be a step number; Daniel said the ids include the epoch); the epoch as a fourth part of every id (decision
+      6); a `forkFrom` checked against the past of the container (it keeps none); a helper `comparePairs`.
+
+    **How it is built** (**[lot 2]** read on the code at `5eccadb`; G1 below says what may differ).
+    - Two fields on the kernel, `epoch` (there since choice 73) and `forkFrom`, per container: none on a node, a
+      cell, a collection, a channel or an observer.
+    - `prepare` builds the batch literal (`core.ts:1093-1107`: only when something was touched, `:1094`, somebody
+      receives it, `:1095`, and the patches are not empty, `:1097`; it attaches `epoch` at `:1098-1099`). `seal`
+      builds nothing: it takes the number of the batch it is given (`:1248-1252`) and wakes. (Corrected on
+      2026-12-27: this bullet and G1 said that `seal` builds the literal.)
+    - `begin` keeps the key as it is given (`core.ts:858`, `this.stepKey = key`) and `newId` (`:368`), the only
+      reader of `stepKey`, builds the default one when it is `undefined`: the number `batchId + 1` in epoch 0, the
+      text `<epoch>.<batchId + 1>` above (EP19): a transaction that mints nothing builds no text.
+    - `applyBatch` (`apply.ts:43-55`): the judgment of the pair becomes EP11 to EP13; the test of what was acquired
+      compares the pair; the epoch and `forkFrom` of a received fork batch move before the replica's listeners are
+      called.
+    - `fork` is cold code of its own, as `hold.ts` (a file no engine file imports): it gives `begin` its own key,
+      `<epoch + 1>.<step>`, and calls `prepare` and `seal` itself, as `hold.ts:95-104` does. **Between `prepare`
+      and `seal`** (restored on 2026-12-27) **it gives the batch its pair** (`id` is the step, `epoch` is
+      epoch + 1), **`forkFrom` and `base`, or builds the batch with no patch**: when `prepare` gave none (nothing
+      touched, or no net change) and somebody receives a batch (a listener, or `alwaysEmit`), the fork builds
+      `{ id, epoch, origin, patches: [], forkFrom, base }` in its own file, with what a batch of `prepare` carries
+      under the same options (an empty `inverse`; `lastBatch`). When nobody receives one, none is built: the fork
+      clears `net` and sets `batchId` to the step itself. It sets `epoch` and `forkFrom` on the kernel after
+      `prepare`, whose commit checks may still refuse (EP7), and before `seal`, so that the listeners and the
+      observers that `seal` wakes read the new pair (EP6), and `seal` sets `batchId` from the
+      batch as it does for a received one (`core.ts:1248`). `hold.ts` gives a number back (`batchId = id - 1`,
+      `hold.ts:323`) and compares numbers where a listener comes back: on pairs.
+    - `getHydration` and the creation from a hydration are in `index.ts`.
+
+    **Cost, and the guards of a container that never jumps** (Daniel's rule on declared models: an addition costs
+    nothing to whoever does not use it, and nothing on the write path). **[lot 2]**
+    - **G1. The same code where it is hot.** No line is added to a write, to `begin`, `prepare`, `wake`, `nested`,
+      `track` nor `record`; `fork` is in a file of its own that no engine file imports. What may differ from
+      `LOT1`, and nothing else. `core.ts`: the field `forkFrom`; in `begin`, the line that builds the key becomes
+      `this.stepKey = key` (a line changed, not added); `newId` builds the default key when it is `undefined`; in
+      `prepare`, the two lines that build the literal and attach `epoch` (`:1098-1099`), which may be rewritten so
+      that the field is in the literal of a batch of an epoch above 0 (the test `this.epoch !== 0` that is there
+      chooses; no test is added, and no other line of `prepare` moves); `seal` where it takes the number of a batch
+      (`:1248-1252`). `apply.ts`: the judgment of the pair; the test of what was acquired; the move of the epoch
+      and of `forkFrom` of a received fork batch. `hold.ts`: the pair. `index.ts`: the member, the read, the
+      hydration. **Ruled on 2026-12-27: the list needs no line for the fork batch that has no patch.** `prepare`
+      keeps its conditions (`:1094`, `:1095`, `:1097`) and builds none for it; that batch is built in the fork's
+      file, between `prepare` and `seal` ("How it is built"), and is not a line of `core.ts`. If the core author
+      finds that `prepare` or `seal` must change for it, it comes back to the arbiter before the code. The reviewer
+      checks that `newId` is still the only reader of `stepKey`, and that `batchId` does not move between `begin`
+      and the last `newId` of a root transaction. A line needed elsewhere comes back to the arbiter before the
+      code.
+    - **G2. Not used, not paid.** Against `LOT1`, **every case at 2 000 and 50 000 nodes** (restored on
+      2026-12-27), with the judge of `bench/README.md` and the words of `GOFF` 3.6 and 3.9, which are: the range of
+      an arm is [min, max] of all its passes; disjoint is `min(lot) > max(parent)`; the bytes of a step are equal
+      within `max(8, 0.001 × med(parent))` (the row "G2, G3" of the table of "Lot 2: the Crafter half",
+      `TIME-TRAVEL.md:1331`, and G2-off-2 there). No ratio above 1.05 with disjoint ranges; the ranges overlap on
+      its six named cases (`step without change`, `root field`, `applyBatch root field`; `empty`, `flat10`,
+      `action5` of `nested.js`); a step for which no batch is built allocates no byte more. In epoch 0 a batch that
+      is built has no field more than the parent's (against "carries one more field (8 bytes at most)": `epoch` is
+      left out at 0, A2-B3), so its bytes are equal.
+    - **G3. Used: a constant.** A fork costs the same root transaction by `transaction` plus what does not depend
+      on the model nor on the step: the object `base`, three fields (in time, M-fork-1; in bytes, the 64 bytes per
+      landing of the relay's ruling, G2-off-2 of the time-travel contract). **Restored on 2026-12-27, as what the
+      lot is expected to do and not as an allowance**: a step in an epoch above 0 that mints nothing allocates what
+      it allocates in epoch 0; one that mints builds one prefix, as today, a few characters longer (the two of
+      `1.`, and each id it mints longer by the same). (Against "No threshold is given […] its figures become the
+      anchors": the numbers are fixed before any figure.) **What judges both is the relay's ruling of 2026-12-27**
+      (`TIME-TRAVEL.md`, G2-off-2 and M-fork-3): every ordinary step, the steps made after a landing included, is
+      held to "equal" against the same step in epoch 0, `EQUAL` or `LESS` within `max(8, 0.001 × med)`; the
+      allowance that M-fork-3 had proposed for those steps (8 bytes for the field `epoch`, 8 for the prefix, 8 per
+      id) is **not** granted. **Plainly:** the first sentence is expected to hold under the ruling (with a batch
+      built, the field `epoch`, 8 bytes at most when it is in the literal, is within the tolerance). **The second
+      is not covered by it:** a step that mints after a landing (`push, epoch 1`) is expected to allocate 8 to 24
+      bytes more than in epoch 0, which reads `MORE` wherever 0.001 × med is below that. It is then not a pass:
+      the case comes back to the relay with its figures, and the relay alone may grant it. The lot can not avoid
+      it by code: the ids include the epoch by Daniel's decision (decision 6, EP19). Nobody in the lot reads "a
+      few characters longer" as a threshold. **Granted by the relay the same day, before any figure:** a step
+      that creates nodes after a landing holds with at most 24 bytes more per node created (`TIME-TRAVEL.md`,
+      M-fork-3); every other step stays "equal". New cases in the permanent bench: `root field, fork`; `root field,
+      epoch 1`; `push, epoch 1`.
+    - **[lot 2] G4 is withdrawn** (A2-B3: `epoch` is left out at 0).
+    - **What is a condition.** G1 is checked on the diff and is a condition of the lot. G2 and G3 are read once,
+      by a background agent, and reported with the lot; whether a gap blocks follows the acceptance rule in force
+      when the lot is judged (the head of this file).
+
+    **Tests to write** (a test author who is not the core author; before the code, committed alone; red today
+    because the members do not exist, **but for tests 34 and 35, which pass today and must go on passing**: they
+    pin what lot 2 leaves alone (the other containers; the ids of epoch 0). Corrected on 2026-12-27, against "all
+    red today". Any other test that passes at the first run, before the code, is reported by the test author with
+    its reason, not accepted in silence. None stops the suite from compiling, by a read through `any`). Rig: the
+    `Board` of the transaction tests; each case that reads a batch with one listener, with `alwaysEmit` and no
+    listener, and with `inverse: true`. "Fork to the state of step n" is `fork(() => c.reconcile(saved[n]), { step:
+    n })`, `saved[n]` being `getHydration().state` copied at step n. **[lot 2] 51 tests: 43 as written on the
+    branch (1 to 14, 16 to 27, 29 to 33, 35 to 38, 40 to 46, 62), 5 amended (15, 28, 34, 39, 60), 3 new (63, 64,
+    65); 47 to 59 and 61 are dropped.**
+    - `test/named/epoch-pair.test.ts` (EP1 to EP8):
+      1. "a new container is at (0, 0) with forkFrom undefined; three steps: (0, 3); a refused transaction and one
+         without net change move nothing".
+      2. "fork lands on (epoch + 1, step): below the number it has, on it, above it, and on 0; forkFrom is the
+         step; the next step is step + 1 in that epoch".
+      3. "fork returns what its function returns; a refusal is returned and nothing moved: the pair, forkFrom,
+         lastBatch, the snapshot".
+      4. "a fork whose function throws, that is doomed, or that misses a commit check moves nothing; the next
+         step has the number, the batch and the ids of the twin that never forked".
+      5. "a fork with nothing written lands all the same: no observer of the model wakes, the observers of an
+         atom it reported changed wake once".
+      6. "a fork that reconciles: one wake phase on the net change, a reader of a field and of an atom runs once;
+         the instances the entry still names are the same objects, the others are dead".
+      7. "two forks in a row: epochs 1 then 2; the pairs a listener reads, batch after batch, only grow by the
+         order of EP2".
+      8. "nested transactions inside a fork, kept and abandoned: one landing, and the fork batch of the same fork
+         without the abandoned one".
+      9. "the step absent, -1, 1.5, NaN, Infinity, 2^53, '3': INVALID_VALUE, the function not run, nothing moved".
+      10. "inside a transaction, a nested one, `hold` and another fork: FORK_NOT_AT_REST, the function not run,
+          the open transaction goes on and commits as it would have; from a computed: TRANSACTION_IN_COMPUTED".
+      11. "while a step is held: STEP_HELD, the step still held and undoable".
+      12. "while observers wake it is queued: undefined returned, landed once the phase is over; a queued fork
+          that finds a step held goes to onError with STEP_HELD".
+      13. "epoch, forkFrom and batchId are not tracked: an autorun that reads them runs at no step and no fork".
+      14. "hasNetChange() inside a fork answers for the model; false, the fork lands all the same".
+      63. **[lot 2, new]** "on a container created with `owned: true`, `fork` lands and gives its batch as on any
+          container; in the new epoch the signal of a `custom` object outside a transaction is still refused
+          `WRITE_OUTSIDE_STEP`" (EP4; OW1, OW4).
+    - `test/named/epoch-batches.test.ts` (EP9 to EP15, EP22):
+      15. **[lot 2, amended]** "no epoch key before any fork, the epoch after; an ordinary batch has neither
+          forkFrom nor base".
+      16. "the fork batch: id and forkFrom are the step, epoch is one more, base is the pair of before, patches
+          the net change, inverse when set; it is lastBatch with alwaysEmit; a listener is called once, before
+          the observers".
+      17. "a fork in which nothing differs: one batch, patches [] (and inverse [])".
+      18. "no listener and no alwaysEmit: nothing is built and the pair moves; a listener subscribed afterwards
+          receives the next step as (epoch, step + 1)".
+      19. "a replica follows a jump: after each batch (steps, the fork batch, steps) its hydration equals the
+          source's, pair and forkFrom included; the instances the fork state names are the same objects on it".
+      20. "a replica learns a fork in which nothing differs: pair and forkFrom moved, no observer ran, its
+          listeners received the batch as is".
+      21. "BATCH_GAP: one case per refusing row of the table of EP13 (seven), nothing changed each time (state,
+          pair, forkFrom, snapshot, no listener called); the message gives both pairs".
+      22. "after a fork batch to k: (epoch, k + 1) is applied; (epoch, k + 2), the next number of the branch left
+          and the fork batch again are BATCH_GAP".
+      23. "BAD_PATCH: one case per form of EP11, nothing changed; a batch malformed and out of sequence is
+          BAD_PATCH".
+      24. "a batch without epoch: applied in epoch 0, BATCH_GAP in epoch 1".
+      25. "hash, and a field Crafter does not know, on a received batch: applied, and the listeners receive them
+          as they are; a batch Crafter builds has no hash".
+      26. "the reference applier replays a fork batch on a JSON copy of the wire form and gives the fork state;
+          its inverse gives the state of before".
+      27. "a replica that stepped locally, and one that forked locally, refuse the next batch of the source
+          (BATCH_GAP) and stay as they are".
+      64. **[lot 2, new]** "`applyPatches` inside a `fork`: the patches are written and the fork batch carries
+          their net change, with `forkFrom` and `base`; a list that is refused (`BAD_PATCH`) leaves the fork open,
+          and what its caller wrote before it lands" (AP1, AP4, EP9).
+      65. **[lot 2, new]** "a fork batch at the number the replica has (a fork made at the tip), a replica with no
+          `onError` and a listener that throws: what `applyBatch` throws is the listener's error, not `BAD_PATCH`,
+          and the pair moved; a listener of the replica reads the new pair and the new `forkFrom` on the replica
+          when it is given the fork batch" (EP14).
+    - `test/named/epoch-hydration.test.ts` (EP16 to EP18):
+      28. **[lot 2, amended]** "getHydration: { batch, state } with no epoch and no forkFrom key in epoch 0;
+          { batch, epoch, forkFrom, state } after a fork and steps".
+      29. "a container made from it is at that pair with that forkFrom; its next step gives the batch and the ids
+          the source gives; it applies the next batch of the source and refuses the last one the hydration holds".
+      30. "taken right after a fork to k: { batch: k, epoch, forkFrom: k }; the container made from it applies
+          (epoch, k + 1) and refuses the fork batch".
+      31. "a hydration without epoch: epoch 0, forkFrom undefined".
+      32. "malformed: epoch -1, 1.5, '1'; forkFrom -1; forkFrom above batch; forkFrom with epoch 0: BAD_PATCH, no
+          container".
+      33. "STEP_HELD while a step is held, in epoch 1 as in epoch 0; after the release the hydration carries the
+          pair".
+      34. **[lot 2, amended]** "the free container and the observable container build no epoch key, in their batches
+          and in their hydration, and accept a hydration without one".
+    - `test/named/epoch-ids.test.ts` (EP19, EP20):
+      35. "in epoch 0 the ids are those of today: a pinned list on the rig".
+      36. "after a fork to k: a node made inside the fork has the key <epoch>.<k>, one made by the next step the
+          key <epoch>.<k + 1>".
+      37. "a fork to step 0 of a wire state that holds nodes minted under the keys 1 and 2: the next two steps
+          create nodes with no DUPLICATE_ID, under ids no live node has".
+      38. "(0, 2) abandoned and (1, 2): a node made at (0, 2), a fork to the state of step 1, a node made at
+          (1, 2): two ids; a fork to the saved state of (0, 2) gives a node with the first id, and the second
+          node is dead".
+      39. **[lot 2, amended]** "a key given by the caller gives the same ids in every epoch; resent after a fork
+          while its nodes live: DUPLICATE_ID; in epoch 1, a key given as the very number the default would use,
+          `batchId + 1`: the id carries no epoch" (`o:8:0` where the default gives `o:1.8:0`).
+      40. "a container hydrated in epoch 1 mints at its next step the ids the source mints".
+      41. "the same calls on a fresh container of the same origin give the same pairs and the same ids".
+      42. "a held step undone in epoch 1: the next step takes its key and its ids, with no DUPLICATE_ID".
+    - `test/named/epoch-hold.test.ts` (EP21):
+      43. "hold after a fork to k: held.id is k + 1; undo gives back (epoch, k), forkFrom unmoved; no listener
+          ever received the batch; the next step is (epoch, k + 1) and a replica applies it".
+      44. "release in epoch 1: the batch carries the epoch; the oracle of a release (HS10) against the twin that
+          used transaction".
+      45. "a fork batch applied while a step is held (a batch made by hand, its base the pair of the held step):
+          applied, the undo closed; at the release the held batch, then the fork batch".
+      46. "HS9 b on pairs, in epoch 1: a listener that comes back after a number nobody listened to receives no
+          batch from before that number".
+    - `test/types/epoch.ts`: 60. **[lot 2, amended]** `epoch: number` and `forkFrom: number | undefined` are
+      read-only; `fork<R>(fn, options): R` does not compile without `step`; `Batch` and `Hydration` have the
+      fields of "Signatures" (`epoch` stays optional); `fork` and `forkFrom` are not members of
+      `ObservableContainer`, `FreeContainer` nor `FreeOwner` (the read `epoch` stays on the containers: EP18).
+    - `test/replay/epoch-replay.test.ts`: 62. the generator of the replay adds forks to its runs (to the wire
+      state of an earlier pair, to an Input without ids, to the state it has; on a number below, equal and
+      above), a replica fed by the batches, and a second replica started from a hydration taken in the middle of
+      the run. Oracles: after each batch the hydrations are equal, pair and `forkFrom` included; the pairs a
+      listener receives only grow (EP2) and are consecutive inside an epoch; no id is minted that a live node
+      has; every existing oracle unchanged. The run fails when no fork removed a node, none kept one, and none
+      landed above its number (the oracle is not vacuous).
+
+    **Not in this lot.** The order of batches between nodes, their buffer and their resending; the buffer of
+    recent steps of D4, whose entries are keyed by the pair, and a way back by the inverse batches; the tie-break
+    by origin of two writers that open the same epoch; turning the hash on; a fork that is held or undone; `fork`
+    on an `ObservableContainer` and on a free container; a container opened by its owner only beyond `owned`
+    (choice 74); AC5; and the naming of projection semantics (the head of this choice).
+
+    **Choices made, open to challenge** (what a developer sees and Daniel's decisions do not settle; each is
+    closed by the arbiter from his vision, and the contract above is written on it: the question in plain words,
+    the options that were weighed, the one chosen and its reason. None waits for an answer.)
+    1. **Does a jump send a batch of its own?** At (0, 100), back to the state of step 90. (a) Yes: one batch,
+       numbered (1, 90), carries the differences and `forkFrom: 90`; step 91 then sends an ordinary batch (1, 91).
+       (b) No: nothing leaves at the jump; the batch of step 91 carries the differences of the jump, its own, and
+       `forkFrom: 90`. **Chosen: (a)**, because a replica must learn the jump when no step follows it, and
+       your rule of lot R5 has the batch of a jump leave at once.
+    2. **What a fork batch says.** (a) Two things: the fork step, `forkFrom: 90`, and the pair it applies on,
+       `base: { epoch: 0, id: 100 }`. (b) `forkFrom: 90` alone: any replica of epoch 0 takes it. (c) As (a), with
+       `forkFrom` a pair that also names the epoch the fork step belongs to. **Chosen: (a)**, because
+       without the base a replica that missed steps 96 to 100 would apply the differences on the wrong state and
+       say nothing; (c) can come later as one more optional field, and nothing in 2.0 reads it.
+    3. **The names on the wire.** **[lot 2]** The hydration keeps `batch` and gains `epoch` and `forkFrom`; `epoch`
+       is absent when it is 0, in a batch as in a hydration (choice 73 shipped it so, A2-B3, against "every batch
+       carries `epoch`, 0 included" chosen on the branch).
+    4. **How a jump is asked of Crafter.** (a) A call of its own, `container.fork(fn, { step: 90 })`, only at
+       rest: inside a transaction it throws a new code, `FORK_NOT_AT_REST`; while a step is held, `STEP_HELD`. (b)
+       The same, reusing `HOLD_NOT_AT_REST` (no new code, a name that speaks of `hold`). (c) An option of
+       `transaction`, `{ forkFrom: 90 }`. (d) Another verb: `openEpoch`. **Chosen: (a)**, because it leaves
+       `transaction` untouched for whoever never jumps, and an error that names `hold` would mislead whoever
+       reads it after a jump.
+    5. **A batch that is not the expected one.** (a) Always `BATCH_GAP`, a batch of an older branch included. (b)
+       A code of its own for an older branch (`STALE_BATCH`), since the answer differs (drop it, where a gap asks
+       for a new snapshot). **Chosen: (a)**, because the link package holds both pairs and decides by
+       comparing them; a second code can be added later without breaking anybody.
+    6. **What an id looks like after a jump.** (a) `o:1.91:0` (origin, epoch.step, rank); before any jump the ids
+       are today's. (b) The epoch in every id, always: `o:0:91:0` (every id of every program changes). (c) No
+       epoch in the ids: a private counter that never goes back, saved in the hydration. **Chosen: (a)**,
+       because a program that never jumps sees no change, and an id still tells the step that made the node.
+    7. **The reads on the container.** (a) `container.epoch`, `container.forkFrom`; `batchId` keeps its name and is
+       the step number, after a jump too; Ravioli's `instance.epoch` stays and reads the container's. (b)
+       `batchId` renamed (`step`). (c) No `forkFrom` on the container: it is read in the hydration. **Chosen: (a)**,
+       because `batchId` is the alpha's name everywhere, and reading `forkFrom` should not cost a copy of the whole
+       state.
+    8. **[lot 2] Not built** (who opened a root transaction, `opener`: TL23).
+    9. **The name of the hash field.** (a) `hash`, a text Crafter carries and never reads. (b) `sig`. (c)
+       `signature`. **Chosen: (a)**, because your decision says "a signed hash", and what it holds (an HMAC, a
+       signature per peer) is the link package's to say.
+    10. **The containers without schema.** **[lot 2, rewritten]** (the branch had: "(a) The free container and
+        `observable()` carry `epoch: 0` in their batches and hydration, and cannot jump in this lot. (b) They get
+        `fork` too. (c) Their batches carry no epoch.") (a) The free container and `observable()` keep the read
+        `epoch`, 0 until a hydration or a fork batch they apply says otherwise, build no `epoch` key at epoch 0
+        (A2-B8), and cannot jump in this lot. (b) They get `fork` too. (c) No epoch at all. **Chosen: (a)**, because
+        one batch format serves every container, and nothing asks them to jump (the representation of Ravioli is
+        computed again, never restored).
+
 ### Added with the decision of Daniel to ship the alpha 2.0, 2026-12-21: a snapshot never holds a dead instance, and where the container is (tests to change: `test/named/kill-channels-released.test.ts`; tests to write: `test/named/snapshot-dead-child.test.ts`, `test/named/activity.test.ts`, `test/types/activity.ts`)
 
 The acceptance rule of the alpha, its one memory condition (AM1) and the list "After the alpha" are at the head of
@@ -8428,7 +9056,8 @@ this file; they are Daniel's and are not a numbered choice.
       0, or the one of its hydration (A2-B5). A step moves (e, s) to (e, s + 1); a batch applied moves it to the pair
       of that batch, which is (e, s + 1) (A2-B6); the undo of a held step gives the number back, (e, s) to (e, s - 1)
       (HS13 e). No member sets the epoch and no batch changes it. *Why: what opens an epoch is a fork, and the fork
-      is the other track; Crafter stays atomic and only carries the number.*
+      is the other track; Crafter stays atomic and only carries the number.* **[Amended by lot 2 of time travel,
+      choice 71]** A fork now changes it: (e, s) to (e + 1, k) (EP3, EP6), and so does a fork batch applied (EP14).
     - **A2-B3. A batch carries its pair: `id` is the step, `epoch` its epoch, and `epoch` is left out when it is 0.**
       A batch built in epoch 0 has exactly the keys of the alpha 2.0 (`id`, `origin`, `patches`, and `inverse` with
       the option): **to the character, a container in epoch 0 builds the batches of 2.0.0-alpha.1.** In an epoch
@@ -8468,6 +9097,8 @@ this file; they are Daniel's and are not a numbered choice.
       (`forkFrom`, `base`, `hash` of the other track) is neither read nor judged, and travels with the batch. A
       fork batch of that track always has an epoch above the one of the replica it is meant for, so here it is
       always `BATCH_GAP`: **a node of this lot cannot follow a fork; it starts again from a hydration.**
+      **[Amended by lot 2 of time travel, choice 71]** `forkFrom` and `base` are read and judged (EP11, EP13,
+      EP14); `hash`, and a field Crafter does not know, still travel unread.
     - **A2-B8. Every container.** The container of `createContainer`, an `ObservableContainer` and a free container
       (owner and container) follow A2-B1 to A2-B7: one kernel, one rule. *Why: the check is one function of the
       kernel; an exception would be a second one.*
@@ -8479,6 +9110,10 @@ this file; they are Daniel's and are not a numbered choice.
       applies batches mints nothing and does not meet it. The key that carries the epoch is with the fork (choice
       71, EP19), which is what makes a step number come twice. *Why not now: ids are not one of the four points
       of the lot, and the form of that key is not accepted yet.*
+      **[Replaced by lot 2 of time travel: choice 71, EP19]** The default key carries the epoch above 0 and the
+      stated limit is gone. Tests 12, 15 and 16 of the list below are read again in the same lot: 12, a batch that
+      carries `forkFrom` or `base` is judged by EP11 (malformed: `BAD_PATCH`; `hash` still travels); 15, at (3, 7)
+      the key of the next step is `3.8`, in epoch 0 it is `8`; 16, the step passes and mints `o:1.1:0`.
     - **A2-B10. A held step is as it is.** `held.id` is the step number; `undo()` gives it back in the same epoch
       (A2-B2); `getHydration()` and the listeners behave as choice 67 says.
 
@@ -8894,7 +9529,7 @@ this file; they are Daniel's and are not a numbered choice.
     ```
 
     - **AP1. `applyPatches(patches)` is a write of the open transaction, and nothing else.** Called inside a
-      transaction of the container (root or nested, or in `hold`), it applies the patches in their order, as
+      transaction of the container (root or nested, or in `hold`, **[lot 2]** or in `fork`), it applies the patches in their order, as
       `applyBatch` applies those of a batch (the same code: `Core.applyPatches`, `apply.ts:67`). It opens no
       step, has no number, builds no batch of its own: what it wrote leaves with the net change of the root
       transaction, by the emission rule, with the inverse when the option is set. The observers wake once, at

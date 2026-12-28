@@ -1,4 +1,4 @@
-# Time travel and the views: the contract of their meeting (TV1 to TV15)
+# Time travel and the views: the contract of their meeting (TV1 to TV24)
 
 Status: **a contract, by the designer (Fable), 2026-12-27**, on the branch `integ/time-travel-views` at `afbdb36`
 (`spec/time-travel` `1d5c188`, lot 1 of `TIME-TRAVEL.md`, merged with `dev` `32250cc`: views lot 1, joins by
@@ -13,6 +13,13 @@ TV-T34 are written (`d5a57f9`, `f659847`) and green on PC1 at `1de2f51`, 57 test
 is reworded (`1de2f51`). The review (Opus: PASS with changes) is arbitrated in "The arbitration of the review",
 at the end: TV8 and TV9 are reworded, TV-T7, TV-T9, TV-T20, TV-T29 and TV-T30 are amended, **TV-T35 to TV-T40
 are added and not written yet**, and the measure of TV14 stays owed.
+
+**Lot 2 (`fork()`), written on 2026-12-27** on `spec/time-travel-lot2` at `400c080` (lot 2 of `TIME-TRAVEL.md`
+merged with `integ/time-travel-views`, `cacd2b5`): the section "Lot 2: fork", at the end, TV16 to TV24, with its
+tests (TV-T41 to TV-T58, AF1 to AF6), its guards and its measures. **Read, nothing run**: lot 2 is closed until
+lot 1 is accepted (`TIME-TRAVEL.md`, "Lots", the gate), so no code of it exists and no test of it was run. TV1
+to TV15 are unchanged. Unlike lot 1, **lot 2 asks one change of `src` for the views**, in the container adapter
+of the projections (TV18).
 
 ## Words
 
@@ -35,7 +42,9 @@ of `instance.representationContainer`.
   alone (FN1, VW4, JN7).
 - **TV2. A navigation batch is a batch.** The views are fed every batch of the model's container, the batch of a
   navigation step as any other: it is the successor by its `id` (TL16: the `id` goes up at a navigation step,
-  whatever `stepId` does) and by Crafter's epoch, and only its `patches` are read (FD0). The views read neither
+  whatever `stepId` does) and by Crafter's epoch, and only its `patches` are read (FD0). (From lot 2 the feed
+  stands on a pair, and the batch of a jump or of a `fork()` is its successor by its `base`, not by its `id`:
+  TV18, TV20. This sentence stays true of a navigation batch, which carries no `forkFrom`.) The views read neither
   `stepId`, nor `instance.epoch`, nor `instance.history`, nor `detached`. So a step number that goes down or
   comes again changes nothing for them. **A visit is followed by its changes**: the functions of a view run
   once at most (OP-H6) for the items the navigation batch names, for the items whose joined object it names
@@ -69,7 +78,8 @@ of `instance.representationContainer`.
 
 - **TV8. The order of a jump**, history on, on an instance with views:
   1. in the root transaction of the jump: the model is reconciled, then the path is cut (TL6, `timeline.cut`):
-     the cut is the last act of the root function, before the commit;
+     the cut is the last act of the root function, before the commit. (From lot 2 that root transaction is
+     Crafter's fork, and the batch of 2 is a fork batch, which the views take as their successor: TV18, TV20);
   2. the commit, then its batch leaves: `history.lastStepBatch` is set (TL8, pinned by H52) and the views are
      fed (DV24). Which of the two comes first is not a rule: the views read nothing of the history (TV2);
   3. the arrival is replayed (RS10);
@@ -474,3 +484,543 @@ Each follows from a rule he already has; none is new behaviour. They are his to 
    the views are computed from the state shown.*
 5. A landing is made while detached. *It is Ravioli's write of what the position shows, not a call.*
 6. The date of a flush is tested by a spy, in a file of its own. *Nothing public reads it in this lot.*
+
+## Lot 2: fork (TV16 to TV24)
+
+Status: **a contract, by the design arbiter (Fable), 2026-12-27**, on `spec/time-travel-lot2` at `400c080`. It
+says what the views change in lot 2 of `TIME-TRAVEL.md`: `fork()` (TL11), the cut of a fork (TL6), the landing
+of every jump by Crafter's fork (TL20), the pair (TL21), the journal (TL22), no `opener` (TL23), and the guards
+and measures of that lot. **The arbiter read the code of `400c080` and ran nothing; lot 2 has no code.** It adds
+no member, no option, no error code and no sentence. Where it is silent, TV1 to TV15 stand, and where they speak
+of the end of the chain of a visit, they hold for the end of the chain of a `fork()`.
+
+**In short.** A `fork()` writes nothing in the model, so the views have nothing to compute: they show after it
+what they showed before it, with the same objects. Of the points read, seven are "no change", each with its
+reason, and two are new. (1) From lot 2 the batch of a jump or of a `fork()` takes the number of the step landed
+on, not the next number, and Crafter's epoch moves: **the container adapter of the projections, which knows a
+successor by the next number alone, would take every `restore`, `reset` and `fork()` for a gap and build every
+view again, with no test turning red** (TV18). (2) The guards and the measures of lot 2 are read with a view
+declared (TV24).
+
+### Words
+
+A **fork batch** is the one batch a `restore`, a `reset` or a `fork()` gives from lot 2 on (TL20):
+`{ id: k, epoch: e + 1, forkFrom: k, base: { epoch: e, id: b }, patches }`, k being the step landed on and
+(e, b) the pair the container had. The **arrival** is the replay of the reactions after it (RS10). The **feed**
+is the container adapter of the projections (`VIEWS.md`, AD1 to AD4), to which Ravioli gives every batch of the
+model's container (`view-engine.ts:149-151`); it **stands on** the batch it took last. In this section a
+**landing** stays the write of the representation (the words of lot 1); on the model's side the text says "a
+jump" or "a `fork()`".
+
+### The rules
+
+- **TV16. A view shows the state forked on** (TL11; RS11). After a `fork()`, made from a step visited, from the
+  base or at the tip, each view shows what TV1 says for the model as it stands, and the fork did not write the
+  model: **the rows it showed for the step the instance stood on, each the same object, in the same order**; a
+  `count()` is the same number. The end of the chain runs once for the call, after the arrival (RS11): the
+  transformation once, one flush, one landing (TV3). When the reactions of the arrival propose nothing, **no
+  function of a view runs, no batch of the representation's container leaves, no reader of the representation
+  wakes**, and `instance.representation` is the same object. When they propose, what stands is step
+  `stepId` + 1 of the new epoch: it is followed by its changes as any step, and it lands in that one landing,
+  with the fork. An awaited reaction makes `fork()` return at its first wait (U3); the landing is made when the
+  chain is over.
+  **The one exception is that of TV7.** When the landing of the visit did not land (the transformation threw,
+  a view faulted, the views are refused at that step: TV6), the representation still shows what it showed
+  before the visit, and the landing of the fork is the "next landing" of TV7. If it lands, it shows the model.
+  If it fails for the same reason, the fork stands (RS13), the error is told once more by S16, and the
+  representation stays whole as it was: **it may then show rows of the branch the fork has just dropped, on an
+  instance that takes actions again**, until a landing lands. It is what a step whose transformation fails
+  does at the head today (V21). A view that the visit left faulted is built again at the flush of the fork, as
+  at any flush (`core/projection.ts:133`): its functions run then.
+- **TV17. The date and the transformation of a fork.** The date of the flush is the position when the flush is
+  made (TV5): `[e + 1, k]` after a `fork()` made on (e, k) whose arrival proposed nothing; `[e + 1, k + 1]`
+  when the arrival made a step that stands. **A date never names two contents** (TL16): when the fork left a
+  branch, `[e, k + 1]` was its first step, and `[e + 1, k + 1]` is the new one. One content may bear two dates: a step j at or below the
+  fork step is dated `[e, j]` when it is visited before the fork and `[e + 1, j]` after it (TL21, 3). Nothing
+  reads the date in this lot. **The transformation** is chosen by the control states of the position, which a
+  fork does not move (the same frozen list): `bound` is what it was at the visit, and VW15 is judged at a fork
+  as at a visit (TV6). A position whose control states choose a bound transformation, on an instance with
+  views, tells `PROJECTION_VIEWS_CHANGED` at the fork as it did at the visit, and the fork stands. **From lot 2
+  the two epochs of `VIEWS.md` DS3 are one number** (TL21, 1: `instance.epoch` is `instance.container.epoch`);
+  the date still takes `instance.epoch`.
+- **TV18. The feed follows a jump and a fork by their changes** (new; it amends `VIEWS.md` AD2 and AD3, and
+  keeps DV24 and FD6 true; written there on 2026-12-28 as its amendment AM22).
+  *What lot 2 breaks if nothing is done.* The feed keeps one number, and takes a batch only when its `id` is
+  that number plus one and its epoch is the container's (`adapters/container.ts:164`; AD2: "Crafter's
+  `container.epoch` is the one the container was born with and nothing moves it"). From lot 2 the batch of a
+  jump or of a fork has the `id` of the step landed on, and Crafter's epoch moves with it. The `id` of the fork
+  batch of a `fork()` is never the feed's number plus one (it is `stepId`, at most the number the container
+  had); that of a `restore` is so only when the step it is given happens to be. So the adapter as it is calls
+  the engine's `reset()` at every `restore`, `reset` and `fork()`, **on every instance that has a view, history
+  off included**, and the next flush loads every source from a hydration of the whole model and builds every
+  view. By reading, the rows are right and stay the same objects (the output writes an `assign` as its
+  difference with what it wrote: `adapters/representation.ts:704-721`), so **no test of `cacd2b5` turns red**.
+  But every function of every view then runs for every item, at each jump and at each fork: a `restore` that
+  changes one item, which is the delta path today (`VIEWS.md:1563`, "no `reset()` of the engine"), becomes one
+  pass over each source, and a `fork()`, which writes nothing, costs the size of the model.
+  *The rule.* **The feed stands on a pair** (epoch, number): the container's at the attach, then that of each
+  batch it takes. Standing on (e, n), its successor is:
+  1. a batch with no `forkFrom` whose pair is (e, n + 1), an absent `epoch` read as 0: fed, as today;
+  2. **a batch that carries `forkFrom` and whose `base` is (e, n)**, whatever its `id` is (lower, equal, or
+     higher by any count): fed by its `patches`, which may be none, on the delta path; the feed then stands on
+     (`batch.epoch`, `batch.id`). It is the rule of Crafter's `applyBatch` (EP13, EP14; TL20).
+
+  Any other batch is not the successor, as today: it is not applied, the engine is `reset()`, and the feed
+  takes the pair of that batch. **A batch that carries `forkFrom` is judged by its `base` alone, never by its
+  number**; one whose `base` cannot be read is no successor. In AD3 and in the adapter's `resolve`, "the
+  container stands where the feed stands" is the equality of the pair; a container that is in another epoch
+  than the feed's, or below its number in the same epoch, makes the flush start again from the container (the
+  branch of a number given back: `adapters/container.ts:133`). Rulings J1 and J4 are unchanged and read on
+  pairs: "the highest number refused" is said of one epoch, as the code already keeps it (`:97-103`).
+  *What follows.* A `restore` and a `reset` are followed by their changes, as today (DV24, FD6): the functions
+  of a view run once at most for the items the fork batch names, and for the rows their joins name (JN5); a
+  row whose item is in both states is the same object. A `fork()` feeds no change: no function runs (TV16). A
+  jump that changes nothing, which now sends a batch (TL20), feeds none either. No view is built again because
+  of a jump or of a fork, and no `PROJECTION_INTERNAL` is told. The rule is the adapter's, so it holds wherever
+  the adapter is attached: on the model's container of an instance, and on a Crafter container that follows
+  another by `applyBatch`, whose listeners are given the fork batch with the pair already moved (test 65 of
+  the Crafter half). A free container builds no epoch and has no fork (EP18): there the pair is the number
+  alone, and nothing changes.
+  *Where.* `packages/projections/src/adapters/container.ts` alone: no file of the core of the projections
+  (the engine still reads `batch.patches` only: FD0), and no file of `packages/ravioli-next/src`. Its guard
+  and its measures are TV24.
+  *The fallback, if it is not built.* Lot 2 then ships with the rebuild described above. TV16, TV17 and TV19
+  to TV23 hold (the rows are right); the sentences "no function of a view runs" (TV16) and "by their changes"
+  (this clause) are suspended, and the release notes say what a `restore` then costs. The arbiter rules it;
+  the coder does not take it alone.
+- **TV19. Ids: no change.** From lot 2 the default id of a node created after a jump or a fork carries the
+  epoch (EP19; TL20, "Ids"). `rowId(place, id)` and `rowKey(place, id)` take any text as an id and escape `/`
+  and `~` alone (SK9, DV16; `names.ts:346-352`): an id with an epoch is a text like another, **and nothing
+  parses it** (TL20), the views included. A join finds its target by the text of its `$id` (JN16), read from a
+  reference or given by `key`: the same. What EP19 gives the views is said here so that it is tested: **in the
+  life of one container, a row never takes, by a default id, the id that the row of another item had.**
+  Without EP19 the first item created at step k + 1 of the new epoch would take the id of the item that the
+  branch left created at its own step k + 1, and its row with it: what an application keeps under the id of a
+  row (a selection, an animation) would pass to another item. An id the application gives itself may come
+  again, in any epoch: its row is then another object under the same id (TV4; H51). The limit of TL20 (two
+  lives of a container: F39) is a step refused with `DUPLICATE_ID`: no batch, nothing fed (DV24).
+- **TV20. The order of a fork, and a landing that waits.** The order of a `fork()`, on an instance with views:
+  1. the root transaction, Crafter's fork (TL20): no node is written, the branch ahead leaves the buffer
+     (TL6), the epoch opens;
+  2. the commit, then the fork batch leaves: `history.lastStepBatch` is set and the views are fed it (TV18: no
+     patch). Which of the two comes first is not a rule (TV8);
+  3. the arrival is replayed (RS10); a step it makes is fed as any step;
+  4. at the end of that chain: the transformation, the flush (its date: TV17), and the landing, made at once
+     or waiting (DV25).
+
+  From 1 on, `epoch` is one more, `detached` is `false` and `history.tip` is `stepId`, also while the landing
+  waits and the representation still shows what it showed.
+  **TV8 and TV9 stand, with Crafter's fork for the root transaction of a jump.** In TV8, 2, the batch that
+  leaves is a fork batch, which the views take as their successor (TV18). In TV9 (a), a jump refused at its
+  commit leaves the pair of the container where it was (EP7): the cut is given back, no batch left, and the
+  feed still stands where the container stands, so nothing is reset. A `fork()` whose landing does not commit
+  is the same (TL11); no documented call reaches it.
+  **`landQueued` is not concerned by Crafter's fork.** A landing that waits is a write of the representation's
+  own container (`view-engine.ts:222-239`; `factory.ts:686-690`), which has no epoch and no fork (EP18;
+  TL20). Whether the model may be written is judged by Ravioli before it calls Crafter, for `fork` as for
+  `transaction` (RS3; TL20; `factory.ts:1297-1300`, `:1313`), so the four cases of DV25 read as they are. In
+  TV10, "a chain or a navigation call" reads "a chain, a navigation call or a `fork()`".
+  **A reader that forks is a reader that navigates** (TV13). `fork()` called by a reader that a landing made
+  inside a chain, a navigation call or a fork woke: `INSTANCE_BUSY` (TL11, 3; Finding 13), told once by S16,
+  nothing changed. Called in the first run of a reader, or by a reader that a landing which waited woke:
+  allowed, as a `restore` is there (DV25, 2 and 4): the model's side moves before the call returns, and its
+  landing is the one landing of that wake phase (TV10).
+- **TV21. A follower, the journal, `opener`: no change.** The views are the follower that TL16 asks for from
+  lot 2 ("Who skips what"): they are given every batch, the navigation batches included, and apply them all
+  (TV2). They read neither `lastStepBatch` nor the journal (TL22), and open no transaction (TL23). Of a fork
+  batch, the adapter reads `forkFrom` and `base` to judge its place (TV18), and the engine its `patches`. The
+  representation's container has no epoch and gives no fork batch: a replica of the representation (DV18)
+  follows what is shown, and a `fork()` that changes nothing shown sends it nothing. **A fork received** (TL17,
+  TL18) is lot 6: it is written by Crafter's `fork` on the node's own container, so it leaves as a fork batch,
+  and TV18 is already its rule.
+  *Left to the connection layer (L6 of the views, not built), to read again when it opens:* an epoch that
+  moves with no change of rows reaches no sink, since a date is handed to the sink calls of its flush (DS3)
+  and a `fork()` makes none; and by DS4, 5, "another `epoch`" is a new snapshot, here of rows that did not
+  change.
+- **TV22. With no view, the entry loaded or not; history off.** An instance with a history and no view is the
+  instance of lot 2 of `TIME-TRAVEL.md`, whether `@warfog/ravioli-next/views` is loaded or not (TV15): for the
+  same calls, forks and jumps included, the same states, representation, batches of both containers with
+  their pairs, `forkFrom`, `lastStepBatch`, journal lines and errors; what F1 to F43 pin holds in both. The adapter
+  is attached with the first view of an instance (`view-engine.ts:149`): TV18 costs an instance with no view
+  nothing. Slot empty and a chain in the result at the arrival of a fork: the error of VE8, told by S16; the
+  fork stands. History off and views: `fork()` throws `HISTORY_DISABLED` (TL2) and nothing of the views moves;
+  **the `restore` and the `reset` of such an instance are the jumps of TV18**, which concerns every instance
+  that has a view.
+- **TV23. Memory across a fork.** TV14 stands. The branch a fork drops leaves nothing in the views: its
+  entries and their batches are released at the commit (TL6), and the views hold what the state shown needs
+  and nothing of a step that is not shown (the rows, the index entries and the copies of the items that only
+  that branch held left when the visit crossed their steps back). The fork batch of a `fork()` has no value to
+  keep or to freeze. **What the views hold follows the model and the views, never the number of forks made
+  nor the length of the branches dropped**; M-fork-4 of `TIME-TRAVEL.md` holds with a view declared (TV24).
+- **TV24. Guards and measures, with a view.** Conditions of the lot, beside G2-off and M-fork of
+  `TIME-TRAVEL.md`; not jest tests. The parent, the protocol, the words and the machine are theirs (`LOT1`;
+  `GOFF` 3; on the PC, never on the Mac). **Every number is fixed here, before any figure.** "With a view" is:
+  one filtered and sorted view of the list the case writes, as in the measure of TV14.
+  **The view, fixed on 2026-12-28 before any figure** (the first bench commit chose it; no text gave one):
+  `view(list).where(t => t.id % 4 !== 3).map(t => ({ key: t.id, name: t.name })).orderBy('key')`, given as
+  the representation, on the list of the bench model (`list` in `gate.js` and `history.js`, `items` in
+  `abc.js`). One item in four is left out; a row is the id and the name, sorted by the id, so renaming an
+  item changes one row and moves none. The measure of TV14 takes the same view.
+  - **(G2-view-1) On the diff**, read by the reviewer on the uncommitted diff.
+    `git diff LOT1 -- packages/projections/src`: `adapters/container.ts` alone differs. On the path of a step,
+    against `LOT1`:
+    - in `feed`, an ordinary batch costs **one read of `forkFrom`, kept in a local, and two tests of that
+      local against `undefined`**: one where the successor is judged, one where the batch is fed (a fork batch
+      is fed by a function of its own; with one test the feeding of a successor would be written twice). Its
+      epoch is compared with the epoch the feed keeps where it was compared with the container's;
+    - in `resolve`, **one comparison of the epoch more**: the equality of the pair, which TV18 asks for (a
+      batch given late, the container standing at its number in a later epoch, would otherwise be answered
+      with the state of another branch);
+    - in `snapshots`, one comparison of the epoch more.
+
+    Nothing else: for a successor that carries no `forkFrom`, no second read of `forkFrom`, no read of `base`,
+    no write of the epoch the feed keeps, no call and no `try` that `LOT1` has not. What the list costs is
+    measured by G2-view-2, whose threshold does not move.
+    *Amended by the arbiter on 2026-12-28, on the review of `ee08309` (Opus: the code meets TV18).* The first
+    writing counted the read of `forkFrom` and the comparison of `snapshots` alone. It left out the test of
+    what is read, its second use, and the comparison in `resolve`, which TV18 itself asks for: the guard is
+    brought to the rule, and the code drops nothing.
+    *The parent, on 2026-12-28, after the merge `b4790b9`:* `LOT1` is dev `1e7b62b` (`TIME-TRAVEL.md`, "Lots"),
+    which holds `join` with `by`. Against it `adapters/container.ts` alone differs, as written; against the
+    commit this guard was first read on, eight more files of `packages/projections/src` would, and they are
+    `join`'s. `join` added one line to that file, a field of the type `CollectionLink`, outside the path of a
+    step and outside what lot 2 changed: the diff read on `ee08309` is the diff against `1e7b62b`, and the
+    reading stands. The lines cited for TV18 below are one lower than in the file as it is now.
+    `view-engine.ts`, `view-slot.ts` and `views.ts` of
+    `packages/ravioli-next/src` are those of `LOT1`, and lot 2 adds to `factory.ts` no line that names the
+    views: the end of the chain of a fork is `present`, as after a jump (`factory.ts:1404`, `:696-721`).
+  - **(G2-view-2) An ordinary step with a view does not lose.** `step, history on`, and the same step with the
+    history off, each with a view, at 2 000 and 50 000 nodes: the lot against `LOT1`, t = 1.05, no `LOSS`
+    left after the reruns.
+    **The cases (arbiter, 2026-12-28, before any figure; the threshold does not move).** The step of
+    `step, history on` writes a root field, which the view does not read: it runs `feed` and nothing of the
+    list of the view. The guard is therefore read on two sets, by the same rule: the two named cases
+    (`history.js --mode nav --view`, with `--history true` and with `--history off`), and the seven step
+    cases of `gate.js --view` (`root field`, `element field`, `push / pop`, `map value`,
+    `set member of 1000 (toggle 7)`, `step without change`, `list sort`), with `--history true` and
+    without. `creation` and the other cases of `gate.js` carry no verdict here.
+  - **(G2-view-3) A `restore` with a view stays on the delta path.** A new case, `restore, one leaf differs`,
+    history off, with a view, at 2 000 and 50 000 nodes, timed around `restore` alone: the lot against
+    `LOT1`, t = 1.05, no `LOSS` left.
+  - **(M-fork-1v) A fork with a view does not follow the size.** `fork() at the tip` and
+    `rewindTo d1 then fork()`, timed around `fork()` alone, with a view and no reaction. x is 50 000, ref is
+    2 000, t = 1.10: holds when no `LOSS` is left (TV16, TV18; DV21: a landing that changes nothing does not
+    follow the size of the views).
+  - **(M-fork-4v) The heap.** M-fork-4 as written, with a view declared in both arms, k being read with the
+    view declared (the reading of TV14): holds when `g <= T5`.
+    **Two cases (arbiter, 2026-12-28, before any figure).** `root field`, which is M-fork-4 as written, and
+    `element field` (each of the ten steps of a round renames one item of the list). A branch that wrote
+    nothing of the list leaves nothing in a view whatever the code does, so the first alone would not show
+    TV23. Each holds when `g <= T5`, k being that of the same write, read with the view declared
+    (`history.js --mode kept --view`, in epoch 0). Both arms have `history: 16` and the view; the arm off
+    makes no `rewindTo` and no `fork()` (M-fork-4, as read on the same day).
+
+  One missed: the lot comes back to the arbiter before it ships; no threshold is moved by whoever measures.
+  The bench commit of lot 2 gains these cases, by its own author. The measure of TV14 stays owed and is not
+  replaced by these. M-fork-2 is not asked with a view: nothing a view holds follows the length of the path
+  (TV14).
+
+### How the code of `400c080` meets them (read, not run)
+
+| Rule | Where |
+|---|---|
+| TV16 | `factory.ts:1404`: a jump sets `standing = 1`, and its arrival ends in `present` (`:696-705`) → `show` → `views.show` (`:708-714`); the `fork()` of lot 2 lands the same way (TL11). `view-engine.ts:173-185`: with nothing fed the flush finds nothing changed, and `commitWith` writes nothing |
+| TV17 | `factory.ts:669`, called at each flush (`view-engine.ts:204`); `:631-642` (`transform`, `bound`); `view-engine.ts:188-200` |
+| TV18 | At `400c080`, before its code: `adapters/container.ts:90` (one number), `:117` (`resolve`), `:133-134` (`snapshots`), `:164-167` (the successor: the number plus one and the container's epoch; else `reset()`), `:160`, `:178-180` (J1, J4, already by epoch). **At `ee08309`, its code** (row added on 2026-12-28): `:90-91` (the pair), `:118` (`resolve`: the equality of the pair), `:124-129` (`restart` takes the container's pair), `:135-144` (a fork batch fed: the epoch moves before the engine reads, and a refused call gives it back), `:150-151` (`snapshots`: another epoch, or a number given back, starts again), `:182-185` (the successor: with no `forkFrom`, the number plus one and the feed's epoch; with one, its `base` alone), `:186-189` (what is not: `reset()`, the pair of that batch), `:191-193` (fed), `:177`, `:199-204` (J1, J4) |
+| TV19 | `names.ts:346-352`; the segments of RFC 6901 in `adapters/representation.ts` |
+| TV20 | `factory.ts:1358` (the root transaction of a jump, which becomes Crafter's fork), `:1372`, `:1379` (the cut, given back); `view-engine.ts:222-239`; `factory.ts:686-690`; `:1297-1300`, `:1313`, `:1433` (busy is read on the model's container) |
+| TV22 | `view-engine.ts:149-151`; `factory.ts:710-721` |
+| TV23 | `history.ts:25-29`; `core/source.ts:3` |
+
+**What must change in `src` for the views: `packages/projections/src/adapters/container.ts`, and nothing
+else.** *Not to add*: a test of `forkFrom`, of the epoch or of `detached` in `view-engine.ts`, in `factory.ts`
+or in the core of the projections; a `feed.reset()` at a fork.
+
+**To amend in `VIEWS.md` with the code of the lot** (**done on 2026-12-28: AM22, below**; not in this writing:
+its text is true of the code as it stands): AD2 (the pair; its parenthesis "nothing moves it"; the successor of a fork batch) and AD3 (the pair);
+the design choice at line 3000 ("one number kept by the adapter is enough, since Crafter's epoch never moves");
+the row of the root reconciled, line 1563 ("one batch that is the next number"); the note of lines 3499 to
+3503 and DS3 ("two epochs exist"); DV24 ("an ordinary batch of the model"). In this file, TV2 ("the successor
+by its `id` and by Crafter's epoch", which stays true of a navigation batch: it carries no `forkFrom`) and
+TV8, 1, take a pointer to TV18 and TV20.
+
+**Owed on 2026-12-28, the adapter's code being in at `ee08309`, and done the same day (the next paragraph)**
+(the arbiter's ruling). The list above
+stays owed and is written once, as one amendment of `VIEWS.md` (its next number in the table of amendments,
+AM21 if none came before; one did, on `feature/join-key`, so it is AM22), **with the code of the Ravioli half and before the lot is merged into `dev`**:
+half of the list (line 1563, DS3, DV24) is still true until a jump of an instance lands by Crafter's fork,
+and AD2 and AD3 are not amended alone. **From `ee08309` until that amendment, TV18 prevails over AD2, AD3 and
+choice 25 of `VIEWS.md` for the container adapter**: where they say "the number", read the pair. The same
+amendment takes the places that repeat them and that the list did not name: the row 3 of the summary (line
+139, "the number of the last batch fed"), the rulings J1 and J4 (lines 303 and 306, read on pairs), the
+comment of `reset()` in the surface (line 858) and the sentence of section 9 (line 1469). The row of TV18 in
+the table above is done.
+
+**Done on 2026-12-28: `VIEWS.md`, AM22**, written with the code of the Ravioli half (`41752e1`, fixes
+`e8b86a0`) and before the merge into `dev`. *Its number is AM22, not the AM21 foreseen above*: AM21 is taken
+in `VIEWS.md` by the row of `feature/join-key` (JK13, the fourth argument of `join`), merged into `dev` before
+this lot. Every place of the two lists is written, found by its words (the line numbers above have moved),
+each sentence read against `adapters/container.ts`, `factory.ts`, `history.ts` and
+`read-container.ts` as they stand; nothing is decided there. With them, the places of `VIEWS.md` that repeat
+the same sentences and that neither list named: the rows 4 and 17 of the summary, FD0 ("an ordinary batch"),
+the last sentence of AD3 on a `restore`, the sentence of AD2 on a batch never given (a fork batch never given
+is seen: AF6), VW5, the row of `feed.test.ts` in section 19, and the note of the part "API" on the date. TV2
+and TV8, 1, have their pointer. **TV18 no longer prevails over AD2, AD3 and choice 25: they say the same.**
+
+**The order of the work.** The Crafter half green; then the adapter (AF1 to AF6 red, its code, its review
+under G2-view-1; the first case of AF4 turns green as soon as Crafter's `fork` exists, since today's adapter
+rebuilds on any number that is not the next: the second case, `n + 1`, is the one that tells the rules apart); then the Ravioli half, F1 to F43 with TV-T41 to TV-T58.
+
+### The tests to write
+
+A test author who is not the coder; committed alone, before the code. None is run before the gate of
+`TIME-TRAVEL.md` ("Lots") opens, and Ravioli's are run for the first time once the Crafter half is green, as
+F1 to F43 are. **Red by construction**: every test that calls `fork()`. **Pins, expected green on the branch
+as it is** (read, not run; one that is red before any code of lot 2 is a finding): TV-T47 and part (b) of
+TV-T48: what lot 2 must not break has no red phase. No test compares a batch of the model, a path of a patch
+or a hydration with a literal (TL3), **and none parses an id or compares it with a literal** (TL20). The
+tests that the two points of lot 2 for Daniel decide carry the tags of F1 to F43: `[Daniel-1]` (what the
+reactions of a fork are given), `[Daniel-2]` (`fork()` at the head).
+
+**The rig.** `test/history-view-rig.ts` gains one function; those of lot 1 are unchanged, and no existing
+test file is edited.
+- `arriving(name, ...args)`: an `extend` for `timed`, `x => x.addStepReaction({ runOnInit: false,
+  when: ({ outcome }) => outcome === undefined, do: ({ actions }) => { void actions[name](...args) } })`: a
+  reaction that proposes at every arrival and at no step.
+
+`mirrorOf`, `same`, `pair` and `still` are those of `test/history-rig.ts`. "Counted" is a transformation
+wrapped so that its runs are counted. `rowKey` is taken from `../src/views`.
+
+**`test/history-view-fork.test.ts`** (`timed(standard(runs))`, counted; unless said, the five steps of
+`history-views.test.ts`, with `r[k]` and `ids[k]` as there; `shown` is `batchesOf(f.representationContainer)`)
+- TV-T41 [TV16, TV18] a fork from the past. `rewindTo(2)`; `rows = rowsOf(f.representation.open)`,
+  `rep = f.representation`; an `onRep` reader of `title`, of the texts of `open` and of `openCount`;
+  `clear(runs)`. `f.fork()`: `[f.epoch, f.stepId, f.detached]` is `[1, 2, false]`; `noIds(repOf(f))` equals
+  `r[2]`; `idsOf(f, 'open')` equals `ids[2]`; each row of `open` is the object of `rows` at its rank;
+  `f.representation` is `rep`; `shown` gained nothing; the reader did not run; `runs.where`, `runs.map` and
+  `runs.count` are empty; the transformation ran once more; `errors` is empty. Then `clear(runs)`,
+  `await f.actions.setText(1, 'Z')`: each of the three runs is `['Z']`; one batch. `rewindTo(2)`: `r[2]`.
+  `rewindTo(0)`: `r[0]` (across the fork step). `fastForward()`: the texts of `open` are `['Z', 'c']`.
+  `fastForward(4)` is `OUT_OF_BUFFER`.
+- TV-T42 [TV16] `[Daniel-2]` at the tip, twice. No navigation; `rows`, `clear(runs)`; `f.fork()`:
+  `noIds(repOf(f))` equals `r[5]`; the rows are the same objects; `shown` gained nothing; the three runs are
+  empty; `epoch` 1. A second `f.fork()`: the same, `epoch` 2.
+- TV-T43 [TV16; RS11] `[Daniel-1]` the arrival proposes: one landing for the fork and the step.
+  `timed(standard(runs), {}, arriving('setTitle', 'r'))`, counted; steps `setText(1, 'B')`, `toggle(0)`,
+  `setTitle('t')`; `rewindTo(1)`; `rows`; a reader of `title` and of the texts of `open`; `clear(runs)`.
+  `f.fork()`, `settle()`: `[f.epoch, f.stepId]` is `[1, 2]`; `f.representation.title` is `r`; `shown` gained
+  exactly one batch; the reader ran once more; the transformation ran once more; the three runs are empty;
+  each row of `open` is the object of `rows` at its rank; `errors` is empty.
+- TV-T44 [TV16, TV17, TV7; VW15] a fork on a step whose views are refused: bound. The instance and the steps
+  of TV-T9 (`setMode('edit')`, one error; `setMode('play')`; `toggle(0)`; `r[0]` at creation, `r[3]` at the
+  tip). `rewindTo(1)`: `errors` has two; `noIds(repOf(f))` is `r[3]`. `f.fork()`: it returns;
+  `[f.epoch, f.stepId, f.detached, f.history.tip]` is `[1, 1, false, 1]`; `errors` has three, the third
+  checked by `expectError(e, 'PROJECTION_VIEWS_CHANGED', Sentence.changed)`; `noIds(repOf(f))` is still
+  `r[3]`, the rows of a branch that is gone; `shown` gained nothing. `await f.actions.setMode('play')`:
+  `stepId` 2; one batch; `noIds(repOf(f))` equals `r[0]`; `errors` still has three.
+- TV-T45 [TV16, TV7; V21, RS13] the transformation throws at the arrival of a fork (the twin of F43 and of
+  TV-T38). `inner = standard()` and a flag `broken`: `args => { if (broken) throw new Error('bad'); return
+  inner(args) }`. Steps `setText(1, 'B')`, `toggle(0)`, `setTitle('t')`; `rewindTo(1)`: `noIds(repOf(f))`
+  equals `r[1]`; `before = repOf(f)`; `broken` on. `f.fork()`: it returns; `[f.epoch, f.stepId, f.detached]`
+  is `[1, 1, false]`; `errors` has one error; `repOf(f)` equals `before`; `shown` gained nothing. `broken`
+  off, `await f.actions.setTitle('n')`: one batch; the title is `n`; the texts of `open` are those of `r[1]`.
+- TV-T46 [TV16, TV7; VW11] a view that faulted at the visit faults again at the fork. `open` maps with a
+  function that throws on the text `boom` (as TV-T22). Steps `setText(0, 'boom')` (`errors` has one),
+  `setText(0, 'ok')`; `before = repOf(f)`. `rewindTo(1)`: `errors` has two; `repOf(f)` equals `before`.
+  `f.fork()`: it returns; `[f.epoch, f.stepId, f.detached]` is `[1, 1, false]`; `errors` has three, the third
+  `PROJECTION_FUNCTION_THREW` with its `FaultSentence`; `repOf(f)` equals `before`; `shown` gained nothing.
+  `await f.actions.setText(0, 'fine')`: one batch; the texts of `open` are `['fine', 'b', 'c']`; `errors`
+  still has three.
+- TV-T47 [TV18; DV24, FD6] **a pin**: a `restore` and a `reset` are followed by their changes, the history
+  off and on (`it.each([false, true])`, `timed(standard(runs), { history })`). `start = wireOf(f)` at
+  creation; steps `setText(1, 'B')`, `toggle(0)`; `kept` is the row of `c`; `clear(runs)`. `f.restore(start)`:
+  the texts of `open` are `['a', 'b', 'c']`; `sorted(runs.where)`, `sorted(runs.map)` and
+  `sorted(runs.count)` are each `['a', 'b']` (the two items that differ; `c` did not run); the row of `c` is
+  `kept`; `shown` gained one batch; `errors` is empty. `clear(runs)`, `f.reset(start.data)`, which changes
+  nothing: the three runs are empty; `shown` gained nothing; `f.epoch` is 2. `clear(runs)`,
+  `await f.actions.setText(2, 'C')`: each run is `['C']`.
+- TV-T48 [TV19; EP19] ids that carry the epoch. (a) `timed(standard())`: `addTodo('d', 4)`
+  (`idD = f.idOf(f.model.todos.at(3))`), `setTitle('t')`; `rewindTo(0)`; `f.fork()`; `addTodo('e', 4)`:
+  `idE = f.idOf(f.model.todos.at(3))` is not `idD`; `idsOf(f, 'open')` holds `rowId('open', idE)` and not
+  `rowId('open', idD)`; `f.representation.open.getById(rowId('open', idE))` is the row whose text is `e`, and
+  `rowKey('open', f.idOf(row))` is `idE`. `rewindTo(0)`, `fastForward()`: `idsOf(f, 'open')` is the list it
+  was before the two calls. (b) **A pin**, `timed(standard(), { history: false })`: `addTodo('d', 4)` (`idD`);
+  `f.restore(wireOf(f))`; `addTodo('e', 5)`: the last line of the journal is `stepped`; `idE` is not `idD`;
+  `idsOf(f, 'open')` has five different ids, and holds `rowId('open', idD)` and `rowId('open', idE)`.
+- TV-T49 [TV22; TL2] history off, with views. `timed(standard(), { history: false })`, one step;
+  `code(() => f.fork())` is `HISTORY_DISABLED`; the texts of `open`, `stepId`, `epoch` and
+  `f.container.batchId` are unmoved; no batch of either container.
+
+**`test/history-view-fork-join.test.ts`**
+- TV-T50 [TV16, TV18; JN5] a fork with a join. `yard(named(runs))` and the six steps of
+  `history-view-join.test.ts`, `c[k]` as there. `rewindTo(3)`: the column of `a` is `'Uno'`; the rows of
+  `entities` are kept; `runs.key` and `runs.map` are emptied. `f.fork()`: the column equals `c[3]`; the rows
+  are the same objects; `runs.key` and `runs.map` are empty; no batch of the representation's container;
+  `errors` is empty. The runs emptied, `await f.actions.renamePrefab(0, 'Eins')`: the column of `a` is
+  `'Eins'`; `runs.key` and `runs.map` equal those a twin recorded for the same call made as its step 4, after
+  steps 1 to 3, with no visit and no fork (compared with the twin, not with a literal).
+- TV-T51 [TV19; JN16, EP19] a join finds a target whose id carries the epoch. `yard(found)`, and a twin
+  `yard(written)`. On the first: `addEntity('x')` (`idX = f.idOf(f.model.entities.at(2))`),
+  `setInside(0, 2)`; `rewindTo(0)`; `f.fork()`; `addEntity('y')`, `setInside(0, 2)`. On the twin:
+  `addEntity('y')`, `setInside(0, 2)`. `f.idOf(f.model.entities.at(2))` is not `idX`; `noIds(repOf(f))`
+  equals the twin's (the row of `a` reads `inside: 'y'`). Then `rewindTo(1)`, `rewindTo(0)`, `fastForward()`
+  on both: equal after each. `errors` is empty on both.
+
+**`test/history-view-fork-date.test.ts`** (the spy of `history-view-date.test.ts`, written again in this file)
+- TV-T52 [TV17] the dates. `start = wireOf(f)` at creation; three steps; `rewindTo(1)`; `fork()`;
+  `setTitle('x')`; `rewindTo(0)`; `fastForward()`; `fork()`; `f.restore(start)`. The dates recorded from the
+  first step on are `[0, 1]`, `[0, 2]`, `[0, 3]`, `[0, 1]`, `[1, 1]`, `[1, 2]`, `[1, 0]`, `[1, 2]`, `[2, 2]`,
+  `[3, 0]` (`[Daniel-2]`: the ninth). On a second instance, made with `arriving('setTitle', 'r')`
+  (`[Daniel-1]`): three steps, `rewindTo(1)`; then `fork()` and `settle()` record exactly one date, `[1, 2]`.
+
+**`test/history-view-fork-landing.test.ts`** (`timed()`; "the run" as in `history-view-landing.test.ts`)
+- TV-T53 [TV20, TV10; DV25, 2] the first run of a reader rewinds, then forks. Steps `setText(0, 'A')`,
+  `toggle(1)`, `setTitle('t')`, `r[k]`. The run calls `f.rewindTo(1)` then `f.fork()`, and records
+  `[f.stepId, f.epoch, f.detached, f.history.tip, textsOf(f.representation.open)]`:
+  `[1, 1, false, 1, ['A', 'c']]`. When `autorun` has returned: `noIds(repOf(f))` equals `r[1]`; one batch;
+  `errors` is empty; `code(() => f.fastForward(2))` is `OUT_OF_BUFFER`.
+- TV-T54 [TV20, TV13; DV25, 1 and 4] a reader that forks (the five steps of `history-views.test.ts`; for each
+  of `autorun`, `subscribe`, `tracker`, by `wakeOnce`). (a) *Woken inside a navigation call*: the reader,
+  armed, calls `f.fork()` when the landing of `rewindTo(2)` wakes it. `rewindTo` returns; `errors` holds
+  exactly one error, of code `INSTANCE_BUSY`, whose message contains `fork`; `epoch` 0; `detached` `true`;
+  `history.tip` 5; `noIds(repOf(f))` equals `r[2]`. (b) *Woken by a landing that waited*: on a new instance,
+  the reader, armed, calls `f.fork()`; then the first run of an `autorun` of the representation calls, once,
+  `f.rewindTo(2)`. Afterwards: `errors` is empty; `[f.epoch, f.stepId, f.detached, f.history.tip]` is
+  `[1, 2, false, 2]`; `noIds(repOf(f))` equals `r[2]`; one batch of the representation's container in all.
+
+**`test/history-view-fork-equivalence.test.ts`** (the harness of `history-view-equivalence.test.ts`, written
+again with forks and jumps; seeds 1 to 5, and three more for the yard (TV-T56); a failure names its seed and
+its move)
+- TV-T55 [TV16, TV18, TV19, TV23] the game. A pair, `timed(withViews, { history: 32 })` and
+  `timed(withArrays, { history: 32 })`, every move made on both. Four hundred moves drawn among: an action
+  (`draw`); a `go` to a step drawn in `[oldest, tip]`; `fork()` (one move in ten); and, when attached,
+  `f.restore(wireOf(f))`, each instance given its own state (one move in thirty; no outcome, so it lands on
+  step 0). An action drawn while detached is expected to throw `DETACHED_READONLY` on both.
+  `rec[step] = noIds(repOf(views.f))` after each action that stepped; the records above the position are
+  dropped at a `fork()`; at a `restore` the one record left is what it showed, under step 0. After **every**
+  move: (1) `noIds(repOf(views.f))` equals `noIds(repOf(arrays.f))`; (2) it equals `rec[stepId]`; (3) for
+  `open`, `latest` and `texts`, `idsOf` equals `rowId(key, f.idOf(item))` of the items the plain function
+  keeps, in its order, computed from `views.f.model`; (4) at most one batch of the views' representation
+  container; (5) when the move is a `go`, a `fork()` or a `restore`, a row whose id was in a list before it
+  and is in it after is the same object; (6) after a `fork()`, no batch of the views' representation container
+  at all; (7) `views.f.epoch` is the count of forks and restores made. At the end both `errors` are empty.
+  Coverage, over the five seeds together, by a test after them: it fails when in none of them a fork was made
+  from the past, none at the tip (`[Daniel-2]`), no `go` crossed a fork step, no `go` went back over an
+  `addTodo` made after a fork or a `restore`, or no `restore` was drawn.
+- TV-T56 [TV16, TV18; JN13] the yard, with `found`, `written` and `drawYard`: the same moves, the checks (1),
+  (2), (4), (6), (7), and (3) on `entities` in the order of the model's list. **Seeds 1 to 5, and 27, 28 and
+  36.** Coverage, over the eight seeds together: it fails when in none of them a fork was made from the past,
+  or no `go` made after a fork crossed a prefab removed and added again under its id.
+  *Amended by the arbiter on 2026-12-28, on the run of `41752e1` (the first text had seeds 1 to 5).* With
+  these moves a fork from the past cuts the branch one move in ten and a `restore` empties the history, so a
+  path seldom holds a prefab removed and then added again under its id: of seeds 1 to 40, three have such a
+  `go` (27, 28, 36) and seeds 1 to 5 have none (the coder's count on PC2; the arbiter ran nothing, and the
+  five cases per seed pass). The criterion stands, and the sample is what was short
+  (the arbitration of lot 1, 3: the coverage is a property of the sample drawn, not of the engine). **The
+  sample is widened and no seed leaves it**: the three are added because they cover, and each runs the
+  checks at every move as the five do. A seed whose checks are red is a finding and comes back to the
+  arbiter; it is never taken out, and no seed is exchanged for another to make a check pass. The moves
+  and their shares are those of TV-T55, unchanged: a draw bent towards the case would no longer be "the
+  same moves". If the rig's draw changes, the coverage test says so, and the seeds are drawn again the same
+  way (the lowest seeds that cover, added to 1 to 5).
+
+**`test/history-view-fork-entry.test.ts`** (the two module registries of `history-views-entry.test.ts`: A
+without the views entry, B with it)
+- TV-T57 [TV22] one scenario, run in A and in B, on the board with `show`, with no transformation, and with a
+  static one (three cases), `history: 16`: the six actions of H16, `rewindTo(2)`, `fork()`, `setCount(3)`,
+  `rewindTo(1)`, `fastForward()`, `fork()`, a `restore` of the state taken after step 1, `setCount(4)`. After
+  each call the trace of TV-T32, and besides `f.container.epoch`, `f.container.batchId` and
+  `f.container.forkFrom`. **The two traces are equal** (with each other; no literal).
+- TV-T58 [TV22; VE8, RS13] in A, a transformation that gives a chain of `@warfog/projections` when the title
+  is `v` (as TV-T34): `setTitle('v')` tells the error of VE8, `setTitle('w')` lands. `rewindTo(1)`: one error
+  more. `f.fork()`: it returns; `[f.epoch, f.stepId, f.detached]` is `[1, 1, false]`; one error more, with the
+  sentence of VE8; `repOf(f)` as before the call. `setTitle('z')` lands.
+
+**`packages/projections/test/adapter-fork.test.ts`** (new; the adapter on a Crafter container with its `fork`,
+fed by `container.subscribe`, in the world of `adapter.test.ts` and with its `reportOf`; red until the Crafter
+half and the code of TV18)
+- AF1 [TV18] a fork that writes nothing, from a lower step. n steps, the view flushed;
+  `container.fork(() => undefined, { step: k })`, k below n: the flush reports `idle`; no function of the
+  chain ran; the next step is `delta`.
+- AF2 [TV18; DV24] a fork that writes, as a jump does: `container.fork(() => { container.reconcile(entry) },
+  { step: 0 })`, `entry` differing by one item: `delta`; the functions ran for that item alone; the content
+  equals `recompute`.
+- AF3 [TV18] a fork at the number the feed has, twice in a row (`{ step: n }`): `idle` both times, no function
+  ran; the next step is `delta`.
+- AF4 [TV18] judged by its `base`, never by its number. The batch of one step is withheld from the adapter,
+  then a fork is made: the flush reports `build`, with no fault, and the content equals `recompute`; the next
+  step is `delta`. The same when the `id` of the fork batch is the feed's number plus one (`{ step: n + 1 }`,
+  the batch of step n + 1 having been withheld): `build`, not `delta`.
+- AF5 [TV18; EP14] a follower. A second container made from a JSON copy of the hydration, fed by `applyBatch`
+  with JSON copies, with an adapter of its own fed by its `subscribe` and the same chain. Steps, a fork from a
+  lower step, steps, a fork at the tip, a fork that writes, steps: after each, both sides flushed, the two
+  contents are equal; the follower's view reports no `build` after its first flush.
+- AF6 [TV18; AD3] the pair where the feed stands. A fork at the tip that writes one item, its batch never
+  given to the adapter, and none after it: the next flush reports `build`, and the content equals `recompute`
+  (the container is in another epoch than the feed's; by the number alone the flush would say `idle`, with
+  the content of before).
+
+**Conditions of the lot, not jest tests.** The guards and the measures of TV24. The suites of `cacd2b5`
+(`history-view*.test.ts`, `view-*.test.ts`, `packages/projections/test`) stay green with no test changed; the
+tests of `adapter.test.ts` on a number skipped, a number given twice and a batch of another epoch stay as they
+are (they give batches with no `forkFrom`). A test of them that turns red with the code comes to the arbiter;
+it is not changed.
+
+**Left to the reading, with no test.** `fork()` from the function of a computed of the representation: as
+`rewindTo` there (TV-T37; the model's side moves and the error of the landing is told), not pinned twice. J1
+and J4 with a fork batch: no call of an instance makes a jump or a fork while a flush runs (the instance is
+busy from the transaction to the end of the landing). A `fork()` whose landing does not commit (TL11: no
+documented call). TV21: no code of the views reads the journal or `lastStepBatch`; the reviewer checks it on
+the diff (G2-view-1). TV23: its proof is the measure M-fork-4v.
+
+### For Daniel (what a developer can see)
+
+**No new question.** Lot 2 keeps its two (`TIME-TRAVEL.md`, "Lot 2: two points for Daniel"), and their answers
+decide the tests tagged above. Each point below follows from a rule he already has; they are his to confirm or
+change, and they go in the release notes of the version that ships the lot.
+
+1. **After `fork()` the screen does not move**: the same rows, the same objects, no update sent, from the past
+   as at the head. What the reactions of the fork do next is shown with it, in one update (TV16).
+2. **A fork made on a step whose screen could not be computed** (TV16, TV7): the instance takes actions again
+   while the screen still shows what it showed before the visit, which may be rows of the steps just dropped,
+   until an update lands; the error is reported once more to `onError`. It is what a transformation that
+   fails does at the head today.
+3. **The id of a row created after a `restore`, a `reset` or a `fork()` carries the epoch**, as the id of its
+   item does (TV19; decided in `TIME-TRAVEL.md`, TL20): it shows in `idOf(row)`, in `rowId` and `rowKey`, and
+   in the paths of the batches of the representation. Nothing must parse it. In return a new row never takes
+   the id of a row that showed another item.
+4. **A reaction of the screen may call `fork()` the first time it runs**, as it may call `restore`; woken by an
+   update made inside a call, it gets `INSTANCE_BUSY` (TV20).
+5. **A step that binds a transformation to a control state, on an instance with views, is refused at a fork**
+   as at its visits (TV17): the limit of the minimum version.
+6. **Nothing changes for a `restore` or a `reset` with views**, the history on or off: the same rows, the same
+   objects, at the cost of what differs (TV18). It is listed because lot 2 would have changed that cost in
+   silence.
+
+### Internal choices (the arbiter's)
+
+1. The container adapter learns the pair, and takes a fork batch by its `base` (TV18). *Otherwise every jump
+   and every fork builds every view again, on every instance with a view, with no test turning red;
+   `applyBatch` already has the rule.*
+2. A fork batch is judged by its `base` alone, at the price of one read of `forkFrom` and two tests of it per
+   batch fed (G2-view-1, as amended on 2026-12-28). *With numbers that come again, the number alone can take a
+   wrong batch for the successor after a loss; the read is measured (G2-view-2).*
+3. The change is in the adapter, not in Ravioli: no `feed.reset()` at a fork, no branch on `forkFrom` in
+   `view-engine.ts`. *One path for a step, a visit, a jump and a fork (choice 1 of lot 1); a follower is
+   served by the same code.*
+4. `VIEWS.md` is amended with the code, not now. *Its text is true of the code as it stands.* Ruled again on
+   2026-12-28, the adapter's code in: one amendment, with the Ravioli half and before the merge into `dev`;
+   until then TV18 prevails for the adapter. *Half of what is owed is still true until that half is in, and a
+   clause amended twice in two days is read wrong once.* Done on 2026-12-28: `VIEWS.md`, AM22.
+5. A fork is not told to the views, and they keep nothing of it. *They show a state; a fork changes none.*
+6. The rebuild is the named fallback of TV18, ruled by the arbiter. *As the fallback of TV2.*
+7. Two cases are pins that are green today (TV-T47, TV-T48 b). *What lot 2 must not break has no red phase;
+   said, so that their author does not look for one.*
+8. No point is sent to Daniel. *Each visible point follows from TV1, TV7, V21, DV25 or TL20; the relay's
+   instruction of 2026-12-27 keeps for him the choices where two answers can be defended.*
+
+### The estimate, added to that of lot 2
+
+About 8 hours of session work more than the 42 of `TIME-TRAVEL.md`, nothing coming back: the adapter (AF1 to
+AF6, its code, its review) 3; TV-T41 to TV-T58 and the rig 4; the cases with a view in the bench commit and in
+the sitting 1. **To plan on for lot 2 with the views: 50 to 66 hours.**

@@ -45,6 +45,10 @@ and J2"): one sentence of this file changes, what `derived` counts when the `key
 rules; nothing run by the arbiter): a link may carry a function `by`, and its target is then found by the text
 that `by` gives for each record of the linked source. The clauses that said "found by its id" alone now say both
 ways, and nothing here has a meaning beyond that section. A link with no `by` is, call for call, what it was.
+**Amended 2026-12-28 by lot 2 of the time travel** (row AM22 below; `TIME-TRAVEL-VIEWS.md`, TV18 and TV20;
+`TIME-TRAVEL.md`, TL20 and TL21): a `restore`, a `reset` and a `fork()` of a Ravioli instance land by Crafter's
+fork, so the container adapter stands on a pair (epoch, number) and takes a fork batch by its `base` (`AD2`,
+`AD3`). The amendment is written on the code as built and decides nothing.
 
 This file keeps its name and its place, `packages/ravioli-next/spec/VIEWS.md`, until the package of the projections
 exists (D8) and the public name is final: moving and renaming it is one commit of its own. The name is not final
@@ -140,8 +144,8 @@ none changes the design. Each row names the clauses it touched.
 |---|---|---|
 | 1 | the machine of the milestone is a PC under a reservation (D11) | `ME0` (section 18) |
 | 2 | `attachContainer` takes any object with the read surface it uses: a Crafter `Container`, Ravioli's read facade, a free container | section 3 (`ContainerSurface`), `AD1` |
-| 3 | the adapter follows the position of the feed: the number of the last batch fed; no snapshot while a step is held or in the middle of a release; the wait has an exit | `AD2`, `AD3`, `FD0` |
-| 4 | a `restore` or a `reset` of a Ravioli instance is an ordinary batch; a held step feeds nothing until its release | `FD0`, `FD6`, `HY1`, `AD3`, section 20 |
+| 3 | the adapter follows the position of the feed: the number of the last batch fed (**since AM22, the pair (epoch, number) of that batch**); no snapshot while a step is held or in the middle of a release; the wait has an exit | `AD2`, `AD3`, `FD0` |
+| 4 | a `restore` or a `reset` of a Ravioli instance is an ordinary batch (**since AM22, a fork batch, followed by its changes all the same**); a held step feeds nothing until its release | `FD0`, `FD6`, `HY1`, `AD3`, section 20 |
 | 5 | the representation's container is a free container: its wire and its patches named; two test files on a real one | `AR2`, `FN2`, `FD3`, sections 19 and 20 |
 | 6 | the one test file that re-exports Crafter's replay tools also re-exports the reference applier | `RC6`, section 19 |
 | 7 | the core's equality is copied from `sameContent` as it stands on `dev` today | `EQ1`, section 19 |
@@ -154,7 +158,7 @@ none changes the design. Each row names the clauses it touched.
 | 14 | the whole-row `replace` of a projection's output is provisional until the first read of L3 rules (**ruled since: it stands**, ruling G below) | `OUT2`, part "Output", section 20 |
 | 15 | the tests: an inert stub, the files of L2a, the oracle of the sums, two cases moved or added, twelve mutants | section 19, section 3 (`Projection.name`), `RP4` |
 | 16 | what the bench owes, said before it is written | `ME1`, `ME5` |
-| 17 | the `epoch` of a date is Ravioli's, not Crafter's | `DS3`, part "API" |
+| 17 | the `epoch` of a date is Ravioli's, not Crafter's (**since AM22 the two are equal on an instance; the date still takes Ravioli's**) | `DS3`, part "API" |
 | 18 | three unverified points closed, and the two readings made before this delta | section 20 |
 
 **Rulings on the first tests of L2a** (design arbiter, 2026-12-25; after the test commit `718b328`, before any line
@@ -304,10 +308,10 @@ anything a developer sees. The reasons are choice 55 of section 20; what the tes
 
 | # | what | clauses |
 |---|---|---|
-| J1 | **the adapter's number moves when the engine took the batch, and a refused batch is remembered.** A `feed` refused as `reentrant` moves nothing and is thrown to its caller. Then: the same batch given again is fed as the successor it still is; another batch is no successor and resets; **a flush that comes first starts again from the container as it stands: `reset()`, the container's number taken, and that flush loads and builds.** The adapter's own `reset()` is that act. A batch the owner never gave, with none after, the adapter cannot see: the owner's part, and `reset()` its remedy | `AD2`, `AD3`, `FL6`, `IE4` |
+| J1 | **the adapter's number moves when the engine took the batch, and a refused batch is remembered.** A `feed` refused as `reentrant` moves nothing and is thrown to its caller. Then: the same batch given again is fed as the successor it still is; another batch is no successor and resets; **a flush that comes first starts again from the container as it stands: `reset()`, the container's number taken, and that flush loads and builds.** The adapter's own `reset()` is that act. A batch the owner never gave, with none after, the adapter cannot see: the owner's part, and `reset()` its remedy. **Read on pairs since AM22** (`TIME-TRAVEL-VIEWS.md`, TV18): "the adapter's number" and "the container's number" are the pair (epoch, number) of each, a successor is the successor of `AD2`, a fork batch included, and the same batch is the same pair; nothing else of the ruling changes | `AD2`, `AD3`, `FL6`, `IE4` |
 | J2 | a listener subscribed while a step is held: whether the release gives it that batch is Crafter's (it does when another listener was there at the hold, not otherwise). The adapter is right both ways: the first flush after the release builds, once | `AD3` |
 | J3 | the moves of two groups that change kind and places on the delta path are not pinned beyond `OUT3`, 4: only `move`, one per group at most, and the resulting order | `OP-G4`, `OUT3` (4) |
-| J4 | (same day, on the adapter of L2b4 before its commit) **a refused batch was given: it is not "still to come".** When a batch that is not the successor resets while a refusal is remembered, the adapter takes the greater of that batch's number and the highest number refused (batches of the container's epoch only), and the fact ends. When two different batches were refused, neither is "that batch" of J1: either one given again is another batch, and resets. So two batches refused in one flush and the first given again: the reset, and the next flush finds the container where the feed stands, loads and builds; it does not wait for the second. With no refusal remembered nothing changes: a skip while the container stands further on waits | `AD2`, `AD3`, `FL6` |
+| J4 | (same day, on the adapter of L2b4 before its commit) **a refused batch was given: it is not "still to come".** When a batch that is not the successor resets while a refusal is remembered, the adapter takes the greater of that batch's number and the highest number refused (batches of the container's epoch only), and the fact ends. When two different batches were refused, neither is "that batch" of J1: either one given again is another batch, and resets. So two batches refused in one flush and the first given again: the reset, and the next flush finds the container where the feed stands, loads and builds; it does not wait for the second. With no refusal remembered nothing changes: a skip while the container stands further on waits. **Read on pairs since AM22** (`TIME-TRAVEL-VIEWS.md`, TV18): "the highest number refused" is said of one epoch, the container's, as the ruling already had it; the adapter takes that number, or that batch's if greater, with the epoch of that batch | `AD2`, `AD3`, `FL6` |
 
 **The contract of L3 (2026-12-26)** (design arbiter; on the code of L2b4 at `8d0991c`, read with Crafter's free
 container and Ravioli's write of the representation; nothing run). It writes the part "Output" and edits no clause
@@ -554,6 +558,7 @@ to AM7 are the arbiter's, each with its reason in its clause, and the contradict
 | AM18 | **the rulings on the review of the code of V1b** (2026-12-27, the arbiter's, on the review by Opus of `7efaca0` and `02458cf`: PASS with changes; nothing run by the arbiter; written first as `_perf-ravioli/VIEWS-V1B-RULINGS.md`, which keeps the step-by-step of each test; built since: tests `6e6ab64`, code `f15e8c3`). **B1** the chains that end during one wake phase of the representation land together or not at all: when one of them fails once its flush has begun (a view that faults; a result that is invalid at the landing), nothing of the phase is shown, and everything lands with the next chain that lands. `VW11` wins over the sentence of `DV25` "the developer sees what he sees today", which gains this exception. **The one point a developer can see: a proposal for Daniel, in `DV25`; the code is what is recommended and nothing waits for his answer.** **B2** `commitWith` called while a transaction of the container is open is `reentrant`, at once, nothing read or changed: ruling P35 read "`entry` was called, so the step ran", which is true of a root step only. **B3** three paths gain a pin, no change of `src`. **B4** an internal error of the engine is told even when a view faults in the same flush. **B5** Ravioli reads the `name` and the `kind` of an error of the output: a documented choice. **B6** on an instance that has views, a result that is the root of its own representation is `PROJECTION_VIEWS_CHANGED`; any other result that is not a plain object is refused by the container, as with no view. **B7** the place of a chain given by a static representation is a pointer, its key escaped. **B8** the limits of the types of a result: a chain more than eight objects down is not seen by the types and is refused at run time all the same; the mark of a chain in two builds. **B9** the exact version of `@warfog/projections` in `package.json` stays, a test keeps it in step; `@warfog/crafter` is declared with the lot of the publication. Twelve tests, two mutants (37, 38) | `DV25` (2, 4), `DV26`, `DV31`, `VW1`, `VW9`, `VW11`, `VW12`, `VW15`; `SK2`, `SK28`, `SK37` (8), `SK38`, `SK39` (5), ruling P35; choice 104; the lots (the tests of AM18, mutants 37 and 38) |
 | AM19 | **the rulings on the premises the test authors of the join doubted** (2026-12-27, the arbiter's; the tests of J1 and J2 read unrun and uncommitted; nothing run). Eleven premises, each with its reading and what the test does: `VIEWS-JOIN.md`, "The rulings on the tests of J1 and J2". The author's reading stands in ten; one test changes (a step refused by Crafter rejects the call and tells nothing to `onError`). **Corrected in the contracts**: an array assigned to a joined collection is read patch by patch, as `VW5`, 3, says of the main one (`JN5` had it as a load); **`derived` counts the element whose `key` faulted** (`FL3`: with links an element is started at its first `key`); the message of a bad joined collection holds the name of the join (`VW15`); the model of the tests of J2 gains a list that can die. **A `key` called with two arguments is pinned, and closes nothing on a fourth argument of `join`** | `FL3`, `AT3`, section 3, `VW15`; `VIEWS-JOIN.md`, `JN5`, `JN17`, `JN18` |
 | AM20 | **the views have their own entry, `@warfog/ravioli-next/views`** (2026-12-27, the relay's decision, reversible; the arbiter's contract is `VIEWS-ENTRY.md`, VE1 to VE14; nothing run by the arbiter; built: tests `1fe55fd`, code `126ed86`, reviewed by Opus: PASS). `view`, `rowId`, `rowKey` and the five types of a chain leave the main entry, which loads no module of the projections any more. *Reason*: an app with no view ran slower only because the main entry loaded them. **What a developer sees: two imports**, and, where a chain arrives while the views are not loaded, an error that names its place and the import to write; **its sentence is proposed for Daniel**. While the entry is not loaded no key of a result is tested. The lint reads `view` from the views entry and from the projections, and no longer from the main entry. The standalone bundle keeps `view`. **Nothing reads, counts or wraps the arguments of `join`** (`JN18`) | `VIEWS-ENTRY.md`; the example of "What a developer writes"; `VW12` (3), `VW13`; choice 103; `VIEWS-LINT.md`, `LN2`, `LN12`; `VIEWS-JOIN.md`, the rig of J2 |
+| AM22 | **the feed stands on a pair, and takes a fork batch by its `base`** (2026-12-28; the amendment that `TIME-TRAVEL-VIEWS.md` owed this file for lot 2 of the time travel, TV18 and TV20, written with the code: the adapter at `ee08309`, the Ravioli half of `fork()` at `41752e1` with its fixes `e8b86a0`. Read for it: `packages/projections/src/adapters/container.ts`; `packages/ravioli-next/src/factory.ts`, `history.ts`, `read-container.ts`, `run-state.ts`, `view-engine.ts`; Crafter's `fork.ts` and `apply.ts`. Nothing run by its writer). **It decides nothing: it brings this file to the code.** From lot 2 a `restore`, a `reset` and a `fork()` of a Ravioli instance land by Crafter's `fork` (`TIME-TRAVEL.md`, TL20): Crafter's epoch moves, and the batch bears the number of the step landed on, not the next number. (1) The adapter keeps the pair (epoch, number) of the last batch fed where it kept a number; a batch that carries `forkFrom` is its successor when its `base` is that pair, whatever its number; "the container stands where the feed stands" is the equality of the pair, and a container in another epoch than the feed's makes the flush start again from the container. (2) A `restore` and a `reset` are still followed by their changes, on the delta path, with no `reset()` of the engine; a `fork()` feeds no change. (3) The two epochs of `DS3` are equal on an instance; the date still takes `instance.epoch`. (4) Rulings J1 and J4 are unchanged and read on pairs. **Wherever else this file says "the adapter's number" or "the container's number" of the container adapter (choice 55; the test lists of section 19), read the pair.** *Its number*: AM21 is the row of `feature/join-key` (JK13, the fourth argument of `join`), merged into `dev` before this lot, so this row is AM22 | `AD2`, `AD3`; `FD0`, `FD6`, `DS3`, `DV24`, `VW5`; section 3 (`ContainerFeed.reset`); choice 25; rows 3, 4 and 17 of the delta of 2026-12-25; rulings J1 and J4; section 19 (`feed.test.ts`); section 20 ("Closed by reading"); the part "API"; `TIME-TRAVEL-VIEWS.md`, TV2, TV8, TV18, TV20 |
 | AM21 | **the fourth argument of `join`: a join found by a field of the target** (Daniel's yes of 2026-12-27, relayed: the answer B of `VIEWS-JOIN.md`, question B1; the contract is `VIEWS-JOIN.md`, `JK1` to `JK14`, **and it rules**; the contract `57f27cb`, the tests `0a490b2`, the code `7869380`, `66e378d`, `988d05d`, the test of the review `3b12e68`, its fixes `6ae1170`; reworded here 2026-12-28, nothing run by the arbiter). `join(name, collection, key, by)`: `by` is optional, a function of one record of the joined collection that gives the text by which that record is found; the joined object of a row is the first record of the list for which `by` gives the very text the row's `key` gave. With no `by` a join is the join of before, found by `$id`, call for call. In the engine a link gains one optional member, `by`; a fault of a `by` is `stage: 'link'` with `key: null` and one member more, `target`; one kind is added, `bad-link-by`; no error code is added. **This row adds no meaning**: the clauses named beside it are reworded where they said "found by its id" alone, as `JK13` owed, **and seven places that its list did not name**, which said "three members" or "by the id" alone (the row of the link in the table of `NM1`, the opening of "The links of a chain", `LK1`, `OP-H6`, `FB1`, `AD1`, the row of `PROJECTION_BAD_JOIN_KEY` in `RP3`); where one of them and `JK1` to `JK12` differ, that section rules. The days of the lots are left as they were written | the table of `NM1`; section 3; `OP-H6`, `LK1`, `LK3`, `LK5`, `LK6`, `FB1`, `FB2`, `FB3`, `LC2`, `AT2`, `AT3`, `RC2`, `RC3`, `AD1`, `RP3`, `VW3`, `VW15`; `VIEWS-LINT.md`, `LN2`, `LN4`, `LN9`; `VIEWS-JOIN.md`, `JK13` |
 
 # Part "Engine" (lot L2)
@@ -867,7 +872,7 @@ interface ContainerFeed {
   readonly fullThreshold: number
   define(collection: object, chain: Chain | CollectionChain, sink: Sink, context?: unknown, name?: string): Projection   // AD1, RP4
   feed(batch: Batch): void                   // AD2
-  reset(): void                              // AD3; the engine's reset(), and the container's number is taken (AD2, ruling J1)
+  reset(): void                              // AD3; the engine's reset(), and the container's pair (epoch, number) is taken (AD2, ruling J1; AM22)
   flush(date?: unknown): FlushReport         // AD3, AD4
   recompute(projection: Projection, chain?: Chain): Content
   verify(projection: Projection, chain?: Chain): Divergence | null
@@ -1529,9 +1534,12 @@ no `by` is what these clauses said of it before, call for call.
 then **every later batch of the document, in the order they were sealed**, given to `feed`; or, when a state is
 replaced without a batch (a client that takes a new hydration), `reset()` and new snapshots (`LC6`). **The
 `restore` and the `reset` of a Ravioli instance are not that case**: they land as one root transaction of the
-model's container, so they reach the feeder as an ordinary batch (`FD6`). The core reads `batch.patches` only
-(never `inverse`, `id`, `epoch` nor `origin`) and checks no batch number: a gap is the feeder's to see
-(`applyBatch` has `BATCH_GAP`; the container adapter keeps the number of the last batch it fed, `AD2`). A batch
+model's container, so they reach the feeder as a batch (`FD6`). **Since AM22 that transaction is Crafter's fork
+and its batch a fork batch**; the core reads its `patches` as those of any batch, and a `fork()` of an instance
+lands the same way, with no patch. The core reads `batch.patches` only
+(never `inverse`, `id`, `epoch`, `forkFrom`, `base` nor `origin`) and checks no batch number: a gap is the feeder's
+to see (`applyBatch` has `BATCH_GAP`; the container adapter keeps the pair (epoch, number) of the last batch it
+fed, `AD2`). A batch
 received by a replica is fed as it is. A refused step and an abandoned nested transaction produce no batch: nothing
 is fed. **A held step** (`API.md`, choice 67) **gives its batch at its release, and none if it is undone**: nothing
 is fed meanwhile, and nothing is ever to undo in the engine. A feeder that gives `resolve` answers for the batch
@@ -1625,7 +1633,9 @@ patch is applied to a source is that source's internal error (`IE2`).
 | `reverse`, `sort` of many elements | one `reorder P` | reordered |
 | the parent of the collection moved inside its own list | `move` out to the limbo and back to the same path | nothing |
 | the parent of the collection removed, replaced, or moved to another path | a patch at a strict prefix of `P` | absent, or loaded from the value that arrives |
-| the root reconciled with an entry: `container.reconcile(entry)` in a root transaction, which is how the `restore` and the `reset` of a Ravioli instance land (`packages/ravioli-next/src/factory.ts:1093-1097`) | the patches of what differs, like any other write, in **one batch that is the next number of the same container** | per patch, by the rows above: the delta path, no `reset()` of the engine. Ravioli's own epoch moves at that landing (`DS3`); the feed does not read it |
+| the root reconciled with an entry: `container.reconcile(entry)` in a root transaction (`container.transaction`). Until AM22 it was how the `restore` and the `reset` of a Ravioli instance landed: the row below now | the patches of what differs, like any other write, in **one batch that is the next number of the same container** | per patch, by the rows above: the delta path, no `reset()` of the engine |
+| the root reconciled with an entry inside Crafter's fork, `container.fork(fn, { step: k })`, which is how the `restore` and the `reset` of a Ravioli instance land since AM22 (`packages/ravioli-next/src/factory.ts:1378-1394`; `TIME-TRAVEL.md`, TL20) | the patches of what differs, which may be none, in **one fork batch**: `{ id: k, epoch: e + 1, forkFrom: k, base: { epoch: e, id: b }, patches }`, k being the step landed on and (e, b) the pair the container had. Its number is that of the step, not the next number | per patch, by the rows above: the delta path, no `reset()` of the engine; the adapter takes the batch as its successor by its `base` (`AD2`). Crafter's epoch and Ravioli's move together at that landing (`DS3`); the core reads neither |
+| a `fork()` of a Ravioli instance (`factory.ts:2116-2124`): Crafter's fork, with a function that writes no node | one fork batch with no patch | nothing is dirty: no function runs, no row changes (`TIME-TRAVEL-VIEWS.md`, TV16, TV18) |
 | a step that is held (`container.hold`, choice 67; Ravioli holds a step so, `factory.ts:1389`) | nothing while it is held; at its release its batch, then those that waited behind it, in order; **nothing at all if it is undone** | per batch, when it is given. What the adapter does with its snapshots meanwhile is `AD3` |
 | an object of a free container reconciled by its owner (`owner.reconcile(entry)`, RC24) | `add`, `remove` and `replace` at the keys of the object; `remove` then `add` for a key that changes kind; the patches of any container for its lists, maps and sets | per patch; a key that changes kind at `P` itself is `absent` then loaded (`FD5`) |
 
@@ -2271,18 +2281,32 @@ it has one, is `OPEN(Q23)`.
   neither calls it nor judges it: a `by` that is neither `undefined` nor a function is the engine's
   `bad-chain` (`LC2`). A link given with no `by` is defined with none.
 - **AD2. Feeding, and the position of the feed.** The adapter does not subscribe by itself: its owner calls
-  `feed(batch)` for every batch of the container, in order. **The adapter keeps the number of the last batch it
-  fed**: set at the attach from `container.batchId`, then `batch.id` at each feed. (A batch is dated `(epoch, id)`,
-  but Crafter's `container.epoch` is the one the container was born with and nothing moves it,
-  `packages/crafter/src/core.ts:239-240`: for one container the pair is the number alone. A batch whose epoch,
-  absent being 0, is not the container's is no batch of this container, and no successor.) A batch whose number is
-  the adapter's plus one is its successor and is fed. **A batch that is not its successor** (a number skipped, a
-  number given twice) **is not applied: the adapter calls the engine's `reset()` first and takes the number of that
-  batch**; every source is then `unloaded` and heals by the snapshot of `AD3`. Its `resolve(path)` answers
-  `wireAt(container.getHydration().state, path)` when the container is at the batch being fed
-  (`container.batchId === batch.id`), and `undefined` otherwise (the source then waits for the snapshot of `AD3`):
-  it is so for every batch of a release but the last (HS9 d, `API.md:609-612`).
+  `feed(batch)` for every batch of the container, in order. **The adapter keeps the pair (epoch, number) of the
+  last batch it fed** (AM22; `TIME-TRAVEL-VIEWS.md`, TV18; the number alone before): set at the attach from
+  `container.epoch` and `container.batchId`, then the epoch and the `id` of each batch it takes, an absent `epoch`
+  read as 0. (A batch is dated `(epoch, id)`. Crafter's `container.epoch` starts at 0 or at its hydration's, **and
+  a fork moves it**: `container.fork`, by which a `restore`, a `reset` and a `fork()` of a Ravioli instance land
+  (`TIME-TRAVEL.md`, TL20; `packages/crafter/src/fork.ts:70`), and a fork batch taken by `applyBatch`
+  (`apply.ts:96`). The first writing had "nothing moves it: for one container the pair is the number alone", true
+  until lot 2 of the time travel. A free container builds no epoch and has no fork (EP18): there the pair is the
+  number alone, still.) **The successor**, the feed standing on (e, n), is one of two:
+  1. a batch with no `forkFrom` whose pair is (e, n + 1): fed, as before AM22;
+  2. **a batch that carries `forkFrom`, a fork batch, whose `base` is (e, n), whatever its `id` is** (lower,
+     equal, or higher by any count): fed by its `patches`, which may be none, on the delta path; the feed then
+     stands on the pair of that batch. **A fork batch is judged by its `base` alone, never by its number**; one
+     whose `base` cannot be read is no successor. It is the rule of Crafter's `applyBatch` (EP13, EP14).
+
+  **A batch that is not its successor** (a number skipped, a number given twice, a batch of another epoch that
+  carries no `forkFrom`, a fork batch on another `base`) **is not applied: the adapter calls the engine's `reset()`
+  first and takes the pair of that batch**; every source is then `unloaded` and heals by the snapshot of `AD3`.
+  Its `resolve(path)` answers `wireAt(container.getHydration().state, path)` when the container is at the batch
+  being fed (the container's pair is that of the batch: `container.batchId === batch.id`, and since AM22 the same
+  epoch), and `undefined` otherwise (the source then waits for the snapshot of `AD3`): it is so for every batch of
+  a release but the last (HS9 d, `API.md:609-612`).
   **The number moves when the engine took the batch, and a batch that was refused is remembered** (ruling J1).
+  **Since AM22 this paragraph is read on pairs**: "the adapter's number" and "the container's number" are the pair
+  (epoch, number) of each, and the epoch moves, or stays, with the number; a fork batch that the engine refuses as
+  `reentrant` gives both back (`adapters/container.ts:135-144`, `:199-200`).
   - *When it moves.* The adapter's number becomes `batch.id` once `engine.feed(batch)` has returned, or has thrown
     with the copies dropped (a resolver's error, `FD0`: every source is `unloaded`, and the snapshot of `AD3`
     heals them at that number). **A call that the engine refuses as `reentrant` (`FL6`: a `feed`, or the `reset()`
@@ -2293,7 +2317,8 @@ it has one, is `OPEN(Q23)`.
     1. **that batch is given again**: its number is still the successor (or still not), and it is taken as any
        batch: fed, on the delta path, or reset by the rule above;
     2. **another batch is given**: it is not the successor, and the rule above resets; the adapter then takes
-       the greater of that batch's number and the highest number refused (ruling J4): a refused batch was given,
+       the greater of that batch's number and the highest number refused (ruling J4; of the batches of the
+       container's epoch, and with the epoch of that batch): a refused batch was given,
        so the container standing at it is no batch still to come, and the next flush loads there (`AD3`). When
        two different batches were refused, neither is "that batch" of 1: either one given again is another batch;
     3. **a flush comes first: the adapter starts again from the container as it stands**, before the snapshots of
@@ -2309,10 +2334,14 @@ it has one, is `OPEN(Q23)`.
     there is what `AD3` forbids. Until the next batch, which is then no successor and resets, the projections
     hold the document as of the last batch fed, and the flush says `idle`. This is the owner's half of the first
     sentence of this clause, every batch and in order; an owner that knows it lost one calls `reset()`.
+    **Since AM22 it is said of a batch with no `forkFrom`.** A fork batch that the owner never gave leaves the
+    container in another epoch than the feed's, which the adapter does see: the next flush starts again from the
+    container (`AD3`, the exit of the wait; `adapter-fork.test.ts`, AF6).
 - **AD3. Snapshots: only where the feed stands.** Right before each flush the adapter loads every source that is
   `unloaded`, from `wireAt(container.getHydration().state, path)` (what is neither the wire of a list nor of a map
   is given as `null`: the path holds no collection now, `FD5`), **on one condition: the container stands where
-  the feed stands (`container.batchId` is the adapter's number) and holds no step.** A snapshot taken anywhere else
+  the feed stands (the container's pair is the adapter's: `container.epoch` and `container.batchId`; AM22, the
+  number alone before) and holds no step.** A snapshot taken anywhere else
   holds batches that are still to come: the copy would be ahead of the feed, and the next batches would be internal
   errors that heal by a rebuild. So:
   - **while a step is held, no snapshot.** `getHydration()` then throws `STEP_HELD` (HS6, `API.md:567-569`;
@@ -2329,7 +2358,11 @@ it has one, is `OPEN(Q23)`.
     ever receives its batch, `hold.ts:193-197`) makes the adapter call the engine's `reset()` and take the
     container's number; the same flush then loads and builds. A number above the adapter's ends with the batches
     still to come, or with the reset of a batch that is not the successor (`AD2`), or, when the adapter knows that
-    a batch was refused, with the flush itself (`AD2`, ruling J1);
+    a batch was refused, with the flush itself (`AD2`, ruling J1). **Since AM22 the exit is also that of a
+    container in another epoch than the feed's** (`TIME-TRAVEL-VIEWS.md`, TV18): like a number given back, it is
+    one whose batch will never come, so the adapter calls the engine's `reset()` and takes the container's pair,
+    and the same flush loads and builds (`adapters/container.ts:150`; `adapter-fork.test.ts`, AF6). "Below" and
+    "above" are said of two numbers of one epoch;
   - **a listener that subscribes while a step is held** (ruling J2): whether the release gives it the batch of
     that step is Crafter's, and the adapter is right both ways. Attached during the hold, it stands at the
     container's number, which is that step's. If the batch comes (it was queued: another listener was there when
@@ -2341,7 +2374,8 @@ it has one, is `OPEN(Q23)`.
   So a new path, an internal error and a hole are healed inside the first flush that finds the container where the
   feed stands, and `reset()` (the engine's, called by the owner or by the adapter itself, `AD2`) is followed by a
   reload by path: a collection that sits at the same path afterwards is the same source, whatever nodes hold it.
-  **A `restore` of a Ravioli instance asks no `reset()`**: it is a batch like another (`FD6`). **Cost:
+  **A `restore` of a Ravioli instance asks no `reset()`**: its batch is a successor (`FD6`; since AM22 a fork
+  batch, taken by its `base`: `AD2`). **Cost:
   `getHydration()` builds the wire of the whole document** for one collection; a read of the wire of one node is a
   third small public addition to ask of Crafter (`OPEN(N5)`), needed before the measure of L3, not before the tests
   of L2. (Read in `API.md` and in `hold.ts`, not run: `adapter.test.ts` pins the five cases, section 19.)
@@ -2852,7 +2886,7 @@ snapshots of the live items, with ids), keyed by `idOf`.
 | `group.test.ts` | yes | `OP-G1`: "`1` and `'1'` are two groups" becomes the one-kind rule and its fault; the guard of a `sum` aggregate is `not-finite` (`OP-G3`) |
 | `flush.test.ts`, `fallbacks.test.ts`, `atomicity.test.ts`, `recompute.test.ts`, `corrections.test.ts` | yes | `FL3`: the dead source becomes an absent path; `load` joins the reentrant calls; correction 8 is fed on a bare core. **`flush.test.ts` gains the case of `DS3`** (the `date` of a flush reaches every sink call, of an `assign` and of a `patch`), moved from `two-stages.test.ts`: `flush(date)` is L2b's. `atomicity.test.ts`: the poison of the sum case is `NaN`, its kind `not-finite`. `recompute.test.ts`: the refusal of a decimal becomes "on decimals `recompute` gives the oracle's number; on a `NaN` it throws" |
 | `lifecycle.test.ts` | mostly | `lost` is not final (`LC1`); `setContext` on a `lost` projection is allowed (`LC7`); `reset()` reloads by path, so a state replaced without a batch that keeps the path rebuilds and does not lose (`LC6`, `AD3`); the displaced source: an ancestor that moves inside its list changes nothing (`FD5`). **It gains the names** (`RP4`): `Projection.name` is the name given to `define`; with none it is `<path>#<rank>`, the rank counted from 0 over the `define` calls of that path, a disposed projection included (two projections never share a derived name) |
-| `feed.test.ts` | mostly | the rows of `FD3` and `FD6` stand (the functions that call `toArray()` read arrays); the group "the source itself, and its ancestors" is rewritten on `FD5` (moved inside its list: idle; moved to another collection, removed, replaced: `lost`; a value that arrives above the path: loaded); hand-made batches carry real values. **Two cases more** (`FD6`): a root reconciled with an entry in one root transaction, as a `restore` lands, is the next batch of the container and goes the delta path, with no `assign`; a held step feeds nothing, then its batch at the release, and nothing if it is undone |
+| `feed.test.ts` | mostly | the rows of `FD3` and `FD6` stand (the functions that call `toArray()` read arrays); the group "the source itself, and its ancestors" is rewritten on `FD5` (moved inside its list: idle; moved to another collection, removed, replaced: `lost`; a value that arrives above the path: loaded); hand-made batches carry real values. **Two cases more** (`FD6`): a root reconciled with an entry in one root transaction, as a `restore` lands (as it landed until AM22; the fork batch by which it lands since is `adapter-fork.test.ts`, AF2), is the next batch of the container and goes the delta path, with no `assign`; a held step feeds nothing, then its batch at the release, and nothing if it is undone |
 | `map-source.test.ts` | mostly | the two refusals of a `list` over a Map become its tests (`SR8`) |
 | `differential.test.ts`, `differential-replica.test.ts` | yes | rote, through `diff-rig` |
 | `entry.test.ts` | **no** | rewritten as `copy.test.ts`, `source.test.ts` and `adapter.test.ts` (below); only "`held` counts members" and "a key written then removed is not an error" move as they are |
@@ -3117,7 +3151,11 @@ Choices 24 to 29 come from the delta of 2026-12-25.
 25. *The container adapter follows the position of the feed and takes a snapshot only there* (`AD2`, `AD3`). A
     snapshot taken while a step is held, or in the middle of a release, holds batches still to come; the copy
     would then be ahead of the feed and heal by internal errors. One number kept by the adapter is enough, since
-    Crafter's epoch never moves for a container.
+    Crafter's epoch never moves for a container. **Amended by AM22: no longer enough.** From lot 2 of the time
+    travel Crafter's epoch moves at every `restore`, `reset` and `fork()` of an instance, and the fork batch
+    bears the number of the step landed on: the adapter keeps the pair, and judges a fork batch by its `base`
+    (`AD2`). The reason is in `TIME-TRAVEL-VIEWS.md`, TV18: by the number alone, each of them would be taken for
+    a gap and every view built again.
 26. *The adapter is typed on a read surface of four members* (`AD1`): it serves the model's container, the read
     facade of a Ravioli instance and a free container with one code, and a member that a facade gains breaks
     nothing. The check against Ravioli's own type is Ravioli's, with L4, so that this package keeps no dependency
@@ -3621,6 +3659,10 @@ run):
   **Two epochs exist, and only Ravioli's moves there** (`DS3`): `instance.epoch` (`factory.ts:119-120`, `:554`;
   "in a new epoch", `:1053`); Crafter's `container.epoch` is the one the container was born with
   (`packages/crafter/src/core.ts:239-240`).
+  **Amended by AM22: true at `3576d10`, and until lot 2 of the time travel.** Since that lot a `restore` and a
+  `reset` land by Crafter's fork (`factory.ts:1378-1394`): one fork batch, which bears the number of the step
+  landed on, and Crafter's epoch moves with Ravioli's (`packages/crafter/src/fork.ts:70`;
+  `packages/ravioli-next/src/run-state.ts:98`). `AD2`, `FD6` and `DS3` say it.
 - Section 21: the cost of a swap (one fold for a change in the head) and the memory of `x` held for `count` and
   `sum` behind a `shape`.
 - Section 22: Jared's connection was read, not run (`hub.ts`, the types of the vendored `mobx-jsonpatch`, the
@@ -3708,14 +3750,19 @@ arbiter sees it built. It fixes no public API and no wire format for good; the l
   per path whatever the number of clients (`SR2`); a subscription costs its `m` held rows.
 - **DS3. The date.** `flush(date)` hands `date` to every sink call of that flush, unread: the owner of the server's
   engine gives `(epoch, step)`, `step` being `instance.stepId` (with a history, the step visited: it can go down; TIME-TRAVEL-VIEWS TV5), `epoch` naming the
-  line of the document (it changes when the server starts again or restores a state). It is the only thing the
-  engine does for dating. **The `epoch` of the date is its owner's, and on the model side it is Ravioli's, not
-  Crafter's** (delta of 2026-12-25, point 17). Two epochs exist. Ravioli's `instance.epoch` is 0 at creation and
-  one more after each `restore` or `reset` that landed (`packages/ravioli-next/src/factory.ts:119-120`; "in a new
-  epoch", `:1053`): it is the one this clause means. Crafter's `container.epoch` is the one the container was born
-  with, 0 or its hydration's, and nothing moves it (`packages/crafter/src/core.ts:239-240`): it does not change at
-  a `restore`, which is a batch of the same container (`FD6`). The engine reads neither, and the feed reads
-  neither (`FD0`). For the part "API" and for the connection (L6): the date given to `flush` takes Ravioli's epoch.
+  line of the document (it changes when the server starts again, restores a state or, with a history, forks). It
+  is the only thing the engine does for dating. **The `epoch` of the date is its owner's, and on the model side it
+  is Ravioli's** (delta of 2026-12-25, point 17). **Two epochs exist, and since AM22 they are equal on an
+  instance.** (The first writing had "Ravioli's, not Crafter's", and said of Crafter's epoch that nothing moves
+  it and that it does not change at a `restore`: true until lot 2 of the time travel.) Ravioli's `instance.epoch`
+  is 0 at creation and one more after each `restore`, `reset` or `fork()` that landed
+  (`packages/ravioli-next/src/factory.ts:165-166`; `run-state.ts:98`): it is the one this clause means, and the
+  one the date takes (`factory.ts:688`). Crafter's `container.epoch` moves at the same landings, each of them
+  being Crafter's fork (`factory.ts:1378`, `:2116`; `packages/crafter/src/fork.ts:70`), so `instance.epoch` is
+  `instance.container.epoch` whenever a caller can read both (`TIME-TRAVEL.md`, TL21, 1;
+  `TIME-TRAVEL-VIEWS.md`, TV17). The core of the engine reads neither (`FD0`). The container adapter reads
+  Crafter's, the container's and that of each batch, to know its successor (`AD2`), and never Ravioli's. For the
+  part "API" and for the connection (L6): the date given to `flush` takes Ravioli's epoch.
 - **DS4. What a connection layer must provide** (none of it is in the engine):
   1. **streams**: one per subscription, with its owner; a stream that is asked for by another owner is refused;
   2. **a dated snapshot** to start: the `State` of the `assign`, with `(epoch, step)` and number 0;
@@ -5514,7 +5561,8 @@ views are kept.
 
   **Not a reason**: a function that is a new object; a run in which nothing of the source changed; a change
   anywhere else in the model; a control state that changes without switching the transformation; a `restore`
-  or a `reset`, which are ordinary batches (`DV24`). Unchanged, and not the developer's doing: a view that
+  or a `reset`, which are ordinary batches (`DV24`; since AM22 fork batches, followed by their changes all the
+  same). Unchanged, and not the developer's doing: a view that
   faulted is built again at the next chain (`VW11`), the engine rebuilds after an internal error (`DV31`), and a
   source that is reordered makes its sorted views be ordered again with no function run (`FB2`).
 - **VW6. A view that disappears.** A run whose result gives no chain at a place that held a view (the key is
@@ -6278,9 +6326,12 @@ value of the result of `setRepresentation`. They are kept below as first written
   ordinary landing.
 - **DV24. A held step, an undo, a jump.** While a step is held the representation shows the rows of before the
   chain (V7): its batch is withheld (`AD3`), and nothing is flushed before the chain is over. Undone, its batch
-  is never given (`FD0`): no function ran for it, no reader woke. A `restore` and a `reset` are an ordinary
-  batch of the model (`FD6`): the projections follow by their changes, they land with the transformation's part
+  is never given (`FD0`): no function ran for it, no reader woke. A `restore` and a `reset` are one batch of the
+  model (`FD6`; "an ordinary batch" until AM22, **a fork batch since**, which the adapter takes as its successor
+  by its `base`: `AD2`): the projections follow by their changes, they land with the transformation's part
   when the chain of the arrival is over (RS11), and a row whose item is in both states is the same object.
+  **A `fork()`** (with a history; `TIME-TRAVEL.md`, TL11) **is a fork batch with no patch**: it feeds no change,
+  and no function of a view runs for it (`TIME-TRAVEL-VIEWS.md`, TV16, TV18).
 - **DV25. A call started by a reader of the representation never meets a landing** (ruling P33 owes its test to
   this part; V23). Four cases, **a finding in the second, and one more in the fourth** (ruling I8). **One rule
   under them all: Ravioli asks for a landing only while the representation's container does not wake, and it
@@ -6778,7 +6829,7 @@ are two words, joined by the context (D3, D4, `LC5`); a projection is an object 
 can be changed (`N6`, `N7`, section 21); the two stages of section 22 (`N8` to `N10`).
 
 Added by the delta of 2026-12-25: the date given to `flush` takes **Ravioli's** epoch, `instance.epoch`, not
-Crafter's (`DS3`); the option of `sum` that declares a number of decimals, if Daniel wants one (`OPEN(N12)`); the
+Crafter's (`DS3`; the two are equal on an instance since AM22, and the date still takes `instance.epoch`); the option of `sum` that declares a number of decimals, if Daniel wants one (`OPEN(N12)`); the
 one table of the defaults by mode that the profiler asks for (development and tests: the check and the profile at
 rate 1; production: both at 0; `RC8`, `RC11`); the model-side adapter is given `instance.container`, the read
 facade, and a test on Ravioli's side checks that its type is a `ContainerSurface` (`AD1`).
