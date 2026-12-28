@@ -1021,8 +1021,10 @@ the field `model`, and Ravioli writes `stamp` in the root transaction of every s
 (TL3). This section says what that changes for the views: **nothing that a developer can see, and no line
 of their code.** It is written so that the tests prove it and the guards keep it. The line references are
 lines of `f357de9`. The tags `[Daniel-1]` and `[Daniel-3]` are those of "Questions for Daniel (lot 3)" of
-`TIME-TRAVEL.md`: what stands on a recommended answer is provisional. (`[Daniel-4]` marks a point the
-arbiter ruled: "Lot 3: decided by the arbiter" there.)
+`TIME-TRAVEL.md`: what carries them stands on the answer **retained by the relay on 2026-12-28,
+changeable by Daniel** (not his decision); each question there lists what another answer changes, the
+tests of this file included. (`[Daniel-4]` marks a point the arbiter ruled: "Lot 3: decided by the
+arbiter" there.)
 
 ### The rules
 
@@ -1196,11 +1198,11 @@ but TV-T6.
 **No question of its own.** Two of the three questions of lot 3 (`TIME-TRAVEL.md`, "Questions for Daniel
 (lot 3)") show with views, and the tests they decide are tagged:
 
-1. **Question 1.** With the recommended answer (since the arbitration: `unchanged`, on as off), an
+1. **Question 1.** With the answer retained by the relay, changeable by Daniel (`unchanged`, on as off), an
    action that proposes what is already there runs nothing: no transformation, no view, no date (TV27).
    With the other answer, on an instance whose history is on, the transformation runs once more and
    nothing is updated on the screen.
-2. **Question 3.** With the recommended answer, a transformation and a view are written the same with the
+2. **Question 3.** With the answer retained by the relay, changeable by Daniel, a transformation and a view are written the same with the
    history on or off: `data` is the model. With the other answer too: `data` stays the model; only
    `instance.container.root` differs.
 

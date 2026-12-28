@@ -72,6 +72,17 @@ instance, the public names, the error of a `restore` given the whole state) are 
 ("Lot 3: decided by the arbiter"); their tags `[Daniel-2]`, `[Daniel-4]`, `[Daniel-5]` and `[Daniel-6]`
 stay on the clauses and the tests, so that what a later word of Daniel would change is found by a search.
 
+**The relay's decisions, 2026-12-28, evening** (Daniel has not answered himself). The three recommended
+answers are **retained by the relay, changeable by Daniel**: `unchanged` on as off (1); the facade shows
+the model (3); a state saved with its ids is restored in a new session and goes on (7). None is Daniel's
+decision. Each question says what another answer would change in the contract and in the tests
+("Questions for Daniel (lot 3)"). On the relay's question about the limit of question 7, the failure was
+traced on the code (never a wrong state; an action dropped or applied by half, quietly: Finding 24), and
+**the rule of question 7 is made whole**: the count of the proposals is read in the ids of the state
+that a `restore` or a `reset` is given, not in its `outcome` (TL4; Choice 64; test S34, rewritten). It
+is the one place where Ravioli reads an id. **The test list is final** for the test author: S1 to S34,
+TV-T59 to TV-T63, AS1 to AS3, and the tests of lots 1 and 2 read again.
+
 No question is put to Daniel (his standing rule; lot 3 departs from it for three points, as said above).
 **His points are the grid**, the newer over the older:
 
@@ -642,8 +653,9 @@ They hold on every instance, history on or off, where they speak of `restore` an
 Rewritten in full on 2026-12-28, with the lot ("Lot 3: the stamp"). What the first text said and what
 changed is in "Edits of lot 3". The line references are those of `f357de9`. In this part "on" and "off" are
 said of an instance whose history is on, or off. A tag `[Daniel-N]` marks what stands on the answer to
-point N of the first writing. Points 1, 3 and 7 are put to Daniel ("Questions for Daniel (lot 3)"): what
-carries their tag stands on the recommended answer and is provisional until he answers. Points 2, 4, 5
+point N of the first writing. Points 1, 3 and 7 are Daniel's to choose ("Questions for Daniel (lot 3)"):
+what carries their tag stands on the answer **retained by the relay on 2026-12-28, changeable by
+Daniel**; it is not his decision, and it is not provisional for the work, which goes on. Points 2, 4, 5
 and 6 are ruled by the arbiter ("Lot 3: decided by the arbiter"): their tag marks what a later word of
 Daniel on that point would change, and nothing waits for it.
 
@@ -708,35 +720,47 @@ Daniel on that point would change, and nothing waits for it.
   takes `<epoch + 1>.<step>`, `fork.ts:39`). (3) It is built from the pair alone.
   **Its form is `<origin>#<n>`**: a default key holds digits and at most one dot, never `#`. It replaces
   `<origin>.<n>` of the first text, which rule 2 forbids when the origin is the decimal text of a positive
-  integer (Finding 14, closed here). The ids stay texts that nothing parses (TL20), and no test compares one
-  with a literal: a test reads rule K by what it gives (S18, S19).
+  integer (Finding 14, closed here). The ids stay texts that nothing parses (TL20), but for the one read
+  written below, and no test compares one with a literal: a test reads rule K by what it gives (S18, S19).
   A landing and a navigation step keep Crafter's default key. Off, a step takes no key (TL29). The stamp
   carries the id, and `on` (TL3).
-  **The count goes on from a restored step** `[Daniel-7]` (added by the arbitration: the blocker B1). `n`
-  starts at 0 in every instance (`factory.ts:513`) and a landing leaves it, so a second life of the
-  application, created with the same origin and put by `restore` on a state saved with its ids, would give
-  its first proposals the numbers of the first life, and a step that mints would meet a node that still
-  holds that id: `DUPLICATE_ID`. Until this lot the step number in the default key kept the two apart when
-  the state was given with its `outcome` (TL20, "Ids"; F39): the key of TL4 no longer reads the step. So,
-  **on an instance whose history is on, a `restore` that lands and whose `outcome` carries a `proposalId`
-  of the instance's own origin leaves the count at `outcome.proposalId.n` when it was below**: the next
-  proposal takes the number after it. It is the rule of RS5 for the step number ("the step number of the
-  given state is `outcome.step`"), said of the proposal number; the count never goes down, and a landing
-  that is refused leaves it (RS7). An `outcome` that is absent, that carries no `proposalId`, or whose
-  origin is another, moves nothing. **The limit that stays is today's, and the ways round are today's**
-  (TL20): a state given with its ids, with no such `outcome`, to an instance of the same origin that did
-  not mint them may meet `DUPLICATE_ID` at a later step that mints (test S34 pins it); give the `outcome`
-  with the state, or create with another `origin` and give the state without its top `$id`. **The
-  `outcome` that protects** is one whose `proposalId.n` is at or above the number of every proposal
-  that minted a node of the state: `instance.lastProposal` read with the state, when the last thing the
-  instance did is a proposal that was examined. `lastProposal` carries no such number after a landing
-  (it is absent: `run-state.ts:93-97`) nor after a discarded call (`queue.ts:111-114`): a state saved at
-  those two moments, with what `lastProposal` reads then, is inside the limit. After a landing it is so
-  today (F39, its first half). After a discarded call it is new: the record of a discard carries its
-  step, which protected until this lot, and no proposal number. The count travelling with the state
-  itself, with no `outcome` to give, is for the lot that creates an instance from a hydration (lot 6,
-  TL19: the stamp is in that state); Finding 24. Off, nothing changes: the count of an off instance is
-  not moved by a `restore`, and its ids do not read it.
+  **The count goes on from the ids of a state that is given** `[Daniel-7]` (added by the arbitration for
+  the blocker B1; rewritten the same day on the relay's question: the first form read the count in the
+  `outcome` of the `restore`, and left three moments unprotected, Finding 24). `n` starts at 0 in every
+  instance (`factory.ts:513`) and a landing leaves it, so a second life of the application, created with
+  the same origin and put by `restore` on a state saved with its ids, would give its first proposals the
+  numbers of the first life, and a step that mints would meet a node that still holds that id. So:
+  **on an instance whose history is on, a landing that takes a `data` (`restore`, `reset`) and lands
+  leaves the count at the highest proposal number that an id of `data` names for the instance's own
+  origin, when the count was below.** The next proposal takes the number after it.
+  - **Which ids name a number.** The `$id` of every plain object of `data`, at any depth (a node, a cell
+    of a list: the two places where a wire form carries an id, `packages/crafter/src/snapshot.ts:51`,
+    `:61`), that has the form the key of this clause gives an id under Crafter's written form
+    (`API.md`, section 6, "Ids": exactly `<origin>:<key>:<rank>`, `\` and `:` escaped by a backslash in
+    origin and key): the escaped origin, `:`, the escaped origin, `#`, digits, `:`, digits. Its number is
+    the first run of digits, when it is a safe integer. Nothing else of an id is read.
+  - **It is the one place where Ravioli reads an id, and it reads only the key it wrote.** TL20's
+    "nothing parses an id" stands for an application, for a test and for the rest of Ravioli. An id
+    that only looks like one (an application gives the ids it wants) raises the count further than
+    needed, which harms nothing: the count has no meaning but "above every number already used".
+  - **The invariant it keeps.** On an instance whose history is on, at rest, the count is at or above
+    the proposal number named by the id of every node and every cell of the model, for its own origin.
+    At creation it holds (every node is minted under the key of the construction: `core.ts:247`,
+    `build.ts:61-67`); a step keeps it (its ids take its own number); a landing keeps it by this rule (a
+    node kept by its place was already there; a node made by the landing takes Crafter's default key,
+    which holds no `#`). So **no step of such an instance meets `DUPLICATE_ID` for an id that a
+    `restore` or a `reset` brought**, with or without an `outcome`, whenever the state was saved.
+  - The count never goes down. A landing that is refused leaves it (RS7). Ids of another origin move
+    nothing. The `outcome` of a `restore` is not read for the count: it gives the step number, as RS5
+    says, and `lastProposal`.
+  - **Off, nothing changes**: the count of an off instance is not moved by a landing, its ids do not
+    read it, and the limit that F39 pins for it stays as it is (TL20, "Ids").
+  - **What stays a limit, on as off, and is today's** (Choice 44): the ids that a landing itself mints,
+    under Crafter's default key `<epoch>.<step>`. A later life that holds such an id and lands on the
+    same pair with a `data` that makes a node is refused by the `restore` call itself, `DUPLICATE_ID`,
+    nothing changed: an error thrown at the call.
+  - **For lot 6** (TL19): an instance created from a hydration takes its count by the same read of the
+    ids of the state it is given.
 - **TL5. Acceptors are deterministic**: the rule is alpha.2's (A2-D1 to A2-D5). **In a replay the acceptors run,
   and the guards are asked** (lot 5): see TL12.
 - **TL24. On, a proposal is a step exactly when it is one off** `[Daniel-1]` (rewritten by the arbitration
@@ -833,7 +857,8 @@ Daniel on that point would change, and nothing waits for it.
     (`null`, a number, an array, an instance) is `INVALID_VALUE`, as with the history off
     (`packages/crafter/src/index.ts:257-261`): Ravioli judges it with the `$id`, before it reconciles,
     since Crafter, given it under the field `model`, would answer with another code.
-  - **The count of the proposals** goes on from the `outcome` of a `restore` (TL4, `[Daniel-7]`).
+  - **The count of the proposals** goes on from the ids of the `data` of a `restore` or of a `reset`
+    (TL4, `[Daniel-7]`): the `$id`s of `data` are read once, after Crafter has taken it.
   - **Ids, on and off** (Finding 17). The root model is one node more of the tree built at construction,
     so the nodes of the model do not have the ids they have in a twin whose history is off, and the id
     of the root of the container is not the id of the model. A wire form does not pass between
@@ -1100,7 +1125,7 @@ Written with "Lot 3: the stamp". The clauses of lots 1 and 2 are unchanged but w
 |---|---|---|
 | Status | One paragraph: the arbitration; three points to Daniel, not six | the relay's instruction |
 | TL3, "When it is written", "Consequences" | No stamp for an accepted proposal that changes nothing; "no `unchanged`" withdrawn | M1, M2 |
-| TL4 | New paragraph: the count of the proposals goes on from the `outcome` of a `restore` | B1 |
+| TL4 | New paragraph: the count of the proposals goes on from the `outcome` of a `restore` (rewritten the same evening: the table below) | B1 |
 | TL24 | Rewritten: on, a proposal is a step exactly when it is one off; the stamp is written when the model has a net change, and only then | M1, M2 |
 | TL25 | The limbo paths; the facade is the model's for two reads and the container's for the rest (`hasNetChange()`, `stepChanges()`) | minors 1, 2 |
 | TL26 | One root model per user schema | minor 8 |
@@ -1119,13 +1144,26 @@ Written with "Lot 3: the stamp". The clauses of lots 1 and 2 are unchanged but w
 | "Questions for Daniel (lot 3)" | Three, in the relay's form; the four others to "Lot 3: decided by the arbiter" | the relay |
 | "Lot 3: the estimate" | 34 to 50 hours | the contradictor's count |
 
+**After the relay's decisions of 2026-12-28, evening** (the rulings: the same file, "Second sitting"):
+
+| Place | Edit | Reason |
+|---|---|---|
+| Status; "What a step carries", the tags; the gate | The three answers are retained by the relay, changeable by Daniel; condition (c) of the gate is met | the relay |
+| "Questions for Daniel (lot 3)" | Each question says "retained by the relay, changeable by Daniel", and lists what another answer changes in the contract and in the tests | the relay |
+| TL4, the paragraph of the count | Rewritten: the count is read in the ids of the `data` of a `restore` or of a `reset`, not in the `outcome`; the invariant; the one exception to "nothing parses an id" | the relay's question on the limit of question 7 |
+| TL20, "Ids": "nothing parses an id" | Read with TL4: Ravioli reads, in a state it is given, the key it wrote. Not edited in place | the same |
+| TL27, the bullet of the count; Finding 24; Choice 64 | Rewritten on the same rule; Finding 24 holds the trace of what the user would have seen | the same |
+| "What changes in `src`", item 10 | The walk of `data` after the reconcile; the count raised in `arrive` | the same |
+| S34 | Rewritten, eleven cases, final | the same |
+| "Not tested", "Not measured" | A discard record given as `outcome`; the walk of `data` at a landing | the same |
+
 **Tests of lots 1 and 2 that lot 3 reads again** are listed with their new reading in "Lot 3: the stamp"
 (H29, T-c, F17, F37, F38, TV-T6, and the rig; H8 stays as it is since the arbitration).
 
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing: its text is true of the
 code as it stands): A2-F7 (`factory.historySchema` is added; the mirror of an instance whose history is on
 is made with it); RS1 (the wire form of the model on such an instance, the top `$id`, and the count of
-the proposals read from the `outcome`); A2-F2 (what `root` and `getSnapshot` of the facade show, and that
+the proposals read in the ids of the `data`: TL4); A2-F2 (what `root` and `getSnapshot` of the facade show, and that
 the paths of the batches are the root model's); the note of F39 on the ids across two lives (TL4).
 A2-P3 is not amended: `unchanged` occurs on as off (TL24). **In `API.md`: nothing.** Crafter gains nothing
 in this lot.
@@ -1311,17 +1349,33 @@ Added by the arbitration of lot 3 (2026-12-28):
     life: F39's first way round ("give the `outcome` with the state",
     `test/history-fork-wire.test.ts:450-457`). With the key `<origin>#<n>` the step is no longer read,
     and `n` starts at 0 in every instance (`factory.ts:513`): the first step of the second life that
-    mints would fail `DUPLICATE_ID`. "Save, reload, restore, act" is an ordinary flow. Closed by TL4,
-    "The count goes on from a restored step" (`[Daniel-7]`); test S34. What stays is a limit, stated:
-    a state given with its ids and without an `outcome` that carries the proposal number. **It is wider
-    than today's on two moments, and it is said**: a state saved with no `outcome` by a first life that
-    never landed passes today at its first reload (the landing of the second life puts its keys in epoch
-    1) and fails at the second (F39); from lot 3, on an instance whose history is on, it fails at the
-    first. And a state saved when `lastProposal` is the record of a discarded call has a step and no
-    proposal number. The documented way, the `outcome` of an examined proposal given with the state,
-    works as it does today. **For lot 6**: the state of a hydration holds the stamp, so the count can
-    travel with the state when an instance is created from a hydration (TL19), with nothing for the
-    application to keep beside it; it is noted for that lot, not opened here.
+    mints would fail `DUPLICATE_ID`. "Save, reload, restore, act" is an ordinary flow.
+    **What the user would see, traced on the code** (the relay's question, 2026-12-28). Never a wrong
+    state, and never two nodes under one id: Crafter tests every id it mints against those it holds and
+    refuses (`build.ts:67`, `reconcile.ts:382`, `:781`, `nodes.ts:453`, `:504`). But the refusal is
+    quiet. It is raised inside the mutator, so it is a failed part of the proposal, not an error of the
+    call (`factory.ts:1707-1708`, `:1742`): the promise of the action resolves; the proposal is
+    `rejected` when nothing else was accepted, and the model is as it was; the error is at
+    `lastProposal.failed[0].error`, code `DUPLICATE_ID`, with a message that names the id and not the
+    cause; it goes to the journal when there is one, and otherwise to one `console.error`
+    (`:1935`). F39 pins exactly that for an off instance ("the call resolves and the record holds the
+    failed part"). Two things make it worse than a refusal: a proposal of several mutations that is
+    not a group keeps those accepted before the one that fails, so **an action may be applied by
+    half**; and it happens at the first later proposal whose number and rank are those of an id still
+    in the state, the first action or the fortieth. To the user: a click that does nothing, now and
+    then, after a reload.
+    **The first remedy of the arbitration was not enough.** It read the count in the `outcome` given to
+    `restore`. Three moments stayed open: a state restored with no `outcome` (it fails at the first
+    reload from lot 3, where today it fails at the second: the landing of the second life puts its
+    default keys in epoch 1); a state saved right after a `restore`, a `reset` or a `fork()`, when
+    `lastProposal` is absent (`run-state.ts:93-97`); a state saved after a discarded call, whose record
+    carries a step and no proposal number (`queue.ts:111-114`).
+    **Closed by TL4, "The count goes on from the ids of a state that is given"** (`[Daniel-7]`; Choice
+    64; test S34): the numbers are read where they are, in the ids of the state, so nothing depends on
+    what the application saved beside it. The other protections were weighed: a `restore` that refuses
+    such a state has to read the same ids and then helps nobody; an error that names the cause leaves
+    the session broken. What stays a limit is the ids minted by a landing, which is today's and is an
+    error thrown by the `restore` call (TL4).
 25. **For lot 4: an accepted proposal that changes nothing leaves nothing on the wire** (TL24). No
     batch leaves, so a proposer that waits for the authority's step to learn that its proposal was
     examined waits for nothing. Lot 4 says how it is told (an answer to the proposal, not a step);
@@ -1498,7 +1552,8 @@ internal, and the writer's:
     any figure; the others are lot 1's and lot 2's, taken by name. *No written threshold is moved.*
 62. (Rewritten by the arbitration.) Three points go to Daniel: what an action that changes nothing
     does when the history is on (1), what `instance.container` shows (3), and a state saved and restored
-    in a new life (7). The contract is written on the recommended answer of each. The fields of the
+    in a new life (7). The contract is written on the recommended answer of each, which the relay
+    retained on 2026-12-28, changeable by Daniel. The fields of the
     stamp, a read of the stamp on the instance, the public names and the error of a `restore` given the
     whole state are the arbiter's. *The relay's instruction of 2026-12-28: only what a user of Ravioli
     sees and has to choose; the tags tell the tests that an answer would change.*
@@ -1508,10 +1563,17 @@ internal, and the writer's:
     twin. *G-off-1 counts lines more and tests, and none of either is added; G3-off-2 still measures
     the path; the twin writes about 250 lines of the core twice, in the methods that lots 4 and 5 change
     next.* It is a choice of layout, which no user of Ravioli sees: the arbiter's, not a question.
-64. On an instance whose history is on, the count of the proposals goes on from the `outcome` of a
-    `restore` (TL4). `[Daniel-7]` *The key of a step no longer reads the step, so the rule that RS5
-    gives the step number is given to the proposal number; without it the documented way to restore a
-    saved state in a new life stops working (Finding 24).*
+64. On an instance whose history is on, the count of the proposals goes on from the ids of the `data`
+    of a `restore` or of a `reset` (TL4). `[Daniel-7]` *The key of a step no longer reads the step;
+    the numbers already used are written in the ids of the state itself, so reading them there needs
+    nothing of the application and leaves no moment open (Finding 24). Read in the `outcome`, as the
+    arbitration first had it, the count missed a state saved with no outcome, after a landing, or
+    after a discarded call.* **Ravioli reads the key it wrote, in the form of an id that Crafter's
+    `API.md` fixes; it is the one exception to "nothing parses an id", and it is written in TL4.** *The
+    price: one walk of `data` per `restore` and per `reset` on an instance whose history is on, beside
+    the reconcile that already walks it; and Ravioli's own two-character escape, which S34 pins against
+    Crafter's by what it gives.* Not taken: asking Crafter for the read (the lot asks nothing of
+    Crafter); a `restore` that refuses; an error code of its own.
 
 ## Lots
 
@@ -2326,10 +2388,10 @@ The line references are lines of `f357de9`.
 (today lot 2 has its code in and its suites green, and owes its measures). **No code of lot 3 starts and
 no test of lot 3 is run before:** (a) lot 2 is green: its report is read and none of its guards or measures
 sends it back; (b) (ruled on 2026-12-28, nothing owed: the reading that G3-off-1 needs is its item 7);
-(c) Daniel has answered questions 1, 3 and 7 of "Questions for Daniel (lot 3)", or the session takes
-their recommended answers as provisional and writes that it did: each of the three decides code. The
-tests may be written ahead as lot 2's were: committed alone, before any code, nothing run before the
-gate; a test that an answer changes goes back to its author.
+(c) (met on 2026-12-28: the relay retained the recommended answers to questions 1, 3 and 7, changeable
+by Daniel; a later answer of his changes what each question lists, and nothing waits for it). So one
+condition is left, (a). The tests may be written ahead as lot 2's were: committed alone, before any
+code, nothing run before the gate; a test that an answer changes goes back to its author.
 
 ### What changes in `src`, and what must not
 
@@ -2390,9 +2452,14 @@ the root is handed today (TL25). None may cost an off instance a line or a test.
    is refused or fails wrote nothing that stays (its own nested transaction, `:1698`), and settles
    nothing.
 10. **The landing**: the override of item 5 judges `data` (plain data; its top `$id`: TL27), then
-    reconciles `{ model: data, stamp }`. **The count** (TL4) is raised in an override of `arrive`,
-    before the arrival is replayed: it runs only when the landing has committed, so a refused landing
-    has nothing to give back, and the reactions of the arrival propose under the raised count.
+    reconciles `{ model: data, stamp }`. **The count** (TL4): once the reconcile has returned (so on a
+    `data` that Crafter took: no cycle, no foreign instance), the override walks the plain objects and
+    the arrays of `data`, reads each `$id` that is a string, and keeps the highest number named for the
+    instance's origin; an instance met in `data` is skipped (it is a node of the container, already
+    counted). The count itself is raised in an override of `arrive`, before the arrival is replayed:
+    it runs only when the landing has committed, so a refused landing has nothing to give back, and
+    the reactions of the arrival propose under the raised count. The escape of the origin is written
+    once, where the key is built, by the two rules of `API.md` (`\` and `:`, by a backslash).
     `forkHere` (`:2116-2124`) writes the stamp of the fork and gives it to the entry of the step forked
     on (TL28); refused, it gives the entry back what it held (beside the `undrop` of `:2132`).
 
@@ -2419,12 +2486,19 @@ The twin is where the lot goes if G3-off-2 reads a `LOSS` on arm L or on arm M t
 
 ### The tests to write
 
+**The list is final since 2026-12-28, evening** (after the arbitration and the relay's decisions): S1 to
+S34 here, TV-T59 to TV-T63 and AS1 to AS3 in `TIME-TRAVEL-VIEWS.md`, and the tests of lots 1 and 2 read
+again. A later answer of Daniel to question 1, 3 or 7 changes the tests that the question lists, and no
+other.
+
 A test author who is not the coder. One commit of tests alone, before any code; none is run before the
-gate opens. Each title starts with its number and the clauses it pins; a test that stands on a recommended
-answer carries its tag. **Red by construction**: every test that reads a stamp, `historySchema`, or a path
-`/stamp`. **Pins, expected green before any code and after** (one that is red is a finding): S25, S5, the
-last case of S34. **One test is there for a form the code must not take**: S19 fails with the key
-`<origin>.<n>` of the first text, and passes with rule K.
+gate opens. Each title starts with its number and the clauses it pins; a test that stands on an answer
+retained for Daniel carries its tag. **Red by construction**: every test that reads a stamp,
+`historySchema`, or a path `/stamp`, and every case of S34 but (k) (with the rig of this lot, `wireOf`
+reads the wire of the root model; and before the code the proposals of a new life are numbered from 1
+whatever it restores). **Pins, expected green before any code and after** (one that is red is a
+finding): S25, S5, and the case (k) of S34. **One test is there for a form the code must not take**:
+S19 fails with the key `<origin>.<n>` of the first text, and passes with rule K.
 
 **The rig.** In `test/history-rig.ts`, those of lots 1 and 2 are unchanged but the three said:
 - `TimedBoard`: `boardBase().historySchema`, read once.
@@ -2447,8 +2521,8 @@ In `test/r5-rig.ts`: `wireOf` gives the wire form **of the model**: `getHydratio
 **What a test may pin.** In the two new files and in `test/history-view-stamp.test.ts`: the keys of the
 state of a hydration; a stamp, by value; the path `/stamp`; that every other path of a patch starts with
 `/model/` or with `/$limbo/` (TL25; "a path of the model" below). Nowhere: an id compared with a literal
-or parsed (TL20); a whole batch or a whole state
-compared with a literal. The older files keep the rule of lots 1 and 2 (no `patches`, no `state`).
+or parsed (TL20; S34 (j) builds one id from another, and is the one exception); a whole batch or a whole
+state compared with a literal. The older files keep the rule of lots 1 and 2 (no `patches`, no `state`).
 `st[k]` is `stampOf(f)` taken after step k (`st[0]` at creation). The origin of the board is the default,
 `'o'`.
 
@@ -2571,22 +2645,45 @@ compared with a literal. The older files keep the rule of lots 1 and 2 (no `patc
   patch, `from` of a `move` included, is `/stamp`, or starts with `/model/`, or starts with `/$limbo/`;
   none is a path of the user's model as an off instance writes it (`/count`, `/todos/…`).
 - S34 [TL4, TL27; Finding 24; F39 read for an instance whose history is on] `[Daniel-7]` a state saved
-  and restored in a new life. Every life is `hist(true)` on the same input, with the default origin but
-  the fourth. Life 1: `await addTodo('d')`; `idD` is the id of that todo; `saved = wireOf(f)`;
-  `outcome = f.lastProposal`. (a) Life 2: `g.restore({ ...copy(saved), outcome })`: it lands,
-  `[g.epoch, g.stepId]` is `[1, 1]`, the id of `g.model.todos.at(3)` is `idD`. `await addTodo('e')`:
-  `stepped`; `g.lastProposal.proposalId` equals `{ origin: 'o', n: 2 }`; the id of the new todo is not
-  `idD`; `stampOf(g).n` is 2. (b) the count never goes down: on life 2, three steps more, then
-  `g.restore({ ...wireOf(g), outcome })` (the outcome of life 1, whose `n` is 1), then `setCount(7)`:
-  its `proposalId.n` is 6. (c) the limit, pinned as it is: life 3, `h.restore(copy(saved))` with no
-  outcome: it lands on (1, 0); `await addTodo('e')` resolves, the last line of the journal holds one
-  failed part whose error code is `DUPLICATE_ID`, `stepId` is 0 and the todos are four. (d) another
-  origin: life 4, created with `origin: 'other'`; `saved` less its top `$id`, with the same `outcome`:
-  it lands; `await addTodo('e')`: `stepped`, and its `proposalId` equals `{ origin: 'other', n: 1 }`
-  (an outcome of another origin moves nothing). (e) a refused landing leaves the count: on a fresh
-  life, a `restore` of `saved` with its top `$id` replaced by `'nobody'` and the same `outcome`:
-  `INVALID_VALUE`; then `setCount(1)`: its `proposalId.n` is 1. (f) off, a pin: the flow of (a) on two
-  boards whose history is off: the `proposalId.n` of the step of the second life is 1.
+  and restored in a new life. Its own `describe`, one `it` per case, in `test/history-stamp.test.ts`.
+  The idiom is F39's (`test/history-fork-wire.test.ts:429-470`): `wireOf(f)` is the argument of a
+  `restore` (its `data` is the wire form of the model), `copy` a JSON copy. Unless said, every life is
+  `hist(true)` on `boardInput()`, with the default origin. **Life 1, for every case**: `await
+  setCount(1)` (proposal 1, it mints nothing), `await addTodo('d')` (proposal 2), `await addTodo('e')`
+  (proposal 3); `saved = wireOf(f)`; `outcome = f.lastProposal`. "It goes on" below means: `given` being
+  the ids of the todos read right after the landing, `await addTodo('x')` is `stepped`, the last line
+  of the journal has no failed part, the todos are one more, the id of the new todo is none of `given`,
+  and `lastProposal.proposalId.n` is the number said.
+  - (a) with no outcome. Life 2: `g.restore(copy(saved))`: it lands on (1, 0); the ids of its todos
+    are those of the todos of life 1. It goes on, with `n` 4. `stampOf(g).n` is 4.
+  - (b) with the outcome. `g.restore({ ...copy(saved), outcome })`: `[g.epoch, g.stepId]` is `[1, 3]`.
+    It goes on, with `n` 4 (the outcome adds nothing to the count and takes nothing from it).
+  - (c) no further than needed, and a state that names no number. A life that restores
+    `nowOf(f)` of life 1 (a snapshot: no id): it goes on, with `n` 1.
+  - (d) saved right after a landing. Life 1 goes on: `rewindTo(2)`, `f.fork()`;
+    `f.lastProposal` is `undefined`; `saved2 = wireOf(f)`. A new life restores `copy(saved2)`: it goes
+    on, with `n` 3 (the state of step 2 holds the todo of proposal 2 and not that of proposal 3).
+  - (e) the count never goes down. A life makes five steps (`counts(g, 5)`), then restores
+    `copy(saved)`: it goes on, with `n` 6.
+  - (f) by `reset`. A new life: `g.reset(copy(saved).data)`: it lands; it goes on, with `n` 4.
+  - (g) an origin that Crafter escapes. Both lives are created with `origin: 'a:b\\c'` (a colon and a
+    backslash). The flow of (a): it goes on, with `n` 4. (It pins that Ravioli's escape of the origin
+    is Crafter's, by what it gives.)
+  - (h) another origin. Life 2 is created with `origin: 'other'`; `copy(saved)` less the top `$id` of
+    its `data`: it lands; it goes on, with `lastProposal.proposalId` equal to `{ origin: 'other',
+    n: 1 }` (the ids of another origin move nothing).
+  - (i) a refused landing leaves the count. A new life: a `restore` of `copy(saved)` with the top
+    `$id` of its `data` replaced by `'nobody'`: `INVALID_VALUE`; then `await setCount(1)`: its
+    `proposalId.n` is 1.
+  - (j) the highest number, also from an id the application made. A new life restores `copy(saved)`
+    in whose `data` one cell more is appended to the list of todos: a JSON copy of its last cell, in
+    which every `$id` equal to the id of that todo is replaced by the same text with the run of digits
+    that follows its `#` replaced by `40`. (The one place where a test builds an id from another; it
+    compares none with a literal.) It lands, and the todos are one more than in life 1; then it goes
+    on, with `n` 41.
+  - (k) off, a pin (green before the code and after): two boards whose history is off; the flow of
+    (b): the step of the second life is `stepped` and its `proposalId.n` is 1. The flow of (a) off is
+    what F39 pins, and is not written twice.
 
 **`test/history-mirror.test.ts`**
 - S23 [TL26] `[Daniel-5]` the read. `base.historySchema` is the same object at two reads, on a factory
@@ -2676,7 +2773,10 @@ the contract, not a regression):
 and one whose history is off (TL27: the outcome is Crafter's, by ids that no test may read). `stepChanges()`
 and `hasNetChange()` on the facade, read inside a step (TL25). A snapshot that holds references to minted
 nodes, passed between two containers (Finding 17). A state saved when `lastProposal` is the record of a
-discarded call (TL4: inside the stated limit). The stamp of a navigation cut in two transactions (AP8):
+discarded call (TL4 does not read the `outcome` for the count: S34 (a) and (d) are the proof; whether
+`restore` takes such a record as its `outcome` is not this lot's). The id of a cell of a list of
+primitives in S34 (the board has none: the read is the same `$id`). The limit of the ids that a landing
+mints (TL4; today's). The stamp of a navigation cut in two transactions (AP8):
 its first batch carries the stamp of the step it stopped on, which follows from S10 and is not pinned
 twice. What `on` reads after a replay
 (lot 5). A mirror that publishes without a read of the instance (Finding 23). The message of the errors
@@ -2796,7 +2896,8 @@ A board with no reaction and no transformation. The words, the passes and the ma
   as written, and hold: a `fork()` now writes one leaf, which does not follow the size of the model nor
   the length of the path.
 - **Not measured, and said.** The time of a visit, which applies one patch more per entry crossed. The
-  time of a landing, which writes one leaf more. `noop, accepted` (a root field written with the value it
+  time of a landing, which writes one leaf more, and, for a `restore` or a `reset`, walks `data` once
+  to read its ids (TL4: on an instance whose history is on only; the reconcile walks the same `data`). `noop, accepted` (a root field written with the value it
   has: `unchanged`, on as off, and on it now pays the read of `hasNetChange()` of TL24) is run on both
   arms and printed with no verdict: `GOFF` 2 found that the bench has no such case today.
 
@@ -2984,9 +3085,15 @@ bench commit and in the sitting). **To plan on for lot 2 with the views: 50 to 6
 Rewritten on 2026-12-28 by the arbitration, on the relay's instruction of that day: only the real
 product choices, what a user of Ravioli will see; for each, one sentence, a short example, the
 recommendation. **Three** (the first writing had six; the four others are in "Lot 3: decided by the
-arbiter"). They keep the numbers of the first writing, which the tags carry: 1, 3 and 7. **The contract
-is written on the recommended answer of each, marked provisional by its tag.** Each of the three decides
-code.
+arbiter"). They keep the numbers of the first writing, which the tags carry: 1, 3 and 7. Each of the
+three decides code.
+
+**State on 2026-12-28, evening: the three recommended answers are retained by the relay, changeable by
+Daniel.** Daniel has not answered himself: none of the three is his decision, and none is to be quoted
+as one. The contract and the tests are written on the answers retained; the tags `[Daniel-1]`,
+`[Daniel-3]` and `[Daniel-7]` mark every clause and every test that another answer would change, and
+each question below lists them, so that a change costs a search and an edit while no code is written.
+Nothing waits for him: the gate of the lot no longer names these questions.
 
 **1. With the history on, is an action that asks for what is already there a step, or nothing?**
 
@@ -2998,15 +3105,25 @@ f.lastProposal.status
 // the other answer: 'stepped': one more step in the history, and the reactions run again
 ```
 
-*Recommended: `unchanged`, the same as with the history off* (in the contract: TL24). Turning the
-history on must not change what an application does. With the other answer, a press of "undo" could
-change nothing on the screen, such steps would push real ones out of the history, and a
-reaction that asks again for a value already there, which settles today, would run until it fails with
-`REACTIONS_DID_NOT_SETTLE`. What the recommended answer leaves for later: when instances follow each
-other (lot 4), a proposal that changed nothing sends nothing, so its proposer is told by an answer, not
-by a step (Finding 25). (The first writing recommended the other answer; the contradictor showed the
-loop, and the arbiter reversed it.) The other answer changes TL24, TV27 and the tests S5, S6, S7, S26
-and TV-T60.
+***Retained by the relay, changeable by Daniel: `unchanged`, the same as with the history off*** (in the
+contract: TL24). Turning the history on must not change what an application does. With the other
+answer, a press of "undo" could change nothing on the screen, such steps would push real ones out of
+the history, and a reaction that asks again for a value already there, which settles today, would run
+until it fails with `REACTIONS_DID_NOT_SETTLE`. What the answer retained leaves for later: when
+instances follow each other (lot 4), a proposal that changed nothing sends nothing, so its proposer is
+told by an answer, not by a step (Finding 25). (The first writing recommended the other answer; the
+contradictor showed the loop, and the arbiter reversed it.)
+
+*If he picks the other answer (`stepped`).* In the contract: TL24 goes back to "on, an accepted
+proposal is always a step" (its first text is in `ce1a68e`); the two sentences of TL3 ("When it is
+written", "Consequences"); Choice 48 and item 9 of "What changes in `src`" (the stamp is written at
+each acceptance, with no read of `hasNetChange()`: simpler code); Findings 22 and 25; the row of the
+lot; TV27 and the last sentence of TV26; A2-P3 of `RAVIOLI-NEXT.md` is then amended. In the tests: S5
+(on: `stepped`, one batch that holds the stamp alone, the reaction runs; off stays the pin), S6 (the
+stamp of that step, no number skipped), S7 (a) and (e) (`stepped`), S26 (the two journals differ at
+the seventh line), H8 (its second half), TV-T60 (the transformation runs once more, one date more).
+S7 (b), (c), (d), (f), (g), TV-T61 and every other test stay. The measure `noop, accepted` becomes a
+step on. About 3 to 5 hours while no code is written.
 
 **3. With the history on, does `instance.container` still show your model, or the wrapper that
 travels?**
@@ -3018,35 +3135,52 @@ f.container.getHydration().state   // both: { $id, model, stamp }
 // a patch of a batch, both:          { op: 'replace', path: '/model/title', value: 'Report' }
 ```
 
-*Recommended: your model, as with the history off* (in the contract: TL25). Code that reads
-`container.root` or `container.getSnapshot()` keeps working the day the history is turned on. The
-price, said: what travels (the batches, the hydrations, and `stepChanges()`) speaks of the wrapper, so
-a path of a patch starts with `/model/` and is resolved on a mirror made with `factory.historySchema`,
-not from `container.root`. The other answer shows one thing everywhere, and breaks every read of
-`container.root` when the option is turned on; it changes TL25, S21, S33 and H35.
+***Retained by the relay, changeable by Daniel: your model, as with the history off*** (in the contract:
+TL25). Code that reads `container.root` or `container.getSnapshot()` keeps working the day the history
+is turned on. The price, said: what travels (the batches, the hydrations, and `stepChanges()`) speaks
+of the wrapper, so a path of a patch starts with `/model/` and is resolved on a mirror made with
+`factory.historySchema`, not from `container.root`. The other answer shows one thing everywhere, and
+breaks every read of `container.root` when the option is turned on.
+
+*If he picks the other answer (the wrapper).* In the contract: TL25, its second bullet and its fourth
+(the facade is the container's for every read; `instance.model` is `container.root.model`); the stamp
+is then read at `instance.container.root.stamp`, so item 3 of "Lot 3: decided by the arbiter" falls;
+"Elsewhere" of "What changes in `src`" loses `read-container.ts`, which stays as it is; Choice 56; A2-F2
+of `RAVIOLI-NEXT.md`; V3 and V4 are amended (with no transformation `representationContainer.root` is
+no longer `representation`). In the tests: S21 (its first sentence), S33, TV-T63 (its last sentence),
+H35; in the rig, `same` may compare the two `getSnapshot()` again. Nothing else. About 2 hours.
 
 **7. A state saved with its ids in one session and restored in the next: does it work?**
 
 ```ts
 // session 1 (history on): what the application saves
-const saved = { data: f.container.getHydration().state.model, controlStates: f.controlStates, outcome: f.lastProposal }
+const saved = { data: f.container.getHydration().state.model, controlStates: f.controlStates }
 
 // session 2, after a reload, same origin
 const g = base.create(input, { history: true })
 g.restore(saved)
 await g.actions.addTodo('milk')
-// recommended: it works, the proposal numbers go on from saved.outcome
-// the other answer: the step fails with DUPLICATE_ID; only a snapshot without ids, getSnapshot(f.model),
-// may be saved and restored
+// retained: it works; Ravioli reads the ids of the restored state and numbers its proposals after them
+// the other answer: now and then an action does nothing (DUPLICATE_ID in lastProposal.failed, one
+// console.error); only a snapshot without ids, getSnapshot(f.model), may be saved and restored
 ```
 
-*Recommended: it works, when the saved `outcome` is given back with the state* (in the contract: TL4,
-TL27), which is the way documented today (F39). Without the rule, the new ids of lot 3 make this
-ordinary flow fail at the first node created. What stays a limit, said: the same state restored
-without its `outcome` (it fails at the first reload, where today it fails at the second), and a state
-saved right after a `restore`, a `reset`, a `fork()` or a discarded call, when `lastProposal` carries
-no proposal number. The other answer changes TL4 and the test S34, and the documentation then says
-that only a snapshot passes between two sessions.
+***Retained by the relay, changeable by Daniel: it works*** (in the contract: TL4, TL27). The relay
+retained "it works with the saved `outcome`"; on its question of the same evening (what does the user
+see at the limit: Finding 24) the rule was made whole: **it works with or without the `outcome`,
+whenever the state was saved**, because the count is read in the ids of the state itself. Without the
+rule, the new ids of lot 3 make this ordinary flow fail quietly: the state is never wrong, but an
+action is dropped, or applied by half, with one line in the console. What stays a limit is today's:
+the ids that a `restore` itself creates, and there the `restore` call throws.
+
+*If he picks the other answer (a stated limit, no rule).* In the contract: the paragraph "The count
+goes on from the ids of a state that is given" of TL4 is removed, with its one exception to "nothing
+parses an id"; the bullet of the count in TL27; the walk of `data` and the override of `arrive` in item
+10 of "What changes in `src`"; Choice 64; Finding 24 then states the limit and what the user sees. In
+the tests: S34 keeps one case on (the flow of (a), expecting the failed part `DUPLICATE_ID` at the
+second `addTodo` of the new life, the limit pinned as F39 pins it off) and its case (k); its other
+cases go. The documentation then says that only
+a snapshot passes between two sessions. About 2 hours less.
 
 ### Lot 3: decided by the arbiter
 
@@ -3080,6 +3214,10 @@ tests; each goes in the release notes and is Daniel's to change.
    the named fallback, with its limit, if a measure sends the lot back.
 8. **The bound of M-stamp-1 stays 256 bytes** with a forecast of 180 to 240; a case that mints is
    added with 24 bytes per node. A threshold is not moved because a forecast comes near it.
+9. **The count of the proposals is read in the ids of a state that is given, not in the `outcome`**
+   (TL4; Choice 64; Finding 24), and Ravioli reads there the key it wrote: the one exception to
+   "nothing parses an id". How the protection of question 7 is built is the arbiter's; that the flow
+   works is the answer retained for question 7.
 
 ### Lot 3: decided by the writer
 
