@@ -2925,11 +2925,15 @@ state compared with a literal. The older files keep the rule of lots 1 and 2 (no
     `copy(saved)` in whose `data` one cell more is appended to the list of todos, built as in S34 (j)
     but with the digits replaced by `40.1` (the key then reads `<origin>#40.1`): it lands, the todos
     are one more, and it goes on with `n` 41, as S34 (j). The same with `40.zz`: 41 (the end is not
-    read). (With S34 (j), the second place where a test builds an id from another; it compares none
+    read), and with `40.` (an empty end): 41. (With S34 (j), the second place where a test builds an id from another; it compares none
     with a literal.)
   - (d) keys that name no number: `x40` (reserved, not of the derived shape), and in another life
-    `40.1#2` (by TL38 a plain key of another origin, `<origin>#40.1`): it goes on
-    with `n` 4. With a second cell whose digits are `7` beside the `x40` one: `n` 8.
+    `40.1#9` (by TL38 a plain key of another origin, `<origin>#40.1`; 9 is above the count, so a read
+    that takes the digits after the last `#` without the origin gives 10): it goes on with `n` 4. With
+    a second cell whose digits are `7` beside the `x40` one: `n` 8.
+  - (e) an origin that holds digits and a `#`: the flow of S34 (a) with origin `'o7#9'`: it goes on
+    with `n` 4 (a read of the first run of digits gives 8, a read after the first `#` gives 10; TL4:
+    never a digit of the origin).
 
 **`test/history-mirror.test.ts`**
 - S23 [TL26] `[Daniel-5]` the read. `base.historySchema` is the same object at two reads, on a factory
@@ -2996,7 +3000,8 @@ state compared with a literal. The older files keep the rule of lots 1 and 2 (no
     whole, and none has a key `extra` nor an `on.more`: a stamp is replaced whole. The three
     `getSnapshot().model` are equal.
   - (d) `applyPatches`. `byPatches`, a fourth container made from `copy(h0)`:
-    `byPatches.applyPatches(e1.patches)` does not throw; `byPatches.root.stamp.extra` equals
+    in a transaction of `byPatches`, `byPatches.applyPatches(copy(e1.patches))` does not throw (the
+    copy: `e1` was given to `open.applyBatch` before, and its stamp value is frozen in place); `byPatches.root.stamp.extra` equals
     `{ deep: [1] }`; its known fields and its `getSnapshot().model` are those `plain` had after `b1`
     (kept by the test at (a)).
   - (e) [TL39] two steps that carry one pair are two steps. `e3` is `copy(b3)` in which the `origin`
@@ -3465,7 +3470,7 @@ parses an id"; the bullet of the count in TL27; the walk of `data` and the overr
 10 of "What changes in `src`"; Choice 64; Finding 24 then states the limit and what the user sees. In
 the tests: S34 keeps one case on (the flow of (a), expecting the failed part `DUPLICATE_ID` at the
 second `addTodo` of the new life, the limit pinned as F39 pins it off) and its case (k); its other
-cases go. The documentation then says that only
+cases go, and so do S36 (c) and (d). The documentation then says that only
 a snapshot passes between two sessions. About 2 hours less.
 
 ### Lot 3: decided by the arbiter
