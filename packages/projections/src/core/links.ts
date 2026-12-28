@@ -14,6 +14,8 @@ export interface Linking {
   readonly sources: readonly Source[]
   /** the linked sources other than the main one, each once, in the order of the links */
   readonly others: readonly Source[]
+  /** the `by` of each link; `null` for a chain none of whose links has one (VIEWS-JOIN, JK1) */
+  readonly bys: ReadonlyArray<Link['by']> | null
 }
 
 /** LK2: the value a `key` gave; `null` for nothing to find; `undefined` for what it may not give. */
@@ -29,11 +31,26 @@ export function readKey(given: unknown): string | null | undefined {
 
 export const NOT_A_KEY = 'a key gives a reference, a text, null or undefined'
 
-/** LK3, the one place that says how the value of a `key` finds a slot: it is its id. */
-export const targetSlot = (source: Source, value: string | null): Slot | undefined =>
-  value === null ? undefined : source.find(value)
+/** What finds the slot of a link: the linked source, by the id, or the table of a `by` (VIEWS-JOIN, JK1). */
+export interface Finder {
+  find(value: string): Slot | undefined
+}
 
-/** LK3, the other way round (LK6): the value a dirty slot of a linked source answers to is its id alone. */
+/** LK3, the one place that says how the value of a `key` finds a slot: by the id, or by what a `by` gave. */
+export const targetSlot = (finder: Finder, value: string | null): Slot | undefined =>
+  value === null ? undefined : finder.find(value)
+
+/** JK4: the text a `by` gave; `null` for no key; `undefined` for what it may not give. */
+export function readBy(given: unknown): string | null | undefined {
+  if (given === null || given === undefined) return null
+  return typeof given === 'string' ? given : undefined
+}
+
+/** The error of a `by` that gives what it may not; it carries the value, for the message of the owner (JK7). */
+export const notAKeyOfRecord = (given: unknown): TypeError =>
+  Object.assign(new TypeError('a by gives a text, null or undefined'), { given })
+
+/** LK3, the other way round (LK6): the value a dirty slot of a linked source answers to by the id is its id alone. */
 export const answersTo = (_source: Source, id: string): string => id
 
 /** LK4: the record starts as the fields of the context; each joined object is then put under the name of its link. */
@@ -43,18 +60,22 @@ export const recordOf = (context: unknown): Record<string, unknown> =>
 /** LK5: per link, the value each element gave and the elements that gave each value. */
 export class LinkIndex {
   private readonly gave: Array<Map<Key, string>>
-  private readonly by: Array<Map<string, Set<Key>>>
+  /** per link, the elements that gave each value */
+  protected readonly rowsOf: Array<Map<string, Set<Key>>>
   /** for a Map main source only: the slot of each element indexed; in a list the key is the slot */
   private readonly slots: Map<Key, string> | null
+  /** per link, what finds its slot: the linked source, or the table of its `by` */
+  protected targets: readonly Finder[]
 
-  constructor(private readonly linking: Linking, private readonly main: Source) {
+  constructor(protected readonly linking: Linking, private readonly main: Source) {
     this.gave = linking.keys.map(() => new Map<Key, string>())
-    this.by = linking.keys.map(() => new Map<string, Set<Key>>())
+    this.rowsOf = linking.keys.map(() => new Map<string, Set<Key>>())
     this.slots = main.isMap ? new Map() : null
+    this.targets = linking.sources
   }
 
   private joined(i: number, value: string | null): unknown {
-    const slot = targetSlot(this.linking.sources[i], value)
+    const slot = targetSlot(this.targets[i], value)
     return slot === undefined ? undefined : slotValue(slot)
   }
 
@@ -86,17 +107,17 @@ export class LinkIndex {
     const old = gave.get(key)
     if (old === (value === null ? undefined : value)) return
     if (old !== undefined) {
-      const keys = this.by[i].get(old)!
+      const keys = this.rowsOf[i].get(old)!
       keys.delete(key)
-      if (keys.size === 0) this.by[i].delete(old)
+      if (keys.size === 0) this.rowsOf[i].delete(old)
     }
     if (value === null) {
       gave.delete(key)
       return
     }
     gave.set(key, value)
-    const keys = this.by[i].get(value)
-    if (keys === undefined) this.by[i].set(value, new Set([key]))
+    const keys = this.rowsOf[i].get(value)
+    if (keys === undefined) this.rowsOf[i].set(value, new Set([key]))
     else keys.add(key)
   }
 
@@ -115,10 +136,10 @@ export class LinkIndex {
   /** LK6, 2: the elements named for the dirty slots of the linked sources, those `derived` already left out. */
   named(derived: (key: Key) => boolean): Set<Key> {
     const out = new Set<Key>()
-    for (let i = 0; i < this.by.length; i++) {
+    for (let i = 0; i < this.rowsOf.length; i++) {
       const source = this.linking.sources[i]
       for (const id of source.dirty.keys()) {
-        const keys = this.by[i].get(answersTo(source, id))
+        const keys = this.rowsOf[i].get(answersTo(source, id))
         if (keys === undefined) continue
         for (const key of keys) if (!derived(key)) out.add(key)
       }

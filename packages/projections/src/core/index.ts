@@ -55,6 +55,8 @@ export interface Link {
   readonly path: string
   /** LK2: gives a reference, a text, `null` or `undefined` */
   readonly key: (item: any, context: any) => unknown
+  /** VIEWS-JOIN, JK1: gives the text by which a record of the linked source is found; absent: by its id */
+  readonly by?: (target: any) => unknown
 }
 export interface Chain { readonly head: readonly Stage[]; readonly terminal: Terminal; readonly links?: readonly Link[] }
 
@@ -77,6 +79,8 @@ export interface Fault {
   readonly stage: number | 'terminal' | 'link' | null
   /** on a fault of a link only: its index in `chain.links`; no other fault has the member (AT3) */
   readonly link?: number
+  /** on a fault of a `by` only: the id of the slot of the record it was given (JK7) */
+  readonly target?: string
   readonly key: Key | null
   readonly error: unknown
 }
@@ -248,6 +252,7 @@ export function createEngine(options?: EngineOptions): Engine {
           keys: links.map(l => l.key),
           sources: linked,
           others: linked.filter((s, i) => s !== source && linked.indexOf(s) === i),
+          bys: links.some(l => l.by !== undefined) ? links.map(l => l.by) : null,
         }
       }
       const rank = ranks.get(path) ?? 0
@@ -343,7 +348,10 @@ export function createEngine(options?: EngineOptions): Engine {
       if (chain !== undefined && (linking !== null || chain.links !== undefined)) {
         checkChain(chain)
         const links = chain.links ?? []
-        if (links.length !== linked.length || links.some((l, i) => l.path !== linked[i].path)) {
+        if (
+          links.length !== linked.length ||
+          links.some((l, i) => l.path !== linked[i].path || (l.by === undefined) !== (own.links![i].by === undefined))
+        ) {
           throw new ProjectionInternalError('bad-chain', 'the links are not those of the projection')
         }
       }

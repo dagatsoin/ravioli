@@ -22,6 +22,8 @@
 //   --epoch 1           one landing after the creation of each rig and before its warm-up (a `restore` of its own state with the
 //                       history off, a `fork()` with it on); fails when `hero.epoch` is not 1 then, or the build has no `fork()`
 //   --view              every rig declares one filtered and sorted view of the list (the build's views.js)
+//   --subscriber        every rig has one batch subscriber on `hero.container`, for times and --bytes; refused with --slots
+//   --no-reaction       the base step reaction (the one that does nothing) is not declared
 //
 // What is measured is what pas.js measures: one step through the action `live`, which runs the adventure in the acceptor
 // `live`, with one step reaction that does nothing; per case, the mean time of `steps` steps after `warm` steps.
@@ -58,7 +60,11 @@ if (LIB !== "next" && (HISTORY !== undefined || AWAITED || MIXED || SLOTS)) thro
 const VIEW = args.includes("--view");
 const EPOCH = args.includes("--epoch");
 if (EPOCH && opt("--epoch") !== "1") throw new Error("--epoch 1");
-if (LIB !== "next" && (VIEW || EPOCH)) throw new Error("--view, --epoch need --lib next");
+const SUBSCRIBER = args.includes("--subscriber");
+const NO_REACTION = args.includes("--no-reaction");
+if (LIB !== "next" && (VIEW || EPOCH || SUBSCRIBER || NO_REACTION)) throw new Error("--view, --epoch, --subscriber, --no-reaction need --lib next");
+if (SUBSCRIBER && SLOTS) throw new Error("--subscriber is refused with --slots, which subscribes itself");
+let subscriberSink = 0;
 if (BYTES && typeof global.gc !== "function") throw new Error("--bytes needs node --expose-gc");
 const MAX_WINDOW_BYTES = 96 * 1048576;
 const SLOT_CALLS = 20;
@@ -147,8 +153,8 @@ function adapterNext() {
       let cur = () => {};
       let f = R.createContainer(Root)
         .addAcceptor("live", { mutator: (data) => { cur(data); } })
-        .addActions({ live: () => [{ type: "live", payload: 0 }] })
-        .addStepReaction({ do: () => {} });
+        .addActions({ live: () => [{ type: "live", payload: 0 }] });
+      if (!NO_REACTION) f = f.addStepReaction({ do: () => {} });
       if (extra === "queue") {
         f = f.addAcceptor("set", { mutator: (data, n) => { data.counter = n; } })
           .addActions({
@@ -201,8 +207,10 @@ function adapterNext() {
 
 const lib = LIB === "18" ? adapter18() : adapterNext();
 
-// --epoch 1: one landing on the rig's own state and step number, before its warm-up (outside the timed creation)
+// What a rig gets after its creation, outside the timed creation and before its warm-up: the subscriber of --subscriber, and with
+// --epoch 1 one landing on its own state and step number
 async function landed(rig) {
+  if (SUBSCRIBER) rig.hero.container.subscribe((batch) => { subscriberSink += batch.patches.length; });
   if (!EPOCH) return rig;
   const hero = rig.hero;
   if (typeof hero.fork !== "function") throw new Error("--epoch 1 needs a build with fork() (lot 2): this build has none");
@@ -398,7 +406,7 @@ function refused(what, rig) {
     fs.writeFileSync(JSON_OUT, JSON.stringify({
       version: lib.version, node: process.version, nodes: NODES, steps: STEPS,
       history: HISTORY === undefined ? null : HISTORY, mixed: MIXED, bytes: BYTES, slots: SLOTS,
-      epoch: EPOCH ? 1 : undefined, view: VIEW || undefined,
+      epoch: EPOCH ? 1 : undefined, view: VIEW || undefined, subscriber: SUBSCRIBER || undefined, noReaction: NO_REACTION || undefined,
       stepsUsed: BYTES ? stepsUsed : undefined, gcTainted: BYTES ? gcTainted : undefined, creationMs, failures, results,
     }, null, 2));
   }

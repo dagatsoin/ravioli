@@ -391,6 +391,8 @@ export function analyse(sourceCode: SourceCode, collected: Collected, options: O
           break
         case WORDS.join:
           if (args[2]) give(args[2], label)
+          // the fourth is `by` (VIEWS-JOIN, JK10); `undefined` written in place gives nothing to judge
+          if (args[3]) give(args[3], label)
           break
       }
     }

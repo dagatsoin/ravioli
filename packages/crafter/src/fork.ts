@@ -53,14 +53,17 @@ function land(k: Core, hold: Hold | null, fn: (root: any) => any, step: number, 
   }
   // the commit cannot fail any more: the fork batch and the pair, before `seal` calls the listeners and the observers
   if (batch !== null) {
-    batch.id = step
-    batch.epoch = epoch
-    batch.forkFrom = step
-    batch.base = base
+    // a new literal, not fields added to the one of `prepare` (M-fork-3); the order of the keys is that of the wire
+    const { origin, patches, inverse } = batch
+    if (inverse === undefined) batch = { id: step, origin, patches, epoch, forkFrom: step, base }
+    else if (base.epoch === 0) batch = { id: step, origin, patches, inverse, epoch, forkFrom: step, base }
+    else batch = { id: step, origin, patches, epoch, inverse, forkFrom: step, base }
+    if (k.alwaysEmit) k.lastBatch = batch
   } else if (k.subscribers.length > 0 || k.alwaysEmit) {
     // nothing of the model differs: the one batch with no patch (EP9)
-    batch = { id: step, epoch, origin: k.origin, patches: [], forkFrom: step, base }
-    if (k.inverse) batch.inverse = []
+    batch = k.inverse
+      ? { id: step, epoch, origin: k.origin, patches: [], forkFrom: step, base, inverse: [] }
+      : { id: step, epoch, origin: k.origin, patches: [], forkFrom: step, base }
     if (k.alwaysEmit) k.lastBatch = batch
   } else {
     // nobody receives a batch: the number lands all the same

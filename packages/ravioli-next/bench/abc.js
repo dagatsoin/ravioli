@@ -21,6 +21,8 @@
 //
 // Time travel, lot 2 (TIME-TRAVEL.md "The bench commit of lot 2", TIME-TRAVEL-VIEWS.md TV24; bench/README.md):
 //   cases "C <label>: restore, nothing differs"  run after all the others, each on its own instance
+//   cases "B <label>: push alone", "B <label>: pop alone"  run last, on one instance of its own per label
+//   case "C <label>: restore, one leaf differs"  its counter no longer restarts at each window (it wrote the values held)
 //   --epoch 1           one landing after the creation of each rig and before its warm-up (a `restore` of its own state with the
 //                       history off, a `fork()` with it on); fails when `hero.epoch` is not 1 then, or the build has no `fork()`
 //   --view              G2-view-3 alone: the case "restore, one leaf differs", history off, with one view of the list, timed
@@ -264,6 +266,78 @@ function jump(name, hero, fn, reps) {
   results[name] = med(ws);
   console.log(name, (results[name] * 1000).toFixed(1), "us");
 }
+// lot 2, M-fork-3: the two halves of "push / pop" read one kind at a time, through the same acceptor (an even argument pushes, an
+// odd one pops). "push": the pushes are measured, the pops come after the second heap read (after the clock). "pop": the pushes
+// come before the forced collection of the window, the pops are measured. The list has its first length after each window.
+async function alone(name, hero, kind) {
+  if (!selected(name)) return;
+  ran++;
+  const first = hero.model.items.length;
+  let k = 0; // every push writes an id of its own
+  const push = () => hero.actions.pushpop(2 * k++);
+  const pop = () => hero.actions.pushpop(1);
+  const before = kind === "pop" ? push : undefined;
+  const measured = kind === "push" ? push : pop;
+  const after = kind === "push" ? pop : undefined;
+  const many = async (act, n) => { if (act) for (let i = 0; i < n; i++) await act(); };
+  const sameLength = () => {
+    const got = hero.model.items.length;
+    if (got !== first) throw new Error(`case "${name}": the list holds ${got} items after a window, ${first} expected`);
+  };
+  for (let i = 0; i < WARM; i += 2) { await push(); await pop(); }
+  expectStatus(name, hero, "stepped");
+  if (SLOTS) {
+    await many(before, SLOT_CALLS);
+    let patches = 0;
+    const off = hero.container.subscribe((b) => { patches += b.patches.length; });
+    const from = hero.stepId;
+    await many(measured, SLOT_CALLS);
+    off();
+    const moved = hero.stepId - from;
+    await many(after, SLOT_CALLS);
+    sameLength();
+    saySlots(name, patches, moved);
+    return;
+  }
+  const ws = [];
+  if (BYTES) {
+    const used = [], ys = [];
+    for (let w = 0; w < WINDOWS; w++) {
+      // as `bytesWindow`: a window thrown away is run again with half the operations, with pushes or pops of its own
+      for (let n = STEPS; ; n = Math.floor(n / 2)) {
+        await many(before, n);
+        global.gc();
+        const profiler = startProfiler();
+        const y0 = youngUsed();
+        const h0 = process.memoryUsage().heapUsed;
+        await many(measured, n);
+        const delta = process.memoryUsage().heapUsed - h0;
+        const y1 = youngUsed();
+        const ok = kept(name, profiler, delta, n);
+        await many(after, n);
+        sameLength();
+        if (!ok) continue;
+        ws.push(delta / n);
+        used.push(n);
+        ys.push((y1 - y0) / n);
+        break;
+      }
+    }
+    sayBytes(name, ws, used, ys);
+    return;
+  }
+  for (let w = 0; w < WINDOWS; w++) {
+    await many(before, STEPS);
+    if (global.gc) global.gc();
+    const t = now();
+    await many(measured, STEPS);
+    ws.push((now() - t) / STEPS);
+    await many(after, STEPS);
+    sameLength();
+  }
+  results[name] = med(ws);
+  console.log(name, (results[name] * 1000).toFixed(1), "us");
+}
 // --epoch 1: one landing on the rig's own state and step number, before its warm-up (outside the timed creations)
 async function landed(hero) {
   if (!EPOCH) return hero;
@@ -364,7 +438,18 @@ function finish() {
     const hero = await landed(make(withRep));
     const snap = () => getSnapshot(hero.model);
     jump(`C ${label}: restore to the same state (snapshot)`, hero, () => hero.restore({ data: snap(), controlStates: [] }), reps);
-    jump(`C ${label}: restore, one leaf differs`, hero, (i) => { const s = snap(); s.items[i % 50].name = "d" + i; hero.restore({ data: s, controlStates: [] }); }, reps);
+    // one counter that never restarts, so the name written is never the one held, in the warm-up and in every window
+    let written = 0;
+    const oneLeaf = () => { const s = snap(); s.items[written % 50].name = "d" + written; written++; hero.restore({ data: s, controlStates: [] }); };
+    const oneLeafName = `C ${label}: restore, one leaf differs`;
+    if (selected(oneLeafName)) {
+      let patches = 0;
+      const off = hero.container.subscribe((b) => { patches += b.patches.length; });
+      oneLeaf();
+      off();
+      if (patches !== 1) throw new Error(`case "${oneLeafName}": ${patches} patches, 1 expected`);
+    }
+    jump(oneLeafName, hero, oneLeaf, reps);
     jump(`C ${label}: restore, wire form (ids), same state`, hero, () => hero.restore({ data: hero.container.getHydration().state, controlStates: [] }), reps);
     jump(`C ${label}: restore, every leaf differs`, hero, (i) => { const s = snap(); for (const it of s.items) it.name = "e" + i; hero.restore({ data: s, controlStates: [] }); }, Math.max(3, reps / 5));
     jump(`C ${label}: restore, list reversed`, hero, () => { const s = snap(); s.items.reverse(); hero.restore({ data: s, controlStates: [] }); }, Math.max(3, reps / 5));
@@ -383,6 +468,15 @@ function finish() {
     off();
     if (patches !== 0) throw new Error(`case "${name}": ${patches} patches, none expected`);
     jump(name, hero, same, reps);
+  }
+  // lot 2, last: a push alone and a pop alone, each label on an instance of its own
+  for (const [label, withRep] of [["no transformation", false], ["with transformation", true]]) {
+    const pushName = `B ${label}: push alone`;
+    const popName = `B ${label}: pop alone`;
+    if (!selected(pushName) && !selected(popName)) continue;
+    const hero = await landed(make(withRep));
+    await alone(pushName, hero, "push");
+    await alone(popName, hero, "pop");
   }
   finish();
 })().catch((e) => { console.log("FAILED", e); process.exit(1); });

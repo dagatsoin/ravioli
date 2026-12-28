@@ -21,6 +21,7 @@ export interface CollectionLink {
   readonly name: string
   readonly source: object
   readonly key: Link['key']
+  readonly by?: Link['by']
 }
 export interface CollectionChain {
   readonly head: readonly Stage[]
