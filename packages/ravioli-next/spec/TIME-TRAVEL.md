@@ -827,6 +827,17 @@ nothing; `~/dev/_perf-ravioli/TT-LOT2-RULINGS.md`).**
 |---|---|---|
 | TL20, "Ids"; F39, the fourth life | The way round by another `origin` gives the state without the `$id` of its root; F39 pins the refusal of the state as it is, then restores it without that `$id` | The contract was wrong, and the test followed it: RC4 of `API.md` refuses a top `$id` that is not the root's, in lot 1 as here. No line of code changes |
 
+**After the bench commit, `1381d0c` and `ca6ed21` (2026-12-28; read, nothing run, before any figure;
+`~/dev/_perf-ravioli/TT-LOT2-RULINGS.md`).** No threshold moves.
+
+| Place | Edit | Reason |
+|---|---|---|
+| G2-off-2, the case read apart | The three keys of `abc.js` that are that `restore`; G5.12 read as t = 1.00 against `restore, every leaf differs` | The instance of case C never steps: two keys of lot 1 are the same `restore` as the new one |
+| G2-on | M-on-1 in epoch 1 is `history.js --mode kept --epoch 1` | It had no bench |
+| The measure of a fork, its first paragraph; M-fork-3 | The board on the bench; the cases, the subscriber, n as the ids minted, `24 × n̄` per operation for a case that alternates; the bytes of the other steps after a landing | "`push` (it mints one node)" was wrong: the case is `push / pop` and a push mints two ids |
+| M-fork-4 | Both arms have `history: 16`; k is the one of epoch 0 | The bench read the arm off as history off |
+| "The bench commit of lot 2" | The flags added and the counter of `restore, one leaf differs` | The above; a flaw of lot 1's bench at 50 000 nodes |
+
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
 (`forkFrom` among the reads), A2-F4 (`fork` among the refused names and in the migration table). **In
@@ -1808,6 +1819,14 @@ history is off is a plain `Engine`; one whose history is on is a `TimedEngine`, 
     (G5.11) now leaves one batch without a patch, where `LOT1` builds none. Its time is not held to the
     ratio against `LOT1`; it stays under G5.12 as written (not above a `restore` in which every leaf
     differs), read in the same series. Its bytes are reported with no verdict.
+    **Read on the bench (arbiter, 2026-12-28, before any figure).** In `abc.js` that restore is three keys
+    per label, for the instance of case C never steps and a `restore` given no `outcome` lands on step 0:
+    `restore to the same state (snapshot)`, `restore, wire form (ids), same state`, and the new
+    `restore, nothing differs`. Each is read by G5.12 with the words of `GOFF` 3.6: x is the key, ref is
+    `restore, every leaf differs` of the same label, both on arm L and in the same passes, t = 1.00 ("not
+    above"); holds when no `LOSS` is left. Their ratio against `LOT1` is printed with no verdict.
+    `restore, one leaf differs` is a landing like the others, once its counter no longer restarts ("The
+    bench commit of lot 2").
   - What each verdict does is the table of `GOFF` 3.8, read for lot 2.
 - **(G2-off-3)** The whole suite of `LOT1` (crafter, ravioli-next, ravioli 1.x) is green with no test
   changed but those listed above.
@@ -1815,13 +1834,18 @@ history is off is a plain `Engine`; one whose history is on is a `TimedEngine`, 
   (`k <= 2 × J + 256`; `med(H) / med(L) <= 2.00`), on an instance in epoch 0 and on one in epoch 1 (one
   `fork()` at the tip after the creation of the rig), and hold. In epoch 1, J is the JSON size of the
   batch as that instance emits it, its `epoch` included.
+  **The bench (2026-12-28).** M-on-2 in epoch 1 is `gate.js --epoch 1` on both arms (the arm off lands by a
+  `restore` of its own state). M-on-1 in epoch 1 is `history.js --mode kept --epoch 1`, the same landing
+  before the warm-up, on both arms: the first writing of the bench commit gave `--epoch 1` to `gate.js` and
+  `abc.js` only, which left M-on-1 in epoch 1 with no bench.
 - The guards of the Crafter half (G1 to G3, as read above) are conditions of that half.
 
 **The measure of a fork, written before any figure is read** (a board with no reaction and no
 transformation). The words, the passes and the machine are those of `GOFF` 3 (ten passes for a time,
 three for bytes and for a heap, the two arms of a comparison alternating; a time `LOSS` is run again alone
 at fourteen passes before it counts). Every number below is fixed here, before any figure; the first
-figure of a case anchors nothing that is written.
+figure of a case anchors nothing that is written. The board, on the bench (2026-12-28): `history.js --mode
+fork` and `--mode forkheap` declare no step reaction; M-fork-3 runs `gate.js --no-reaction`, in both arms.
 - **(M-fork-1) A `fork()` writes no node.** `fork() at the tip` and `rewindTo d1 then fork()`, timed
   around `fork()` alone, at 2 000 and at 50 000 nodes. x is 50 000, ref is 2 000, t = 1.10: holds when no
   `LOSS` is left (a ratio of medians above 1.10 with `min(50 000) > max(2 000)`).
@@ -1853,6 +1877,24 @@ figure of a case anchors nothing that is written.
   Daniel's decision (decision 6, EP19), so each node minted after a landing has a longer id. **Everything
   else stays "equal"**: a step that creates no node after a landing (`root field, epoch 1`) is held to
   `extra <= tol`, and so is every step in epoch 0.
+  **Read on the bench (arbiter, 2026-12-28, before any figure; no number above moves).** The Ravioli cases
+  are `root field` and `push / pop` of `gate.js --no-reaction`, with `--history true` and without, with
+  `--subscriber` (one batch subscriber on `hero.container` that reads `patches.length`) and without; E1 is
+  the same command with `--epoch 1`, in a process of its own, the two arms alternating. Crafter's are
+  `root field, epoch 1` against `root field` and `push, epoch 1` against `push / pop`, variants `crafter`
+  and `crafterSub`, each case in a process of its own (G3). "`push` (it mints one node)" was wrong twice:
+  no case only pushes, and the item pushed holds a nested model. The case alternates a push and a pop; n
+  counts the ids minted (`newId`: one per model node built, one per cell of a list of primitives): 2 for
+  a push of `gate.js` and of Crafter's bench (the item and its `meta`; `tags: []` mints none), 0 for a pop.
+  The figure of the case is per operation, so its bound is `24 × n̄`, n̄ being the ids minted per operation:
+  1, so **24 bytes per operation, the figure written above**. The pop half has no tolerance of its own,
+  which is stricter than the rule read step by step by half of `tol` (4 bytes at the floor); a `MORE` inside
+  that margin goes to the relay like any other, with the margin said. A bytes figure of this case read on a
+  window of an odd count of operations is not read: the process is run again. The steps of the other
+  cases of `gate.js` and `abc.js` after a landing (`--epoch 1`, history off and on) are read in bytes
+  against the same case without the flag, by the same formula (`extra <= tol`; `B …: push / pop` of
+  `abc.js` mints one id per push: n̄ = 0.5, 12 bytes): the relay's sentence of G2-off-2, "the steps made
+  after a landing included". Their times carry no verdict but for the two cases named here.
 - **(M-fork-4) The heap.** `history: 16`, at 2 000 and at 50 000 nodes. Arm on: rounds of ten root-field
   steps, `rewindTo(tip − 5)`, `fork()`. Arm off: rounds of ten root-field steps. After round 100 and after
   round 1 000: `global.gc()` twice, then `heapUsed`; `growth` is the difference;
@@ -1862,6 +1904,11 @@ figure of a case anchors nothing that is written.
   `root field` at that size. Printed beside it and not a criterion: `g / 900`, the bytes per round.
   (Branches that were dropped and still held would give g near `900 × 5 × k`, ten times the bound.
   Declared: a leak under about 72 bytes per fork passes under the floor.)
+  **Read on the bench (2026-12-28, before any figure).** `history: 16` is said of the measure: both arms
+  have it. The arm off is the same instance with no `rewindTo` and no `fork()` (the first bench read it as
+  history off; g would then also carry what the buffer itself keeps, which is M-on-5's to judge). k is the
+  one M-on-1 reads in epoch 0, the k of `GOFF` 3.6; the one of epoch 1 is expected equal or larger, by the
+  `epoch` field.
 
 One missed: the lot comes back to the arbiter before it ships; no threshold is moved by whoever measures.
 None of them moves the default of `history`, which lot 1's measures decide.
@@ -1873,6 +1920,14 @@ after the creation of each rig and before its warm-up (a `restore` of its own st
 (`fork() at the tip`; `rewindTo d1 then fork()`; the round of M-fork-2 at 16 and at 256) and
 `--mode forkheap` (M-fork-4). `abc.js` gains `restore, nothing differs`. All at 2 000 and 50 000 nodes
 but where said. In Crafter's bench: `root field, fork`, `root field, epoch 1`, `push, epoch 1`.
+
+**Amended on 2026-12-28, on the reading of `1381d0c` and `ca6ed21`** (the rulings are in
+`TT-LOT2-RULINGS.md`, "The bench commit"). `history.js --mode kept` takes `--epoch 1` too (G2-on).
+`gate.js` gains `--subscriber` and `--no-reaction` (M-fork-3). `--mode forkheap` runs with `--history 16` in
+both arms and takes `--arm on|off` (M-fork-4). In `abc.js` the counter of `C …: restore, one leaf differs`
+no longer restarts at each window: at 50 000 nodes (20 repetitions) windows 2 to 5 wrote the values the
+instance held, so the median was a `restore` with nothing differing. `BENCH` is the last commit of the
+bench author; each of its commits holds bench files only.
 
 ## Provisional choices, to show Daniel
 

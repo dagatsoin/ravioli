@@ -656,6 +656,11 @@ jump" or "a `fork()`".
   `TIME-TRAVEL.md`; not jest tests. The parent, the protocol, the words and the machine are theirs (`LOT1`;
   `GOFF` 3; on the PC, never on the Mac). **Every number is fixed here, before any figure.** "With a view" is:
   one filtered and sorted view of the list the case writes, as in the measure of TV14.
+  **The view, fixed on 2026-12-28 before any figure** (the first bench commit chose it; no text gave one):
+  `view(list).where(t => t.id % 4 !== 3).map(t => ({ key: t.id, name: t.name })).orderBy('key')`, given as
+  the representation, on the list of the bench model (`list` in `gate.js` and `history.js`, `items` in
+  `abc.js`). One item in four is left out; a row is the id and the name, sorted by the id, so renaming an
+  item changes one row and moves none. The measure of TV14 takes the same view.
   - **(G2-view-1) On the diff**, read by the reviewer on the uncommitted diff.
     `git diff LOT1 -- packages/projections/src`: `adapters/container.ts` alone differs. On the path of a step,
     against `LOT1`:
@@ -681,6 +686,13 @@ jump" or "a `fork()`".
   - **(G2-view-2) An ordinary step with a view does not lose.** `step, history on`, and the same step with the
     history off, each with a view, at 2 000 and 50 000 nodes: the lot against `LOT1`, t = 1.05, no `LOSS`
     left after the reruns.
+    **The cases (arbiter, 2026-12-28, before any figure; the threshold does not move).** The step of
+    `step, history on` writes a root field, which the view does not read: it runs `feed` and nothing of the
+    list of the view. The guard is therefore read on two sets, by the same rule: the two named cases
+    (`history.js --mode nav --view`, with `--history true` and with `--history off`), and the seven step
+    cases of `gate.js --view` (`root field`, `element field`, `push / pop`, `map value`,
+    `set member of 1000 (toggle 7)`, `step without change`, `list sort`), with `--history true` and
+    without. `creation` and the other cases of `gate.js` carry no verdict here.
   - **(G2-view-3) A `restore` with a view stays on the delta path.** A new case, `restore, one leaf differs`,
     history off, with a view, at 2 000 and 50 000 nodes, timed around `restore` alone: the lot against
     `LOT1`, t = 1.05, no `LOSS` left.
@@ -690,10 +702,17 @@ jump" or "a `fork()`".
     follow the size of the views).
   - **(M-fork-4v) The heap.** M-fork-4 as written, with a view declared in both arms, k being read with the
     view declared (the reading of TV14): holds when `g <= T5`.
+    **Two cases (arbiter, 2026-12-28, before any figure).** `root field`, which is M-fork-4 as written, and
+    `element field` (each of the ten steps of a round renames one item of the list). A branch that wrote
+    nothing of the list leaves nothing in a view whatever the code does, so the first alone would not show
+    TV23. Each holds when `g <= T5`, k being that of the same write, read with the view declared
+    (`history.js --mode kept --view`, in epoch 0). Both arms have `history: 16` and the view; the arm off
+    makes no `rewindTo` and no `fork()` (M-fork-4, as read on the same day).
 
   One missed: the lot comes back to the arbiter before it ships; no threshold is moved by whoever measures.
   The bench commit of lot 2 gains these cases, by its own author. The measure of TV14 stays owed and is not
-  replaced by these.
+  replaced by these. M-fork-2 is not asked with a view: nothing a view holds follows the length of the path
+  (TV14).
 
 ### How the code of `400c080` meets them (read, not run)
 
