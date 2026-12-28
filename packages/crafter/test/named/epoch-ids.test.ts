@@ -172,7 +172,7 @@ describe('a landing on a state that holds the ids of its key (FREE-RANK.md, FR9)
     expect(shown(r)).toBe(before)
   })
 
-  it.each(['listener', 'autorun'])('[FR9] FR-T14: a root step given a key, opened by a %s woken by the landing, stays loud: DUPLICATE_ID to onError, nothing written; the landing took a free rank', observer => {
+  it.each(['listener', 'autorun'])('[FR9] FR-T14: a root step given a key, opened by an observer (%s) of the landing commit, stays loud: DUPLICATE_ID to onError, nothing written; the landing took a free rank', observer => {
     const errors: any[] = []
     const r = rig('listener', { onError: (e: unknown) => { errors.push(e) } })
     holding(r, '1.0')
