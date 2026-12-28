@@ -5,6 +5,14 @@
  *
  * Red today: life 1 adds three todos (`o:1:0`, `o:2:0`, `o:3:0`); a later life restores them in a batch 1, and its next
  * add mints `o:2:0`, held: the step fails (`failed` holds it, no batch, so every next try fails the same way).
+ *
+ * The scenarios are written against lot 2's behaviour and are judged on DEV2 (`dev` after lot 2's merge, which this
+ * branch takes before the code): the key is `<epoch>.<batch + 1>`, a `restore` lands on the step of its outcome, a `reset`
+ * on 0.
+ *  - FR-R3 by a `reset` needs DEV2: there it is red before the code (traced by reading, not run). If it is green on DEV2
+ *    before the code, it is titled a guard too.
+ *  - FR-R3 by a `restore` with its outcome is a guard: on DEV2 it is green before the code, the outcome protects (on
+ *    `1e7b62b`, without lot 2, it is red as the others are).
  */
 import { boardBase, boardInput, build, idOf, quiet, wireOf } from './r5-rig'
 
@@ -65,7 +73,22 @@ describe('a state saved with its ids, restored in a new life', () => {
     await adds(three, 'third')
   })
 
-  it('[FR1] FR-R3: a life that landed twice (restore, adds, a revert to its own first save, adds), and the one after it', async () => {
+  it('[FR1] FR-R3: a life that landed twice, the second landing bringing the number down (restore, adds, reset on its own state, adds), and the one after it', async () => {
+    const one = await firstLife(false)
+    const two = restored(false, wireOf(one, { outcome: one.lastProposal }))
+    await adds(two, 'second')
+    const alive = idsOf(two)
+    expect(alive).toHaveLength(9)
+    two.reset(wireOf(two).data)
+    expect(two.stepId).toBe(0)
+    expect(idsOf(two)).toEqual(alive)
+    await adds(two, 'after')
+    expect(two.lastProposal.step).toBe(3)
+    const three = restored(false, wireOf(two, { outcome: two.lastProposal }))
+    await adds(three, 'third')
+  })
+
+  it('[FR1] FR-R3 guard, green before the code: the outcome protects (restore, adds, a revert to its own first save, adds, and the life after it)', async () => {
     const one = await firstLife(false)
     const two = restored(false, wireOf(one, { outcome: one.lastProposal }))
     await adds(two, 'second')

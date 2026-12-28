@@ -1,12 +1,12 @@
 /**
  * Free rank: under the default key, an id already held takes the next free rank (spec/FREE-RANK.md, FR1 to FR11; tests
- * FR-T1 to FR-T12 of section 5, and one of FR4). Public API only, through `any`. Written before the code.
+ * FR-T1 to FR-T12 and FR-T15 of section 5, and one of FR4). Public API only, through `any`. Written before the code.
  *
  * "State S" is a hydration `{ batch: 0, state }` whose state holds ids `o:1:<r>` (and others where said): it is made by
  * transactions given a key, then its batch number is put back to 0, so that the next step with no key is key 1.
  *
  * Green today (pins, which an implementation must keep): the three tests of FR-T6, the two `{ key: 1 }` tests of FR-T11,
- * and the one of FR-L2 (the names are not read where the id is free). Everything else is red today (`DUPLICATE_ID`). The tests of FR-T5 hold a half that is green today (the key given
+ * the one of FR-L2 (the names are not read where the id is free) and the `{ key: 1 }` half of FR-T15. Everything else is red today (`DUPLICATE_ID`). The tests of FR-T5 hold a half that is green today (the key given
  * stays loud) and a half that is red (the same step with no key passes).
  *
  * FR-T13 and FR-T14 (a landing, FR9) are not here: they need `fork` (lot 2) and go in epoch-ids.test.ts.
@@ -289,6 +289,37 @@ describe('a key given by the caller stays loud', () => {
       closed.c.transaction(() => { closed.root.todos.push(closed.c.create(Todo, todo('new'))) })
     }, { key: 1 }), 'DUPLICATE_ID')
     expect(closed.c.batchId).toBe(0)
+  })
+})
+
+describe('set of a primitive mints a key it does not use', () => {
+  /** `a[0]` is the cell o:1:0. */
+  const setState = (): any => {
+    const c: any = createContainer(Lists, { input: { a: [], b: [] } as any, origin: 'o' })
+    c.transaction(() => { c.root.a.push('z') }, { key: 1 })
+    const h = copyOf(c.getHydration()) as any
+    h.batch = 0
+    return h
+  }
+
+  it('[FR1, FR-L4] FR-T15: with no key, set(0, x) then a push: the cell keeps o:1:0 and holds x, the pushed cell is o:1:2', () => {
+    const { c, root } = from(setState(), Lists)
+    expect(cellKeys(c, 'a')).toEqual(['o:1:0'])
+    c.transaction(() => {
+      root.a.set(0, 'x')
+      root.a.push('new')
+    })
+    expect(cellKeys(c, 'a')).toEqual(['o:1:0', 'o:1:2'])
+    expect(root.a.toArray()).toEqual(['x', 'new'])
+  })
+
+  it('[FR5, FR-L4] FR-T15: under { key: 1 } the set alone is DUPLICATE_ID and writes nothing (green today)', () => {
+    const { c, root, batches } = from(setState(), Lists)
+    const before = JSON.stringify(c.getHydration())
+    expectCode(() => c.transaction(() => { root.a.set(0, 'x') }, { key: 1 }), 'DUPLICATE_ID')
+    expect(JSON.stringify(c.getHydration())).toBe(before)
+    expect(c.batchId).toBe(0)
+    expect(batches).toHaveLength(0)
   })
 })
 
