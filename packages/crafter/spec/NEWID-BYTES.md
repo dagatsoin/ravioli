@@ -144,7 +144,7 @@ Crafter's own gate on PC1, as G-FR ran it (`FREE-RANK.md`, section 7, read by
 `~/dev/_perf-ravioli/FREE-RANK-GATE-RULINGS.md`: the words `EQUAL`, `LESS`, `MORE`, `UNRESOLVED`,
 `tol = max(8, 0.001 × med(parent))` bytes per step, `LESS` reported and not a miss, the reruns). **Parent P:
 the commit of `dev` that holds the free-rank lot and lot 3**, which this branch takes before the measure (its
-hash is written here then). *Each lot pays for its own lines.* If `git diff 82502cc P -- packages/crafter/src`
+hash is written here then: **P is `06ec49b`**). *Each lot pays for its own lines.* If `git diff 82502cc P -- packages/crafter/src`
 is not empty, this file is read again by the arbiter first.
 
 - **G-NB-1. By reading, on the diff.** Only `core.ts` changes in `src`: `newId`, two fields, one method out of
@@ -159,7 +159,9 @@ is not empty, this file is read again by the arbiter first.
   Forecast, not a threshold: 72 B less per push, 36 per operation.
   **An `UNRESOLVED` at 2 000 nodes, fixed here before any figure.** It is to be expected for `crafterSub`:
   on `86d9cc4` the ranges of `push, epoch 1` were 19 B wide (`crafter`) and 33 B wide (`crafterSub`), a
-  process holds a level of its own, and `LESS` asks `max(L) < min(P)` for a gain forecast at 36. It is run
+  process holds a level of its own, and `LESS` asks `max(L) < min(P)` for a gain forecast at 36. On these two cases
+  `EQUAL` is `|d| <= tol` alone: the second half of `EQUAL` in `GOFF` 3.6 (overlap, narrow parent) is not read at 2 000
+  nodes on this line, first passes and rerun, so such a pair is `UNRESOLVED` (`NB-READING-RULING.md`, 1). It is run
   again as G-FR's rulings say; if it stays `UNRESOLVED`, the case holds when the three are true: (a) holds
   on that case; `d = med(L) − med(P) <= −18`; `max(L) <= max(P)`. *The one number that is new, declared:
   18 is half the forecast. Two of the three strings gone read −24, one alone −12: it tells them apart.*
@@ -167,6 +169,8 @@ is not empty, this file is read again by the arbiter first.
   read as G-FR's rulings read one (`max(L) <= max(P) + tol`, to the relay with the figures).
 - **G-NB-3. Everything else: equal.** G-FR-2 (time: no `LOSS`, every set) and G-FR-3 (bytes: `EQUAL` or
   `LESS`) as they are written, against P; `root field, epoch 1` among the bytes cases (it mints nothing).
+  `crafterSub types x8 create` stood `UNRESOLVED` in G-FR by the parent's own levels; if it stands so again it is
+  read as `NB-READING-RULING.md`, 2.
 - **No Ravioli sitting.** No line of `ravioli-next` changes. `abc.js`, `B <label>: push alone` under
   `--epoch 1`, may be printed with no verdict.
 - **A miss** suspends the merge and comes back to the arbiter with the figures. Suites: the whole of
