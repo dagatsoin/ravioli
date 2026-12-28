@@ -851,7 +851,8 @@ M-on-1 on the parent; G2 of the Crafter half in a sitting of its own. No clause,
 changes. **The same day, the relay's two answers**, written under G2-on: M-on-1 keeps its written formula,
 printed and said missed since lot 1's second sitting, and holds the merge only when the lot keeps more than
 `LOT1` (the noise is that of `GOFF` 3.6's bytes words, fixed there by the arbiter); no waiver for G2 of the
-Crafter half.
+Crafter half, of which a missed line, confirmed by its rerun, suspends the merge and goes to the arbiter,
+then to the relay (not a definitive refusal).
 
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
@@ -1899,10 +1900,16 @@ history is off is a plain `Engine`; one whose history is on is a `TimedEngine`, 
   2026-12-28, before any figure): no waiver for its G2**, which is read on PC1 before the merge, in a
   reservation of its own (`TT-LOT2-RULINGS.md`, "Crafter's G2: the sitting scripts"). Choice 71 closes on
   "G2 and G3 are read once ... and reported with the lot; whether a gap blocks follows the acceptance rule in
-  force when the lot is judged": the rule in force for this lot is that one, read here as "a line of G2 that
-  reads missed holds the merge and comes back to the arbiter with its figures", as every guard of this
-  section does. (That reading of "no waiver" is the arbiter's; it went up to the relay for a yes or a no,
-  the relay having answered on a question that did not quote choice 71's sentence.)
+  force when the lot is judged". The arbiter read "no waiver" as "a line of G2 that reads missed holds the
+  merge" and sent that reading up, the relay having answered on a question that did not quote choice 71's
+  sentence. **The relay confirmed it the same day, before any figure, for this merge** (its decision, as the
+  session carried it; Daniel has not answered himself): a missed line of G2, confirmed by its rerun, suspends
+  the merge and comes back to the arbiter with its figures, then to the relay. It is not a definitive
+  refusal: Daniel's "speed blocks nothing" for the alpha (the head of Crafter's `API.md`) counts in that
+  arbitration, in which "a memory leak or a cost with history off weighs more than a time gap with history
+  on". That is the acceptance rule in force for this lot. It moves no threshold and no word of a line: a line
+  reads missed by its written rule, whoever measures decides nothing, and the weighing comes after the
+  line, by the arbiter and then the relay.
 
 **The measure of a fork, written before any figure is read** (a board with no reaction and no
 transformation). The words, the passes and the machine are those of `GOFF` 3 (ten passes for a time,
