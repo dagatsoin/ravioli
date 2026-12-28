@@ -230,7 +230,7 @@ describe('free ids and lists', () => {
   })
 
   // 53
-  it('53. a $id that is not a non-empty string is INVALID_VALUE; a minted id that meets a given one is DUPLICATE_ID and the reconcile is refused (RC18) [SPEC-SILENT: the first id minted of a step has rank 0]', () => {
+  it('[FR1, FR7] 53. a $id that is not a non-empty string is INVALID_VALUE; a minted id that meets a given one takes the next free rank (RC18 as amended by FREE-RANK.md) [SPEC-SILENT: the first id minted of a step has rank 0]', () => {
     const { owner, c } = rig({ a: { $id: 'a1', v: 1 } })
     const before = copyOf(c.getHydration())
     for (const bad of [5, '', null, true, {}, [], 1.5]) {
@@ -242,14 +242,13 @@ describe('free ids and lists', () => {
 
     // a live object holds an id that the next step would mint: <origin>:1:0
     const dup = rig({ a: { $id: 'o:1:0', v: 1 } })
-    const dupBefore = copyOf(dup.c.getHydration())
-    expectCode(() => dup.owner.reconcile({ a: { $id: 'o:1:0', v: 1 }, b: { v: 2 } }), 'DUPLICATE_ID')
-    expect(copyOf(dup.c.getHydration())).toEqual(dupBefore)
-    expect(dup.c.batchId).toBe(0)
-    expect(dup.c.lastBatch).toBeUndefined()
-    // without the object that is new, nothing is minted: accepted
-    dup.owner.reconcile({ a: { $id: 'o:1:0', v: 2 } })
+    const a = dup.root.a
+    dup.owner.reconcile({ a: { $id: 'o:1:0', v: 1 }, b: { v: 2 } })
     expect(dup.c.batchId).toBe(1)
+    expect(idOf(dup.root.b)).toBe('o:1:1')
+    expect(dup.root.b.v).toBe(2)
+    expect(dup.root.a === a).toBe(true)
+    expect(idOf(dup.root.a)).toBe('o:1:0')
   })
 })
 

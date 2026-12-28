@@ -369,17 +369,20 @@ export const ReconcileOps = {
       return occ
     }
     ctx.fresh = true
-    return this.rcShell(t, this.newId())
+    return this.rcShell(t, this.newId(), ctx)
   },
 
-  /** A new node with its id and no content yet (born in this step, as `create` builds one). */
-  rcShell(this: Core, t: RT, id: string): ModelNode {
+  /**
+   * A new node with its id and no content yet (born in this step, as `create` builds one). `ctx` is given by the mint of an
+   * entry: its names are read only when the minted id is held.
+   */
+  rcShell(this: Core, t: RT, id: string, ctx?: RCtx): ModelNode {
     const Cls = this.classOf(t)
     const n: ModelNode = new Cls()
     n.$c = this
     n.$t = t
     n.$id = id
-    if (this.ids.has(id)) this.fail('DUPLICATE_ID', `id "${id}" is already held by the container`)
+    if (this.ids.has(id)) n.$id = id = this.freeRank(id, this.ids, 'container', ctx?.named)
     this.ids.set(id, n)
     n.$linkStep = this.stepNo
     this.linkTouched.push(n)
@@ -777,8 +780,8 @@ export const ReconcileOps = {
       let ci = lo
       for (let j = lo; j < hn; j++) {
         if (ins[j - lo] === 1) {
-          const key = this.newId()
-          if (c.$idx.has(key)) this.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
+          let key = this.newId()
+          if (c.$idx.has(key)) key = this.freeRank(key, c.$idx, 'list')
           prev = this.insertCell(c, key, nv[j], prev)
         } else {
           while (del[ci - lo] === 1) ci++

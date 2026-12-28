@@ -2,10 +2,16 @@
  * The ids and the default keys across epochs (spec/API.md, choice 71 as lot 2 reads it: EP19, EP20; test 39 is amended by
  * lot 2). The numbers are those of "Tests to write" of choice 71. Public API only, through `any`. Written before the
  * code: red until `fork` and the key that carries the epoch exist (35 and parts of 39 and 41 guard what is today's).
+ *
+ * FR-T13 and FR-T14 are those of spec/FREE-RANK.md (FR9, a landing), written before its code: red until a landing with
+ * no key takes the next free rank; the pin of FR-T13 (a fork given a key stays loud) is green before it.
+ * FR-T16 (FR9: the boolean is cleared when the function of the fork throws or refuses) is added to the list of section 5
+ * after its review; green before the code, it catches a boolean left set.
+ * FR-T17 to FR-T20 are hardening tests owed by the review of the code: written after it, green with it.
  */
-import { idOf, isAlive } from '../../src'
-import { copyOf, expectCode, idsOf, Todo, todo } from './fixtures'
-import { addTodo, ERig, forkTo, fromHydration, last, nameStep, pair, rig, run } from './epoch-rig'
+import { createContainer, idOf, isAlive, isRefusal, refuse } from '../../src'
+import { copyOf, expectCode, idsOf, Pair, Todo, todo } from './fixtures'
+import { addTodo, ERig, forkTo, fromHydration, last, nameStep, pair, rig, run, shown } from './epoch-rig'
 
 const nothing = (): undefined => undefined
 
@@ -140,5 +146,142 @@ describe('ids across epochs (choice 71, EP19, EP20)', () => {
     expect(pair(r.c)).toEqual([1, 1])
     expect(addTodo(r, 'retried')).toBe(held)
     expect(pair(r.c)).toEqual([1, 2])
+  })
+})
+
+describe('a landing on a state that holds the ids of its key (FREE-RANK.md, FR9)', () => {
+  /** A step under a key given: the state then holds `o:<key>:0`. */
+  const holding = (r: ERig, key: string): void => {
+    expect(addTodo(r, `held ${key}`, { key })).toBe(`o:${key}:0`)
+  }
+
+  it('[FR9] FR-T13: a fork with no key on a state that holds o:1.0:0 lands on (1, 0), its node is o:1.0:1, and the fork batch carries that id', () => {
+    const r = rig('listener')
+    holding(r, '1.0')
+    const id = r.c.fork(() => addTodo(r, 'in'), { step: 0 })
+    expect(id).toBe('o:1.0:1')
+    expect(pair(r.c)).toEqual([1, 0])
+    expect(last(r).patches.filter((p: any) => p.op === 'add').map((p: any) => p.value.$id)).toEqual(['o:1.0:1'])
+    expect(live(r)).toContain('o:1.0:0')
+    expect(live(r)).toContain('o:1.0:1')
+  })
+
+  it('[FR9, FR5] FR-T13 pin, green before the code: a fork given { key: \'k\' } on a state that holds o:k:0 is DUPLICATE_ID, the pair and the state as before', () => {
+    const r = rig('listener')
+    holding(r, 'k')
+    const before = shown(r)
+    expectCode(() => r.c.fork(() => addTodo(r, 'in'), { step: 0, key: 'k' }), 'DUPLICATE_ID')
+    expect(pair(r.c)).toEqual([0, 1])
+    expect(shown(r)).toBe(before)
+  })
+
+  it.each(['listener', 'autorun'])('[FR9] FR-T14: a root step given a key, opened by an observer (%s) of the landing commit, stays loud: DUPLICATE_ID to onError, nothing written; the landing took a free rank', observer => {
+    const errors: any[] = []
+    const r = rig('listener', { onError: (e: unknown) => { errors.push(e) } })
+    holding(r, '1.0')
+    holding(r, 'k')
+    let armed = false
+    let asked = 0
+    let landed = ''
+    const open = (): void => {
+      if (!armed) return
+      armed = false
+      asked++
+      landed = shown(r)
+      expect(r.c.transaction(() => addTodo(r, 'queued'), { key: 'k' })).toBeUndefined()
+    }
+    if (observer === 'listener') r.c.subscribe(open)
+    else r.c.autorun(() => { void r.root.name; open() })
+    armed = true
+    const id = r.c.fork(() => { r.root.name = 'forked'; return addTodo(r, 'in') }, { step: 0 })
+    expect(id).toBe('o:1.0:1')
+    expect(asked).toBe(1)
+    expect(errors.map(e => e.code)).toEqual(['DUPLICATE_ID'])
+    expect(shown(r)).toBe(landed)
+    expect(pair(r.c)).toEqual([1, 0])
+  })
+
+  const thrower = (r: ERig): void => {
+    expect(() => r.c.fork(() => { r.root.name = 'thrown'; throw new Error('the fork throws') }, { step: 0 })).toThrow('the fork throws')
+  }
+  const refuser = (r: ERig): void => {
+    expect(isRefusal(r.c.fork(() => { r.root.name = 'refused'; return refuse('no') }, { step: 0 }))).toBe(true)
+  }
+
+  it.each([['throws', thrower], ['returns a refusal', refuser]] as Array<[string, (r: ERig) => void]>)('[FR9, FR5] FR-T16 pin, green before the code: after a fork with no key whose function %s, a step given a key that meets a held id is DUPLICATE_ID, nothing written', (_name, landing) => {
+    const r = rig('listener')
+    holding(r, 'k')
+    const before = shown(r)
+    landing(r)
+    expect(shown(r)).toBe(before)
+    expectCode(() => addTodo(r, 'after', { key: 'k' }), 'DUPLICATE_ID')
+    expect(pair(r.c)).toEqual([0, 1])
+    expect(shown(r)).toBe(before)
+  })
+
+  /** The keys of the cells of `tags`, from the wire form. */
+  const tagKeys = (r: ERig): string[] => r.c.getHydration().state.tags.$list.map((e: any) => e.$id)
+
+  it('[FR9, FR1] FR-T17: the mint of an entry in a landing with no key: plain data pushed on a state that holds o:1.0:0 is the node o:1.0:1', () => {
+    const r = rig('listener')
+    holding(r, '1.0')
+    r.c.fork(() => { r.root.todos.push(todo('plain')) }, { step: 0 })
+    expect(pair(r.c)).toEqual([1, 0])
+    const born = r.root.todos.at(r.root.todos.length - 1)
+    expect(born.title).toBe('plain')
+    expect(idOf(born)).toBe('o:1.0:1')
+    expect(live(r)).toContain('o:1.0:0')
+  })
+
+  it('[FR9, FR3] FR-T17: the mint of a cell in a landing with no key: a primitive pushed into a list that holds the cell o:1.0:0 takes the key o:1.0:1', () => {
+    const r = rig('listener')
+    r.c.transaction(() => { r.root.tags.push('held') }, { key: '1.0' })
+    expect(tagKeys(r)).toContain('o:1.0:0')
+    r.c.fork(() => { r.root.tags.push('new') }, { step: 0 })
+    expect(pair(r.c)).toEqual([1, 0])
+    expect(r.root.tags.toArray().slice(-2)).toEqual(['held', 'new'])
+    expect(tagKeys(r).slice(-2)).toEqual(['o:1.0:0', 'o:1.0:1'])
+  })
+
+  it('[FR9, FR4] FR-T18: a fork given { step: 0, key: undefined } is a fork with no key: its node is o:1.0:1', () => {
+    const r = rig('listener')
+    holding(r, '1.0')
+    expect(r.c.fork(() => addTodo(r, 'in'), { step: 0, key: undefined })).toBe('o:1.0:1')
+    expect(pair(r.c)).toEqual([1, 0])
+  })
+
+  it('[FR9, FR5] FR-T19: after a fork with no key whose commit is refused (REQUIRED_SLOT_VACATED), a step given a key that meets a held id is DUPLICATE_ID, nothing written', () => {
+    const c: any = createContainer(Pair, { input: { a: todo('a'), b: todo('b') } as any, origin: 'o' })
+    const batches: any[] = []
+    c.subscribe((b: any) => { batches.push(b) })
+    c.transaction(() => { c.root.a = c.create(Todo, todo('held')) }, { key: 'k' })
+    expect(idOf(c.root.a)).toBe('o:k:0')
+    const read = (): string => JSON.stringify({ h: c.getHydration(), s: c.getSnapshot(), n: batches.length })
+    const before = read()
+    expectCode(() => c.fork(() => { c.root.a = c.root.b }, { step: 0 }), 'REQUIRED_SLOT_VACATED')
+    expect(read()).toBe(before)
+    expectCode(() => c.transaction(() => { c.root.a = c.create(Todo, todo('after')) }, { key: 'k' }), 'DUPLICATE_ID')
+    expect(pair(c)).toEqual([0, 1])
+    expect(read()).toBe(before)
+  })
+
+  it('[FR9] FR-T20: a fork with no key asked by an observer while observers are woken is queued, then lands with its node under o:1.0:1', () => {
+    const errors: any[] = []
+    const r = rig('listener', { onError: (e: unknown) => { errors.push(e) } })
+    holding(r, '1.0')
+    let armed = false
+    let id = ''
+    r.c.subscribe(() => {
+      if (!armed) return
+      armed = false
+      expect(r.c.fork(() => { id = addTodo(r, 'queued') }, { step: 0 })).toBeUndefined()
+      expect(id).toBe('')
+    })
+    armed = true
+    nameStep(r, 'wake')
+    expect(errors).toEqual([])
+    expect(id).toBe('o:1.0:1')
+    expect(pair(r.c)).toEqual([1, 0])
+    expect(live(r)).toContain('o:1.0:1')
   })
 })

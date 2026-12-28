@@ -449,8 +449,8 @@ export class ListNode extends Coll {
     }
     const w = primVal(this.$item, x)
     if (w === undefined) c.fail('INVALID_VALUE', 'invalid list item')
-    const key = c.newId()
-    if (this.$idx.has(key)) c.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
+    let key = c.newId()
+    if (this.$idx.has(key)) key = c.freeRank(key, this.$idx, 'list')
     return { key, v: w }
   }
   /** The names of the items of one call: read only when an item is an entry (instances alone name nothing that matters). */
@@ -500,8 +500,8 @@ export class ListNode extends Coll {
     }
     const w = primVal(this.$item, x)
     if (w === undefined) c.fail('INVALID_VALUE', 'invalid list item')
-    const key = c.newId()
-    if (this.$idx.has(key)) c.fail('DUPLICATE_ID', `id "${key}" is already held by the list`)
+    let key = c.newId()
+    if (this.$idx.has(key)) key = c.freeRank(key, this.$idx, 'list')
     return { key, v: w }
   }
   private placePlain(c: Core, items: any[]): Entry[] {

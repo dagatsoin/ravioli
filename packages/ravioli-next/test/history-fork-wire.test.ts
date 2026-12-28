@@ -5,7 +5,6 @@
  * On an instance whose history is on, no test compares the patches or the inverse of a batch, or the state of a hydration, with a
  * literal (TL3; a hydration is compared with another hydration only).
  */
-import { rejected } from './awaited-rig'
 import { code, copy, counts, hist, mirrorOf, pair, same, sorted } from './history-rig'
 import {
   batchesOf, Board, boardBase, boardInput, build, crafterContainer, getSnapshot, idOf, is, isAlive, nowOf, onModel, quiet, repOf,
@@ -426,7 +425,7 @@ describe('the fork batch', () => {
     expect([after.batch, after.epoch, after.forkFrom, f.stepId]).toEqual([8, 1, 6, 6])
   })
 
-  it('F39 [TL20; EP20] the limit of the ids across two lives, pinned as it is', async () => {
+  it('F39 [TL20; EP20; crafter FREE-RANK.md FR1] the second life goes on: with no key, an id the state holds takes the next free rank', async () => {
     const life1 = build(boardBase(), boardInput())
     const f: any = life1.f
     f.restore(wireOf(f))
@@ -440,14 +439,16 @@ describe('the fork batch', () => {
     g.restore(copy(saved))
     expect([g.epoch, g.stepId]).toEqual([1, 0])
     expect(g.idOf(g.model.todos.at(3))).toBe(idD)
-    const error = await rejected(g.actions.addTodo('e'))
-    // a step that Crafter refuses: raised inside the mutator, so the call resolves and the record holds the failed part
-    expect(error).toBeUndefined()
-    expect(last(life2.journal).failed.map((x: any) => x.error.code)).toEqual(['DUPLICATE_ID'])
-    expect(g.stepId).toBe(0)
-    expect(g.model.todos.length).toBe(4)
+    // the key of this step is that of life 1's: `o:1.1:0` is held by `d`
+    await g.actions.addTodo('e')
+    expect(last(life2.journal).failed).toEqual([])
+    expect(last(life2.journal).status).toBe('stepped')
+    expect(g.stepId).toBe(1)
+    expect(g.model.todos.length).toBe(5)
+    expect(g.idOf(g.model.todos.at(4))).not.toBe(idD)
+    expect(g.idOf(g.model.todos.at(3))).toBe(idD)
 
-    // the ways round: the outcome given with the state ...
+    // no longer needed, and still true: the outcome given with the state ...
     const life3 = build(boardBase(), boardInput())
     const h: any = life3.f
     h.restore({ ...copy(saved), outcome })

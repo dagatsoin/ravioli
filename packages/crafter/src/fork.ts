@@ -39,8 +39,12 @@ function land(k: Core, hold: Hold | null, fn: (root: any) => any, step: number, 
   k.begin(key ?? `${epoch}.${step}`)
   let result: any
   let batch: Batch | null
+  // a landing with no key mints under a default key (FREE-RANK.md, FR9): cleared before `prepare` and `seal`, so that a
+  // root transaction queued by an observer never reads it set
+  k.landing = key === undefined
   try {
     result = fn(k.root)
+    k.landing = false
     if (isRefusal(result)) {
       k.rollback()
       return result
@@ -48,6 +52,7 @@ function land(k: Core, hold: Hold | null, fn: (root: any) => any, step: number, 
     if (k.doomed || k.rootDoomed) throw new CrafterError('TRANSACTION_DOOMED', 'a write failed in this transaction (or an object could not be given its state back): it is refused')
     batch = k.prepare()
   } catch (e) {
+    k.landing = false
     k.rollback()
     throw e
   }
