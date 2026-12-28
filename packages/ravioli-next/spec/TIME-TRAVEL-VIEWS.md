@@ -680,6 +680,12 @@ jump" or "a `fork()`".
     writing counted the read of `forkFrom` and the comparison of `snapshots` alone. It left out the test of
     what is read, its second use, and the comparison in `resolve`, which TV18 itself asks for: the guard is
     brought to the rule, and the code drops nothing.
+    *The parent, on 2026-12-28, after the merge `b4790b9`:* `LOT1` is dev `1e7b62b` (`TIME-TRAVEL.md`, "Lots"),
+    which holds `join` with `by`. Against it `adapters/container.ts` alone differs, as written; against the
+    commit this guard was first read on, eight more files of `packages/projections/src` would, and they are
+    `join`'s. `join` added one line to that file, a field of the type `CollectionLink`, outside the path of a
+    step and outside what lot 2 changed: the diff read on `ee08309` is the diff against `1e7b62b`, and the
+    reading stands. The lines cited for TV18 below are one lower than in the file as it is now.
     `view-engine.ts`, `view-slot.ts` and `views.ts` of
     `packages/ravioli-next/src` are those of `LOT1`, and lot 2 adds to `factory.ts` no line that names the
     views: the end of the chain of a fork is `present`, as after a jump (`factory.ts:1404`, `:696-721`).

@@ -838,6 +838,12 @@ nothing; `~/dev/_perf-ravioli/TT-LOT2-RULINGS.md`).**
 | M-fork-4 | Both arms have `history: 16`; k is the one of epoch 0 | The bench read the arm off as history off |
 | "The bench commit of lot 2" | The flags added and the counter of `restore, one leaf differs` | The above; a flaw of lot 1's bench at 50 000 nodes |
 
+**After the merge `b4790b9` (2026-12-28; dev `1e7b62b`, `join` with `by`, is on this branch).** One edit:
+"Lots", the parent of lot 2: `LOT1` is `1e7b62b`. No clause, no guard and no number changes; the diff of the
+lot against its parent is the one that was read. **The same day, the relay's ruling on the push and the pop**
+is written under M-fork-3, with how it is read on `abc.js`; "The bench commit of lot 2" names the two cases it
+adds.
+
 **To amend in `RAVIOLI-NEXT.md` with the code of the lot** (not in this writing): RS5b (goes), RS6 (the fork
 batch), RS7 (the pair is Crafter's), A2-B11 (goes), A2-B12 (one pair, but after a navigation), A2-F2
 (`forkFrom` among the reads), A2-F4 (`fork` among the refused names and in the migration table). **In
@@ -1113,6 +1119,19 @@ is not `cacd2b5`, it is merged the same way. **The merge opens nothing**: it bri
 acceptance, and the gate above stays as written. Where a line of code is cited by the text of lot 2 written
 before the merge, it is a line of `5eccadb`, to be found again here (Finding 15); the lines cited by "Lot 2:
 fork" of `TIME-TRAVEL-VIEWS.md` are lines of `400c080`.
+**Amended on 2026-12-28, after the merge `b4790b9` (arbiter; `TT-LOT2-RULINGS.md`, "The parent of the
+sitting").** Lot 1 was accepted and merged into dev at `5a3e7f7`, which this branch took at `abd4dbb`. Dev then
+gained `join` with `by` (`1e7b62b`), and this branch took it at `b4790b9`, on the relay's order, so that the
+lot can merge into dev once its measures hold. **`LOT1` is now dev `1e7b62b`, for every guard and every
+measure of lot 2**, the builds of the sitting included: the parent is what the lot stands on, so that the
+difference is lot 2 alone. Checked on the commits, with nothing run: `1e7b62b` is the merge base of dev and
+of the branch; `git diff --numstat 1e7b62b 797ecf3 -- "packages/*/src/*"` gives ten files, the same ten with
+the same counts as `5a3e7f7` against the branch before the merge (Crafter: `apply.ts`, `core.ts`, `fork.ts`,
+`hold.ts`, `index.ts`, `schema.ts`; projections: `adapters/container.ts`; ravioli-next: `factory.ts`,
+`history.ts`, `read-container.ts`); `join` touched no file of `packages/crafter`, of
+`packages/ravioli-next/src` or of a bench. So the diffs read for G1 and G2-off-1 are the same bytes, and those
+readings stand. "The suite of `LOT1`" (G2-off-3) is the suite of `1e7b62b`, the tests of `join` included: it
+is run green at the tip of the branch, on a PC, before anything is measured (`GOFF` 3.1, 3).
 
 | Lot | Scope | Clauses | Needs from Crafter | Test files |
 |---|---|---|---|---|
@@ -1888,13 +1907,31 @@ fork` and `--mode forkheap` declare no step reaction; M-fork-3 runs `gate.js --n
   a push of `gate.js` and of Crafter's bench (the item and its `meta`; `tags: []` mints none), 0 for a pop.
   The figure of the case is per operation, so its bound is `24 × n̄`, n̄ being the ids minted per operation:
   1, so **24 bytes per operation, the figure written above**. The pop half has no tolerance of its own,
-  which is stricter than the rule read step by step by half of `tol` (4 bytes at the floor); a `MORE` inside
-  that margin goes to the relay like any other, with the margin said. A bytes figure of this case read on a
+  which is stricter than the rule read step by step by half of `tol` (4 bytes at the floor); the relay kept
+  it so (its ruling of 2026-12-28, below). A bytes figure of this case read on a
   window of an odd count of operations is not read: the process is run again. The steps of the other
   cases of `gate.js` and `abc.js` after a landing (`--epoch 1`, history off and on) are read in bytes
-  against the same case without the flag, by the same formula (`extra <= tol`; `B …: push / pop` of
-  `abc.js` mints one id per push: n̄ = 0.5, 12 bytes): the relay's sentence of G2-off-2, "the steps made
-  after a landing included". Their times carry no verdict but for the two cases named here.
+  against the same case without the flag, by the same formula (`extra <= tol`; the push and the pop of
+  `abc.js`: the relay's ruling below): the relay's sentence of G2-off-2, "the steps made after a landing
+  included". Their times carry no verdict but for the two cases named here.
+  **Ruled (relay, 2026-12-28, before any figure; it clarifies its own rule of 2026-12-27).** "The rule stays
+  24 bytes per node created. Strict reading (A) everywhere; for the `abc.js` push/pop case alone, 24 bytes
+  per push, counting only the operations that create a node. The pop keeps the ordinary tolerance: if the
+  bench can read the pop alone, read it; otherwise say so in the report. `gate.js` does not change. Once
+  figures are seen this is not touched again: a `MORE` is a `MORE`." (A) is `24 × n̄` on the figure of a case
+  that alternates: `push / pop` of `gate.js` and `push, epoch 1` of Crafter's bench stay at 24 bytes per
+  operation. **As applied to `abc.js`** (arbiter, the same day): its `push / pop` alternates inside one
+  window, so as the first bench stood neither half could be read alone. The bench gains two cases per
+  label, run after all the others on an instance of their own, each with only one kind of operation inside
+  what is measured: `B <label>: push alone` (the pops are made after the window is read) and
+  `B <label>: pop alone` (the pushes are made before the window opens). E1 against E0, history off and on:
+  `push alone` holds when `extra <= 24` per push (one id per push); `pop alone` holds when `extra <= tol`.
+  A figure is read only when its window has the same count of operations in both arms. `B <label>: push /
+  pop` is then printed with its extra per push (the extra of the window over its count of pushes) and
+  carries no verdict of its own: its two halves are judged where each is read alone. **Were those two cases
+  not in `BENCH` at the sitting**, that case is the one judged: the extra of the window over its count of
+  pushes, at most 24, the pop's bytes falling on the pushes; and the report says that the pop was not read
+  alone.
 - **(M-fork-4) The heap.** `history: 16`, at 2 000 and at 50 000 nodes. Arm on: rounds of ten root-field
   steps, `rewindTo(tip − 5)`, `fork()`. Arm off: rounds of ten root-field steps. After round 100 and after
   round 1 000: `global.gc()` twice, then `heapUsed`; `growth` is the difference;
@@ -1927,7 +1964,8 @@ but where said. In Crafter's bench: `root field, fork`, `root field, epoch 1`, `
 both arms and takes `--arm on|off` (M-fork-4). In `abc.js` the counter of `C …: restore, one leaf differs`
 no longer restarts at each window: at 50 000 nodes (20 repetitions) windows 2 to 5 wrote the values the
 instance held, so the median was a `restore` with nothing differing. `BENCH` is the last commit of the
-bench author; each of its commits holds bench files only.
+bench author; each of its commits holds bench files only. By the relay's ruling of the same day (M-fork-3),
+`abc.js` also gains `B <label>: push alone` and `B <label>: pop alone`.
 
 ## Provisional choices, to show Daniel
 
