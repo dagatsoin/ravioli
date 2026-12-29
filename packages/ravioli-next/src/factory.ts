@@ -2283,7 +2283,7 @@ class TimedEngine extends Engine {
     }
     const { batch, calls } = timeline.entryAt(step)
     // while the step is held its batch has not left: the stamp is the one in place
-    const stamp: Stamp = batch === undefined ? this.quiet(() => this.raw.root.stamp) : stampPatches(batch.patches)[0].value as Stamp
+    const stamp: Stamp = batch === undefined ? this.quiet(() => this.raw.root.stamp) : (batch.patches.find(isStampPatch) as any).value as Stamp
     return Object.freeze({ stamp, calls, batch })
   }
 
@@ -2631,8 +2631,10 @@ class KeptEngine extends TimedEngine {
   }
 }
 
+const isStampPatch = (p: any): boolean => p !== null && typeof p === 'object' && p.path === '/stamp'
+
 /** The patches of the stamp among those of a batch. */
-const stampPatches = (patches: ReadonlyArray<any>): any[] => patches.filter(p => p !== null && typeof p === 'object' && p.path === '/stamp')
+const stampPatches = (patches: ReadonlyArray<any>): any[] => patches.filter(isStampPatch)
 
 /** TL11, judgment 4: the form of the batch of a step of an instance whose history is on; a landing is not one. */
 function isStepBatch(batch: unknown): boolean {
