@@ -1017,9 +1017,9 @@ describe('a cut, a put-back or a write that is refused', () => {
     const kept = batchesOf(f.container)
     await t.actions.setCount(1)
     await f.actions.setCount(1)
+    const first = getSnapshot(f.model)
     const b = await stepOf(t, t => t.actions.setCount(5))
     await f.actions.setCount(7)
-    const second = getSnapshot(f.model)
     await f.actions.setCount(8)
     const bad = copy(b)
     bad.patches.find((p: any) => p.path.endsWith('/count')).value = 'five'
@@ -1028,15 +1028,14 @@ describe('a cut, a put-back or a write that is refused', () => {
 
     expect(thrown(() => f.localFork(1, bad))?.code).toBe('BAD_PATCH')
     expect(c.errors.map((e: any) => e.code)).toEqual(['REQUIRED_SLOT_VACATED'])
-    // CONTRACT-QUESTION: b) has the way back in one transaction as a rule, so a refusal at its commit would leave the instance
-    // on step 1; step 2 supposes that the way back stops only before the entry that is refused
-    expect([f.stepId, f.history.tip, f.detached]).toEqual([2, 2, false])
-    expect(getSnapshot(f.model)).toEqual(second)
-    expect(code(() => f.history.at(3))).toBe('OUT_OF_BUFFER')
+    // b): one transaction, refused, stays on step 1
+    expect([f.stepId, f.history.tip, f.detached]).toEqual([1, 1, false])
+    expect(getSnapshot(f.model)).toEqual(first)
+    expect(code(() => f.history.at(2))).toBe('OUT_OF_BUFFER')
     expect(transformation.calls.n).toBe(transformed + 1)
 
     await f.actions.setCount(9)
-    expect(f.stepId).toBe(3)
+    expect(f.stepId).toBe(2)
   })
 
   it('KT57 [b), f)] a write refused at its commit: nothing changes at the tip; after a cut the branch is given back', async () => {
