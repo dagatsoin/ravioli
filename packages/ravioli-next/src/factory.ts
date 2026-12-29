@@ -13,7 +13,8 @@ import {
 } from './control-state'
 import { RavioliCode, ravioliError } from './errors'
 import {
-  Cut, Entry as StepEntry, History, HistoryActs, HistoryOptions, historySettings, HistoryStep, KeptTimeline, StepCall, Timeline,
+  Cut, Entry as StepEntry, History, HistoryActs, HistoryOptions, HistorySettings, historySettings, HistoryStep, KeptTimeline,
+  StepCall, Timeline,
 } from './history'
 import {
   compose, ExaminedOutcome, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Part, Proposal, ProposalOutcome, Reason,
@@ -381,7 +382,7 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
     // K1 a: a history that keeps the calls, open or not, is a third class.
     const settings = historySettings(options.history)
     const Kind = typeof settings === 'string' || settings.size === 0 ? Engine : settings.calls ? KeptEngine : TimedEngine
-    return new Kind(this.def, input, options) as any
+    return new Kind(this.def, input, options, settings) as any
   }
 }
 
@@ -591,7 +592,7 @@ class Engine {
   /** The buffer of the steps (src/history.ts), fixed at `create`: `undefined` when the history is off (TL2). */
   protected readonly timeline: Timeline | undefined
 
-  constructor(protected readonly def: Def, input: unknown, private readonly options: CreateOptions) {
+  constructor(protected readonly def: Def, input: unknown, private readonly options: CreateOptions, settings: HistorySettings | string) {
     validateControlStates(def.controlStates)
     validateExclusions(def.controlStates, def.exclusions)
     this.validateRepresentation()
@@ -604,11 +605,10 @@ class Engine {
       else if (this.collected !== null) this.collected.push(e)
       else this.report(e)
     }
-    const { journal, onError: _own, checkProposals, history, ...crafter } = options
+    const { journal, onError: _own, checkProposals, history: _history, ...crafter } = options
     if (checkProposals !== undefined && checkProposals !== true && checkProposals !== false) {
       throw ravioliError(RavioliCode.invalidValue, '`checkProposals` is a boolean')
     }
-    const settings = historySettings(history)
     if (typeof settings === 'string') throw ravioliError(RavioliCode.invalidValue, settings)
     const size = settings.size
     if (size > 0) crafter.inverse = true // TL6: the way back is the inverse of each step
@@ -2276,8 +2276,10 @@ class TimedEngine extends Engine {
       throw ravioliError(RavioliCode.invalidValue, `\`history.at\` takes a step number, a non-negative safe integer: ${String(step)}`)
     }
     if (step <= timeline.oldest || step > timeline.tip) {
-      throw ravioliError(RavioliCode.outOfBuffer,
-        `nothing is kept for step ${step}: the steps go from ${timeline.oldest + 1} to ${timeline.tip}`)
+      const held = timeline.length === 0
+        ? `the history holds no step, it stands on its base, step ${timeline.oldest}`
+        : `the steps go from ${timeline.oldest + 1} to ${timeline.tip}`
+      throw ravioliError(RavioliCode.outOfBuffer, `nothing is kept for step ${step}: ${held}`)
     }
     const { batch, calls } = timeline.entryAt(step)
     // while the step is held its batch has not left: the stamp is the one in place
@@ -2391,8 +2393,8 @@ class TimedEngine extends Engine {
         this.clock--
       }
       if (moved !== undefined) {
-        if (down) timeline.extend(moved)
-        else timeline.shorten(from)
+        if (down) timeline.unshorten(moved)
+        else timeline.unextend(from)
       }
       this.phase = 'busy'
       throw error
@@ -2445,6 +2447,7 @@ class KeptEngine extends TimedEngine {
   /** K1 c, TL32: one `{ name, args }` for each call presented, frozen; the arguments by reference. */
   private callsOfStep(): ReadonlyArray<StepCall> | undefined {
     const noted = this.noted
+    this.noted = null // the entries of the step are not kept past it
     if (noted === null || noted === undefined || noted.length === 0) return undefined
     return Object.freeze(noted.map(entry => Object.freeze({ name: entry.name, args: Object.freeze(entry.args.slice()) })))
   }
@@ -2540,9 +2543,9 @@ class KeptEngine extends TimedEngine {
   private forkLocally(step: number, batch: Batch | undefined): void {
     const timeline = this.timeline!
     const errors: unknown[] = []
-    const clock = this.clock
+    const left = this.state.peekStep()
     let failure: { error: unknown } | undefined
-    let putBack: (() => void) | undefined
+    let putBack: (() => void) | undefined // set once the cut stands
     let written: Stamp | undefined
     let previous: ReadonlyArray<string> = NO_RECORDS
     this.collected = errors
@@ -2569,7 +2572,8 @@ class KeptEngine extends TimedEngine {
     for (const e of this.flushDeferred()) errors.push(e)
     let told = errors
     try {
-      if (this.clock !== clock) { // something committed and stands, or was given back
+      // as a navigation (TL10): a cut that fails and is put back does not end a chain; a cut that stood does, given back or not
+      if (written !== undefined || putBack !== undefined || this.state.peekStep() !== left) {
         this.standing = 1
         told = this.present(errors)
       }

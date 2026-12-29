@@ -75,6 +75,12 @@ interface Atom { reportObserved(): void; reportChanged(): void }
 
 const NO_STATES: ReadonlyArray<string> = Object.freeze([])
 
+/** A `Timeline` made with no engine has no `at` and no `trim`. */
+const noActs = (): never => {
+  throw new Error('[RAVIOLI] internal error: a Timeline with no acts is asked `at` or `trim`')
+}
+const NO_ACTS: HistoryActs = Object.freeze({ stepAt: noActs, trimTo: noActs })
+
 export class Timeline {
   readonly view: History
   /** True while Ravioli writes a navigation step: its batch is not one of the timeline. */
@@ -102,9 +108,11 @@ export class Timeline {
   private readonly tipAtom: Atom
   private readonly detachedAtom: Atom
 
-  /** Made at `create`, before anybody can subscribe: the listener is the first of the container (TL6, TL8). */
-  /** `acts` is what the engine does for `at` and `trim`: every instance gives it. */
-  constructor(container: Container<any>, readonly size: number, initialStates: ReadonlyArray<string>, acts?: HistoryActs) {
+  /**
+   * Made at `create`, before anybody can subscribe: the listener is the first of the container (TL6, TL8). `acts` is what
+   * the engine does for `at` and `trim`: every instance gives it.
+   */
+  constructor(container: Container<any>, readonly size: number, initialStates: ReadonlyArray<string>, acts: HistoryActs = NO_ACTS) {
     this.baseStates = initialStates
     this.lengthAtom = container.createAtom('ravioli.history.length')
     this.oldestAtom = container.createAtom('ravioli.history.oldest')
@@ -117,8 +125,8 @@ export class Timeline {
       get oldest() { self.oldestAtom.reportObserved(); return self.base },
       get tip() { self.tipAtom.reportObserved(); return self.tip },
       get lastStepBatch() { return self.lastStepBatch },
-      at: (step: number) => acts!.stepAt(step),
-      trim: (step: number) => acts!.trimTo(step),
+      at: (step: number) => acts.stepAt(step),
+      trim: (step: number) => acts.trimTo(step),
     })
     container.subscribe(batch => this.received(batch))
   }
@@ -189,6 +197,19 @@ export class Timeline {
     for (const entry of entries) this.entries.push(entry)
     this.lengthAtom.reportChanged()
     this.tipAtom.reportChanged()
+  }
+
+  /**
+   * A `shorten` whose transaction did not commit is given back. Nothing is reported: the undo of the container has undone
+   * the reports, and a report made out of a step is refused (`WRITE_OUTSIDE_STEP`).
+   */
+  unshorten(left: ReadonlyArray<Entry>): void {
+    for (const entry of left) this.entries.push(entry)
+  }
+
+  /** An `extend` whose transaction did not commit is given back: `step` is the tip again. Nothing is reported. */
+  unextend(step: number): void {
+    this.entries.length = this.start + step - this.base
   }
 
   /** The stamp of a fork that the entry of `step` keeps, `oldest < step <= tip` (TL28). */
@@ -329,10 +350,13 @@ export interface HistorySettings { readonly size: number; readonly calls: boolea
 
 const positive = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 
+const OFF: HistorySettings = Object.freeze({ size: 0, calls: false })
+const ON: HistorySettings = Object.freeze({ size: 256, calls: false })
+
 /** TL1, K1 a: the settings the option asks for; for a value that is refused, the message of the refusal. */
 export function historySettings(setting: unknown): HistorySettings | string {
-  if (setting === undefined || setting === false || setting === 0) return { size: 0, calls: false }
-  if (setting === true) return { size: 256, calls: false }
+  if (setting === undefined || setting === false || setting === 0) return OFF
+  if (setting === true) return ON
   if (positive(setting)) return { size: setting as number, calls: false }
   if (!isPlainObject(setting)) return '`history` is a boolean, a positive safe integer or { size?, calls?, open? }'
   for (const key of Object.keys(setting)) {
