@@ -87,6 +87,26 @@ describe('what an open history refuses', () => {
     t.fork()
     expect(t.epoch).toBe(3)
   })
+
+  // CONTRACT-QUESTION: a), 5, gives the code and the message of the refusal of the `compose` a reaction is handed, not how it
+  // is told; read here as for `instance.compose`: thrown at the call, inside the reaction
+  it('KT50 [a)] the compose a reaction is handed: INVALID_VALUE naming open, its function does not run', async () => {
+    const told: any[] = []
+    let ran = 0
+    const base = boardBase().addStepReaction({
+      runOnInit: false,
+      once: true,
+      do: ({ compose }: any) => { told.push(thrown(() => compose((a: any) => { ran++; return [a.setTitle('x')] }))) },
+    })
+    const f: any = open({}, base).f
+    await f.actions.setCount(1)
+
+    expect(told.map(e => e?.code)).toEqual(['INVALID_VALUE'])
+    expect(told[0]?.message).toContain('open')
+    expect(told[0]?.message).toContain('call an action')
+    expect(ran).toBe(0)
+    expect([f.stepId, f.history.tip, f.model.title]).toEqual([1, 1, 'Board'])
+  })
 })
 
 describe('the other histories', () => {
