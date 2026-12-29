@@ -654,6 +654,8 @@ describe('localFork and the observer', () => {
     expect(told).toEqual(['OUT_OF_BUFFER', 'INSTANCE_BUSY', 'INSTANCE_BUSY', 'INSTANCE_BUSY'])
   })
 
+  // CONTRACT-QUESTION: h) says the trial `history-detached-queue` gains KT39 to KT41; j), group 6, puts them in this file, with
+  // the setup of KT37. They are here; the trial is brought as it is (c730fe7)
   it('KT39 [h)] a call made by an observer the cut woke waits, and is presented on the state written', async () => {
     const { f, b } = await forked()
     let call: Promise<unknown> | undefined

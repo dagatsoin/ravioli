@@ -2,6 +2,9 @@
  * PLUGIN, NOT THE CORE, AND NOT RUN (the name is no `.test.ts`). The tests of `history-compare.test.ts` of lot 4 (commits
  * fede040, e9c508e; P19 to P26), whole: `history.compareTo` is not the core's (spec/K1-OPEN-HISTORY.md, j)). Bodies as lot 4
  * wrote them.
+ *
+ * CONTRACT-QUESTION: j) counts 12 tests in this file, on their titles; it has 13 declarations (68 is then 69, the plugin's 29
+ * are 30). All 13 are here.
  */
 import { frozen } from '@warfog/crafter'
 import { code, copy, counts, stepOf } from '../history-rig'
