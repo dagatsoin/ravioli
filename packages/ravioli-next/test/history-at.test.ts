@@ -268,4 +268,43 @@ describe('history.at and the calls', () => {
     is(arg, o)
     expect(Object.isFrozen(o)).toBe(false)
   })
+
+  it.each<[string, typeof keeps]>([['{ calls: true }', keeps], ['{ open: true }', open]])(
+    'KT58 [c)] %s: nothing of a refused step of several calls leaks; a step of several calls has each of them, in order',
+    async (_name, make) => {
+      const base = boardBase()
+        .addExclusion(['POSITIVE', 'BIG'])
+        // two calls joined into one step, refused at its commit by the exclusion (count 7)
+        .addStepReaction({
+          runOnInit: false, when: accepted('reverse'),
+          do: ({ actions }: any) => { actions.setTitle('lost'); actions.setCount(7) },
+        })
+        // three calls joined into one step, which stands
+        .addStepReaction({
+          runOnInit: false, when: accepted('toggle'),
+          do: ({ actions }: any) => { actions.setTitle('r'); actions.setCount(2); actions.setNote('s') },
+        })
+      const f: any = make({}, base).f
+
+      await rejected(f.actions.reverse())
+      await settle()
+      expect([f.history.tip, f.model.title, f.model.count]).toEqual([1, 'Board', 0])
+      await f.actions.setTitle('z')
+      expect(f.history.tip).toBe(2)
+      expect(f.history.at(2).calls).toEqual([{ name: 'setTitle', args: ['z'] }])
+      expect(f.history.at(2).calls).toHaveLength(1)
+
+      await f.actions.toggle(0)
+      await settle()
+      expect(f.history.tip).toBe(4)
+      const calls = f.history.at(4).calls
+      expect(calls).toHaveLength(3)
+      for (let i = 0; i < 3; i++) {
+        expect([i, i in calls, calls[i] !== undefined]).toEqual([i, true, true])
+        frozen(calls[i], calls[i].args)
+      }
+      expect(calls.map((c: any) => [c.name, c.args])).toEqual([['setTitle', ['r']], ['setCount', [2]], ['setNote', ['s']]])
+      frozen(calls)
+    },
+  )
 })
