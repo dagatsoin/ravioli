@@ -154,6 +154,8 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
   /**
    * One proposal made of parts of the registered actions, in one step (G15): the function is handed the actions, and returns a
    * list, a `compose(...)` or an `all(...)` of what they give. It is a call: it waits its turn as a call does.
+   * Every guard is judged once, on the state of this one step (C7): calling the same guarded action twice in one `compose`
+   * is an anti-pattern, as both calls pass the guard; for two judgements, make two steps.
    */
   readonly compose: Compose<Act, Acc>
   /** The `checkProposals` option given at `create` (CP1, CP5): whether Ravioli checks that a proposal is plain data. */
