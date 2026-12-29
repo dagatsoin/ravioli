@@ -4,7 +4,7 @@
  * a nested one.
  */
 import {
-  AnyType, Container, CrafterError, createContainer as crafterContainer, createFreeContainer, Free, FreeContainer, FreeOwner, HeldStep, idOf, InputOf,
+  AnyType, Batch, Container, CrafterError, createContainer as crafterContainer, createFreeContainer, Free, FreeContainer, FreeOwner, HeldStep, idOf, InputOf,
   Instance, isRefusal, refuse, SnapshotOf,
 } from '@warfog/crafter'
 import {
@@ -12,7 +12,10 @@ import {
   violation,
 } from './control-state'
 import { RavioliCode, ravioliError } from './errors'
-import { Cut, History, historySize, Timeline } from './history'
+import {
+  Cut, Entry as StepEntry, History, HistoryActs, HistoryOptions, HistorySettings, historySettings, HistoryStep, KeptTimeline,
+  StepCall, Timeline,
+} from './history'
 import {
   compose, ExaminedOutcome, flatten, Group, isGroup, isMutation, Acceptor, Mutation, Part, Proposal, ProposalOutcome, Reason,
 } from './proposal'
@@ -96,9 +99,10 @@ export interface CreateOptions {
   /**
    * The buffer of the steps, to look at the past with `rewindTo` and `fastForward` (spec/TIME-TRAVEL.md, TL1), off by
    * default: `true` keeps 256 steps, a positive integer that many; `false` or 0 is off. Read once at `create`. On, the
-   * batches of the container carry their `inverse`, whatever the option `inverse` says (TL6).
+   * batches of the container carry their `inverse`, whatever the option `inverse` says (TL6). The object form
+   * `{ size?, calls?, open? }` (K1 a) keeps the calls, or makes the history open.
    */
-  history?: boolean | number
+  history?: boolean | number | HistoryOptions
   inverse?: boolean
   alwaysEmit?: boolean
   onError?: (e: unknown) => void
@@ -195,6 +199,14 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
    * `TRANSACTION_IN_COMPUTED`, `INSTANCE_BUSY`, `INVALID_VALUE` (an argument).
    */
   fork(): void
+  /**
+   * On an open history (K1 b), called at the head: makes step `step` of the path the last one that stands and, with a
+   * batch, writes its step after it; synchronous, all or nothing. With a step below the tip and a batch it notifies twice,
+   * once on step `step` as the head and once on the step written; it is one call, so nothing is painted between the two.
+   * Throws `HISTORY_DISABLED`, `INVALID_VALUE`, `TRANSACTION_IN_COMPUTED`, `DETACHED_READONLY`, `INSTANCE_BUSY`,
+   * `OUT_OF_BUFFER`, `BATCH_GAP`, and what a write that fails throws.
+   */
+  localFork(step: number, batch?: Batch): void
 }
 
 /**
@@ -366,9 +378,11 @@ export class Factory<M extends AnyType, Acc = {}, Act = {}, CS extends string = 
 
   create(input: InputOf<M>, options: CreateOptions = {}): RavioliInstance<M, Acc, Act, CS, Rep> {
     // G-off-1: the class is the setting. An instance whose history is off is a plain Engine and runs no gate.
-    // A refused value gives `undefined`: a plain Engine, whose constructor throws INVALID_VALUE where it does today.
-    const Kind = (historySize(options.history) ?? 0) > 0 ? TimedEngine : Engine
-    return new Kind(this.def, input, options) as any
+    // A refused value gives a message: a plain Engine, whose constructor throws INVALID_VALUE where it does today.
+    // K1 a: a history that keeps the calls, open or not, is a third class.
+    const settings = historySettings(options.history)
+    const Kind = typeof settings === 'string' || settings.size === 0 ? Engine : settings.calls ? KeptEngine : TimedEngine
+    return new Kind(this.def, input, options, settings) as any
   }
 }
 
@@ -542,7 +556,7 @@ class Engine {
   // ---- lot R3: the lock, the intent queue, the NAP buffer (src/queue.ts)
   protected phase: Phase = 'idle'
   /** The actions that wait for their turn, in the order they were called (rows 46, 50). */
-  private readonly queue: Entry[] = []
+  protected readonly queue: Entry[] = []
   /** The calls a reaction makes while the reactions of a step run: composed in one next step (row 47). Null outside them. */
   protected nap: Entry[] | null = null
   /** True while Crafter wakes observers of a write that was not a step and the first step is parked: calls only append to the queue. */
@@ -567,7 +581,7 @@ class Engine {
   /** The owner of the representation container, when a transformation is declared (V5): nobody else writes it. */
   private readonly repOwner: FreeOwner<any> | undefined
   /** The steps that stand in the chain in progress (V6, V7): the transformation runs when the chain is over if one does. */
-  private standing = 0
+  protected standing = 0
   /** The errors of the readers of the representation woken by the run in progress (V23); null outside one. */
   private repErrors: unknown[] | null = null
   /** The views of the instance, fixed at its creation; undefined when there is none: nothing of them is then made (VW13). */
@@ -578,7 +592,7 @@ class Engine {
   /** The buffer of the steps (src/history.ts), fixed at `create`: `undefined` when the history is off (TL2). */
   protected readonly timeline: Timeline | undefined
 
-  constructor(private readonly def: Def, input: unknown, private readonly options: CreateOptions) {
+  constructor(protected readonly def: Def, input: unknown, private readonly options: CreateOptions, settings: HistorySettings | string) {
     validateControlStates(def.controlStates)
     validateExclusions(def.controlStates, def.exclusions)
     this.validateRepresentation()
@@ -591,12 +605,12 @@ class Engine {
       else if (this.collected !== null) this.collected.push(e)
       else this.report(e)
     }
-    const { journal, onError: _own, checkProposals, history, ...crafter } = options
+    const { journal, onError: _own, checkProposals, history: _history, ...crafter } = options
     if (checkProposals !== undefined && checkProposals !== true && checkProposals !== false) {
       throw ravioliError(RavioliCode.invalidValue, '`checkProposals` is a boolean')
     }
-    const size = historySize(history)
-    if (size === undefined) throw ravioliError(RavioliCode.invalidValue, '`history` is a boolean or a positive safe integer')
+    if (typeof settings === 'string') throw ravioliError(RavioliCode.invalidValue, settings)
+    const size = settings.size
     if (size > 0) crafter.inverse = true // TL6: the way back is the inverse of each step
     this.check = checkProposals === true
     this.origin = options.origin ?? 'o'
@@ -612,7 +626,7 @@ class Engine {
     const broken = findViolation(initial, def.exclusions)
     if (broken !== undefined) throw violation(broken, 'in the initial state, at creation')
     this.state.setInitialStates(initial)
-    this.timeline = size > 0 ? new Timeline(this.raw, size, initial) : undefined
+    this.timeline = size > 0 ? this.makeTimeline(size, initial) : undefined
     this.judges = Object.values(def.actions).some(reg => reg.isAllowed !== undefined || reg.strict)
     for (const reg of Object.values(def.actions)) {
       this.actions[reg.name] = this.bind(reg)
@@ -644,6 +658,11 @@ class Engine {
   }
 
   get model(): any { return this.node }
+
+  /** The buffer of an instance whose history is on: a `TimedEngine`, which has the acts of `history`. */
+  protected makeTimeline(size: number, initialStates: ReadonlyArray<string>): Timeline {
+    return new Timeline(this.raw, size, initialStates, this as unknown as HistoryActs)
+  }
 
   // ---- the representation (lot R5, V1 to V23) -----------------------------------------------------------------------------------
 
@@ -730,7 +749,7 @@ class Engine {
    * V6, V7: the chain is over. When a step stands in it the transformation runs, once, and its result is reconciled into the
    * representation in one transaction of its container; what fails (V21) is an error of the chain, told with the others.
    */
-  private present(soft: unknown[]): unknown[] {
+  protected present(soft: unknown[]): unknown[] {
     if (this.standing === 0) return soft
     this.standing = 0
     const owner = this.repOwner
@@ -836,7 +855,7 @@ class Engine {
   }
 
   /** The proposal of an entry as it is presented (G6, G7): every tag it needs is read here, before the step is built (G4). */
-  private judged(entry: Entry): unknown {
+  protected judged(entry: Entry): unknown {
     // F7: with no guard and no function-form action in the table, no mark can refuse anything but what `strict` already asks
     if (entry.strict !== true && !this.judges) return entry.proposal
     return judgeProposal(entry.proposal, {
@@ -1037,7 +1056,7 @@ class Engine {
    * (S10). Whatever leaves a chain settles its owner and the loop goes on (S9); the error of a step that can not be taken because the
    * call comes from the function of a computed is thrown by the call (N20b).
    */
-  private drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = NONE, limit: number = CASCADE_LIMIT): void {
+  protected drain(owner: Entry | undefined, batch: Entry[], preset: unknown[] = NONE, limit: number = CASCADE_LIMIT): void {
     this.phase = 'busy'
     if (this.hasAwaited) { // the loop that can wait for an awaited reaction (its state lives on the instance)
       const d = this.ds
@@ -1469,6 +1488,11 @@ class Engine {
     throw historyOff('fork')
   }
 
+  /** K1 b: the same, `TimedEngine` and `KeptEngine` override it. */
+  localFork(_step?: unknown, _batch?: unknown): void {
+    throw historyOff('localFork')
+  }
+
   rewindTo(step: number): void { this.moveTo(step, true) }
 
   fastForward(step?: number): void { this.moveTo(step, false) }
@@ -1687,7 +1711,7 @@ class Engine {
     return false
   }
 
-  private evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): ReadonlyArray<string> {
+  protected evaluate(accepted: ReadonlyArray<unknown>, previous: ReadonlyArray<string>): ReadonlyArray<string> {
     return Object.freeze(evaluateControlStates(this.def.controlStates, { data: this.node, previous, accepted }))
   }
 
@@ -2240,6 +2264,148 @@ class TimedEngine extends Engine {
     this.arrive(errors, previous, FORK_OUTCOME, false)
   }
 
+  /** K1 b, judgment 2: the history of this class is not open. */
+  localFork(_step?: unknown, _batch?: unknown): void {
+    throw ravioliError(RavioliCode.invalidValue, '`localFork` needs an open history: turn `history.open` on at `create`')
+  }
+
+  /** K1 c: one step of the path; a plain read, nothing is tracked. */
+  protected stepAt(step: unknown): HistoryStep {
+    const timeline = this.timeline!
+    if (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0) {
+      throw ravioliError(RavioliCode.invalidValue, `\`history.at\` takes a step number, a non-negative safe integer: ${String(step)}`)
+    }
+    if (step <= timeline.oldest || step > timeline.tip) {
+      const held = timeline.length === 0
+        ? `the history holds no step, it stands on its base, step ${timeline.oldest}`
+        : `the steps go from ${timeline.oldest + 1} to ${timeline.tip}`
+      throw ravioliError(RavioliCode.outOfBuffer, `nothing is kept for step ${step}: ${held}`)
+    }
+    const { batch, calls } = timeline.entryAt(step)
+    // while the step is held its batch has not left: the stamp is the one in place
+    const stamp: Stamp = batch === undefined ? this.quiet(() => this.raw.root.stamp) : (batch.patches.find(isStampPatch) as any).value as Stamp
+    return Object.freeze({ stamp, calls, batch })
+  }
+
+  /** K1 d: the judgments in their order (a refusal changes nothing), then the path forgets what is below `step`. */
+  protected trimTo(step: unknown): void {
+    const timeline = this.timeline!
+    if (this.raw.activity === 'computed') {
+      throw ravioliError(RavioliCode.transactionInComputed, '`trim` is not called from the function of a computed value')
+    }
+    if (this.past()) throw this.readOnlyPast()
+    if (this.phase !== 'idle' || this.parked || this.foreign()) {
+      throw ravioliError(RavioliCode.instanceBusy, 'the instance is busy: `trim` is not called while a step is built, a chain runs or observers wake')
+    }
+    if (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0) {
+      throw ravioliError(RavioliCode.invalidValue, `\`trim\` takes a step number, a non-negative safe integer: ${String(step)}`)
+    }
+    if (step < timeline.oldest || step > timeline.tip) {
+      throw ravioliError(RavioliCode.outOfBuffer, `step ${step} is not held: the history goes from step ${timeline.oldest} to step ${timeline.tip}`)
+    }
+    if (step === timeline.oldest) return
+    this.quiet(() => {
+      const errors: unknown[] = []
+      this.collected = errors
+      this.phase = 'locked'
+      try {
+        // only atoms change: the transaction has no batch and no number
+        this.raw.transaction(() => {
+          timeline.trim(step)
+          this.phase = 'busy' // the commit follows, then the observers wake: what they call waits
+        })
+        for (const e of this.flushDeferred()) errors.push(e)
+        for (const e of errors) this.report(e)
+      } finally {
+        this.collected = null
+        this.phase = 'idle'
+      }
+      this.takeWaiting()
+    })
+  }
+
+  /** What an observer called while an act on time woke it takes its turn, on the head. */
+  protected takeWaiting(): void {
+    const first = this.queue.shift()
+    if (first !== undefined) this.drain(first, [first])
+  }
+
+  /**
+   * K1 b, the cut: from the head, step `step` becomes the head, `oldest <= step <= tip`; the entries above leave the path in
+   * the same transaction as the model walks back. More than one transaction where Crafter refuses an id added again. It
+   * judges nothing, runs no reaction and does not run the end of the chain: its caller does. Returns the put-back, which
+   * brings the branch and the state back; a cut that fails puts itself back. A put-back that fails is told to the errors of
+   * the caller, and the instance stays on the step it reached.
+   */
+  protected cutTo(step: number): () => void {
+    const timeline = this.timeline!
+    const left = this.state.peekStep()
+    const branch: { entries: StepEntry[] } = { entries: [] }
+    const walkTo = (target: number): void => {
+      while (this.state.peekStep() !== target) this.branchStep(timeline, target, branch)
+    }
+    const putBack = (): void => {
+      try { walkTo(left) } catch (e) { this.collected!.push(e) }
+    }
+    try { walkTo(step) } catch (error) { putBack(); throw error }
+    return putBack
+  }
+
+  /**
+   * One root transaction towards `target`, one `applyPatches` call per entry crossed, the path moving with the model:
+   * downwards the entries leave into `branch`, upwards they come back from it.
+   */
+  private branchStep(timeline: Timeline, target: number, branch: { entries: StepEntry[] }): void {
+    const from = this.state.peekStep()
+    const down = target < from
+    let saved: Saved<ProposalOutcome<any>> | undefined
+    let moved: StepEntry[] | undefined
+    let entered = false
+    let cancelled = false
+    this.phase = 'locked'
+    try {
+      this.raw.transaction(() => {
+        // Crafter queued this function: the step failed below, it must not write anything when the queue is drained
+        if (cancelled) throw JUMP_CANCELLED
+        entered = true
+        let at = from
+        while (at !== target) {
+          const entry = down ? undefined : branch.entries[at - from]
+          const batch = down ? timeline.batchAt(at) : entry!.batch!
+          try {
+            this.raw.applyPatches(down ? batch.inverse! : batch.patches)
+          } catch (error) {
+            if (at !== from && (error as any)?.code === 'BAD_PATCH') break
+            throw error
+          }
+          at += down ? -1 : 1
+          if (entry !== undefined && entry.fork !== undefined) this.raw.root.stamp = entry.fork // TL28
+        }
+        if (down) moved = timeline.shorten(at)
+        else timeline.extend(moved = branch.entries.slice(0, at - from))
+        saved = this.state.walk(at, timeline.statesAt(at))
+        this.clock++ // RS14
+        this.phase = 'busy' // the commit follows, then the observers wake
+      })
+    } catch (error) {
+      if (saved !== undefined) {
+        this.state.restore(saved)
+        this.clock--
+      }
+      if (moved !== undefined) {
+        if (down) timeline.unshorten(moved)
+        else timeline.unextend(from)
+      }
+      this.phase = 'busy'
+      throw error
+    }
+    if (!entered) {
+      cancelled = true
+      throw new Error('[RAVIOLI] internal error: a step of a cut did not run')
+    }
+    branch.entries = down ? moved!.concat(branch.entries) : branch.entries.slice(moved!.length)
+  }
+
   /** TL10b: at the head of the call, after the check of a computed (S1.1) and before everything else. */
   protected call(reg: Registration, args: unknown[]): Promise<void> {
     this.notInComputed()
@@ -2261,4 +2427,228 @@ class TimedEngine extends Engine {
     if (this.nap !== null && (this.phase !== 'idle' || this.parked)) this.gathered = this.nap
     super.submit(entry)
   }
+}
+
+/** An instance whose history keeps the calls, open or not (K1 a): the third class. */
+class KeptEngine extends TimedEngine {
+  /**
+   * The entries presented in the step in progress; null when what makes it has no calls to keep (a composition, a batch
+   * written by `localFork`). `declare`: the initial reactions run before the fields of this class would be defined.
+   */
+  private declare noted: Entry[] | null | undefined
+
+  protected makeTimeline(size: number, initialStates: ReadonlyArray<string>): Timeline {
+    return new KeptTimeline(this.raw, size, initialStates, this as unknown as HistoryActs, () => this.callsOfStep())
+  }
+
+  /** An open history has no size (K1 a): the one setting that reads `Infinity`. */
+  private get isOpen(): boolean { return this.timeline!.size === Infinity }
+
+  /** K1 c, TL32: one `{ name, args }` for each call presented, frozen; the arguments by reference. */
+  private callsOfStep(): ReadonlyArray<StepCall> | undefined {
+    const noted = this.noted
+    this.noted = null // the entries of the step are not kept past it
+    if (noted === null || noted === undefined || noted.length === 0) return undefined
+    return Object.freeze(noted.map(entry => Object.freeze({ name: entry.name, args: Object.freeze(entry.args.slice()) })))
+  }
+
+  protected stepOnce(batch: Entry[], owner: Entry | undefined): StepReport | Wait<StepReport> {
+    this.noted = []
+    return super.stepOnce(batch, owner)
+  }
+
+  protected judged(entry: Entry): unknown {
+    const proposal = super.judged(entry)
+    if (entry.composed === true) this.noted = null
+    else if (this.noted) this.noted.push(entry)
+    return proposal
+  }
+
+  // ---- what an open history refuses (K1 a): it makes no landing and keeps calls only, so no composition
+
+  private notOnOpen(member: string, instead: string = 'it makes no landing'): Error {
+    return ravioliError(RavioliCode.invalidValue, `\`${member}\` is refused on an open history (\`history.open\`): ${instead}`)
+  }
+
+  restore(step: any): void {
+    if (this.isOpen) throw this.notOnOpen('restore')
+    super.restore(step)
+  }
+
+  reset(data: unknown): void {
+    if (this.isOpen) throw this.notOnOpen('reset')
+    super.reset(data)
+  }
+
+  fork(argument?: unknown): void {
+    if (this.isOpen) throw this.notOnOpen('fork')
+    super.fork(argument)
+  }
+
+  protected composeCall(given: unknown[]): Promise<void> {
+    if (this.isOpen) throw this.notOnOpen('compose', 'only the calls are kept, call an action')
+    return super.composeCall(given)
+  }
+
+  /** K1 a: an open history has no `fork()`, and `localFork` is refused from the past: the way out is `fastForward()`. */
+  protected readOnlyPast(): Error {
+    if (!this.isOpen) return super.readOnlyPast()
+    return ravioliError(RavioliCode.detachedReadonly,
+      `this instance is detached at (epoch ${this.state.peekEpoch()}, step ${this.state.peekStep()}) and read-only: fastForward() goes back to the head`)
+  }
+
+  // ---- localFork (K1 b) -------------------------------------------------------------------------------------------------
+
+  /** The judgments in their order (a refusal changes nothing), then the cut and the write. */
+  localFork(step?: unknown, batch?: unknown): void {
+    if (!this.isOpen) return super.localFork(step, batch)
+    const timeline = this.timeline!
+    if (this.raw.activity === 'computed') {
+      throw ravioliError(RavioliCode.transactionInComputed, '`localFork` is not called from the function of a computed value')
+    }
+    if (this.past()) throw this.readOnlyPast()
+    if (this.phase !== 'idle' || this.parked || this.foreign()) {
+      throw ravioliError(RavioliCode.instanceBusy, 'the instance is busy: `localFork` is not called while a step is built, a chain runs or observers wake')
+    }
+    if (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0) {
+      throw ravioliError(RavioliCode.invalidValue, `\`localFork\` takes a step number, a non-negative safe integer: ${String(step)}`)
+    }
+    if (batch !== undefined && !isStepBatch(batch)) {
+      throw ravioliError(RavioliCode.invalidValue, '`localFork` takes nothing or the batch of a step of an instance whose history is on')
+    }
+    if (step < timeline.oldest || step > timeline.tip) {
+      throw ravioliError(RavioliCode.outOfBuffer, `step ${step} is not held: the history goes from step ${timeline.oldest} to step ${timeline.tip}`)
+    }
+    if (batch !== undefined && !this.quiet(() => this.follows(batch as Batch, step))) {
+      throw ravioliError(RavioliCode.batchGap, `the batch does not follow step ${step}`)
+    }
+    if (batch === undefined && step === timeline.tip) return
+    this.quiet(() => this.forkLocally(step, batch as Batch | undefined))
+  }
+
+  /** TL34, for a step given: the epoch, the stamp of the batch and the stamp the path holds at that step. */
+  private follows(batch: Batch, step: number): boolean {
+    const timeline = this.timeline!
+    const epoch = this.state.peekEpoch()
+    const next: any = stampPatches(batch.patches)[0].value
+    if ((batch.epoch ?? 0) !== epoch || next.step !== step + 1 || next.on?.epoch !== epoch || next.on.step !== step) return false
+    const held = step === timeline.tip ? this.raw.root.stamp : stampPatches(timeline.batchAt(step + 1).inverse!)[0].value
+    return sameStamp(stampPatches(batch.inverse!)[0].value, held)
+  }
+
+  /**
+   * The cut, then the write, then what a chain ends with. A write that fails gives the branch back, and its error is thrown.
+   * The instance is busy from the first transaction to the end.
+   */
+  private forkLocally(step: number, batch: Batch | undefined): void {
+    const timeline = this.timeline!
+    const errors: unknown[] = []
+    const left = this.state.peekStep()
+    let failure: { error: unknown } | undefined
+    let putBack: (() => void) | undefined // set once the cut stands
+    let written: Stamp | undefined
+    let previous: ReadonlyArray<string> = NO_RECORDS
+    this.collected = errors
+    this.phase = 'busy'
+    try {
+      if (step < timeline.tip) putBack = this.cutTo(step)
+      if (batch !== undefined) {
+        previous = this.state.peekStates()
+        written = this.write(batch)
+      }
+    } catch (error) {
+      failure = { error }
+      if (putBack !== undefined) putBack()
+    }
+    if (written !== undefined) {
+      // the count stays above what the stamp written names for this origin; it moves only once the write has committed
+      if (written.origin === this.origin && written.n !== null && written.n > this.proposals) this.proposals = written.n
+      if (written.origin !== this.origin) { // TL34: the arrival; it ends the chain and takes what waited
+        this.arrive(errors, previous, undefined, false)
+        return
+      }
+    }
+    this.collected = null
+    for (const e of this.flushDeferred()) errors.push(e)
+    let told = errors
+    try {
+      // as a navigation (TL10): a cut that fails and is put back does not end a chain; a cut that stood does, given back or not
+      if (written !== undefined || putBack !== undefined || this.state.peekStep() !== left) {
+        this.standing = 1
+        told = this.present(errors)
+      }
+      for (const e of told) this.report(e) // S16
+    } finally {
+      this.phase = 'idle'
+    }
+    this.takeWaiting()
+    if (failure !== undefined) throw failure.error
+  }
+
+  /**
+   * The write (K1 b): one root transaction opened with no key, the patches of the batch by one `applyPatches`, the control
+   * states computed from what is written, the exclusions judged. No proposal is examined. Returns the stamp written.
+   */
+  private write(batch: Batch): Stamp {
+    const timeline = this.timeline!
+    const step = this.state.peekStep()
+    let saved: Saved<ProposalOutcome<any>> | undefined
+    let stamp: Stamp | undefined
+    let pushed = false
+    let entered = false
+    let cancelled = false
+    this.noted = null
+    this.phase = 'locked'
+    try {
+      this.raw.transaction(() => {
+        if (cancelled) throw JUMP_CANCELLED
+        entered = true
+        this.raw.applyPatches(batch.patches)
+        const states = this.evaluate([], this.state.peekStates())
+        const broken = findViolation(states, this.def.exclusions)
+        if (broken !== undefined) throw violation(broken, `at step ${step + 1}, written by localFork`)
+        stamp = this.raw.root.stamp as Stamp
+        this.clock++ // the calls in flight go stale
+        saved = this.state.walk(step + 1, states)
+        timeline.push(states)
+        pushed = true
+        this.phase = 'busy' // the commit follows, then the observers wake: what they call waits
+      })
+    } catch (error) {
+      if (saved !== undefined) {
+        this.state.restore(saved)
+        this.clock--
+      }
+      if (pushed) timeline.unpush()
+      this.phase = 'busy'
+      throw error
+    }
+    if (!entered) {
+      cancelled = true
+      throw new Error('[RAVIOLI] internal error: the write of a localFork did not run')
+    }
+    return stamp!
+  }
+}
+
+const isStampPatch = (p: any): boolean => p !== null && typeof p === 'object' && p.path === '/stamp'
+
+/** The patches of the stamp among those of a batch. */
+const stampPatches = (patches: ReadonlyArray<any>): any[] => patches.filter(isStampPatch)
+
+/** TL11, judgment 4: the form of the batch of a step of an instance whose history is on; a landing is not one. */
+function isStepBatch(batch: unknown): boolean {
+  if (!isPlainObject(batch) || batch.forkFrom !== undefined || !Array.isArray(batch.patches) || !Array.isArray(batch.inverse)) return false
+  const next = stampPatches(batch.patches)
+  if (next.length !== 1 || next[0].op !== 'replace' || stampPatches(batch.inverse).length !== 1) return false
+  const value = next[0].value
+  return isPlainObject(value) && (value.from === 'action' || value.from === 'reaction')
+}
+
+/** Two stamps equal on the fields of a stamp that this version knows, and on no other (TL37). */
+function sameStamp(a: any, b: any): boolean {
+  if (a === null || typeof a !== 'object') return false
+  if (a.step !== b.step || a.origin !== b.origin || a.n !== b.n || a.from !== b.from) return false
+  if (!a.on || !b.on) return a.on === b.on
+  return a.on.epoch === b.on.epoch && a.on.step === b.on.step
 }

@@ -12,7 +12,7 @@ export type {
 } from './factory'
 export type { Handed, PartMakers } from './parts'
 export type { ReadContainer } from './read-container'
-export type { History } from './history'
+export type { History, HistoryOptions, HistoryStep, StepCall } from './history'
 export type { Stamp } from './stamp'
 export { ReasonCode } from './reason-code'
 export { RavioliCode } from './errors'

@@ -8,8 +8,8 @@ import {
 } from './history-rig'
 import { createContainer } from './rig'
 import {
-  batchesOf, Board, boardBase, boardInput, build, collecting, counting, deferred, getSnapshot, is, nowOf, onModel, persist,
-  quiet as silence, refuse, settle, thrown,
+  batchesOf, Board, boardBase, boardInput, build, collecting, counting, deferred, getSnapshot, is, model, nowOf, num, onModel,
+  persist, quiet as silence, refuse, settle, thrown,
 } from './r5-rig'
 import type { Write } from './r5-rig'
 
@@ -832,5 +832,238 @@ describe('what a written batch is checked for', () => {
     expect(thrown(() => g.localFork(0, bad))?.code).toBe('BAD_PATCH')
     await g.actions.setCount(1)
     expect(g.history.at(1).stamp.n).toBe(1)
+  })
+})
+
+// ---- KT51 to KT57: a cut in several transactions, and what fails (from the review of the code) --------------------------------
+
+/** A patch that Crafter refuses in the call (`BAD_PATCH`): the board has no such field. */
+const nope = (): any => ({ op: 'replace', path: '/nope', value: 1 })
+
+/** A patch that Crafter takes in the call and refuses at the commit (`REQUIRED_SLOT_VACATED`), as T-c of `history-rewind`. */
+const vacate = (): any => ({ op: 'remove', path: '/model/meta' })
+
+/** The base of H51: the board, `putBack`, and a transformation; `more` actions when a case needs them. */
+const putBackBase = (transformation: any, more: any = {}): any =>
+  boardBase()
+    .addAcceptor('putBack', { mutator: (m: any, entry: any) => { m.todos.push(entry) } })
+    .addActions({ putBack: (entry: any) => [{ type: 'putBack', payload: entry }], ...more })
+    .setRepresentation(transformation)
+
+/**
+ * An open instance of the base of H51 and its three steps (`removeFirst`, `putBack` of the removed id, `setCount(3)`), with the
+ * four snapshots and the batches a subscriber was given: the walk to 0 is cut at step 1.
+ */
+async function removedAndPutBack(more: any = {}): Promise<any> {
+  const c = counting()
+  const run = open({}, putBackBase(c.fn, more))
+  const f: any = run.f
+  const kept = batchesOf(f.container)
+  const idA = f.idOf(f.model.todos.at(0))
+  const s: any[] = [getSnapshot(f.model)]
+  const acts: Array<() => Promise<void>> = [
+    () => f.actions.removeFirst(),
+    () => f.actions.putBack({ $id: idA, label: 'a', done: false }),
+    () => f.actions.setCount(3),
+  ]
+  for (const act of acts) {
+    await act()
+    s.push(getSnapshot(f.model))
+  }
+  expect(f.idOf(f.model.todos.at(2))).toBe(idA)
+  return { run, f, s, kept, calls: c.calls }
+}
+
+/** The batch of `setTitle('x')`, the first step of a node of the base of H51. */
+const titleBatch = async (): Promise<{ t: any; b: any }> => {
+  const t: any = twin({}, putBackBase(counting().fn)).f
+  const b = await stepOf(t, t => t.actions.setTitle('x'))
+  return { t, b }
+}
+
+/** The base of T-c: a required node `meta`, and a cancelable `slow` that waits for `gate`. */
+function metaBase(gate: { promise: Promise<void> } = deferred(), transformation?: any): any {
+  const Meta = model('Meta', { v: num })
+  const Doc = model('Doc', { count: num, meta: Meta })
+  const base = (createContainer(Doc) as any)
+    .addAcceptor('setCount', { mutator: (m: any, count: number) => { m.count = count } })
+    .addActions({
+      setCount: (n: number) => [{ type: 'setCount', payload: n }],
+      slow: { isAsync: true, isCancelable: true, action: async () => { await gate.promise; return [{ type: 'setCount', payload: 9 }] } },
+    })
+  return transformation === undefined ? base : base.setRepresentation(transformation)
+}
+const metaInput = (): any => ({ count: 0, meta: { v: 1 } })
+
+describe('a cut in several transactions', () => {
+  it('KT51 [b), the cut] an id removed and added again: two batches, a real state between, one landing', async () => {
+    const { f, s, calls } = await removedAndPutBack()
+    const view = sees(f)
+    const kept = batchesOf(f.container)
+    const detached = onModel(f, () => { void f.detached })
+    const before = view.seen.length
+    const transformed = calls.n
+
+    f.localFork(0)
+    expect(getSnapshot(f.model)).toEqual(s[0])
+    expect([f.stepId, f.history.tip, f.history.length]).toEqual([0, 0, 0])
+    expect(kept).toHaveLength(2)
+    expect(view.seen.slice(before)).toEqual([[1, 1, false, s[1]], [0, 0, false, s[0]]])
+    expect(detached.runs()).toBe(1)
+    expect(calls.n).toBe(transformed + 1)
+    expect(code(() => f.history.at(1))).toBe('OUT_OF_BUFFER')
+
+    await f.actions.setCount(9)
+    expect(f.stepId).toBe(1)
+    expect(f.history.at(1).stamp.on).toEqual({ epoch: 0, step: 0 })
+  })
+
+  it('KT52 [b), the cut and the write] the same cut, then the write: three batches', async () => {
+    const { f, s } = await removedAndPutBack()
+    const { t, b } = await titleBatch()
+    const view = sees(f)
+    const kept = batchesOf(f.container)
+    const before = view.seen.length
+
+    f.localFork(0, b)
+    expect(kept).toHaveLength(3)
+    expect(view.seen.slice(before)).toEqual([[1, 1, false, s[1]], [0, 0, false, s[0]], [1, 1, false, getSnapshot(t.model)]])
+  })
+
+  it('KT53 [b), all or nothing] a write that fails after that cut: the branch is given back through the same state between', async () => {
+    const gate = deferred()
+    const slow = { isAsync: true, isCancelable: true, action: async () => { await gate.promise; return [{ type: 'setTitle', payload: 's' }] } }
+    const { run, f, s } = await removedAndPutBack({ slow })
+    const { b } = await titleBatch()
+    const bad = copy(b)
+    // CONTRACT-QUESTION: the batch of `setTitle` holds no patch of `/count`; "'five' on /count" is read as one patch added
+    bad.patches.push({ op: 'replace', path: '/model/count', value: 'five' })
+    const batches = [1, 2, 3].map(k => f.history.at(k).batch)
+    const view = sees(f)
+    const before = view.seen.length
+    const call = f.actions.slow()
+
+    expect(thrown(() => f.localFork(0, bad))?.code).toBe('BAD_PATCH')
+    expect(getSnapshot(f.model)).toEqual(s[3])
+    expect([f.stepId, f.history.tip]).toEqual([3, 3])
+    ;[1, 2, 3].forEach((k, i) => is(f.history.at(k).batch, batches[i]))
+    expect(view.seen.slice(before).map(entry => entry[0])).toEqual([1, 0, 1, 3])
+    expect(view.seen.filter(entry => entry[2] === true)).toEqual([])
+
+    gate.resolve()
+    await call
+    await settle()
+    expect(last(run.journal).status).toBe('discarded')
+    expect(last(run.journal).reason.code).toBe('STALE_PROPOSAL')
+  })
+})
+
+describe('a cut, a put-back or a write that is refused', () => {
+  it('KT54 [b), a cut that fails] refused at its commit: nothing moved, nothing told, a call in flight is not stale', async () => {
+    const gate = deferred()
+    const run = open({}, metaBase(gate), metaInput())
+    const f: any = run.f
+    const kept = batchesOf(f.container)
+    await f.actions.setCount(1)
+    await f.actions.setCount(2)
+    kept[1].inverse.push(vacate())
+    const second = f.history.at(2).batch
+    const snapshot = getSnapshot(f.model)
+    const batchId = f.container.batchId
+    const reader = onModel(f, () => { void f.model.count; void f.stepId; void f.history.tip; void f.history.length })
+    const call = f.actions.slow()
+
+    expect(thrown(() => f.localFork(1))?.code).toBe('REQUIRED_SLOT_VACATED')
+    expect(getSnapshot(f.model)).toEqual(snapshot)
+    expect([f.stepId, f.history.tip, f.history.length]).toEqual([2, 2, 2])
+    is(f.history.at(2).batch, second)
+    expect(f.container.batchId).toBe(batchId)
+    expect(reader.runs()).toBe(1)
+
+    gate.resolve()
+    await call
+    await settle()
+    expect(last(run.journal).status).toBe('stepped')
+    expect(f.stepId).toBe(3)
+    await f.actions.setCount(5)
+    expect([f.stepId, f.model.count]).toEqual([4, 5])
+  })
+
+  it('KT55 [b), a cut that fails] refused after a first transaction committed: put back, as a navigation that fails', async () => {
+    const { f, s, kept: given, calls } = await removedAndPutBack()
+    given[0].inverse.push(nope())
+    const batches = [1, 2, 3].map(k => f.history.at(k).batch)
+    const batchId = f.container.batchId
+    const view = sees(f)
+    const before = view.seen.length
+    const transformed = calls.n
+
+    expect(thrown(() => f.localFork(0))?.code).toBe('BAD_PATCH')
+    expect(getSnapshot(f.model)).toEqual(s[3])
+    expect([f.stepId, f.history.tip]).toEqual([3, 3])
+    expect(view.seen.filter(entry => entry[2] === true)).toEqual([])
+    ;[1, 2, 3].forEach((k, i) => is(f.history.at(k).batch, batches[i]))
+    expect(f.container.batchId).toBe(batchId + 2)
+    expect(view.seen.slice(before).map(entry => entry[0])).toEqual([1, 3])
+    // TL10, as T-b: the transformation of a navigation that fails does not run
+    expect(calls.n).toBe(transformed)
+  })
+
+  it('KT56 [b), a put-back that fails] the instance stays, attached, on the step it reached, and the error is told', async () => {
+    const c = collecting()
+    const transformation = counting(({ data }: any) => ({ count: data.count }))
+    const f: any = open(c.options, metaBase(deferred(), transformation.fn), metaInput()).f
+    const t: any = twin({}, metaBase(), metaInput()).f
+    const kept = batchesOf(f.container)
+    await t.actions.setCount(1)
+    await f.actions.setCount(1)
+    const first = getSnapshot(f.model)
+    const b = await stepOf(t, t => t.actions.setCount(5))
+    await f.actions.setCount(7)
+    await f.actions.setCount(8)
+    const bad = copy(b)
+    bad.patches.find((p: any) => p.path.endsWith('/count')).value = 'five'
+    kept[2].patches.push(vacate())
+    const transformed = transformation.calls.n
+
+    expect(thrown(() => f.localFork(1, bad))?.code).toBe('BAD_PATCH')
+    expect(c.errors.map((e: any) => e.code)).toEqual(['REQUIRED_SLOT_VACATED'])
+    // b): one transaction, refused, stays on step 1
+    expect([f.stepId, f.history.tip, f.detached]).toEqual([1, 1, false])
+    expect(getSnapshot(f.model)).toEqual(first)
+    expect(code(() => f.history.at(2))).toBe('OUT_OF_BUFFER')
+    expect(transformation.calls.n).toBe(transformed + 1)
+
+    await f.actions.setCount(9)
+    expect(f.stepId).toBe(2)
+  })
+
+  it('KT57 [b), f)] a write refused at its commit: nothing changes at the tip; after a cut the branch is given back', async () => {
+    const run = open({}, metaBase(), metaInput())
+    const f: any = run.f
+    const t: any = twin({}, metaBase(), metaInput()).f
+    await t.actions.setCount(1)
+    // three calls that make no step and take a number each: the stamp of the batch then names a number above the count of `f`
+    for (let i = 0; i < 3; i++) await t.actions.setCount(1)
+    const b = copy(await stepOf(t, t => t.actions.setCount(2)))
+    expect(stampIn(b).n).toBe(5)
+    b.patches.push(vacate())
+    await f.actions.setCount(1)
+
+    expect(still(run, () => f.localFork(f.history.tip, b))?.code).toBe('REQUIRED_SLOT_VACATED')
+
+    await f.actions.setCount(7)
+    await f.actions.setCount(8)
+    const batches = [f.history.at(2).batch, f.history.at(3).batch]
+    const snapshot = getSnapshot(f.model)
+
+    expect(thrown(() => f.localFork(1, b))?.code).toBe('REQUIRED_SLOT_VACATED')
+    expect(getSnapshot(f.model)).toEqual(snapshot)
+    expect([f.stepId, f.history.tip]).toEqual([3, 3])
+    is(f.history.at(2).batch, batches[0])
+    is(f.history.at(3).batch, batches[1])
+
+    await f.actions.setCount(9)
+    expect(f.history.at(4).stamp.n).toBe(4)
   })
 })
