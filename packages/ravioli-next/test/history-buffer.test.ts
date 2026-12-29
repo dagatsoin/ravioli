@@ -16,6 +16,9 @@ const gc: () => void = runInNewContext('gc')
 // the `lib` of the package is es2019: the type of `WeakRef` is not in it
 declare const WeakRef: new <T extends object>(target: T) => { deref(): T | undefined }
 
+/** The acts of an open history, which a `Timeline` alone never calls. */
+const acts: any = {}
+
 describe('the batches the buffer holds', () => {
   it('[TL6] a step pushed out of a full buffer releases its batch once the batch of the new step is there', async () => {
     const { f } = hist(2)
@@ -48,7 +51,7 @@ describe('the batches the buffer holds', () => {
     // no public path leaves a step of the path without its batch: the `Timeline` alone, its batch never delivered
     const atom = { reportObserved: () => undefined, reportChanged: () => undefined }
     const container: any = { createAtom: () => atom, subscribe: () => () => undefined }
-    const timeline = new Timeline(container, 4, [])
+    const timeline = new Timeline(container, 4, [], acts)
     timeline.push([])
     expect(() => timeline.batchAt(1)).toThrow('[RAVIOLI] internal error: the step 1 of the history has no batch')
   })
@@ -58,7 +61,7 @@ describe('the batches the buffer holds', () => {
     // with the `drop` and `undrop` of a landing that does not commit
     const atom = { reportObserved: () => undefined, reportChanged: () => undefined }
     const container: any = { createAtom: () => atom, subscribe: () => () => undefined }
-    const timeline = new Timeline(container, 2, ['zero'])
+    const timeline = new Timeline(container, 2, ['zero'], acts)
     for (const state of ['one', 'two', 'three']) timeline.push([state]) // the third push moves the base to step 1
     timeline.undrop(timeline.drop(2)!)
     expect([timeline.oldest, timeline.length, timeline.tip]).toEqual([1, 2, 3])
@@ -72,7 +75,7 @@ describe('the batches the buffer holds', () => {
     // a refused `fork()` gives the entry back what it held, and no public read sees the store: the `Timeline` alone
     const atom = { reportObserved: () => undefined, reportChanged: () => undefined }
     const container: any = { createAtom: () => atom, subscribe: () => () => undefined }
-    const timeline = new Timeline(container, 2, [])
+    const timeline = new Timeline(container, 2, [], acts)
     for (const state of ['one', 'two', 'three']) timeline.push([state]) // the third push moves the oldest to step 1
     const [a, b, x, y] = [{}, {}, {}, {}]
 
