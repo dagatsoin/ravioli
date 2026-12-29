@@ -75,12 +75,6 @@ interface Atom { reportObserved(): void; reportChanged(): void }
 
 const NO_STATES: ReadonlyArray<string> = Object.freeze([])
 
-/** A `Timeline` made with no engine has no `at` and no `trim`. */
-const noActs = (): never => {
-  throw new Error('[RAVIOLI] internal error: a Timeline with no acts is asked `at` or `trim`')
-}
-const NO_ACTS: HistoryActs = Object.freeze({ stepAt: noActs, trimTo: noActs })
-
 export class Timeline {
   readonly view: History
   /** True while Ravioli writes a navigation step: its batch is not one of the timeline. */
@@ -112,7 +106,7 @@ export class Timeline {
    * Made at `create`, before anybody can subscribe: the listener is the first of the container (TL6, TL8). `acts` is what
    * the engine does for `at` and `trim`: every instance gives it.
    */
-  constructor(container: Container<any>, readonly size: number, initialStates: ReadonlyArray<string>, acts: HistoryActs = NO_ACTS) {
+  constructor(container: Container<any>, readonly size: number, initialStates: ReadonlyArray<string>, acts: HistoryActs) {
     this.baseStates = initialStates
     this.lengthAtom = container.createAtom('ravioli.history.length')
     this.oldestAtom = container.createAtom('ravioli.history.oldest')
