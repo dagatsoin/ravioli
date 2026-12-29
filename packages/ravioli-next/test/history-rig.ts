@@ -4,7 +4,7 @@
  * with a literal (TL3): states are compared by `getSnapshot`, and a hydration with another hydration only. Lot 3 (the stamp):
  * the tests of `history-stamp`, `history-mirror` and `history-view-stamp` also pin a stamp by value and the path `/stamp`.
  */
-import { Board, boardBase, boardInput, build, crafterContainer, getSnapshot, thrown } from './r5-rig'
+import { batchesOf, Board, boardBase, boardInput, build, crafterContainer, getSnapshot, thrown } from './r5-rig'
 import type { Run } from './r5-rig'
 
 /** A board with `history` set at `create`. */
@@ -114,4 +114,38 @@ export function still(run: Run, call: () => unknown): any {
   expect(read()).toEqual(before)
   expect(f.lastProposal === last).toBe(true)
   return error
+}
+
+// ---- K1: the open history (spec/K1-OPEN-HISTORY.md, j)) ----------------------------------------------------------------------
+/** A board with an open history. */
+export function open(options: any = {}, base: any = boardBase(), input: any = boardInput()): Run {
+  return build(base, input, { history: { open: true }, ...options })
+}
+
+/** A board of the same input whose history is not open: the node that makes the batches. */
+export function twin(options: any = {}, base: any = boardBase(), input: any = boardInput()): Run {
+  return build(base, input, { history: true, ...options })
+}
+
+/** A board whose history keeps the calls and is not open. */
+export function keeps(options: any = {}, base: any = boardBase(), input: any = boardInput()): Run {
+  return build(base, input, { history: { calls: true }, ...options })
+}
+
+/**
+ * An observer of the model of `f`: at each run, `[stepId, history.tip, detached, the snapshot of the model]`. The first entry
+ * is the state at the call of `sees`.
+ */
+export function sees(f: any): { seen: any[][]; stop(): void } {
+  const seen: any[][] = []
+  const stop = f.container.autorun(() => { seen.push([f.stepId, f.history.tip, f.detached, getSnapshot(f.model)]) })
+  return { seen, stop }
+}
+
+/** Runs `call` on the instance `t`, expects exactly one batch more, and returns it as the subscriber was given it. */
+export async function stepOf(t: any, call: (t: any) => unknown): Promise<any> {
+  const kept = batchesOf(t.container)
+  await call(t)
+  expect(kept).toHaveLength(1)
+  return kept[0]
 }

@@ -266,7 +266,7 @@ describe('a view shows the state visited', () => {
     expect(errors).toEqual([])
   })
 
-  it('TV-T11 [TV14] the history has its five reads; no batch of the representation carries `inverse`, every batch of the model does', async () => {
+  it('TV-T11 [TV14; K1 c), d)] the history has its five reads, `at` and `trim`; no batch of the representation carries `inverse`, every batch of the model does', async () => {
     const { f, errors } = timed(standard())
     const model = batchesOf(f.container)
     const shown = batchesOf(f.representationContainer)
@@ -277,7 +277,10 @@ describe('a view shows the state visited', () => {
     await f.actions.removeTodo(1)
     f.rewindTo(0)
     f.fastForward()
-    expect(sorted(Object.keys(f.history))).toEqual(['lastStepBatch', 'length', 'oldest', 'size', 'tip'])
+    // CONTRACT-QUESTION: the contract does not say whether `at` and `trim` are own keys of `history`; either way passes here
+    const reads = Object.keys(f.history).filter(name => name !== 'at' && name !== 'trim')
+    expect(sorted(reads)).toEqual(['lastStepBatch', 'length', 'oldest', 'size', 'tip'])
+    expect([typeof f.history.at, typeof f.history.trim]).toEqual(['function', 'function'])
     expect(shown.length).toBeGreaterThan(0)
     expect(shown.filter(b => b.inverse !== undefined)).toHaveLength(0)
     expect(model.length).toBeGreaterThan(0)

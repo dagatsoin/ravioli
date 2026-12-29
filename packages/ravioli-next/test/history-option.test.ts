@@ -35,8 +35,9 @@ describe('the option `history`', () => {
     expect(three.history.size).toBe(3)
   })
 
-  it('H4 [TL1] create throws INVALID_VALUE for -1, 1.5, NaN, Infinity, "10", null, {}, 2 ** 53', () => {
-    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '10', null, {}, 2 ** 53]) {
+  // CONTRACT-QUESTION: K1 (a) makes `{}` mean `true`, so it left this list (KT7 pins it); j) does not name H4
+  it('H4 [TL1] create throws INVALID_VALUE for -1, 1.5, NaN, Infinity, "10", null, 2 ** 53', () => {
+    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '10', null, 2 ** 53]) {
       expect([String(bad), code(() => hist(bad))]).toEqual([String(bad), 'INVALID_VALUE'])
     }
   })
