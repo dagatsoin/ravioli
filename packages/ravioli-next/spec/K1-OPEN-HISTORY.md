@@ -653,7 +653,9 @@ on no step path.
 
 **The guards.**
 
-- **G-K1-off-1**: G4-off-1, read on K1's diff against `ff4c268`.
+- **G-K1-off-1**: G4-off-1, read on K1's diff against `ff4c268`. Allowed to become `protected` in
+  `Engine`, besides those of i): `def`, `queue`, `standing`, `drain`, `present`, `evaluate`, `judged`,
+  `makeTimeline`.
 - **G-K1-on-0**: on the diff, a step of a stand-alone instance gains the freeze and no other line
   (**PENDING DANIEL**: under way 2 of g), no line). It also reads that no step path of `TimedEngine`
   calls `cutTo`.
