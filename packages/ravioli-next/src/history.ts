@@ -103,7 +103,8 @@ export class Timeline {
   private readonly detachedAtom: Atom
 
   /** Made at `create`, before anybody can subscribe: the listener is the first of the container (TL6, TL8). */
-  constructor(container: Container<any>, readonly size: number, initialStates: ReadonlyArray<string>, acts: HistoryActs) {
+  /** `acts` is what the engine does for `at` and `trim`: every instance gives it. */
+  constructor(container: Container<any>, readonly size: number, initialStates: ReadonlyArray<string>, acts?: HistoryActs) {
     this.baseStates = initialStates
     this.lengthAtom = container.createAtom('ravioli.history.length')
     this.oldestAtom = container.createAtom('ravioli.history.oldest')
@@ -116,8 +117,8 @@ export class Timeline {
       get oldest() { self.oldestAtom.reportObserved(); return self.base },
       get tip() { self.tipAtom.reportObserved(); return self.tip },
       get lastStepBatch() { return self.lastStepBatch },
-      at: (step: number) => acts.stepAt(step),
-      trim: (step: number) => acts.trimTo(step),
+      at: (step: number) => acts!.stepAt(step),
+      trim: (step: number) => acts!.trimTo(step),
     })
     container.subscribe(batch => this.received(batch))
   }
