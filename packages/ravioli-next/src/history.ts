@@ -83,13 +83,13 @@ export class Timeline {
    * The path is `entries` from `start` on; what is before `start` left it, and is kept until a later `push` compacts. The batch of a
    * dead entry is released as soon as the step that pushed it out can not be taken back (`received`).
    */
-  private entries: Entry[] = []
-  private start = 0
+  protected entries: Entry[] = []
+  protected start = 0
   /** The step number of the base. */
   private base = 0
   private baseStates: ReadonlyArray<string>
   /** The control states of the base before the last `push` moved it; undefined when that push pushed nothing out. */
-  private under: ReadonlyArray<string> | undefined
+  protected under: ReadonlyArray<string> | undefined
   /** TL6: the control states of the step before the base; what a `fork` made at the base gives its reactions. */
   private beforeStates: ReadonlyArray<string> = NO_STATES
   /** `beforeStates` before the last `push` that moved the base, or before the last `cut`, to give back. */
@@ -97,9 +97,9 @@ export class Timeline {
   /** `under` before the last `drop`, to give back. */
   private underDropped: ReadonlyArray<string> | undefined
   private lastStepBatch: number | undefined
-  private readonly lengthAtom: Atom
-  private readonly oldestAtom: Atom
-  private readonly tipAtom: Atom
+  protected readonly lengthAtom: Atom
+  protected readonly oldestAtom: Atom
+  protected readonly tipAtom: Atom
   private readonly detachedAtom: Atom
 
   /**
@@ -230,7 +230,7 @@ export class Timeline {
     else this.oldestAtom.reportChanged()
   }
 
-  private add(entry: Entry): void {
+  protected add(entry: Entry): void {
     this.entries.push(entry)
     if (this.length <= this.size) {
       this.under = undefined
@@ -333,9 +333,19 @@ export class KeptTimeline extends Timeline {
     super(container, size, initialStates, acts)
   }
 
+  /**
+   * `Timeline.push` with `calls` in the literal of the entry: set afterwards, the field has no room in the object and costs
+   * a property array at each step. Keep the two alike.
+   */
   push(states: ReadonlyArray<string>): void {
-    super.push(states)
-    this.entryAt(this.tip).calls = this.callsOfStep()
+    if (this.start >= this.size) {
+      this.entries.splice(0, this.start)
+      this.start = 0
+    }
+    this.add({ states, batch: undefined, fork: undefined, calls: this.callsOfStep() })
+    this.tipAtom.reportChanged()
+    if (this.under === undefined) this.lengthAtom.reportChanged()
+    else this.oldestAtom.reportChanged()
   }
 }
 
