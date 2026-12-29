@@ -2432,10 +2432,12 @@ class TimedEngine extends Engine {
 /** An instance whose history keeps the calls, open or not (K1 a): the third class. */
 class KeptEngine extends TimedEngine {
   /**
-   * The entries presented in the step in progress; null when what makes it has no calls to keep (a composition, a batch
-   * written by `localFork`). `declare`: the initial reactions run before the fields of this class would be defined.
+   * The entries presented in the step in progress: none yet (`undefined`), the only one, which allocates nothing, or the
+   * list from the second on. Null when what makes the step has no calls to keep (a composition, a batch written by
+   * `localFork`), and out of a step: no entry stays referenced. `declare`: the initial reactions run before the fields of
+   * this class would be defined.
    */
-  private declare noted: Entry[] | null | undefined
+  private declare noted: Entry | Entry[] | null | undefined
 
   protected makeTimeline(size: number, initialStates: ReadonlyArray<string>): Timeline {
     return new KeptTimeline(this.raw, size, initialStates, this as unknown as HistoryActs, () => this.callsOfStep())
@@ -2448,19 +2450,32 @@ class KeptEngine extends TimedEngine {
   private callsOfStep(): ReadonlyArray<StepCall> | undefined {
     const noted = this.noted
     this.noted = null // the entries of the step are not kept past it
-    if (noted === null || noted === undefined || noted.length === 0) return undefined
-    return Object.freeze(noted.map(entry => Object.freeze({ name: entry.name, args: Object.freeze(entry.args.slice()) })))
+    if (noted === null || noted === undefined) return undefined
+    // made at their size: a `push` on an empty list reserves 17 places
+    if (!Array.isArray(noted)) return Object.freeze([keptCall(noted)])
+    const calls = new Array<StepCall>(noted.length)
+    for (let i = 0; i < noted.length; i++) calls[i] = keptCall(noted[i])
+    return Object.freeze(calls)
   }
 
   protected stepOnce(batch: Entry[], owner: Entry | undefined): StepReport | Wait<StepReport> {
-    this.noted = []
-    return super.stepOnce(batch, owner)
+    this.noted = undefined
+    try {
+      return super.stepOnce(batch, owner)
+    } finally {
+      this.noted = null // also when the step is refused, or a `judged` threw before any entry was pushed
+    }
   }
 
   protected judged(entry: Entry): unknown {
     const proposal = super.judged(entry)
+    const noted = this.noted
     if (entry.composed === true) this.noted = null
-    else if (this.noted) this.noted.push(entry)
+    else if (noted === undefined) this.noted = entry
+    else if (noted !== null) {
+      if (Array.isArray(noted)) noted.push(entry)
+      else this.noted = [noted, entry]
+    }
     return proposal
   }
 
@@ -2630,6 +2645,12 @@ class KeptEngine extends TimedEngine {
     return stamp!
   }
 }
+
+/**
+ * What a history keeps of a call. `args` is Ravioli's own list (the rest parameter of the bound action, spread to the
+ * function, never handed over): it is frozen in place, not copied.
+ */
+const keptCall = (entry: Entry): StepCall => Object.freeze({ name: entry.name, args: Object.freeze(entry.args) })
 
 const isStampPatch = (p: any): boolean => p !== null && typeof p === 'object' && p.path === '/stamp'
 
