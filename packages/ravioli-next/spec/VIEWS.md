@@ -871,7 +871,7 @@ interface ContainerFeed {
   readonly engine: Engine
   readonly fullThreshold: number
   define(collection: object, chain: Chain | CollectionChain, sink: Sink, context?: unknown, name?: string): Projection   // AD1, RP4
-  feed(batch: Batch): void                   // AD2
+  feed(batch: ReadonlyBatch): void           // AD2
   reset(): void                              // AD3; the engine's reset(), and the container's pair (epoch, number) is taken (AD2, ruling J1; AM22)
   flush(date?: unknown): FlushReport         // AD3, AD4
   recompute(projection: Projection, chain?: Chain): Content
