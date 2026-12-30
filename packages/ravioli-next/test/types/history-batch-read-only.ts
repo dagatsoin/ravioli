@@ -1,15 +1,15 @@
 /**
  * Type tests of K1, the past cannot be modified (spec/K1-OPEN-HISTORY.md, g)). DECIDED BY DANIEL (2026-12-30): read-only types only,
  * nothing at run time. Writing into a received batch is refused by TypeScript: the batch, its `patches` and `inverse`, each patch and
- * its value, the value included when that does not break the inference. A batch reaches user code three ways: the listener of
+ * its fields, the value included when that does not break the inference. A batch reaches user code three ways: the listener of
  * `subscribe`, `container.lastBatch`, `history.at(step).batch`. They take the place of KT1 to KT5.
  *
- * The `@ts-expect-error` lines are red (unused directive) until the types are made read-only. The other lines are reads that must
- * still compile, with no cast.
+ * The `@ts-expect-error` lines are red (unused directive) until the types are made read-only. The other lines must compile, with
+ * no cast.
  *
- * NOT refused, on purpose: a write two levels or more inside a patch value (`value.owner.name = ...`, `value.tags.push(...)`). The
- * value has no type of its own (the batch is not typed by the model): refusing deeper would end the free reading of its fields.
- * `path` is a string: there is nothing to write inside it.
+ * NOT refused: any write INSIDE a patch value (`value.label = ...`, `value.owner.name = ...`). The property `value` is read-only,
+ * but what it holds keeps the type it has today: the batch is not typed by the model, and a read-only type there would end the
+ * inference of a read such as `const n: number = patch.value` (Daniel told, 2026-12-30). `path` is a string: nothing to write inside.
  */
 import type { Container } from '@warfog/crafter'
 import { createContainer, Player } from '../rig'
@@ -35,6 +35,7 @@ export const stop = instance.container.subscribe(batch => {
       const value = p.value
       const label: string = p.value.label
       const name: string = value.owner.name
+      const n: number = p.value
     }
     if (p.op === 'reorder') {
       const ids: string = p.order.join()
@@ -73,9 +74,8 @@ export const stop = instance.container.subscribe(batch => {
   if (patch.op === 'replace') {
     // @ts-expect-error `value` of a patch is read-only
     patch.value = 1
-    // @ts-expect-error a field of a patch value is read-only
+    // not refused: the value keeps its type, so that reads infer (Daniel told, 2026-12-30)
     patch.value.label = 'forged'
-    // two levels down: not refused (header)
     patch.value.owner.name = 'forged'
   }
   if (patch.op === 'reorder') {
@@ -85,7 +85,7 @@ export const stop = instance.container.subscribe(batch => {
   if (undo.op === 'replace') {
     // @ts-expect-error `value` of an inverse patch is read-only
     undo.value = 99
-    // @ts-expect-error a field of an inverse patch value is read-only
+    // not refused: the value keeps its type, so that reads infer (Daniel told, 2026-12-30)
     undo.value.label = 'forged'
   }
 })
@@ -125,7 +125,7 @@ export function fromLastBatch(): void {
   // @ts-expect-error `path` of a patch is read-only
   other.path = '/gold'
   if (patch.op === 'replace') {
-    // @ts-expect-error a field of a patch value is read-only
+    // not refused: the value keeps its type, so that reads infer (Daniel told, 2026-12-30)
     patch.value.label = 'forged'
   }
   if (undo.op === 'replace') {
@@ -170,7 +170,7 @@ export function fromHistory(): void {
   // @ts-expect-error `path` of a patch is read-only
   other.path = '/gold'
   if (patch.op === 'replace') {
-    // @ts-expect-error a field of a patch value is read-only
+    // not refused: the value keeps its type, so that reads infer (Daniel told, 2026-12-30)
     patch.value.label = 'forged'
   }
   if (undo.op === 'replace') {
