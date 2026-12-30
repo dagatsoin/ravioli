@@ -42,6 +42,7 @@ export const stop = instance.container.subscribe(batch => {
     }
   }
   mirror.applyBatch(batch)
+  mirror.applyPatches(batch.patches)
   instance.localFork(0, batch)
 
   // The patches written into below are taken first: after `batch.patches[0] = ...`, or `patch.op = ...`, TypeScript narrows the
@@ -133,6 +134,19 @@ export function fromLastBatch(): void {
     undo.value = 99
   }
 }
+
+// ---- the representation container of a factory with a transformation --------------------------------------------------------
+// Its type is a union (the model's container or the one Ravioli owns): the parameters must infer with no annotation.
+
+const shown = factory.setRepresentation(({ data }) => ({ gold: data.gold }))
+declare const viewed: ReturnType<typeof shown.create>
+
+export const stopViewed = viewed.representationContainer.subscribe(b => b.patches.map(p => p.path))
+export const viewedPaths = viewed.representationContainer.lastBatch?.patches.map(p => p.path)
+export const stopWritten = viewed.representationContainer.subscribe(b => {
+  // @ts-expect-error `patches.length` is read-only
+  b.patches.length = 0
+})
 
 // ---- 3. `history.at(step).batch`, on an open history ------------------------------------------------------------------------
 
