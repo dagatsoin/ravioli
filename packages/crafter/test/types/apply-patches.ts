@@ -4,7 +4,7 @@
  * `FreeContainer` nor `FreeOwner`. Checked by `tsc --noEmit -p test/types`. Every `@ts-expect-error` has a positive
  * control above it. Red until the member exists.
  */
-import { Batch, Container, FreeContainer, FreeOwner, ObservableContainer, Patch } from '../../src'
+import { Batch, Container, FreeContainer, FreeOwner, ObservableContainer, Patch, ReadonlyPatch } from '../../src'
 import { Equal, Expect } from './helpers'
 import { User } from './schema'
 
@@ -27,7 +27,7 @@ c.applyPatches(batch)
 c.applyPatches(patches, {})
 
 export type ApplyPatchesTyping = [
-  Expect<Equal<Container<typeof User>['applyPatches'], (patches: readonly Patch[]) => void>>,
+  Expect<Equal<Container<typeof User>['applyPatches'], (patches: ReadonlyArray<ReadonlyPatch>) => void>>,
 ]
 
 // not on the containers without schema

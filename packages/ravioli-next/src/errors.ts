@@ -33,6 +33,8 @@ export const RavioliCode = Object.freeze({
   detachedReadonly: 'DETACHED_READONLY',
   /** `rewindTo` or `fastForward` to a step the path does not hold (TL11) */
   outOfBuffer: 'OUT_OF_BUFFER',
+  /** `localFork` with a batch that does not follow the step given (K1 b) */
+  batchGap: 'BATCH_GAP',
 })
 
 /** `cause`, when given, is the value that made this error (a predicate's thrown value: the same object, not a copy). */

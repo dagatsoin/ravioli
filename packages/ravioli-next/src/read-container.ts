@@ -4,7 +4,7 @@
  * `applyBatch`, `applyPatches`, `reconcile`, `fork`) are not in the type and throw `CONTAINER_READ_ONLY` at run time.
  */
 import { getSnapshot } from '@warfog/crafter'
-import type { AnyType, Atom, Batch, Computed, Container, Hydration, InputOf, Instance, SnapshotOf, StepChanges } from '@warfog/crafter'
+import type { AnyType, Atom, Computed, Container, Hydration, InputOf, Instance, ReadonlyBatch, SnapshotOf, StepChanges } from '@warfog/crafter'
 import { RavioliCode, ravioliError } from './errors'
 
 /** What `instance.container` is: the reads and the observers of a Crafter container, and no write. A Crafter `Container<M>` is one. */
@@ -15,11 +15,19 @@ export interface ReadContainer<M extends AnyType> {
   readonly epoch: number
   /** The fork step of the epoch the container is in, `undefined` in epoch 0 (TL20); a plain read. */
   readonly forkFrom: number | undefined
-  readonly lastBatch: Batch | undefined
+  /**
+   * A received batch is read-only by the types alone; a write inside a patch value is not refused by them.
+   * Writing into a received batch past the types (a cast, plain JavaScript) corrupts the history, with no error.
+   */
+  readonly lastBatch: ReadonlyBatch | undefined
   readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
-  subscribe(listener: (batch: Batch) => void): () => void
+  /**
+   * A received batch is read-only by the types alone; a write inside a patch value is not refused by them.
+   * Writing into a received batch past the types (a cast, plain JavaScript) corrupts the history, with no error.
+   */
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
@@ -60,7 +68,7 @@ export function readFacade<M extends AnyType>(raw: Container<any>, model?: unkno
     get activity() { return raw.activity },
     getSnapshot: () => raw.getSnapshot(),
     getHydration: () => raw.getHydration(),
-    subscribe: (listener: (batch: Batch) => void) => raw.subscribe(listener),
+    subscribe: (listener: (batch: ReadonlyBatch) => void) => raw.subscribe(listener),
     autorun: (fn: () => void) => raw.autorun(fn),
     computed: (fn: () => any, options?: any) => raw.computed(fn, options),
     untracked: (fn: () => any) => raw.untracked(fn),

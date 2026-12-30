@@ -4,7 +4,7 @@
  * `{ model, stamp }`, the view on a list under `root.model`. Pins, expected green before any code of lot 3 and after.
  */
 import { createContainer, frozen, model } from '@warfog/crafter'
-import type { Batch } from '@warfog/crafter'
+import type { ReadonlyBatch } from '@warfog/crafter'
 import { attachContainer } from '../src/adapters/container'
 import type { ContainerFeed } from '../src/adapters/container'
 import { chain, contentDiff, itemsOf, listOf, oracle, plainList, recSink, Root, rowOf, shape, unitInput } from './rig'
@@ -44,7 +44,7 @@ function attach(c: any): Attached {
   const ran: string[] = []
   const sink = recSink()
   const a = { c, ad, sink, ran, give: true } as Attached
-  c.subscribe((b: Batch) => { if (a.give) ad.feed(b) })
+  c.subscribe((b: ReadonlyBatch) => { if (a.give) ad.feed(b) })
   a.view = ad.define(c.root.model.units, chain([shape((u: any) => { ran.push(u.name); return rowOf(u) })], listOf()), sink)
   ad.flush()
   ran.length = 0
@@ -153,7 +153,7 @@ it('AS3 [TV25; AD3] a source loaded from under /model: a batch withheld builds; 
   const replica: any = createContainer(Wrapped, { hydration: copy(a.c.getHydration()), origin: 'r' } as any)
   const b = attach(replica)
   const errors: unknown[] = []
-  a.c.subscribe((batch: Batch) => {
+  a.c.subscribe((batch: ReadonlyBatch) => {
     try { replica.applyBatch(copy(batch)) } catch (e) { errors.push(e) }
   })
   const after = (): void => {

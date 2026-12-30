@@ -4,7 +4,7 @@
  * written here, apart from the adapter's.
  */
 import { createFreeContainer } from '@warfog/crafter'
-import type { Batch } from '@warfog/crafter'
+import type { Batch, ReadonlyBatch } from '@warfog/crafter'
 import { attachRepresentation, ProjectionOutputError } from '../src/adapters/representation'
 import type { Output } from '../src/adapters/representation'
 import { wireAt } from '../src/core'
@@ -35,7 +35,7 @@ export interface Rig {
   c: any
   output: Output
   /** every batch the listeners of the container received */
-  batches: Batch[]
+  batches: ReadonlyBatch[]
   /** the calls the output made on its owner */
   counts: { hydrations: number; applyBatch: number; reconcile: number }
 }
@@ -55,8 +55,8 @@ export function wrap(owner: any, options?: { origin?: string }): Rig {
     reconcile(entry: any) { counts.reconcile++; owner.reconcile(entry) },
   }
   const output = attachRepresentation(surface, options)
-  const batches: Batch[] = []
-  c.subscribe((b: Batch) => { batches.push(b) })
+  const batches: ReadonlyBatch[] = []
+  c.subscribe((b: ReadonlyBatch) => { batches.push(b) })
   return { owner, c, output, batches, counts }
 }
 
@@ -80,7 +80,7 @@ export const ids = (place: string, ...keys: string[]): string[] => keys.map(k =>
 /** A replica fed by `subscribe` from now on; `check` compares the two hydrations (RC25). */
 export function replicaOf(r: Rig): { check(): void } {
   const replica = createFreeContainer<any>({ hydration: r.c.getHydration() })
-  r.c.subscribe((b: Batch) => { replica.applyBatch(b) })
+  r.c.subscribe((b: ReadonlyBatch) => { replica.applyBatch(b) })
   return { check: () => expect(replica.container.getHydration()).toEqual(r.c.getHydration()) }
 }
 

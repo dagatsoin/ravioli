@@ -260,15 +260,15 @@ interface ContainerOptions<M> {
 interface Container<M> {
   readonly root: Instance<M>
   readonly batchId: number                    // number of the last batch (0 before the first)
-  readonly lastBatch: Batch | undefined       // last batch built (section 3, "alwaysEmit"); always undefined without the option
+  readonly lastBatch: ReadonlyBatch | undefined   // last batch built (section 3, "alwaysEmit"); always undefined without the option
   step<R>(fn: (root: Instance<M>) => R, options?: StepOptions): R    // see section 4
   // StepOptions = { key?: string | number }   the step key of the ids minted by a root step (section 6 "Ids")
   create<T extends Type>(type: T, input: InputOf<T>): Instance<T>   // detached instance of a model (a shape: section 2,
                                                                     // "Shape API"), only inside a step
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
-  subscribe(listener: (batch: Batch) => void): () => void
-  applyBatch(batch: Batch): void
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
+  applyBatch(batch: ReadonlyBatch): void      // a `Batch` is a `ReadonlyBatch`
   autorun(fn: () => void): () => void         // returns the disposer
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>   // section 5, "Computed" (content by default, 'reference' the option: Daniel, 2026-12-20)
   untracked<R>(fn: () => R): R                // section 5, "Observable objects without schema" (lot E7; choice 57)
@@ -340,7 +340,8 @@ without a subscriber.
 
 `applyBatch(batch)` makes the container a replica of the producer: it applies the patches in one root step that
 produces no batch of its own, wakes observers as for a commit, then calls its own subscribers with the received
-batch **as is** (same object content, same id). `batch.id !== batchId + 1` throws `BATCH_GAP` and changes nothing.
+batch **as is** (same object content, same id): that very object, typed read-only: a listener that wants another batch
+builds one. `batch.id !== batchId + 1` throws `BATCH_GAP` and changes nothing.
 An invalid patch (unknown path, slot occupied, ...) throws `BAD_PATCH` and changes nothing (rollback). The
 receiver resolves ids with its own index. **References are resolved at the end of the batch**, not patch by patch:
 a `$ref` (in a `replace`, or inside the value of an `add`) may name a node that the same batch adds or places later,
@@ -2333,7 +2334,7 @@ interface ObservableContainerOptions {     // the options of section 3, without 
 interface ObservableContainer {
   readonly root: RootList                  // the top-level objects, in creation order
   readonly batchId: number
-  readonly lastBatch: Batch | undefined
+  readonly lastBatch: ReadonlyBatch | undefined
   observable: typeof observable            // the seven functions above, bound to this container
   update: typeof update
   autorun: typeof autorun
@@ -2344,8 +2345,8 @@ interface ObservableContainer {
   step<R>(fn: () => R, options?: StepOptions): R
   getSnapshot(): unknown[]                 // the user snapshots of the top-level objects, in order
   getHydration(): Hydration
-  subscribe(listener: (batch: Batch) => void): () => void
-  applyBatch(batch: Batch): void
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
+  applyBatch(batch: ReadonlyBatch): void
 }
 interface RootList extends Iterable<object> {   // read-only, observed as a list is (length, position, order)
   readonly length: number
@@ -2766,20 +2767,20 @@ interface FreeContainerOptions<T> {
 interface FreeOwner<T> {       // what the creator keeps: the only way to write (RC12)
   readonly container: FreeContainer<T>
   reconcile(entry: T): void    // one root transaction: the root takes the content of the entry (RC13)
-  applyBatch(batch: Batch): void
-  writeStep(patches: Batch['patches'], entry: () => T): void  // one root transaction: patches, then the entry (RC31)
+  applyBatch(batch: ReadonlyBatch): void
+  writeStep(patches: ReadonlyBatch['patches'], entry: () => T): void  // one root transaction: patches, then the entry (RC31)
 }
 interface FreeContainer<T> {   // what the creator may hand out: no member writes
   readonly root: Free<T>
   readonly batchId: number
-  readonly lastBatch: Batch | undefined
+  readonly lastBatch: ReadonlyBatch | undefined
   readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'   // as on `Container` (AC1 to AC4), of this container:
                                                                       // what `reconcile` or `writeStep` of the owner
                                                                       // called now would do (`'waking'`: queued, as
                                                                       // `applyBatch` is too). Since 2.0, provisional
   getSnapshot(): unknown
   getHydration(): Hydration
-  subscribe(listener: (batch: Batch) => void): () => void
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
@@ -9545,9 +9546,12 @@ this file; they are Daniel's and are not a numbered choice.
 
     ```ts
     interface Container<M> {
-      applyPatches(patches: readonly Patch[]): void   // a write of the open transaction (AP1)
+      applyPatches(patches: ReadonlyArray<ReadonlyPatch>): void   // a write of the open transaction (AP1)
     }
     ```
+
+    `ReadonlyPatch` and `ReadonlyBatch` are `Patch` and `Batch` with every field and list read-only, by the types
+    alone (a `Patch` is a `ReadonlyPatch`, a `Batch` a `ReadonlyBatch`); `value` keeps its type.
 
     - **AP1. `applyPatches(patches)` is a write of the open transaction, and nothing else.** Called inside a
       transaction of the container (root or nested, or in `hold`, **[lot 2]** or in `fork`), it applies the patches in their order, as
@@ -9679,7 +9683,7 @@ this file; they are Daniel's and are not a numbered choice.
       21. "two steps, the first adds the todo Y, the second removes it: taken back in one transaction by two
           calls, the state is the one before the two steps and no batch leaves (no net change); forward again
           by two calls (the patches of the first, then of the second): the same" (AP8).
-    - `test/types/apply-patches.ts`: 14. `applyPatches(patches: readonly Patch[]): void` is a member of
+    - `test/types/apply-patches.ts`: 14. `applyPatches(patches: ReadonlyArray<ReadonlyPatch>): void` is a member of
       `Container`, not of `ObservableContainer`, `FreeContainer` nor `FreeOwner`.
     - `test/replay/apply-patches-replay.test.ts`: 15. the generator keeps every batch of a run with its
       inverse; at random points a twin made from the hydration goes back k steps, one call per step in one

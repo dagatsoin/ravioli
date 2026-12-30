@@ -4,7 +4,7 @@
  * batch the copy equals what the new hydration holds at the path. It is the feed of a client's engine.
  */
 import { createFreeContainer } from '@warfog/crafter'
-import type { Batch } from '@warfog/crafter'
+import type { ReadonlyBatch } from '@warfog/crafter'
 import { createEngine, wireAt } from '../src/core'
 import type { Chain, Engine, Sink } from '../src/core'
 import { copyWire, isCollectionWire, walkWire } from './rig'
@@ -18,7 +18,7 @@ interface Client {
   agrees(label: string): void
   engine: Engine
   state(): any
-  batches: Batch[]
+  batches: ReadonlyBatch[]
 }
 
 function client(input: any, paths: string[]): Client {
@@ -31,8 +31,8 @@ function client(input: any, paths: string[]): Client {
     const found = wireAt(state(), path)
     engine.load(path, found === undefined ? null : found)
   }
-  const batches: Batch[] = []
-  c.subscribe((b: Batch) => { batches.push(b); engine.feed(b) })
+  const batches: ReadonlyBatch[] = []
+  c.subscribe((b: ReadonlyBatch) => { batches.push(b); engine.feed(b) })
   const me: Client = {
     engine, state, batches,
     write: entry => { owner.reconcile(entry) },

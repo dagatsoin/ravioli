@@ -11,7 +11,7 @@
  * Environment: VIEWS_SEEDS (how many of the list), VIEWS_STEPS (steps per case, 40), VIEWS_SEED (one seed only).
  */
 import * as crafter from '@warfog/crafter'
-import type { Batch } from '@warfog/crafter'
+import type { ReadonlyBatch } from '@warfog/crafter'
 import { createEngine } from '../src/core'
 import type { Chain, Engine, Sink } from '../src/core'
 import { optionsOf, SEEDS } from './diff-rig'
@@ -87,7 +87,7 @@ function instrument(c: Case): Run {
       engine.load(path, copyWire(walkWire(document, path)))
     }
     check('at the load')
-    cont.subscribe((b: Batch) => {
+    cont.subscribe((b: ReadonlyBatch) => {
       try {
         document = applyPatches(document, b.patches as any)
         unanswered = []

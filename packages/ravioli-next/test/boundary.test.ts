@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { dirname, join } from 'path'
 import { RAVIOLI_NEXT } from '../src'
+import { code, counts, open } from './history-rig'
 
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap(name => {
@@ -111,5 +112,45 @@ describe('boundary: Crafter is imported by its public entry only', () => {
       expect(s).not.toBe('@warfog/ravioli')
       expect(s).not.toMatch(/^mobx/)
     }
+  })
+})
+
+describe('boundary: what the core does not know (K1-OPEN-HISTORY.md, i), G-core-1)', () => {
+  const forbidden = [
+    'predicts', 'confirm', 'confirmed', 'provisional', 'pending', 'PendingProposal', 'compareTo', 'DUPLICATE_ACTION',
+    'snapshot', 'correct', 'trajectory',
+  ]
+
+  // the members of the instance, of `history` and the keys of `CreateOptions` are read by the types: test/types/history-predict.ts
+  it('G-core-1 no exported name and no error code is one of the words of a layer (a pin, green)', () => {
+    const exported = require('../src')
+    const names = [
+      ...Object.keys(exported),
+      ...Object.values<string>(exported.RavioliCode), ...Object.keys(exported.RavioliCode),
+      ...Object.values<string>(exported.ReasonCode), ...Object.keys(exported.ReasonCode),
+    ]
+    expect(names.filter(name => forbidden.includes(name))).toEqual([])
+    // the types exported by name: the words of index.ts, read without its comments
+    const text = readFileSync(join(__dirname, '..', 'src', 'index.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, '$1')
+    expect(forbidden.filter(word => new RegExp(`\\b${word}\\b`).test(text))).toEqual([])
+  })
+})
+
+describe('boundary: every act K1 adds is refused while the instance is detached (K1-OPEN-HISTORY.md, i), G-K1-read-only)', () => {
+  /** The members of `history`: `at` is the one K1 adds that is a plain read; `trim` and `localFork` are acts (KT32, KT33). */
+  const members = ['at', 'lastStepBatch', 'length', 'oldest', 'size', 'tip', 'trim']
+
+  it('G-K1-read-only history has no member that no test names; its acts and localFork are DETACHED_READONLY', async () => {
+    const f: any = open().f
+    await counts(f, 3)
+    f.rewindTo(1)
+    const found = new Set<string>(Object.keys(f.history))
+    for (const name of members) if (name in f.history) found.add(name)
+    expect([...found].sort()).toEqual(members)
+    // CONTRACT-QUESTION: the members of the instance can not be listed at run time without its private fields, and no document
+    // gives their list; only the one member K1 adds, `localFork`, is named here
+    expect(code(() => f.history.trim(1))).toBe('DETACHED_READONLY')
+    expect(code(() => f.localFork(1))).toBe('DETACHED_READONLY')
+    expect(code(() => f.history.at(2))).toBeUndefined()
   })
 })

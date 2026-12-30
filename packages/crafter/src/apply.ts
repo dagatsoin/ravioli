@@ -7,13 +7,13 @@ import { canonNum, CRec, freezeScanned, jsonScan, jsonText, leafType, primVal, r
 import { dateFromForm } from './date'
 import { fieldOfWire, itemOfWire, ROOT_PROP, rtOfWire, Waiting } from './infer'
 import { epochOf } from './core'
-import type { Batch, Core, Patch } from './core'
+import type { Core, ReadonlyBatch, ReadonlyPatch } from './core'
 
 /**
  * Where the object that a `null` of an `add` waits for comes from (choice 59, rule 4): the moves out of the limbo, by
  * destination. Built on the first need of an observable() container.
  */
-function waitingOf(patches: Patch[], limbo: Map<string, { v: any }>): Waiting {
+function waitingOf(patches: ReadonlyArray<ReadonlyPatch>, limbo: Map<string, { v: any }>): Waiting {
   let moveTo: Map<string, string> | null = null
   return {
     rtAt: (path: string): RT | null => {
@@ -31,7 +31,7 @@ function waitingOf(patches: Patch[], limbo: Map<string, { v: any }>): Waiting {
 const isIndex = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0
 
 /** A batch that has `forkFrom` or `base` is a fork batch, well formed or `BAD_PATCH` (EP11). */
-function checkForkBatch(batch: Batch, epoch: number): void {
+function checkForkBatch(batch: ReadonlyBatch, epoch: number): void {
   const base: any = batch.base
   if (!isIndex(batch.forkFrom) || batch.forkFrom !== batch.id) {
     throw new CrafterError('BAD_PATCH', 'the forkFrom of a fork batch is its id, a non-negative safe integer, and comes with a base')
@@ -45,7 +45,7 @@ function checkForkBatch(batch: Batch, epoch: number): void {
 export const ApplyOps = {
   // ---- replica: applying a received batch ---------------------------------------------------------
 
-  applyBatch(this: Core, batch: Batch): void {
+  applyBatch(this: Core, batch: ReadonlyBatch): void {
     if (this.waking) {
       this.queue.push(() => this.applyBatch(batch))
       return
@@ -83,7 +83,7 @@ export const ApplyOps = {
    * A received fork batch (EP14): the root step of any received batch, with the epoch and the fork step moved once the
    * commit cannot fail, before `seal` calls the listeners.
    */
-  applyForkBatch(this: Core, batch: Batch, epoch: number, forkFrom: number): void {
+  applyForkBatch(this: Core, batch: ReadonlyBatch, epoch: number, forkFrom: number): void {
     this.begin()
     try {
       this.applyPatches(batch.patches)
@@ -107,7 +107,7 @@ export const ApplyOps = {
     }
   },
 
-  applyPatches(this: Core, patches: Patch[]): void {
+  applyPatches(this: Core, patches: ReadonlyArray<ReadonlyPatch>): void {
     const bad = (m: string): never => {
       throw new CrafterError('BAD_PATCH', m)
     }
