@@ -1153,8 +1153,10 @@ export class Core {
     return result
   }
 
+  prepare(): Batch | null
+  prepare<B extends ReadonlyBatch>(received: B | undefined): B | Batch | null
   /** Commit checks, emission, deaths. May throw: the caller rolls back. */
-  prepare<B extends ReadonlyBatch = Batch>(received?: B): B | Batch | null {
+  prepare<B extends ReadonlyBatch>(received?: B): B | Batch | null {
     for (let m = 0; m < this.modelsN; m++) {
       const n = this.modelsTouched[m]
       const tl = n.$touched
