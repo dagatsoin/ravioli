@@ -475,12 +475,20 @@ acceptor refuses one. The type holds; the rules that the acceptors hold do not. 
 
 ## g) The past cannot be modified: the freeze
 
-> **PENDING DANIEL: runtime freeze, or read-only types only.** The relay proposes the second to
-> him. Until he answers, **the freeze is not removed from this contract, and nothing that depends
-> on it is written or coded**: the tests KT1 to KT5 and the helper `deepFrozen`, the freeze commit,
-> the `lastBatch` getter, the measure lines 3a and 3d, the arm Hf (so line 3b as it is worded), the
-> PC2 line 3, and the guard G-K1-on-0 as it is worded. Each is marked where it stands. **No other
-> test depends on the freeze**: KT6 to KT49 and the 34 edited tests are the same under both ways.
+> **DECIDED BY DANIEL (2026-12-30, through the relay): way 2, read-only types only. Nothing at run
+> time, and no option of a check at run time.** So:
+> - the batch handed out to listeners is typed read-only in depth, as the right column below says,
+>   **the value of a patch included when it does not break the inference**; if it does, the type
+>   test says which write is not refused, and this note is amended to say it;
+> - one type test in `test/types`, written before the code, takes the place of KT1 to KT5; KT1's
+>   file `test/history-batch-tamper.test.ts` (`6e20cf3`) leaves the branch, through RM Guard; the
+>   helper `deepFrozen`, the freeze commit, the `lastBatch` getter, the measure lines 3a and 3d,
+>   the arm Hf and the PC2 line 3 are not written;
+> - **the documentation says, in one sentence: writing into a received batch past the types
+>   corrupts the history, with no error.**
+>
+> **What follows "What follows is way 1" below is kept as the record of way 1; it is not to be
+> coded.**
 
 **The two ways.**
 
@@ -497,7 +505,7 @@ acceptor refuses one. The type holds; the rules that the acceptors hold do not. 
 not, a mirror written in TypeScript must cast, or the type of that parameter changes in
 `packages/crafter/src`, a line of types and none at run time.
 
-**What follows is way 1.**
+**What follows is way 1 (not chosen; kept as the record).**
 
 **The hole, confirmed.** `test/history-batch-tamper.test.ts` (commit `6325f9f`, cherry-picked here
 as `6e20cf3`): on PC2, four of its five tests fail on `dev`. The buffer keeps each batch by
