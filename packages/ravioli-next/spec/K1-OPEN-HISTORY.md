@@ -479,7 +479,13 @@ acceptor refuses one. The type holds; the rules that the acceptors hold do not. 
 > time, and no option of a check at run time.** So:
 > - the batch handed out to listeners is typed read-only in depth, as the right column below says,
 >   **the value of a patch included when it does not break the inference**; if it does, the type
->   test says which write is not refused, and this note is amended to say it;
+>   test says which write is not refused, and this note is amended to say it. **Amended
+>   (2026-12-30): it does.** A patch value is read today as its own type (`const n: number =
+>   patch.value`); a read-only type for it would refuse that read. So the property `value` of a
+>   patch is read-only (it cannot be replaced), and **a write inside a value (`value.label = …`)
+>   is not refused**, said to Daniel. The type test `test/types/history-batch-read-only.ts` pins it;
+>   an application that keeps received batches in a mutable `Batch[]` must now type that list
+>   read-only;
 > - one type test in `test/types`, written before the code, takes the place of KT1 to KT5; KT1's
 >   file `test/history-batch-tamper.test.ts` (`6e20cf3`) leaves the branch, through RM Guard; the
 >   helper `deepFrozen`, the freeze commit, the `lastBatch` getter, the measure lines 3a and 3d,
