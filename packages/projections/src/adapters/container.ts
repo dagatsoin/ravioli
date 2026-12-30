@@ -4,7 +4,7 @@
  * refused is remembered, and a flush that comes first starts again from the container (ruling J1).
  */
 import { pathOf } from '@warfog/crafter'
-import type { Batch, Hydration } from '@warfog/crafter'
+import type { Hydration, ReadonlyBatch } from '@warfog/crafter'
 import { createEngine, ProjectionInternalError, wireAt } from '../core'
 import type { Chain, Content, Divergence, Engine, EngineOptions, FlushReport, Link, Projection, Sink, Stage, Terminal } from '../core'
 import { isCollectionWire } from '../core/wire'
@@ -33,7 +33,7 @@ export interface ContainerFeed {
   readonly engine: Engine
   readonly fullThreshold: number
   define(collection: object, chain: Chain | CollectionChain, sink: Sink, context?: unknown, name?: string): Projection
-  feed(batch: Batch): void
+  feed(batch: ReadonlyBatch): void
   reset(): void
   flush(date?: unknown): FlushReport
   recompute(projection: Projection, chain?: Chain): Content
@@ -133,7 +133,7 @@ export function attachContainer(container: ContainerSurface, options?: EngineOpt
    * TV18: the successor that is a fork batch. The epoch moves before the engine reads it, as the number does, since the
    * resolver judges by the pair; a refused call gives it back.
    */
-  function feedFork(batch: Batch): void {
+  function feedFork(batch: ReadonlyBatch): void {
     const before = fedEpoch
     fedEpoch = batch.epoch ?? 0
     try {

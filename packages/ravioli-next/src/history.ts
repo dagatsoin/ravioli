@@ -6,7 +6,7 @@
  * (`push`, `cut`, `moved`) are made inside a root transaction of that container, which takes the reports back when it is undone;
  * the plain values are then given back by `unpush` or `uncut`.
  */
-import { Batch, Container } from '@warfog/crafter'
+import { Batch, Container, ReadonlyBatch } from '@warfog/crafter'
 import { isPlainObject, Stamp } from './stamp'
 
 /** One call that made a step (K1 c): the arguments are the values of the caller, by reference. */
@@ -20,8 +20,11 @@ export interface HistoryStep {
   readonly stamp: Stamp
   /** `undefined` when the history does not keep the calls, or the step was written by `localFork` or made by a composition */
   readonly calls: ReadonlyArray<StepCall> | undefined
-  /** `undefined` while the step is held */
-  readonly batch: Batch | undefined
+  /**
+   * `undefined` while the step is held. Read-only by the types alone; a write inside a patch value is not refused by them.
+   * Writing into a received batch past the types (a cast, plain JavaScript) corrupts the history, with no error.
+   */
+  readonly batch: ReadonlyBatch | undefined
 }
 
 /** The object form of the option `history` (K1 a). */

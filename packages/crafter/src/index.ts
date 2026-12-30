@@ -1,4 +1,4 @@
-import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode, Patch } from './core'
+import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode, Patch, ReadonlyBatch } from './core'
 import { CrafterError, resolve, RT } from './schema'
 import { esc, isRec, leafType, RRec } from './leaf'
 import type { RCtx } from './reconcile'
@@ -22,7 +22,7 @@ export * from './types'
 export { sameContent } from './observe'
 export { isRefusal, refuse } from './refusal'
 export type { Refusal } from './refusal'
-export type { Batch, Patch } from './core'
+export type { Batch, Patch, ReadonlyBatch, ReadonlyPatch } from './core'
 export type { HeldStep } from './hold'
 export type { ForkOptions } from './fork'
 export type { StepChanges, StepKind, StepList, StepMap, StepSet, StepSlot } from './step-changes'
@@ -84,7 +84,7 @@ export interface Container<M extends AnyType> {
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
-  applyBatch(batch: Batch): void
+  applyBatch(batch: ReadonlyBatch): void
   /**
    * Writes a list of patches in the open transaction, as `applyBatch` applies those of a batch, with no pair to check
    * (AP1 to AP8): `WRITE_OUTSIDE_STEP` outside one; all or nothing, `BAD_PATCH`.
@@ -204,7 +204,7 @@ class ContainerImpl {
   get held(): HeldStep | undefined { return this.hs === null ? undefined : this.hs.held }
   /** @implements choice 70 (lot C67c): the order `transaction` judges a call, over three fields the kernel already keeps. */
   get activity(): 'rest' | 'computed' | 'waking' | 'transaction' { return activityOf(this.core) }
-  applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
+  applyBatch(batch: ReadonlyBatch): void { this.core.applyBatch(batch as Batch) }
   /**
    * The kernel's own `applyPatches` in a nested transaction, so that a list that fails leaves nothing behind (AP4).
    * @implements choice 72 (lot C72)
@@ -325,9 +325,9 @@ export interface FreeOwner<T> {
   readonly container: FreeContainer<T>
   /** One root transaction: the root takes the content of the entry (RC13). */
   reconcile(entry: T): void
-  applyBatch(batch: Batch): void
+  applyBatch(batch: ReadonlyBatch): void
   /** One root transaction: the patches, then the root takes the content of what `entry` answers (RC31). */
-  writeStep(patches: Batch['patches'], entry: () => T): void
+  writeStep(patches: ReadonlyBatch['patches'], entry: () => T): void
 }
 
 /** What the creator may hand out: reads and observers, no write. */
@@ -410,14 +410,14 @@ class FreeOwnerImpl {
       core.freeReconcile(entry)
     })
   }
-  applyBatch(batch: Batch): void { freeCores.get(this)!.applyBatch(batch) }
-  writeStep(patches: Batch['patches'], entry: () => any): void {
+  applyBatch(batch: ReadonlyBatch): void { freeCores.get(this)!.applyBatch(batch as Batch) }
+  writeStep(patches: ReadonlyBatch['patches'], entry: () => any): void {
     const core = freeCores.get(this)!
     core.transaction(() => {
       // the wrap is around the patches alone: what `entry` throws, and the refusal of its content, come out as they are
       try {
         if (!Array.isArray(patches)) throw new CrafterError('BAD_PATCH', 'the patches of a step are an array')
-        core.applyPatches(patches)
+        core.applyPatches(patches as Patch[])
       } catch (e) {
         if (e instanceof CrafterError && e.code === 'BAD_PATCH') throw e
         throw new CrafterError('BAD_PATCH', e instanceof Error ? e.message : String(e))

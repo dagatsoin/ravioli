@@ -4,7 +4,7 @@
  * observable object is a model node whose descriptor is deduced from its value (infer.ts); the container's root is a
  * hidden model whose one list holds the top-level objects (`core.flat` hides it from the paths and the wire form).
  */
-import { Batch, Computed as ComputedImpl, Core, epochOf, hydrationOf, ListNode, ModelNode } from './core'
+import { Batch, Computed as ComputedImpl, Core, epochOf, hydrationOf, ListNode, ModelNode, ReadonlyBatch } from './core'
 import { CrafterError } from './schema'
 import { CrafterDate } from './date'
 import { DYN, normalize, Norm, ROOT_PROP, ROOT_T, rtOfWire } from './infer'
@@ -55,7 +55,7 @@ export interface ObservableContainer {
   getSnapshot(): unknown[]
   getHydration(): Hydration
   subscribe(listener: (batch: Batch) => void): () => void
-  applyBatch(batch: Batch): void
+  applyBatch(batch: ReadonlyBatch): void
 }
 
 class RootListImpl implements RootList {
@@ -122,7 +122,7 @@ class ObsContainer {
       if (i >= 0) this.core.subscribers.splice(i, 1)
     }
   }
-  applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
+  applyBatch(batch: ReadonlyBatch): void { this.core.applyBatch(batch as Batch) }
 
   observable(value: any): any {
     const core = this.core

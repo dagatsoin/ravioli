@@ -5,7 +5,7 @@
  */
 import {
   AnyType, Batch, Container, CrafterError, createContainer as crafterContainer, createFreeContainer, Free, FreeContainer, FreeOwner, HeldStep, idOf, InputOf,
-  Instance, isRefusal, refuse, SnapshotOf,
+  Instance, isRefusal, ReadonlyBatch, refuse, SnapshotOf,
 } from '@warfog/crafter'
 import {
   ControlStateEntry, evaluateControlStates, findViolation, PredicateArgs, PredicateTree, validateControlStates, validateExclusions,
@@ -206,7 +206,7 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
    * Throws `HISTORY_DISABLED`, `INVALID_VALUE`, `TRANSACTION_IN_COMPUTED`, `DETACHED_READONLY`, `INSTANCE_BUSY`,
    * `OUT_OF_BUFFER`, `BATCH_GAP`, and what a write that fails throws.
    */
-  localFork(step: number, batch?: Batch): void
+  localFork(step: number, batch?: ReadonlyBatch): void
 }
 
 /**

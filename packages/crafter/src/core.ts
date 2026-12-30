@@ -54,6 +54,28 @@ export interface Batch {
   hash?: string
 }
 
+/**
+ * A patch as a received batch hands it out: no field can be written. A write inside `value` is not refused by the types,
+ * so that a read keeps the type it has.
+ */
+export type ReadonlyPatch =
+  | { readonly op: 'add'; readonly path: string; readonly value: any; readonly after?: string | null; readonly keys?: 'number' }
+  | { readonly op: 'remove'; readonly path: string }
+  | { readonly op: 'replace'; readonly path: string; readonly value: any }
+  | { readonly op: 'move'; readonly from: string; readonly path: string; readonly after?: string | null; readonly keys?: 'number' }
+  | { readonly op: 'reorder'; readonly path: string; readonly order: ReadonlyArray<string> }
+/** A `Batch` read only, by the types alone; a `Batch` is one. */
+export interface ReadonlyBatch {
+  readonly id: number
+  readonly epoch?: number
+  readonly origin: string
+  readonly patches: ReadonlyArray<ReadonlyPatch>
+  readonly inverse?: ReadonlyArray<ReadonlyPatch>
+  readonly forkFrom?: number
+  readonly base?: { readonly epoch: number; readonly id: number }
+  readonly hash?: string
+}
+
 /** The epoch of a batch or of a hydration: absent (or `undefined`) is 0; present, a non-negative safe integer or `BAD_PATCH` (A2-B4). */
 export function epochOf(v: unknown, what: string): number {
   if (v === undefined) return 0
