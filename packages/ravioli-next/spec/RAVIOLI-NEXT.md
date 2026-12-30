@@ -1694,7 +1694,8 @@ interface RavioliInstance<M, ...> { readonly container: ReadContainer<M> }
 //                          ReadContainer<M> | FreeContainer<any> with one (V5)
 ```
 
-A received batch (`lastBatch`, the listener of `subscribe`, `history.at(step).batch`) is read-only by the types alone
+A received batch (`lastBatch`, the listener of `subscribe`, the listeners of a mirror fed with it,
+`history.at(step).batch`) is read-only by the types alone
 (K1-OPEN-HISTORY.md, g). Writing into a received batch past the types (a cast, plain JavaScript) corrupts the history,
 with no error. A write inside a patch value is not refused by the types, and corrupts the history the same way.
 

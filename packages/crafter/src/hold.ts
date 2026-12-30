@@ -1,4 +1,4 @@
-import { Batch, Cell, Chan, Coll, Core, ModelNode } from './core'
+import { Batch, Cell, Chan, Coll, Core, ModelNode, ReadonlyBatch } from './core'
 import type { Obs } from './core'
 import { Autorun, Computed } from './observe'
 import { CrafterError } from './schema'
@@ -52,11 +52,11 @@ export class Hold {
   /** The step held now, if any. */
   held: HeldStep | undefined = undefined
   /** The real listeners of `subscribe`, while a step is held (the kernel holds the gate instead). */
-  private real: Array<(b: Batch) => void> = []
-  private gate: Array<(b: Batch) => void> = []
-  private waiting: Batch[] = []
+  private real: Array<(b: ReadonlyBatch) => void> = []
+  private gate: Array<(b: ReadonlyBatch) => void> = []
+  private waiting: ReadonlyBatch[] = []
   private j: Journal | null = null
-  private readonly gateFn = (b: Batch): void => { this.waiting.push(b) }
+  private readonly gateFn = (b: ReadonlyBatch): void => { this.waiting.push(b) }
 
   constructor(private readonly core: Core) {}
 
@@ -433,7 +433,7 @@ export class Hold {
   }
 
   /** `subscribe` while a step is held (HS7): the listener joins the real list; the gate appears with the first one. */
-  add(listener: (b: Batch) => void): void {
+  add(listener: (b: ReadonlyBatch) => void): void {
     this.real.push(listener)
     if (this.gate.length === 0) {
       // nothing was queueing: a number may have been taken with no batch (HS6). HS16 wins: a listener never receives a
@@ -445,7 +445,7 @@ export class Hold {
     }
   }
 
-  remove(listener: (b: Batch) => void): void {
+  remove(listener: (b: ReadonlyBatch) => void): void {
     const i = this.real.indexOf(listener)
     if (i >= 0) this.real.splice(i, 1)
     // with `alwaysEmit` every batch is built: the gate stays, none is lost (HS6)

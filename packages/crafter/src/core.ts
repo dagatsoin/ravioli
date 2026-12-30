@@ -388,7 +388,7 @@ export class Core {
   numIxN = -1
   pending: Autorun[] = []
   queue: Array<() => void> = []
-  subscribers: Array<(b: Batch) => void> = []
+  subscribers: Array<(b: ReadonlyBatch) => void> = []
   autorunSeq = 0
   changed = new Set<Chan>()
   afterView: View
@@ -1132,10 +1132,10 @@ export class Core {
   }
 
   /** `received`: a batch applied on a replica; it produces no batch of its own and is passed on as is. */
-  rootStep(fn: (root: any) => any, received?: Batch, key?: string | number): any {
+  rootStep(fn: (root: any) => any, received?: ReadonlyBatch, key?: string | number): any {
     this.begin(key)
     let result: any
-    let batch: Batch | null = null
+    let batch: ReadonlyBatch | null = null
     try {
       result = fn(this.root)
       if (received === undefined && isRefusal(result)) {
@@ -1154,7 +1154,7 @@ export class Core {
   }
 
   /** Commit checks, emission, deaths. May throw: the caller rolls back. */
-  prepare(received?: Batch): Batch | null {
+  prepare<B extends ReadonlyBatch = Batch>(received?: B): B | Batch | null {
     for (let m = 0; m < this.modelsN; m++) {
       const n = this.modelsTouched[m]
       const tl = n.$touched
@@ -1186,7 +1186,7 @@ export class Core {
       // a `custom` object replaced by one of the same state: not a change, but no computed keeps the replaced object
       for (const ch of this.keepStamp) ch.stamp = ++this.clock
     }
-    let batch: Batch | null = received ?? null
+    let batch: B | Batch | null = received ?? null
     if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsN > 0)) {
       if (this.subscribers.length > 0 || this.alwaysEmit) {
         const patches = this.emit(this.beforeView, this.afterView)
@@ -1324,7 +1324,7 @@ export class Core {
     if (ch.observers) ch.observers.clear()
   }
 
-  seal(batch: Batch | null): void {
+  seal(batch: ReadonlyBatch | null): void {
     const pending = this.pending
     const changed = this.changed
     // the commit cannot fail any more: the places that changed occupant are settled (the readers that hold the old node are
@@ -1354,7 +1354,7 @@ export class Core {
     this.wake(batch, pending, changed)
   }
 
-  wake(batch: Batch | null, pending: Autorun[], changed: Set<Chan>): void {
+  wake(batch: ReadonlyBatch | null, pending: Autorun[], changed: Set<Chan>): void {
     const outer = this.waking
     if (batch === null && pending.length === 0 && changed.size === 0) {
       // nothing to tell and nobody to wake
