@@ -1,4 +1,4 @@
-import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode, Patch, ReadonlyBatch } from './core'
+import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode, Patch, ReadonlyBatch, ReadonlyPatch } from './core'
 import { CrafterError, resolve, RT } from './schema'
 import { esc, isRec, leafType, RRec } from './leaf'
 import type { RCtx } from './reconcile'
@@ -90,7 +90,7 @@ export interface Container<M extends AnyType> {
    * (AP1 to AP8): `WRITE_OUTSIDE_STEP` outside one; all or nothing, `BAD_PATCH`.
    * @implements choice 72
    */
-  applyPatches(patches: readonly Patch[]): void
+  applyPatches(patches: ReadonlyArray<ReadonlyPatch>): void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
@@ -209,7 +209,7 @@ class ContainerImpl {
    * The kernel's own `applyPatches` in a nested transaction, so that a list that fails leaves nothing behind (AP4).
    * @implements choice 72 (lot C72)
    */
-  applyPatches(patches: readonly Patch[]): void {
+  applyPatches(patches: ReadonlyArray<ReadonlyPatch>): void {
     const k = this.core
     if (k.computing > 0) throw new CrafterError('TRANSACTION_IN_COMPUTED', 'a transaction cannot be opened from the function of a computed value')
     k.assertStep()

@@ -124,7 +124,12 @@ export interface NoRepresentation { readonly noRepresentation: never }
 /** What `instance.representation` is: the model when nothing is declared (V3), else what the transformations return (V13). */
 export type RepOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? Instance<M> : Rep
 /** The container `instance.representationContainer` is: the model's (V3, V4), or the one Ravioli owns (V5). */
-export type RepContainerOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? ReadContainer<M> : ReadContainer<M> | FreeContainer<any>
+export type RepContainerOf<M extends AnyType, Rep> = [Rep] extends [NoRepresentation] ? ReadContainer<M> : ReadContainer<M> | ReadFreeContainer
+/** A `FreeContainer` whose received batches are read-only, as the model's: both members of the union infer alike. */
+export type ReadFreeContainer = Omit<FreeContainer<any>, 'subscribe' | 'lastBatch'> & {
+  readonly lastBatch: ReadonlyBatch | undefined
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
+}
 /** A second transformation adds to the type of the first, as the types of bound transformations are a union (V13). */
 type AddRep<Rep, R> = [Rep] extends [NoRepresentation] ? R : Rep | R
 

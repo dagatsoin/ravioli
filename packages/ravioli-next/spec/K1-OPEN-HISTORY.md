@@ -159,7 +159,7 @@ so `trim` and `at` do not exist. No line and no test on a step.
 
 ## b) Operation 2: `localFork(step, batch?)` *(p)*
 
-`instance.localFork(step: number, batch?: Batch): void`.
+`instance.localFork(step: number, batch?: ReadonlyBatch): void`.
 
 **What it does, in one sentence.** Called at the head, it makes step `step` of the path the last
 step that stands, and, when a batch is given, writes the step of that batch after it; the result is
