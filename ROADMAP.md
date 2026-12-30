@@ -17,6 +17,11 @@ absolument besoin pour Jared. »
   - its live view: the batches of the model, filtered per subscriber by its selection and rights.
   Views are in `dev` and stay there; Jared's live view does not need them.
 - **Nothing more is added to the code for 2.0** unless Jared absolutely needs it. Nothing is taken out of `dev`.
+- **2.0 is in beta (Daniel, 2026-12-30: « Ok, on peut rentrer en beta sur la 2.0. Ouvre la branche release. »).** The
+  branch is `release-2.0`, cut from `dev` at `8cc094e`, first version `2.0.0-beta.1`. It is not `release/2.0`
+  because the branch `release` of the 1.x exists and git cannot hold both names. **Its rule: fixes only, no addition;
+  every fix made on `release-2.0` is also brought into `dev`.** Nothing is published on npm; the packages stay
+  `private: true`.
 - **After 2.0**:
   - the history and time travel: in the code, off by default, marked experimental, outside what 2.0 promises;
   - sync between machines: K2 (`present`) is dropped for 2.0;

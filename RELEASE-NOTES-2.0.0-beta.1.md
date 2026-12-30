@@ -1,8 +1,11 @@
-# Release notes: 2.0.0-alpha.7 (draft, not released)
+# Release notes: 2.0.0-beta.1
 
-The next alpha of Ravioli 2.0 and Crafter. This file is a draft. No version is set, nothing is tagged and nothing is
-published. Everything in the notes of `2.0.0-alpha.0` to `2.0.0-alpha.6` still holds, except where this file says
-otherwise.
+The first beta of Ravioli 2.0 and Crafter (`@warfog/crafter`, `@warfog/projections`, `@warfog/ravioli-next` and
+`@warfog/eslint-plugin-ravioli`, all `2.0.0-beta.1`), cut from `dev` on the branch `release-2.0`. Everything in the
+notes of `2.0.0-alpha.0` to `2.0.0-alpha.6` still holds, except where this file says otherwise. Nothing is published
+on npm: the packages stay `private: true`, and publishing is Daniel's call.
+
+**The rule of the branch `release-2.0`**: fixes only, no addition. Every fix made there is also brought into `dev`.
 
 ## What 2.0 promises
 
@@ -21,7 +24,14 @@ or leave in a later version. Sync between machines and plugins come after 2.0.
   changes at run time. Code that wrote into a received batch no longer compiles. Writing into one past the types
   (a cast, plain JavaScript), or inside a patch value, which the types do not refuse, corrupts the history with no error.
   An application that keeps received batches in a `Batch[]` types it `ReadonlyBatch[]`.
-
+- **Views** (`@warfog/ravioli-next/views`, built on `@warfog/projections`): `view(collection)` with `where`, `map`,
+  `orderBy`, `count`, `with`, and joins by `$id` and by key (`join(name, collection, key, by)`). A view keeps its rows
+  by deltas and hands them out as patches, one `replace` per changed row. The lint rules of the views are in
+  `@warfog/eslint-plugin-ravioli`, with a command. When to use a view, and when not, is in `VIEWS.md`.
+- **A call whose function restores, resets or has a step undone is judged again** before it is presented (RS14, S2,
+  U13): it no longer passes on a state it did not see.
+- **A guard is judged once per step**: the same guarded action twice in one `compose` passes twice. This is documented
+  as an anti-pattern.
 - **A `frozen` value is frozen all the way down.** This holds even when the caller froze its top level only. Before,
   a value whose top was already frozen was left as it was, and its children stayed writable. Now its arrays (by index)
   and plain objects (by their own enumerable keys) are frozen in place, down to the leaves. A caller that froze only
