@@ -54,6 +54,28 @@ export interface Batch {
   hash?: string
 }
 
+/**
+ * A patch as a received batch hands it out: no field can be written. A write inside `value` is not refused by the types,
+ * so that a read keeps the type it has.
+ */
+export type ReadonlyPatch =
+  | { readonly op: 'add'; readonly path: string; readonly value: any; readonly after?: string | null; readonly keys?: 'number' }
+  | { readonly op: 'remove'; readonly path: string }
+  | { readonly op: 'replace'; readonly path: string; readonly value: any }
+  | { readonly op: 'move'; readonly from: string; readonly path: string; readonly after?: string | null; readonly keys?: 'number' }
+  | { readonly op: 'reorder'; readonly path: string; readonly order: ReadonlyArray<string> }
+/** A `Batch` read only, by the types alone; a `Batch` is one. */
+export interface ReadonlyBatch {
+  readonly id: number
+  readonly epoch?: number
+  readonly origin: string
+  readonly patches: ReadonlyArray<ReadonlyPatch>
+  readonly inverse?: ReadonlyArray<ReadonlyPatch>
+  readonly forkFrom?: number
+  readonly base?: { readonly epoch: number; readonly id: number }
+  readonly hash?: string
+}
+
 /** The epoch of a batch or of a hydration: absent (or `undefined`) is 0; present, a non-negative safe integer or `BAD_PATCH` (A2-B4). */
 export function epochOf(v: unknown, what: string): number {
   if (v === undefined) return 0
@@ -366,7 +388,7 @@ export class Core {
   numIxN = -1
   pending: Autorun[] = []
   queue: Array<() => void> = []
-  subscribers: Array<(b: Batch) => void> = []
+  subscribers: Array<(b: ReadonlyBatch) => void> = []
   autorunSeq = 0
   changed = new Set<Chan>()
   afterView: View
@@ -1110,10 +1132,10 @@ export class Core {
   }
 
   /** `received`: a batch applied on a replica; it produces no batch of its own and is passed on as is. */
-  rootStep(fn: (root: any) => any, received?: Batch, key?: string | number): any {
+  rootStep(fn: (root: any) => any, received?: ReadonlyBatch, key?: string | number): any {
     this.begin(key)
     let result: any
-    let batch: Batch | null = null
+    let batch: ReadonlyBatch | null = null
     try {
       result = fn(this.root)
       if (received === undefined && isRefusal(result)) {
@@ -1131,8 +1153,10 @@ export class Core {
     return result
   }
 
+  prepare(): Batch | null
+  prepare<B extends ReadonlyBatch>(received: B | undefined): B | Batch | null
   /** Commit checks, emission, deaths. May throw: the caller rolls back. */
-  prepare(received?: Batch): Batch | null {
+  prepare<B extends ReadonlyBatch>(received?: B): B | Batch | null {
     for (let m = 0; m < this.modelsN; m++) {
       const n = this.modelsTouched[m]
       const tl = n.$touched
@@ -1164,7 +1188,7 @@ export class Core {
       // a `custom` object replaced by one of the same state: not a change, but no computed keeps the replaced object
       for (const ch of this.keepStamp) ch.stamp = ++this.clock
     }
-    let batch: Batch | null = received ?? null
+    let batch: B | Batch | null = received ?? null
     if (!received && (this.linkTouched.length > 0 || this.collsTouched.length > 0 || this.modelsN > 0)) {
       if (this.subscribers.length > 0 || this.alwaysEmit) {
         const patches = this.emit(this.beforeView, this.afterView)
@@ -1302,7 +1326,7 @@ export class Core {
     if (ch.observers) ch.observers.clear()
   }
 
-  seal(batch: Batch | null): void {
+  seal(batch: ReadonlyBatch | null): void {
     const pending = this.pending
     const changed = this.changed
     // the commit cannot fail any more: the places that changed occupant are settled (the readers that hold the old node are
@@ -1332,7 +1356,7 @@ export class Core {
     this.wake(batch, pending, changed)
   }
 
-  wake(batch: Batch | null, pending: Autorun[], changed: Set<Chan>): void {
+  wake(batch: ReadonlyBatch | null, pending: Autorun[], changed: Set<Chan>): void {
     const outer = this.waking
     if (batch === null && pending.length === 0 && changed.size === 0) {
       // nothing to tell and nobody to wake

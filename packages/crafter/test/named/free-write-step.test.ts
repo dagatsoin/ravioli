@@ -17,7 +17,7 @@
  * `WRITE_STEP_SEED_START` (default 1); `WRITE_STEP_SEED` plays one seed (the replay line of a failure).
  */
 import { createFreeContainer, CrafterError, idOf, isAlive, keys } from '../../src'
-import type { Batch, FreeOwner, Patch } from '../../src'
+import type { Batch, FreeOwner, Patch, ReadonlyBatch } from '../../src'
 import { applyPatches, fingerprint } from '../replay/tools/applier'
 import { Rng } from '../replay/tools/rng'
 
@@ -34,6 +34,8 @@ function writeStep(owner: JointOwner, patches: Patch[], entry: () => any): unkno
 
 const T0 = 1766102400000
 const copyOf = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+/** The test's own copy of a received batch, which it may write into. */
+const ownBatch = (b: ReadonlyBatch): Batch => JSON.parse(JSON.stringify(b))
 const make = (options: any = {}): JointOwner => createFreeContainer<any>(options) as unknown as JointOwner
 /** The container, loosely typed: its content does not follow a type. */
 const cont = (owner: JointOwner): any => owner.container
@@ -52,7 +54,7 @@ function thrownBy(fn: () => unknown): any {
 function patchesTo(source: JointOwner, target: any, tag = 'p'): Patch[] {
   const helper = make({ hydration: copyOf(cont(source).getHydration()), origin: tag })
   const got: Batch[] = []
-  cont(helper).subscribe((b: Batch) => { got.push(copyOf(b)) })
+  cont(helper).subscribe((b: ReadonlyBatch) => { got.push(ownBatch(b)) })
   helper.reconcile(target)
   return got.length === 0 ? [] : got[0].patches
 }
@@ -132,8 +134,8 @@ function rig(input?: any, extra: any = {}): Rig {
   const src = make({ origin: 'o', inverse: true, ...(input === undefined ? {} : { input }), ...extra })
   const rep = make({ hydration: copyOf(cont(src).getHydration()), origin: 'r' })
   const got: Batch[] = []
-  cont(src).subscribe((b: Batch) => {
-    got.push(copyOf(b))
+  cont(src).subscribe((b: ReadonlyBatch) => {
+    got.push(ownBatch(b))
     rep.applyBatch(copyOf(b))
   })
   return { src, rep, got }

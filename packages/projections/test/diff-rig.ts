@@ -12,7 +12,7 @@
  * The harness never throws inside the container's callbacks: it records `failures`, which the test reads.
  */
 import * as crafter from '@warfog/crafter'
-import type { Batch } from '@warfog/crafter'
+import type { Batch, ReadonlyBatch } from '@warfog/crafter'
 import { attachContainer } from '../src/adapters/container'
 import type { ContainerFeed } from '../src/adapters/container'
 import type { Agg, Chain, Projection, Stage, Terminal, Trace } from '../src/core'
@@ -160,7 +160,7 @@ export class Harness {
   }
 
   /** a batch of the container (primary: from subscribe; replica: after applyBatch) */
-  onBatch(b: Batch): void {
+  onBatch(b: ReadonlyBatch): void {
     if (!this.withEngine) return
     try {
       this.document = applyPatches(this.document, b.patches as any)
@@ -259,7 +259,7 @@ export function instrument(c: Case, withEngine: boolean): Instrumented {
       const role = options && options.origin === 'r' ? 'replica' : 'primary'
       const h = new Harness(cont, c, role, withEngine)
       harnesses.push(h)
-      if (role === 'primary') cont.subscribe((b: Batch) => h.onBatch(b))
+      if (role === 'primary') cont.subscribe((b: ReadonlyBatch) => h.onBatch(b))
       else {
         const original = cont.applyBatch.bind(cont)
         cont.applyBatch = (b: Batch): void => { original(b); h.onBatch(b) }

@@ -12,7 +12,7 @@
  */
 import { isDeepStrictEqual } from 'util'
 import { createFreeContainer } from '@warfog/crafter'
-import type { Batch } from '@warfog/crafter'
+import type { ReadonlyBatch } from '@warfog/crafter'
 import type { Content, Chain } from '../src/core'
 import { wireAt } from '../src/core'
 import { attachRepresentation } from '../src/adapters/representation'
@@ -88,7 +88,7 @@ function follow(h: Harness, failures: string[], run: { compared: number }, seen:
   const twin = createFreeContainer<any>({ input: {} })
   const replica = createFreeContainer<any>({ hydration: r.c.getHydration() })
   let received = 0
-  r.c.subscribe((b: Batch) => { received++; replica.applyBatch(b) })
+  r.c.subscribe((b: ReadonlyBatch) => { received++; replica.applyBatch(b) })
 
   const tracked = h.views.map(t => {
     const place = '/' + t.tag

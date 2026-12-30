@@ -6,7 +6,7 @@
  * (`push`, `cut`, `moved`) are made inside a root transaction of that container, which takes the reports back when it is undone;
  * the plain values are then given back by `unpush` or `uncut`.
  */
-import { Batch, Container } from '@warfog/crafter'
+import { Container, ReadonlyBatch } from '@warfog/crafter'
 import { isPlainObject, Stamp } from './stamp'
 
 /** One call that made a step (K1 c): the arguments are the values of the caller, by reference. */
@@ -20,8 +20,11 @@ export interface HistoryStep {
   readonly stamp: Stamp
   /** `undefined` when the history does not keep the calls, or the step was written by `localFork` or made by a composition */
   readonly calls: ReadonlyArray<StepCall> | undefined
-  /** `undefined` while the step is held */
-  readonly batch: Batch | undefined
+  /**
+   * `undefined` while the step is held. Read-only by the types alone; a write inside a patch value is not refused by them.
+   * Writing into a received batch past the types (a cast, plain JavaScript) corrupts the history, with no error.
+   */
+  readonly batch: ReadonlyBatch | undefined
 }
 
 /** The object form of the option `history` (K1 a). */
@@ -61,7 +64,7 @@ export interface History {
 export interface Entry {
   readonly states: ReadonlyArray<string>
   /** attached when the batch of the step leaves: at its commit, or at the release of a held step; released once the entry is dead */
-  batch: Batch | undefined
+  batch: ReadonlyBatch | undefined
   /** TL28: the stamp of the last `fork()` made on this step, written by a walk that crosses the entry upward */
   fork: unknown
   /** K1 c: set by a history that keeps the calls only */
@@ -147,7 +150,7 @@ export class Timeline {
   }
 
   /** The batch of the step `step` of the path, `oldest < step <= tip`: it leads from `step - 1` to `step`, and its inverse back. */
-  batchAt(step: number): Batch {
+  batchAt(step: number): ReadonlyBatch {
     const batch = this.entries[this.start + step - this.base - 1]?.batch
     if (batch === undefined) throw new Error(`[RAVIOLI] internal error: the step ${step} of the history has no batch`)
     return batch
@@ -312,7 +315,7 @@ export class Timeline {
     if ((from !== tip) !== (to !== tip)) this.detachedAtom.reportChanged()
   }
 
-  private received(batch: Batch): void {
+  private received(batch: ReadonlyBatch): void {
     if (this.navigating) return
     this.lastStepBatch = batch.id
     if (this.length === 0) return // the landing of a jump: the path was cut before its batch left

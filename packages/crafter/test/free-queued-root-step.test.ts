@@ -4,7 +4,7 @@
  * there (spec/VIEWS.md, "Not verified").
  */
 import { createFreeContainer } from '../src'
-import type { Batch } from '../src'
+import type { ReadonlyBatch } from '../src'
 
 const SIGNAL = Symbol('signal')
 
@@ -18,8 +18,8 @@ function free(onSignal: (owner: any) => void) {
       else errors.push(e)
     },
   })
-  const batches: Batch[] = []
-  owner.container.subscribe((b: Batch) => { batches.push(b) })
+  const batches: ReadonlyBatch[] = []
+  owner.container.subscribe((b: ReadonlyBatch) => { batches.push(b) })
   return { owner, c: owner.container, errors, batches }
 }
 

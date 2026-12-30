@@ -3,7 +3,7 @@
  * `FreeContainer` is a surface, a projection is defined by a live list of it.
  */
 import { createFreeContainer } from '@warfog/crafter'
-import type { Batch } from '@warfog/crafter'
+import type { ReadonlyBatch } from '@warfog/crafter'
 import { attachContainer } from '../src/adapters/container'
 import type { Chain, FlushReport } from '../src/core'
 import {
@@ -24,7 +24,7 @@ function client(input: any) {
   const owner: any = createFreeContainer({ input, origin: 'o' } as any)
   const c = owner.container
   const ad = attachContainer(c)
-  c.subscribe((b: Batch) => ad.feed(b))
+  c.subscribe((b: ReadonlyBatch) => ad.feed(b))
   const views = CHAINS.map(ch => {
     const sink = recSink()
     return { ch, sink, view: ad.define(c.root.units, ch, sink) }

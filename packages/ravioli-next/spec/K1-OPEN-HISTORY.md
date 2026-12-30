@@ -159,7 +159,7 @@ so `trim` and `at` do not exist. No line and no test on a step.
 
 ## b) Operation 2: `localFork(step, batch?)` *(p)*
 
-`instance.localFork(step: number, batch?: Batch): void`.
+`instance.localFork(step: number, batch?: ReadonlyBatch): void`.
 
 **What it does, in one sentence.** Called at the head, it makes step `step` of the path the last
 step that stands, and, when a batch is given, writes the step of that batch after it; the result is
@@ -479,7 +479,14 @@ acceptor refuses one. The type holds; the rules that the acceptors hold do not. 
 > time, and no option of a check at run time.** So:
 > - the batch handed out to listeners is typed read-only in depth, as the right column below says,
 >   **the value of a patch included when it does not break the inference**; if it does, the type
->   test says which write is not refused, and this note is amended to say it;
+>   test says which write is not refused, and this note is amended to say it. **Amended
+>   (2026-12-30): it does.** A patch value is read today as its own type (`const n: number =
+>   patch.value`); a read-only type for it would refuse that read. So the property `value` of a
+>   patch is read-only (it cannot be replaced), and **a write inside a value (`value.label = …`)
+>   is not refused**, said to Daniel. The type test `test/types/history-batch-read-only.ts` pins it;
+>   an application that keeps received batches in a mutable `Batch[]` must now type that list
+>   read-only. **2026-12-30, ruling `K1-MIRROR-RULING.md`, option A**: the listeners of `subscribe`
+>   and `lastBatch` of every Crafter container hand out a `ReadonlyBatch` too, a mirror included;
 > - one type test in `test/types`, written before the code, takes the place of KT1 to KT5; KT1's
 >   file `test/history-batch-tamper.test.ts` (`6e20cf3`) leaves the branch, through RM Guard; the
 >   helper `deepFrozen`, the freeze commit, the `lastBatch` getter, the measure lines 3a and 3d,
@@ -501,9 +508,10 @@ acceptor refuses one. The type holds; the rules that the acceptors hold do not. 
 | Hours | 1.5 to 2.5, and the lines 3a, 3b, 3d of the sitting | About 1 to 2 |
 | What it changes in k) | Safety 2 as written | Safety 2 reads "by the types"; one line more in "What a layer can still break": write into a batch it was given, past the types |
 
-**Not read, for way 2**: whether Crafter's `applyBatch` takes a batch typed read-only. If it does
-not, a mirror written in TypeScript must cast, or the type of that parameter changes in
-`packages/crafter/src`, a line of types and none at run time.
+**Was not read, for way 2; answered (2026-12-30)**: Crafter's `applyBatch` did not take a batch
+typed read-only. Its types changed in `packages/crafter/src`, none at run time: `applyBatch` and
+`applyPatches` take a `ReadonlyBatch` or `ReadonlyPatch`es, and `subscribe` and `lastBatch` hand
+out a `ReadonlyBatch`, so a mirror does not give the batch it received back as writable.
 
 **What follows is way 1 (not chosen; kept as the record).**
 

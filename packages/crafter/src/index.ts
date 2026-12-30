@@ -1,4 +1,4 @@
-import { Batch, Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode, Patch } from './core'
+import { Computed as ComputedImpl, Coll, Core, epochOf, hydrationOf, isModel, ModelNode, ReadonlyBatch, ReadonlyPatch } from './core'
 import { CrafterError, resolve, RT } from './schema'
 import { esc, isRec, leafType, RRec } from './leaf'
 import type { RCtx } from './reconcile'
@@ -22,7 +22,7 @@ export * from './types'
 export { sameContent } from './observe'
 export { isRefusal, refuse } from './refusal'
 export type { Refusal } from './refusal'
-export type { Batch, Patch } from './core'
+export type { Batch, Patch, ReadonlyBatch, ReadonlyPatch } from './core'
 export type { HeldStep } from './hold'
 export type { ForkOptions } from './fork'
 export type { StepChanges, StepKind, StepList, StepMap, StepSet, StepSlot } from './step-changes'
@@ -58,7 +58,7 @@ export interface Container<M extends AnyType> {
   /** The fork step of the epoch the container is in; `undefined` in epoch 0. A plain read (choice 71). */
   readonly forkFrom: number | undefined
   /** Last batch this container built (`undefined` before the first, and always without `alwaysEmit`). */
-  readonly lastBatch: Batch | undefined
+  readonly lastBatch: ReadonlyBatch | undefined
   /**
    * A root transaction that opens an epoch and lands on (epoch + 1, `options.step`), also when nothing differs; its batch
    * is the fork batch (EP4 to EP9). Only at rest: `FORK_NOT_AT_REST`, `STEP_HELD`.
@@ -83,14 +83,14 @@ export interface Container<M extends AnyType> {
   create<T extends AnyType>(type: T, input: InputOf<T>): Instance<T>
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
-  subscribe(listener: (batch: Batch) => void): () => void
-  applyBatch(batch: Batch): void
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
+  applyBatch(batch: ReadonlyBatch): void
   /**
    * Writes a list of patches in the open transaction, as `applyBatch` applies those of a batch, with no pair to check
    * (AP1 to AP8): `WRITE_OUTSIDE_STEP` outside one; all or nothing, `BAD_PATCH`.
    * @implements choice 72
    */
-  applyPatches(patches: readonly Patch[]): void
+  applyPatches(patches: ReadonlyArray<ReadonlyPatch>): void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
@@ -162,7 +162,7 @@ class ContainerImpl {
   get batchId(): number { return this.core.batchId }
   get epoch(): number { return this.core.epoch }
   get forkFrom(): number | undefined { return this.core.forkFrom }
-  get lastBatch(): Batch | undefined { return this.core.lastBatch }
+  get lastBatch(): ReadonlyBatch | undefined { return this.core.lastBatch }
   transaction(fn: (root: any) => any, options?: TransactionOptions): any { return this.core.transaction(fn, options) }
   /** @implements choice 71 */
   fork(fn: (root: any) => any, options: ForkOptions): any { return fork(this.core, this.hs, fn, options) }
@@ -188,7 +188,7 @@ class ContainerImpl {
     if (this.core.forkFrom !== undefined) h.forkFrom = this.core.forkFrom
     return h
   }
-  subscribe(listener: (b: Batch) => void): () => void {
+  subscribe(listener: (b: ReadonlyBatch) => void): () => void {
     const hs = this.hs
     if (hs !== null && hs.held !== undefined) hs.add(listener)
     else this.core.subscribers.push(listener)
@@ -204,12 +204,12 @@ class ContainerImpl {
   get held(): HeldStep | undefined { return this.hs === null ? undefined : this.hs.held }
   /** @implements choice 70 (lot C67c): the order `transaction` judges a call, over three fields the kernel already keeps. */
   get activity(): 'rest' | 'computed' | 'waking' | 'transaction' { return activityOf(this.core) }
-  applyBatch(batch: Batch): void { this.core.applyBatch(batch) }
+  applyBatch(batch: ReadonlyBatch): void { this.core.applyBatch(batch) }
   /**
    * The kernel's own `applyPatches` in a nested transaction, so that a list that fails leaves nothing behind (AP4).
    * @implements choice 72 (lot C72)
    */
-  applyPatches(patches: readonly Patch[]): void {
+  applyPatches(patches: ReadonlyArray<ReadonlyPatch>): void {
     const k = this.core
     if (k.computing > 0) throw new CrafterError('TRANSACTION_IN_COMPUTED', 'a transaction cannot be opened from the function of a computed value')
     k.assertStep()
@@ -221,7 +221,7 @@ class ContainerImpl {
     try {
       k.nested(() => {
         const from = k.born.length
-        k.applyPatches(patches as Patch[])
+        k.applyPatches(patches)
         // the nodes born in the call are judged here: the commit makes this check for a received batch only
         for (let i = from; i < k.born.length; i++) {
           const n = k.born[i]
@@ -325,9 +325,9 @@ export interface FreeOwner<T> {
   readonly container: FreeContainer<T>
   /** One root transaction: the root takes the content of the entry (RC13). */
   reconcile(entry: T): void
-  applyBatch(batch: Batch): void
+  applyBatch(batch: ReadonlyBatch): void
   /** One root transaction: the patches, then the root takes the content of what `entry` answers (RC31). */
-  writeStep(patches: Batch['patches'], entry: () => T): void
+  writeStep(patches: ReadonlyBatch['patches'], entry: () => T): void
 }
 
 /** What the creator may hand out: reads and observers, no write. */
@@ -335,7 +335,7 @@ export interface FreeContainer<T> {
   readonly root: Free<T>
   readonly batchId: number
   readonly epoch: number
-  readonly lastBatch: Batch | undefined
+  readonly lastBatch: ReadonlyBatch | undefined
   /**
    * Where the container is, as on `Container` (AC1 to AC4): what `reconcile` or `writeStep` of the owner called now would
    * do (`'waking'`: queued, as `applyBatch` is too). A read without effect. Since 2.0, provisional.
@@ -344,7 +344,7 @@ export interface FreeContainer<T> {
   readonly activity: Container<any>['activity']
   getSnapshot(): unknown
   getHydration(): Hydration
-  subscribe(listener: (batch: Batch) => void): () => void
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
@@ -374,7 +374,7 @@ class FreeContainerImpl {
   get root(): any { return freeCores.get(this)!.root }
   get batchId(): number { return freeCores.get(this)!.batchId }
   get epoch(): number { return freeCores.get(this)!.epoch }
-  get lastBatch(): Batch | undefined { return freeCores.get(this)!.lastBatch }
+  get lastBatch(): ReadonlyBatch | undefined { return freeCores.get(this)!.lastBatch }
   get activity(): Container<any>['activity'] { return activityOf(freeCores.get(this)!) }
   getSnapshot(): any {
     const core = freeCores.get(this)!
@@ -384,7 +384,7 @@ class FreeContainerImpl {
     const core = freeCores.get(this)!
     return hydrationOf(core, core.root)
   }
-  subscribe(listener: (b: Batch) => void): () => void {
+  subscribe(listener: (b: ReadonlyBatch) => void): () => void {
     const subscribers = freeCores.get(this)!.subscribers
     subscribers.push(listener)
     return () => {
@@ -410,8 +410,8 @@ class FreeOwnerImpl {
       core.freeReconcile(entry)
     })
   }
-  applyBatch(batch: Batch): void { freeCores.get(this)!.applyBatch(batch) }
-  writeStep(patches: Batch['patches'], entry: () => any): void {
+  applyBatch(batch: ReadonlyBatch): void { freeCores.get(this)!.applyBatch(batch) }
+  writeStep(patches: ReadonlyBatch['patches'], entry: () => any): void {
     const core = freeCores.get(this)!
     core.transaction(() => {
       // the wrap is around the patches alone: what `entry` throws, and the refusal of its content, come out as they are

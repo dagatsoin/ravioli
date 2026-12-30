@@ -4,8 +4,8 @@
  * a nested one.
  */
 import {
-  AnyType, Batch, Container, CrafterError, createContainer as crafterContainer, createFreeContainer, Free, FreeContainer, FreeOwner, HeldStep, idOf, InputOf,
-  Instance, isRefusal, refuse, SnapshotOf,
+  AnyType, Container, CrafterError, createContainer as crafterContainer, createFreeContainer, Free, FreeContainer, FreeOwner, HeldStep, idOf, InputOf,
+  Instance, isRefusal, ReadonlyBatch, refuse, SnapshotOf,
 } from '@warfog/crafter'
 import {
   ControlStateEntry, evaluateControlStates, findViolation, PredicateArgs, PredicateTree, validateControlStates, validateExclusions,
@@ -206,7 +206,7 @@ export interface RavioliInstance<M extends AnyType, Acc, Act, CS extends string,
    * Throws `HISTORY_DISABLED`, `INVALID_VALUE`, `TRANSACTION_IN_COMPUTED`, `DETACHED_READONLY`, `INSTANCE_BUSY`,
    * `OUT_OF_BUFFER`, `BATCH_GAP`, and what a write that fails throws.
    */
-  localFork(step: number, batch?: Batch): void
+  localFork(step: number, batch?: ReadonlyBatch): void
 }
 
 /**
@@ -2534,15 +2534,15 @@ class KeptEngine extends TimedEngine {
     if (step < timeline.oldest || step > timeline.tip) {
       throw ravioliError(RavioliCode.outOfBuffer, `step ${step} is not held: the history goes from step ${timeline.oldest} to step ${timeline.tip}`)
     }
-    if (batch !== undefined && !this.quiet(() => this.follows(batch as Batch, step))) {
+    if (batch !== undefined && !this.quiet(() => this.follows(batch as ReadonlyBatch, step))) {
       throw ravioliError(RavioliCode.batchGap, `the batch does not follow step ${step}`)
     }
     if (batch === undefined && step === timeline.tip) return
-    this.quiet(() => this.forkLocally(step, batch as Batch | undefined))
+    this.quiet(() => this.forkLocally(step, batch as ReadonlyBatch | undefined))
   }
 
   /** TL34, for a step given: the epoch, the stamp of the batch and the stamp the path holds at that step. */
-  private follows(batch: Batch, step: number): boolean {
+  private follows(batch: ReadonlyBatch, step: number): boolean {
     const timeline = this.timeline!
     const epoch = this.state.peekEpoch()
     const next: any = stampPatches(batch.patches)[0].value
@@ -2555,7 +2555,7 @@ class KeptEngine extends TimedEngine {
    * The cut, then the write, then what a chain ends with. A write that fails gives the branch back, and its error is thrown.
    * The instance is busy from the first transaction to the end.
    */
-  private forkLocally(step: number, batch: Batch | undefined): void {
+  private forkLocally(step: number, batch: ReadonlyBatch | undefined): void {
     const timeline = this.timeline!
     const errors: unknown[] = []
     const left = this.state.peekStep()
@@ -2604,7 +2604,7 @@ class KeptEngine extends TimedEngine {
    * The write (K1 b): one root transaction opened with no key, the patches of the batch by one `applyPatches`, the control
    * states computed from what is written, the exclusions judged. No proposal is examined. Returns the stamp written.
    */
-  private write(batch: Batch): Stamp {
+  private write(batch: ReadonlyBatch): Stamp {
     const timeline = this.timeline!
     const step = this.state.peekStep()
     let saved: Saved<ProposalOutcome<any>> | undefined

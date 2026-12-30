@@ -1675,11 +1675,11 @@ interface ReadContainer<M extends AnyType> {            // exported by Ravioli; 
   readonly root: Instance<M>                            // the model: `instance.model`
   readonly batchId: number
   readonly epoch: number                                // API.md, A2-B1
-  readonly lastBatch: Batch | undefined
+  readonly lastBatch: ReadonlyBatch | undefined
   readonly activity: 'rest' | 'computed' | 'waking' | 'transaction'
   getSnapshot(): SnapshotOf<M>
   getHydration(): Hydration
-  subscribe(listener: (batch: Batch) => void): () => void
+  subscribe(listener: (batch: ReadonlyBatch) => void): () => void
   autorun(fn: () => void): () => void
   computed<R>(fn: () => R, options?: { compare?: 'reference' | 'content' }): Computed<R>
   untracked<R>(fn: () => R): R
@@ -1693,6 +1693,11 @@ interface RavioliInstance<M, ...> { readonly container: ReadContainer<M> }
 // representationContainer: ReadContainer<M> without a transformation (V3, V4);
 //                          ReadContainer<M> | FreeContainer<any> with one (V5)
 ```
+
+A received batch (`lastBatch`, the listener of `subscribe`, the listeners of a mirror fed with it,
+`history.at(step).batch`) is read-only by the types alone
+(K1-OPEN-HISTORY.md, g). Writing into a received batch past the types (a cast, plain JavaScript) corrupts the history,
+with no error. A write inside a patch value is not refused by the types, and corrupts the history the same way.
 
 - **A2-F1. `instance.container` is a read facade; Ravioli keeps the Crafter container for itself.** The facade is
   one frozen object, the same for the life of the instance. Without a transformation
