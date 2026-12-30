@@ -1,5 +1,10 @@
 # Time travel: the history, the detached instance, the forks and the correction
 
+> **Experimental, outside what 2.0 promises (Daniel, 2026-12-30).** The history and everything it opens (`rewindTo`,
+> `fastForward`, `detached`, `fork()`, the stamp, and K1's open history) is in the code, off by default, and may
+> change or leave in any later version. 2.0 promises the observation by patches and what Jared needs; the history,
+> sync and plugins come after 2.0 (`ROADMAP.md`).
+
 Status: **a contract, no code yet**, by the design arbiter (Fable), 2026-12-26. It is the contract of 21 to
 23 December 2026 ("History", TL1 to TL19, branch `feature/crafter-epoques`, commits `412ca9c` to `635f4e9`; the
 study: `~/dev/_perf-ravioli/CONSOLIDATION-TRIPLET.md`, D1 to D60) **read again against the code of today**: `dev`

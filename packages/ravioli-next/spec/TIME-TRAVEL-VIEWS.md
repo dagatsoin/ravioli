@@ -1,5 +1,7 @@
 # Time travel and the views: the contract of their meeting (TV1 to TV29)
 
+> **Experimental, outside what 2.0 promises (Daniel, 2026-12-30)**: see the head of `TIME-TRAVEL.md`.
+
 Status: **a contract, by the designer (Fable), 2026-12-27**, on the branch `integ/time-travel-views` at `afbdb36`
 (`spec/time-travel` `1d5c188`, lot 1 of `TIME-TRAVEL.md`, merged with `dev` `32250cc`: views lot 1, joins by
 `$id`, the views entry). It settles the four points found when the merge was read, and names the tests.

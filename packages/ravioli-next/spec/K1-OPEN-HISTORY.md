@@ -1,5 +1,8 @@
 # K1: the open history
 
+> **Experimental, outside what 2.0 promises (Daniel, 2026-12-30)**: see the head of `TIME-TRAVEL.md`. K2
+> (`present`) is dropped for 2.0.
+
 Status: **a contract on paper, no code and no test written by it**, by the architect (Fable),
 2026-12-29. Branch `feature/k1-open-history`, made from `dev` at `ff4c268`. It writes operations 1
 to 4 of `PLUGIN-BOUNDARY.md` (branch `spec/time-travel-lot4`, commit `8e576c5`). `present` (K2) is

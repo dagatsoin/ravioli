@@ -4,6 +4,25 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
+## The frame of 2.0 (Daniel, 2026-12-30)
+
+« La 2.0, c'est la refonte de Ravioli pour tout ce qui est observabilité par les patchs. […] Je veux que la 2.0 ne
+contienne uniquement ce dont Jared a absolument besoin. » And: « on arrête de rajouter des trucs s'il n'y en a pas
+absolument besoin pour Jared. »
+
+- **2.0** is the observation by patches (one numbered batch per step, `subscribe`, `getHydration`, the batches
+  read-only in the types) on Crafter's core, with the SAM cycle, and what Jared needs. Jared needs, read in its code on
+  2026-12-30:
+  - its checker (engine 2): the typed model, acceptors, control states, step reactions, `restore` and `reset`;
+  - its live view: the batches of the model, filtered per subscriber by its selection and rights.
+  Views are in `dev` and stay there; Jared's live view does not need them.
+- **Nothing more is added to the code for 2.0** unless Jared absolutely needs it. Nothing is taken out of `dev`.
+- **After 2.0**:
+  - the history and time travel: in the code, off by default, marked experimental, outside what 2.0 promises;
+  - sync between machines: K2 (`present`) is dropped for 2.0;
+  - plugins, the link package.
+  The sections below on those subjects describe work for after 2.0.
+
 ## 2.0.0-alpha.2
 
 **Status** (2026-12-22): a contract, on `feature/alpha2` (from `dev` at `b7332de`, which holds 2.0.0-alpha.1); the
