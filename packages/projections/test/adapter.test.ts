@@ -4,7 +4,7 @@
  * reentrant.
  */
 import { createContainer, createFreeContainer } from '@warfog/crafter'
-import type { Batch, Container, FreeContainer } from '@warfog/crafter'
+import type { Batch, Container, FreeContainer, ReadonlyBatch } from '@warfog/crafter'
 import { attachContainer } from '../src/adapters/container'
 import type { ContainerFeed, ContainerSurface } from '../src/adapters/container'
 import type { FeedBatch, FlushReport, Sink } from '../src/core'
@@ -34,9 +34,9 @@ interface Attached {
 }
 
 /** An adapter on `c`, fed by `subscribe`. */
-function attach(c: any, after?: (ad: ContainerFeed, b: Batch) => void): Attached {
+function attach(c: any, after?: (ad: ContainerFeed, b: ReadonlyBatch) => void): Attached {
   const ad = attachContainer(c)
-  c.subscribe((b: Batch) => { ad.feed(b); after?.(ad, b) })
+  c.subscribe((b: ReadonlyBatch) => { ad.feed(b); after?.(ad, b) })
   return {
     c, ad,
     define: (source = 'units') => {
@@ -162,7 +162,7 @@ describe('AD1: define by a live collection', () => {
       untracked: fn => c.untracked(fn),
     }
     const ad = attachContainer(facade)
-    c.subscribe((b: Batch) => ad.feed(b))
+    c.subscribe((b: ReadonlyBatch) => ad.feed(b))
     const d = { sink: recSink() } as { view: any; sink: RecSink }
     d.view = ad.define(c.root.units, plainList(), d.sink)
     ad.flush()
@@ -177,7 +177,7 @@ describe('AD1: define by a live collection', () => {
     const { ad, define } = attach(c)
     define()
     ad.flush()
-    c.subscribe((b: Batch) => replica.applyBatch(b))
+    c.subscribe((b: ReadonlyBatch) => replica.applyBatch(b))
     c.transaction((r: any) => { r.units.push(unitInput(9)); r.units.at(0).sub.n = 8 })
     ad.flush()
     c.transaction((r: any) => { r.units.at(3).score = 4; r.units.move(0, 2) })
@@ -345,7 +345,7 @@ describe('AD3: a held step', () => {
 
   it('AD3 FD6 a held step that is undone feeds nothing, and the next step is fed as the successor', () => {
     const c = containerOf()
-    const fed: Batch[] = []
+    const fed: ReadonlyBatch[] = []
     const { ad, define } = attach(c, (_a, b) => { fed.push(b) })
     const d = define()
     ad.flush()
@@ -415,7 +415,7 @@ describe('AD3: attached while a step is held, and the exit of the wait', () => {
     const c = containerOf()
     c.subscribe(() => undefined)
     c.hold((r: any) => { r.units.at(0).score = 111 })
-    const received: Batch[] = []
+    const received: ReadonlyBatch[] = []
     const { ad, define } = attach(c, (_a, b) => { received.push(b) })
     const d = define()
     c.held.release()
@@ -436,7 +436,7 @@ describe('AD3: attached while a step is held, and the exit of the wait', () => {
       getHydration: () => c.getHydration(),
       untracked: fn => c.untracked(fn),
     })
-    c.subscribe((b: Batch) => ad.feed(b))
+    c.subscribe((b: ReadonlyBatch) => ad.feed(b))
     const d = { sink: recSink() } as { view: any; sink: RecSink }
     d.view = ad.define(c.root.units, plainList(), d.sink)
     setScore(c, 'units', 0, 111)

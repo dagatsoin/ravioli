@@ -10,7 +10,7 @@
  * - checks of the invariants (IN1 to IN3, DL2) and of the economy of the patches (OUT3).
  */
 import { bool, createContainer, idOf, list, map, model, num, pathOf, sameContent, str } from '@warfog/crafter'
-import type { Batch, Container } from '@warfog/crafter'
+import type { Container, ReadonlyBatch } from '@warfog/crafter'
 import { attachContainer } from '../src/adapters/container'
 import type { ContainerFeed } from '../src/adapters/container'
 import { ProjectionInternalError } from '../src/core'
@@ -20,7 +20,7 @@ import type {
 import { exactSum } from './exact-sum'
 
 export { idOf, pathOf, sameContent, ProjectionInternalError }
-export type { Batch, Container }
+export type { Container, ReadonlyBatch }
 export type { Agg, Chain, Content, Delta, EngineOptions, Fault, FlushPath, FlushReport, Patch, Projection, Sink, Stage, State, Terminal, Trace }
 
 // ---- the model of the tests ------------------------------------------------------------------------------------
@@ -257,7 +257,7 @@ export interface World {
   engine: ContainerFeed
   faults: Fault[]
   traces: Trace[]
-  batches: Batch[]
+  batches: ReadonlyBatch[]
   fed: number
   /** a model step (a root transaction): `mk` makes a Unit */
   step<R>(fn: (root: any, mk: (over?: Partial<UnitInput>, i?: number) => any) => R): R

@@ -7,6 +7,7 @@
  */
 import {
   Batch, CrafterDate, createFreeContainer, Free, FreeContainer, FreeContainerOptions, FreeOwner, Hydration, List,
+  ReadonlyBatch,
 } from '../../src'
 import { Equal, Expect } from './helpers'
 
@@ -96,7 +97,7 @@ export type ContainerKeys = Expect<Equal<
 >>
 const c = owner.container
 export const batchId: number = c.batchId
-export const lastBatch: Batch | undefined = c.lastBatch
+export const lastBatch: ReadonlyBatch | undefined = c.lastBatch
 export const hydration: Hydration = c.getHydration()
 export const stop: () => void = c.subscribe(b => { void b.patches })
 export const stopAutorun: () => void = c.autorun(() => { void c.root.n })

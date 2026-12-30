@@ -192,3 +192,31 @@ export function fromHistory(): void {
     undo.value = 99
   }
 }
+
+// ---- 4. a Crafter mirror fed with a received batch --------------------------------------------------------------------------
+// The mirror hands the very object it received to its own listeners: it is read-only there too.
+
+declare const second: Container<typeof Player>
+
+export const stopMirror = mirror.subscribe(b => {
+  // reads
+  const id: number = b.id
+  const paths: string[] = b.patches.map(p => p.path)
+  const undone: number = b.inverse!.length
+  for (const p of b.patches) {
+    if (p.op === 'replace') {
+      const n: number = p.value
+    }
+    if (p.op === 'reorder') {
+      const ids: string = p.order.join()
+    }
+  }
+  second.applyBatch(b)
+
+  // @ts-expect-error `inverse.length` is read-only
+  b.inverse!.length = 0
+  // @ts-expect-error `patches` has no `push`
+  b.patches.push({ op: 'remove', path: '/gold' })
+  // @ts-expect-error `id` of a received batch is read-only
+  b.id = 2
+})

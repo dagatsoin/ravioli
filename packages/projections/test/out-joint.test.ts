@@ -6,7 +6,7 @@
  * here with `carried()` at each place.
  */
 import { createFreeContainer, CrafterError } from '@warfog/crafter'
-import type { Batch, FreeOwner } from '@warfog/crafter'
+import type { Batch, FreeOwner, ReadonlyBatch } from '@warfog/crafter'
 import { attachRepresentation, ProjectionOutputError } from '../src/adapters/representation'
 import type { OwnerSurface, PlaceSink } from '../src/adapters/representation'
 import { add, idsAt, mv, num, order, outputError, rep, replicaOf, rm, rowNode, snapAt, st, thrownBy, watch } from './out-rig'
@@ -59,8 +59,8 @@ function joint(options: JointOptions = {}): Joint {
     surface.writeStep = (patches: Batch['patches'], entry: () => any) => { counts.writeStep++; owner.writeStep(patches, entry) }
   }
   const output = attachRepresentation(surface)
-  const batches: Batch[] = []
-  c.subscribe((b: Batch) => { batches.push(b) })
+  const batches: ReadonlyBatch[] = []
+  c.subscribe((b: ReadonlyBatch) => { batches.push(b) })
   return { owner, c, output, batches, counts }
 }
 
@@ -85,7 +85,7 @@ function two(options: JointOptions = {}): { r: Joint; open: PlaceSink } {
   return { r, open }
 }
 
-const opsAt = (batch: Batch, path: string): string[] =>
+const opsAt = (batch: ReadonlyBatch, path: string): string[] =>
   (batch.patches as any[]).filter(p => p.path === path).map(p => p.op)
 
 // ---- SK38 ------------------------------------------------------------------------------------------------------------

@@ -4,7 +4,7 @@
  * container; on the other side a bare core, loaded from the hydration of the representation and fed by its `subscribe`,
  * with projections of its own on the projected lists.
  */
-import type { Batch } from '@warfog/crafter'
+import type { ReadonlyBatch } from '@warfog/crafter'
 import { createEngine, wireAt } from '../src/core'
 import type { Chain, Projection } from '../src/core'
 import { idsAt, rid, setup, snapAt } from './out-rig'
@@ -56,7 +56,7 @@ const join = (r: Rig): Client => {
   })
   const state = r.c.getHydration().state
   for (const path of Array.from(new Set(CLIENT.map(([path]) => path)))) engine.load(path, wireAt(state, path))
-  r.c.subscribe((b: Batch) => { engine.feed(b) })
+  r.c.subscribe((b: ReadonlyBatch) => { engine.feed(b) })
   return {
     check() {
       expect(engine.flush().faults).toEqual([])
