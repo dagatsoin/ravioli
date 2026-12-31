@@ -11,9 +11,9 @@ import type { Core, Patch, View } from './core'
 /**
  * Ratio of the `reorder` form (choice 52 of spec/API.md): a change of order takes the `reorder` patch when `m >= 3` and
  * `REORDER_RATIO * m > r` (`r` residents, `m` of them to move), the same rule for lists, maps and sets.
- * Decided by Daniel on 2026-12-19 from the threshold spike on GLaDOS (i5-3210M, Node 22.23.4; the `move` form and the
+ * Decided on 2026-12-19 from the threshold spike (i5-3210M, Node 22.23.4; the `move` form and the
  * `reorder` form forced in turn on the same net change, r from 4 to 6 250, m from 1 to r, step with a subscriber,
- * `applyBatch` of the twin, bytes of the batch; section 6 of bench/results/glados/REORDER-PATCH.md). At r = 6 250 and
+ * `applyBatch` of the twin, bytes of the batch; section 6 of the bench result REORDER-PATCH.md). At r = 6 250 and
  * m = 384 (a list): the step goes from 5.48 to 3.82 ms, `applyBatch` from 4.44 to 2.57 ms, the batch grows by 32 %
  * (52 506 to 69 488 bytes). It was 8; 16 is the largest ratio at which no measured axis gets worse than about a third.
  */

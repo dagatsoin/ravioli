@@ -1,7 +1,7 @@
 /**
  * Kernel: steps, per-slot notebook (carnet), emission of patches, observers and computed values.
- * Collections are doubly linked cells with copy-on-write per cell and per header (see nodes.ts and
- * "Provisional decisions" in CRAFTER-PLAN.md): a write, a push, a move, a removal and the commit cost
+ * Collections are doubly linked cells with copy-on-write per cell and per header (see nodes.ts): a write,
+ * a push, a move, a removal and the commit cost
  * O(what changes), not O(size of the collection).
  *
  * This file holds the state, the channels, the links and the step. The rest of the kernel is split by theme into

@@ -1,6 +1,6 @@
 /**
  * The intent queue, the NAP buffer and the step reactions (lot R3; spec/RAVIOLI-NEXT.md, D2, S1 to S19).
- * PROVISIONAL: every name below is a reading of an open point (see the head of test/queue-rig.ts); a later decision of Daniel
+ * PROVISIONAL: every name below is a reading of an open point (see the head of test/queue-rig.ts); a later decision
  * changes this file (and `reason-code.ts`, `errors.ts`) only.
  *
  * Phases of an instance, one at a time:

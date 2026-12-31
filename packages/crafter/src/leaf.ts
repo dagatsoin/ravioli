@@ -45,7 +45,7 @@ export const freezeScanned = <T>(v: T, scan: 1 | 2): T => deepFreeze(scan === 2 
 
 /**
  * Does an instance given where `occ` stands (null: nothing stands there) replace the occupant? Provisional reading,
- * awaiting Daniel's confirmation (plan, 2026-12-19): by identity, an assigned instance is the node of its place, so it
+ * awaiting confirmation (2026-12-19): by identity, an assigned instance is the node of its place, so it
  * replaces any occupant but itself. The other reading (by content) would also answer no for an instance that holds what
  * the occupant holds. The one predicate behind: `writeSlot` of a model field, `rcNames`, `rcMatch`, `byIdentity`, and
  * the `set` of a list and of a map. It lives here, not in reconcile.ts: nodes.ts and slots.ts must not import the

@@ -435,9 +435,9 @@ const busy = (): Error => ravioliError(RavioliCode.instanceBusy, 'the instance i
 const historyOff = (name: string): Error =>
   ravioliError(RavioliCode.historyDisabled, `\`${name}\` needs the history of the instance: turn \`history\` on at \`create\``)
 
-/** [Daniel-1] What the reactions of the arrival of a `fork()` are given as `outcome`: none, nothing was proposed. */
+/** [Decision 1] What the reactions of the arrival of a `fork()` are given as `outcome`: none, nothing was proposed. */
 const FORK_OUTCOME: ProposalOutcome<any> | undefined = undefined
-/** [Daniel-2] `fork()` at the head opens an epoch like any other fork (`false`: it would do nothing). */
+/** [Decision 2] `fork()` at the head opens an epoch like any other fork (`false`: it would do nothing). */
 const FORKS_AT_THE_HEAD: boolean = true
 
 /** The entries of an outcome, frozen each and as a list; an empty list is the shared one. */
