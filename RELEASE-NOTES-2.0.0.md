@@ -2,7 +2,7 @@
 
 Ravioli 2.0 and Crafter, final (`@warfog/crafter`, `@warfog/projections`, `@warfog/ravioli-next` and
 `@warfog/eslint-plugin-ravioli`, all `2.0.0`), on the branch `release-2.0`. Nothing is published on npm: the packages
-stay `private: true`, and publishing is Daniel's call.
+stay `private: true`. (The npm release is 2.0.1, the same code: `RELEASE-NOTES-2.0.1.md`.)
 
 **The same code as 2.0.0-beta.1** (`50de082`). Only the version numbers, the package descriptions ("(beta)" dropped),
 the internal dependency `@warfog/projections` `2.0.0` and these notes change. The built JavaScript and declarations of

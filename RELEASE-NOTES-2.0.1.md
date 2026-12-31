@@ -21,6 +21,14 @@ What changes is only what publishing needs, in the four `package.json`:
 The description of `@warfog/crafter` no longer says "phase 1: the tests only", and the README of
 `@warfog/projections` no longer says the package is private.
 
+The documentation is written for the published packages:
+
+- each of the four packages has a README, its page on npm: the install line, what it is for, a first example, and
+  links to the repository on the tag `2.0.1`;
+- the README of the repository is now that of 2.0; the documentation of 1.x moved, whole, to `README-1.x.md`;
+- `MIGRATING-1.x-TO-2.0.md` says what is renamed or gone from 1.x, gives the 2.0 form of each 1.x example, and what
+  has no equivalent.
+
 Everything in `RELEASE-NOTES-2.0.0.md` and `RELEASE-NOTES-2.0.0-beta.1.md` holds: what 2.0 promises, what is
 experimental (the history and time travel, off by default), and the note on the first `stepChanges()`.
 

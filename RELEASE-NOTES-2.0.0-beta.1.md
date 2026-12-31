@@ -3,7 +3,7 @@
 The first beta of Ravioli 2.0 and Crafter (`@warfog/crafter`, `@warfog/projections`, `@warfog/ravioli-next` and
 `@warfog/eslint-plugin-ravioli`, all `2.0.0-beta.1`), cut from `dev` on the branch `release-2.0`. Everything in the
 notes of `2.0.0-alpha.0` to `2.0.0-alpha.6` still holds, except where this file says otherwise. Nothing is published
-on npm: the packages stay `private: true`, and publishing is Daniel's call.
+on npm: the packages stay `private: true`. (The npm release is 2.0.1: `RELEASE-NOTES-2.0.1.md`.)
 
 **The rule of the branch `release-2.0`**: fixes only, no addition. Every fix made there is also brought into `dev`.
 
@@ -11,7 +11,7 @@ on npm: the packages stay `private: true`, and publishing is Daniel's call.
 
 Ravioli 2.0 is the rewrite for **observation by patches**: each step gives one numbered batch of patches and their
 inverse (`subscribe`, `lastBatch`, `getHydration`), on Crafter's core without MobX, with the SAM cycle (actions,
-acceptors, control states, guards, step reactions, `restore`, `reset`). 2.0 holds that, and what Jared needs.
+acceptors, control states, guards, step reactions, `restore`, `reset`). 2.0 holds that.
 
 **Experimental, not promised by 2.0**: the history and time travel (`history`, `rewindTo`, `fastForward`, `detached`,
 `fork()`, the stamp, `localFork`, `history.trim`, `history.at`). They are in the code, off by default, and may change

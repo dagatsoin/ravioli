@@ -4,32 +4,27 @@ Ideas accepted in principle, not scheduled yet. Each one says why it exists and 
 true: a step is one atomic transition of the model (SAM's temporal logic, a TLA+ `Next`), and
 nothing interleaves with it inside a container.
 
-## The frame of 2.0 (Daniel, 2026-12-30)
+## The frame of 2.0 (2026-12-30)
 
-« La 2.0, c'est la refonte de Ravioli pour tout ce qui est observabilité par les patchs. […] Je veux que la 2.0 ne
-contienne uniquement ce dont Jared a absolument besoin. » And: « on arrête de rajouter des trucs s'il n'y en a pas
-absolument besoin pour Jared. »
+2.0 is the rewrite of Ravioli for observation by patches, and it holds only what its first application needs.
+Nothing is added that it does not need.
 
 - **2.0** is the observation by patches (one numbered batch per step, `subscribe`, `getHydration`, the batches
-  read-only in the types) on Crafter's core, with the SAM cycle, and what Jared needs. Jared needs, read in its code on
+  read-only in the types) on Crafter's core, with the SAM cycle. Its first application needs, read in its code on
   2026-12-30:
-  - its checker (engine 2): the typed model, acceptors, control states, step reactions, `restore` and `reset`;
+  - its checker: the typed model, acceptors, control states, step reactions, `restore` and `reset`;
   - its live view: the batches of the model, filtered per subscriber by its selection and rights.
-  Views are in `dev` and stay there; Jared's live view does not need them.
-- **Nothing more is added to the code for 2.0** unless Jared absolutely needs it. Nothing is taken out of `dev`.
-- **2.0 is in beta (Daniel, 2026-12-30: « Ok, on peut rentrer en beta sur la 2.0. Ouvre la branche release. »).** The
-  branch is `release-2.0`, cut from `dev` at `8cc094e`, first version `2.0.0-beta.1`. It is not `release/2.0`
-  because the branch `release` of the 1.x exists and git cannot hold both names. **Its rule: fixes only, no addition;
-  every fix made on `release-2.0` is also brought into `dev`.** Nothing is published on npm; the packages stay
-  `private: true`.
-- **2.0.0 is final (2026-12-31)**, on Jared's RC signal and Daniel's rule of 2026-12-30 (« Quand la release passera
-  en RC, signale le a la session Ravioli et elle passera en version finale »). Jared's RC runs on 2.0.0-beta.1 with no
-  bug found, so 2.0.0 is the beta's code: only versions and notes change (`RELEASE-NOTES-2.0.0.md`). Still nothing
-  on npm and `master` untouched: publishing and merging into `master` are Daniel's call.
-- **2.0.1 is the npm release (Daniel, 2026-12-31: « la 2.0, ça, on peut lancer la publication »)**: the code of 2.0.0,
-  with the package fields npm needs (`RELEASE-NOTES-2.0.1.md`). Published in this order: `@warfog/crafter`,
-  `@warfog/projections`, `@warfog/ravioli-next`, `@warfog/eslint-plugin-ravioli`. `@warfog/ravioli` (1.x), its
-  branch `release` and `master` are not touched.
+  Views are in `dev` and ship in 2.0 as they are; that live view does not need them.
+- **Nothing more is added to the code for 2.0.** Nothing is taken out of `dev`.
+- **2.0 went into beta on 2026-12-30.** The branch is `release-2.0`, cut from `dev` at `8cc094e`, first version
+  `2.0.0-beta.1`. It is not `release/2.0` because the branch `release` of the 1.x exists and git cannot hold both
+  names. **Its rule: fixes only, no addition; every fix made on `release-2.0` is also brought into `dev`.**
+- **2.0.0 is final (2026-12-31)**: a release candidate ran on 2.0.0-beta.1 with no bug found, so 2.0.0 is the
+  beta's code: only versions and notes change (`RELEASE-NOTES-2.0.0.md`). It was not published on npm.
+- **2.0.1 is the npm release (2026-12-31)**: the code of 2.0.0, with the package fields npm needs, a README for each
+  package and the guide from 1.x (`RELEASE-NOTES-2.0.1.md`). The packages are no longer `private: true`. Published
+  in this order: `@warfog/crafter`, `@warfog/projections`, `@warfog/ravioli-next`, `@warfog/eslint-plugin-ravioli`.
+  `@warfog/ravioli` (1.x), its branch `release` and `master` are not touched.
 - **After 2.0**:
   - the history and time travel: in the code, off by default, marked experimental, outside what 2.0 promises;
   - sync between machines: K2 (`present`) is dropped for 2.0;
@@ -44,7 +39,7 @@ tests come first, then the code. Four points and nothing else; the rules, their 
 `packages/crafter/spec/API.md` (choice 73, rules A2-B1 to A2-B10).
 
 1. **A read facade.** `instance.container` offers reads and observers only; every write of the model goes through
-   Ravioli (an action, `restore`, `reset`). A breaking change, approved by Daniel: `transaction`, `hold`, `held`,
+   Ravioli (an action, `restore`, `reset`). A breaking change, approved: `transaction`, `hold`, `held`,
    `applyBatch` and `reconcile` leave the type and throw `CONTAINER_READ_ONLY`. A mirror is a Crafter container
    made from `getHydration()` and fed by `subscribe`. The migration table is in `RAVIOLI-NEXT.md`.
 2. **The step and its epoch, in batches and in the hydration.** `{ id, epoch?, origin, patches, inverse? }` and
@@ -64,8 +59,7 @@ are on the branch `feature/crafter-epoques` (`635f4e9`: `API.md` choices 71 and 
 awaiting their own acceptance: the option `history`, `rewindTo`, a fork and its batch, prediction and provisional
 steps, the stamp of a step in the state, the link package.
 
-**Verdict on dropping "version"** (2026-12-22; the study: `~/dev/_perf-ravioli/STEP-WITHOUT-VERSION-FABLE.md` and
-`~/dev/_perf-ravioli/STEP-WITHOUT-VERSION-CONTRADICTOR-OPUS.md`). **The public API keeps one number: the step,
+**Verdict on dropping "version"** (2026-12-22, after a study and its contradiction). **The public API keeps one number: the step,
 with its epoch.** No public "version" counter is added. A model with no version at all was studied and does not
 hold as it stands: detecting a lost cycle on the mirror of a node that predicts, the signal of a `custom` object,
 a rewind across a fork, the ids at a restart, and a confirmation by the equality of patches each break it.
@@ -73,14 +67,14 @@ Detecting a loss stays a matter of transport, or of a sequence number internal t
 
 ## 2.0.0-alpha.1
 
-**Status** (Daniel, 2026-12-21): a corrective alpha on `dev` (local tag `2.0.0-alpha.1`, `2.0.0-alpha.0` kept on
+**Status** (2026-12-21): a corrective alpha on `dev` (local tag `2.0.0-alpha.1`, `2.0.0-alpha.0` kept on
 `a4c72a9`). Both packages read `2.0.0-alpha.1`. What changed (no per-step allocation in the end-of-transaction
 cleanup) and what is moved after the alpha (set member close to 2× MobX; a walker fixed cost of about 19–29 µs per
 step on case C "one leaf" with 100 readers, cause not attributed) are in `RELEASE-NOTES-2.0.0-alpha.1.md`.
 
 ## 2.0.0-alpha.0
 
-**Status** (Daniel, 2026-12-21): the alpha of 2.0 is code-complete on `feature/crafter-coeur` (`da74aee`).
+**Status** (2026-12-21): the alpha of 2.0 is code-complete on `feature/crafter-coeur` (`da74aee`).
 `packages/crafter` and `packages/ravioli-next` read `2.0.0-alpha.0`, both still private, with their folders and names
 unchanged (no swap of `ravioli-next` into `ravioli` for the alpha). Nothing is published, tagged or pushed. What it
 holds, what changes for 1.9 users, the known limits and the "After the alpha" list with its figures are in
@@ -88,7 +82,7 @@ holds, what changes for 1.9 users, the known limits and the "After the alpha" li
 
 ## 1.9.0 — beta, before the stable release
 
-**Status** (decided by Daniel on 2026-12-14): 1.9.0 is not published. The content below ships as
+**Status** (decided on 2026-12-14): 1.9.0 is not published. The content below ships as
 the pre-release **1.9.0-beta.0** (local tag `v1.9.0-beta.0`, nothing on npm, nothing pushed). The
 commit first tagged `v1.9.0` is now tagged `v1.9.0-abandon-perf`. The beta becomes 1.9.0 when the
 conditions below are met.
@@ -117,7 +111,7 @@ a cost of a step which retrospecification can bear.
 - **Measure.** The 939 tests, `yarn test` and `yarn test:production`, as the gate; `yarn measure`
   on 50 000 nodes, with fewer steps; and a real retrospecification scenario: the full exploration
   of m30 and kanban by spec-validate (108 s with Ravioli 1.7).
-- **Review.** An adversarial review on Opus of the three spikes, against what they could break
+- **Review.** An adversarial review of the three spikes, against what they could break
   (atomicity, patches, `lastProposal`, exclusions), before one is chosen.
 - **Effort, rough.** Half a day of profiling, about a day a spike, half a day of review, 2 to 4
   days to bring the chosen way in: 5 to 8 days.
@@ -125,7 +119,7 @@ a cost of a step which retrospecification can bear.
 **Condition 2: the last hole in atomicity.** An instance of a class MobX does not observe is
 shared by the draft and the model, never copied: what is written in it changes the model at once,
 during the draft, with no step and no reaction, and is not taken back when the step fails.
-**Decided by Daniel on 2026-12-14:** in the 1.9.0 beta, a strong warning at the moment it happens,
+**Decided on 2026-12-14:** in the 1.9.0 beta, a strong warning at the moment it happens,
 naming the path and what to do instead (make the class observable, or keep its data in the model);
 a refusal before the stable release.
 
@@ -134,27 +128,26 @@ the paths are generated from the spec by the language profile (TS-SV-17).
 
 ## 1.9.0 (prepared as the 1.10.0 alphas)
 
-**Version** (decided by Daniel on 2026-12-14): the whole 1.10.0-alpha series of `dev`, with
+**Version** (decided on 2026-12-14): the whole 1.10.0-alpha series of `dev`, with
 `addExclusion` checked on the draft (a broken exclusion writes nothing), ships as **1.9.0**,
-without the statechart container. The alpha numbers below stay as they were: they name what Jared
-vendored. A first 1.9.0 with `addExclusion` alone on 1.8.0 was prepared, never published nor
+without the statechart container. The alpha numbers below stay as they were: they name what was
+vendored downstream. A first 1.9.0 with `addExclusion` alone on 1.8.0 was prepared, never published nor
 pushed, and abandoned (it did not take back the writes of a step which broke an exclusion); its
 local tag is `v1.9.0-abandon-excludes-seul`.
 
-**Earlier** (decided by Daniel on 2026-12-09): "1.10 alpha rather than 2.0". The branch
+**Earlier** (decided on 2026-12-09): "1.10 alpha rather than 2.0". The branch
 `feature/pas-de-step-sans-changement` is at `1.10.0-alpha.3` in `package.json` (alpha.2 and
-alpha.3: the fixes of the two passes of the adversarial review of 2026-12-09,
-`_nuit-alpha/m30/REVUE-RAVIOLI-1.10.md`), used by Jared
+alpha.3: the fixes of the two passes of the adversarial review of 2026-12-09), used downstream
 without npm publication; the usual git flow: it is merged into `dev` with `--no-ff`, without
-force, after Daniel's agreement. No npm publication without Daniel's agreement. The last version
+force, after agreement. No npm publication without agreement. The last version of 1.x
 published is 1.8.0. The doc comments say "Since 1.9.0" (they said "Since 1.10.0" in the alphas):
 the repository names the release a change ships in ("Renamed … in 1.8"), not a pre-release.
 
-The logic of these decisions (Daniel, 2026-12-09): the spec decides, in the words of the
+The logic of these decisions (2026-12-09): the spec decides, in the words of the
 validators (TLA+, Z3); a language profile is an adapter (types, coding rules, comparison at run
 time); Ravioli never aligns on the weakest.
 
-**Decided by Daniel** (2026-12-08 and 2026-12-09):
+**Decided** (2026-12-08 and 2026-12-09):
 
 - No step for a proposal which changes nothing: refused, accepted with a change (a step), accepted
   without effect (no step).
@@ -168,9 +161,9 @@ time); Ravioli never aligns on the weakest.
 - What became of a proposal is in the observable `lastProposal`, with a `seq`; the return of
   `attempt` is the one of 1.8.0.
 - A regex and an error are typed values, `regex` and `error`.
-- The version 1.10.0-alpha.1, used by Jared without npm publication.
+- The version 1.10.0-alpha.1, used downstream without npm publication.
 
-**Validated by Daniel on 2026-12-14** (the author's choices, below, all as recommended): a key of
+**Validated on 2026-12-14** (the author's choices, below, all as recommended): a key of
 a `Map` which holds `undefined` is a key it has; `[undefined]` is not `[]`; a sparse array keeps
 its holes; the draft copies an observable instance of a class with its prototype, its computed
 values and their setter; the report writes with `=` and `delete`; `lastProposal`'s `seq`,
@@ -182,7 +175,7 @@ Ravioli until the JavaScript profile has its shared package.
 an instance of a class MobX does not observe, a strong warning in the beta and a refusal before
 the stable release (see "1.9.0 — beta, before the stable release" above).
 
-- **A proposal which changes nothing is not a step** (decided by Daniel on 2026-12-08). Accepting
+- **A proposal which changes nothing is not a step** (decided on 2026-12-08). Accepting
   depends on the guards only, stepping on the change only; three outcomes, as in TLA+: refused (no
   guard passed, no step), accepted with a change (a step, `⟨A⟩_v`), accepted without effect (no
   step). "Changed" is one strategy, always the same, correctness before speed: the deep
@@ -192,7 +185,7 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   included), the control states are not computed again, the representation is not derived again,
   a cancelable action which waits is not made stale, the author of an `attempt` is told at once.
   `src/lib/sameState.ts`, tests in `src/api/tests/unchangedStep.spec.ts`.
-  - **The step in two phases** (a quick fix, decided by Daniel on 2026-12-09; `src/lib/draft.ts`,
+  - **The step in two phases** (a quick fix, decided on 2026-12-09; `src/lib/draft.ts`,
     tests in `src/api/tests/twoPhaseStep.spec.ts`). (1) The draft: the acceptors, and the
     conditions after the first of them, work on a plain copy of the model, which MobX does not
     see; they write and take back as they like. (2) The report: the draft is compared with the
@@ -208,8 +201,8 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
     payload is given in the draft's terms (the payload given is left as it is), so `remove`,
     `indexOf`, `includes`, `has`, `delete` and `===` find it, as in 1.8, and a condition answers
     the same alone or after a mutator. The draft reads MobX by its public API only, so that the
-    production build of MobX runs it (`yarn test:production`). **Author's choices, validated by
-    Daniel on 2026-12-14, except the instance of a class MobX does not observe (decided apart: a
+    production build of MobX runs it (`yarn test:production`). **Author's choices, validated
+    on 2026-12-14, except the instance of a class MobX does not observe (decided apart: a
     strong warning in the beta, a refusal before the stable release):** the draft copies an observable instance of a class with its prototype and its own
     fields, without calling its constructor, and keeps the computed values of MobX (a getter which
     reads the draft), and its setter (a setter of a computed value runs on the draft, as it ran on
@@ -237,21 +230,21 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
     order of the model, net writes come in another order (three tests of `stepPatches.spec.ts`
     now expect the order of the model), and the writes in the middle of a step are gone. They
     still lead a
-    JSON copy from before to after, and the inverse patches back. In Jared, nothing reads
-    Ravioli's `delta.patches`: conception's hub (`conception/src/live/hub.ts`) observes the model
-    itself through `server/mobx-jsonpatch` and sends what one MobX action wrote as one batch; with
-    the report it receives the net writes of the step, in one batch, and nothing for a proposal
-    without effect; the studio's `jsonPatchApplier` applies what the core sends, in sequence. To
-    be checked on each before Jared moves to 1.9.0. Where the report splices the middle of a list,
+    JSON copy from before to after, and the inverse patches back. In the main downstream
+    application, nothing reads Ravioli's `delta.patches`: its hub observes the model itself
+    through MobX and sends what one MobX action wrote as one batch; with the report it receives
+    the net writes of the step, in one batch, and nothing for a proposal without effect; its
+    client applies what the core sends, in sequence. To be checked on each before it moves to
+    1.9.0. Where the report splices the middle of a list,
     an item moved in the middle can be told as an object removed and one added: valid, and
     larger than a writer which pairs items by id.
-  - **What 1.9.0 (the 1.10 alphas) asks of its callers** (Jared's own work, apart; nothing changed in Jared here):
+  - **What 1.9.0 (the 1.10 alphas) asks of its callers** (the callers' own work, apart):
     - an acceptor receives a draft, plain objects which are not MobX's: a helper which calls
       MobX's `set`, `remove` or `extendObservable` on what a mutator is given must fall back to `=`
-      and `delete` when it is not observable (conception's `writeInPlace` and `writeList`);
+      and `delete` when it is not observable;
     - a proposal accepted which changes nothing is `accepted` and starts no step reaction: whoever
       waits for a reaction to know the step is over must read `lastProposal.outcome ===
-      "unchanged"` and go on at once (conception's queue of the SI, `present` waiting on `ended`);
+      "unchanged"` and go on at once;
     - a node kept from one step to the next outside the model is a copy: keep ids in the model;
     - a native RegExp or Error in the model: convert it (`toRegexValue`, `toErrorValue`);
     - an instance of a class MobX does not observe: what is written in it changes the model at
@@ -261,11 +254,11 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
       only: an instance of a class given in the payload which holds a node of the model is not
       translated, and the node it holds is the model's, not the draft's copy;
     - the patches of a step are the net difference in the order of the model.
-  - **What is returned** (decided by Daniel on 2026-12-09): the attempt is the one of 1.8.0,
+  - **What is returned** (decided on 2026-12-09): the attempt is the one of 1.8.0,
     `accepted` or `rejected`, nothing added; an accepted proposal which changes nothing is
     `accepted`. What became of the proposal is in `lastProposal` (below). A proposal with no
     mutation runs no guard and is `rejected`, with an empty `rejected`, as before.
-  - **`lastProposal`** (decided by Daniel on 2026-12-09; `src/api/tests/lastProposal.spec.ts`): a
+  - **`lastProposal`** (decided on 2026-12-09; `src/api/tests/lastProposal.spec.ts`): a
     MobX observable beside `lastAttempt` and `stepId`, the outcome of the last proposal the model
     examined, `{ outcome: "rejected" | "unchanged" | "stepped", seq, stepId, patches?, warnings }`.
     Written in the step's action, with `lastAttempt`: at once for a refusal or no change, as the
@@ -275,40 +268,40 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
     or a `reaction` the last. No journal in Ravioli: keeping one is the reader's business.
     `warnings` holds what the comparison ignored or found outside the validators' words (an
     order, a zero's sign, a native RegExp or Error), whatever `warnOnIgnoredChanges` says: the
-    option only quiets the console. **Author's choices, validated by Daniel on 2026-12-14:** `seq` counts
+    option only quiets the console. **Author's choices, validated on 2026-12-14:** `seq` counts
     the proposals the model examined, from 1; one discarded before (stale, locked, not allowed) is
     not counted; `stepId` is the step id once the proposal is examined; `patches` are there when
     the container has a step reaction, and are written when the step is taken: a step whose
     patches nobody reads now writes them (in 1.8 it did not); a path of `orderedPaths` which
     names no `Map` nor `Set` is said on the console at creation, not in `warnings`.
-  - **Absent and empty, as TypeScript reads them** (decided by Daniel on 2026-12-09): a field of
+  - **Absent and empty, as TypeScript reads them** (decided on 2026-12-09): a field of
     an object which holds `undefined` is a field which is absent, at every depth (adding one, or
     taking one out, changes nothing); `null` is a value of its own, so absent → `null` and
-    `null` → `undefined` or absent are changes. **Author's choices, validated by Daniel on 2026-12-14:**
+    `null` → `undefined` or absent are changes. **Author's choices, validated on 2026-12-14:**
     an array is not a set of fields: `[undefined]` in place of `[]` is a change, its length and
     its items are read; a key of a `Map` which holds `undefined` is a key it has (a `Map` is read
     by `has`, not as optional fields).
-  - **What has no order in TLA+ and Z3 has none here: objects, maps, sets** (decided by Daniel on
+  - **What has no order in TLA+ and Z3 has none here: objects, maps, sets** (decided on
     2026-12-09): another order of the keys of an object, of the entries of a `Map` or the members
     of a `Set`, alone, changes nothing: no step, the model keeps its order, and Ravioli warns with
     the path, unless the container is created with `warnOnIgnoredChanges: false`. At every depth.
     With a real change elsewhere, a step, the model keeps its order there too (only what differs
     is written), and the reorder is said. An array keeps its order: it is its content.
-  - **A map or a set declared ordered** (decided by Daniel on 2026-12-09): its order of insertion
+  - **A map or a set declared ordered** (decided on 2026-12-09): its order of insertion
     is its content, another order is a step, without a warning. It is declared by the
     configuration of the instance, `ContainerOption.orderedPaths` given to
     `create(data, { orderedPaths })`, as JSON pointers: `["/queue", "/rooms/0/queue"]`, a key with
     `/` written `~1` and one with `~` written `~0`. In time, generated from the spec by the
-    language profile (TS-SV-17). **Author's choice, validated by Daniel on 2026-12-14:** a listed path
+    language profile (TS-SV-17). **Author's choice, validated on 2026-12-14:** a listed path
     which names nothing, or no `Map` nor `Set`, in the model the container is created with is said
-    once on the console, and stays in the list; no error. **Postponed by Daniel on 2026-12-14:** a
+    once on the console, and stays in the list; no error. **Postponed on 2026-12-14:** a
     wildcard (`/rooms/*/queue`), not made.
-  - **0 and −0** (decided by Daniel on 2026-12-09): the same, as `0 === -0` in TypeScript, as in
+  - **0 and −0** (decided on 2026-12-09): the same, as `0 === -0` in TypeScript, as in
     TLA+ and Z3; NaN is NaN; `===` for the rest. When only the sign of a zero changed: no step,
     the model keeps the zero it had (so `1 / x` reads the same), and the same warning, under the
     same option. With a real change elsewhere, the model keeps its zero there too, and the change
     is said.
-  - **A regex and an error are typed values** (decided by Daniel on 2026-12-09; `src/lib/values.ts`,
+  - **A regex and an error are typed values** (decided on 2026-12-09; `src/lib/values.ts`,
     tests in `src/api/tests/values.spec.ts`): `{ kind: "regex", source: string, flags: string }`,
     the flags sorted, each once (a native RegExp gives them so already); `{ kind: "error", name:
     string, message: string, code?: string }`, `name` its kind (`TypeError`, or the program's
@@ -321,7 +314,7 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
     message: String, code: Option[String])`. Nothing is changed in spec-validate here. The
     JavaScript profile converts at the edges: `toRegexValue` and `toErrorValue` when a native one
     enters the model, `fromRegexValue` and `fromErrorValue` to have it back; the known errors come
-    back as themselves, another name as an `Error` of that name. **Proposed, validated by Daniel
+    back as themselves, another name as an `Error` of that name. **Proposed, validated
     on 2026-12-14:** these conversions live, in time, in a package shared by the JavaScript profile
     (TS-SV-17), which spec-validate and Ravioli both use; they are in Ravioli, exported, until it
     exists. A native RegExp or Error found in the model is compared as its typed value (through
@@ -330,10 +323,10 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   - **Behaviour which changes**: a "refresh" action which changes nothing no longer runs the
     reactions, nor ticks a `previous` control state, nor makes a pending cancelable action stale.
     A control state predicate which reads `acceptedMutations` is not told of such a proposal.
-  - **What the observers see**: the step in two phases above (the quick fix decided by Daniel on
+  - **What the observers see**: the step in two phases above (the quick fix decided on
     2026-12-09) replaced the other ways studied the same day, a representation as a structural
     copy and a transaction alone (spike on the local branch `spike/ravioli-observateurs`, never
-    merged; `_nuit-alpha/m30/spikes/sortie-stricte/RAVIOLI-OBSERVATEURS.md`). The representation
+    merged). The representation
     stays the model: no change of API.
   - **Cost, measured** (`yarn measure`, 50 000 nodes, an awaited reaction): a step which writes one
     field went from 13 µs to 111 ms; a sort from 14 ms to 99 ms; other steps 50 µs–14 ms →
@@ -355,9 +348,9 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
     without a change (one field, a push then a pop, a shift, a value of a map, a set); on a
     small model, about 11 µs a node: 0.5 ms for 22 nodes, 2.3 ms for 200, 23 ms for 2 000.
     The whole `yarn measure` runs some 4 000 steps on 50 000 nodes: past 30 minutes at this cost,
-    its number of steps is to be cut. Slowness accepted by Daniel; no study of how to make it faster here (a
-    way with Immer is Daniel's to start). m30 and kanban not measured again: the study's harness
-    (`cout-diff.mjs`) runs spec-validate with its own Ravioli 1.7; to be measured once
+    its number of steps is to be cut. Slowness accepted; no study of how to make it faster here (a
+    way with Immer is to be started apart). m30 and kanban not measured again: the study's harness
+    runs spec-validate with its own Ravioli 1.7; to be measured once
     spec-validate uses 1.10.0-alpha.1.
     The test suite (small models): 10.5–14.5 s on 1.8.0 and 11.3–12.6 s after, timed at the same
     moment, in the noise. On m30's container (a model of about 950 bytes) the impact study
@@ -368,21 +361,21 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
 
 ## After 2.0 (a later release, not 2.0)
 
-- **A running model gains a field** (Daniel, 2026-12-24, "maybe for alpha.5"; a note, not a lot yet). Today
-  writing a field the model does not declare raises nothing and the field survives an undo (Wizar's remarks 1–2 on
-  alpha.3). Daniel's decision: no error and no separate freeze of objects (`preventExtensions`) for now; the hole
+- **A running model gains a field** (2026-12-24; a note, not a lot yet). Today
+  writing a field the model does not declare raises nothing and the field survives an undo (remarks of a user of
+  alpha.3). Decision: no error and no separate freeze of objects (`preventExtensions`) for now; the hole
   is closed with this change instead. What it needs: an explicit step that declares the new field on the running
   model; the live objects migrated to the new shape in that step; an undo that takes the declaration back with
   everything else; and, decided with it, what a write to an undeclared field does once a field can be declared.
 - **Benchmark the promise of a bound action.** In 2.0 a bound action (`shop.actions.buy()`)
   returns a `Promise<void>` that resolves once its proposal is processed, without the outcome
-  (Daniel, 2026-12-20; `packages/crafter/spec/RAVIOLI-NEXT.md`, N20). One promise is made per call,
-  awaited or not. To measure in a later release, not before 2.0 (Daniel's correction, 2026-12-20):
+  (2026-12-20; `packages/ravioli-next/spec/RAVIOLI-NEXT.md`, N20). One promise is made per call,
+  awaited or not. To measure in a later release, not before 2.0 (corrected 2026-12-20):
   the cost per call against a small step (1–5 µs), its allocation and GC share, for a game at 60
   actions per second and at high cadence (a burst of 100 000 calls; 10 000 calls per second
   sustained), and against a lazy thenable that makes the promise only when `then` is called. What
   it must keep true: `await` works, and an error that rejects the promise is never swallowed.
-- **A chain optimiser for projections** (Daniel's idea, 2026-12-20; after the projections milestone):
+- **A chain optimiser for projections** (an idea of 2026-12-20; after the projections milestone):
   reorder the operators of a projection chain as a database planner does (for example filter before
   sort, a filter moved ahead of a map that does not feed it), so the developer writes the chain in the
   order that reads well and the engine runs it in the order that costs least. It relies on the
@@ -390,30 +383,30 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   item and the `with` context, and write nothing (`packages/ravioli-next/spec/VIEWS.md`). Before any
   rule enters, the result of the reordered chain is checked equal to the written one by the
   differential tests, and each rule is kept only on a measured gain.
-- **Projections milestone (Daniel, 2026-12-20), run in parallel with the Alpha 2.0 milestone** — contract
+- **Projections milestone (2026-12-20), run in parallel with the Alpha 2.0 milestone** — contract
   `packages/ravioli-next/spec/VIEWS.md` (`61a5f32`: operators consume patches only, decoupled from the
-  container, runtime modification of a chain, two stages server / client), plan revision at the top of
-  `IVM-2.0-PLAN.md` (27.5 to 38.5 days, the client connection lot L6 last and a condition of closure).
-- **Moved into 2.0 (Daniel, 2026-12-20): the generic incremental view framework** — plan in lots
-  `~/dev/_perf-ravioli/IVM-2.0-PLAN.md` (P0 skeleton, L2 engine, L3 output with an end-to-end gate, L1 hook,
-  L4 `view()` API, L5 safeguards); reconciliation stays the fallback and the oracle. The text below is the
+  container, runtime modification of a chain, two stages server / client); the client connection lot L6 last and
+  a condition of closure.
+- **Moved into 2.0 (2026-12-20): the generic incremental view framework** — in lots (P0 skeleton, L2 engine, L3
+  output with an end-to-end gate, L1 hook, L4 `view()` API, L5 safeguards); reconciliation stays the fallback and
+  the oracle. The text below is the
   earlier entry, kept for its figures. ~~**Incremental operators and incremental views for the representation.**~~
   2.0 ships the representation by
-  reconciliation only (Daniel, 2026-12-20): one function, its result reconciled by id; it holds under 5 ms to
-  ~3 000–4 000 items and costs 85 ms per step at 50 000 (`REPRESENTATION-STUDY.md`). After 2.0: operators driven by
-  the step's batch (`each`, `count`, `sum`, `where`, `orderBy`; names to submit to Daniel), 7.6–9.0 µs per step at
+  reconciliation (2026-12-20): one function, its result reconciled by id; it holds under 5 ms to
+  ~3 000–4 000 items and costs 85 ms per step at 50 000 (an internal study). After 2.0: operators driven by
+  the step's batch (`each`, `count`, `sum`, `where`, `orderBy`; names to be decided), 7.6–9.0 µs per step at
   2 000 and 50 000 in the study (a sorted view 153 µs per changed key at 50 000); and a module of incremental views
-  (DBSP / Materialize style) fed by batches — IVM spike (`IVM-SPIKE.md`, GLaDOS, 50 000 moving units, 1 reader, ms
+  (DBSP / Materialize style) fed by batches — IVM spike (50 000 moving units, 1 reader, ms
   per step at k = 1 / 100 / 5 000 moved): incremental 0.009 / 0.41 / 25.5, recompute + reconcile 5.9 / 10.8 / 30.8,
   full recompute by reference 53 / 57 / 78 (MobX 28 / 29 / 49); a moving player removes its advantage over
   recompute + reconcile (9.6 vs 10.9 ms); it loses to a plain JS recompute at k = 5 000 (4.2 vs 1.05 ms); needs an
   O(N) index and hand-written operators. Open question for that lot: an item function reads only its item, the rest
   through a declared context (or a tracked mode at three times the memory).
-- **Node state in one class, slots by rank.** Daniel (2026-12-20): `observable()` must not cost declared
+- **Node state in one class, slots by rank.** A rule of 2026-12-20: `observable()` must not cost declared
   models more than one more declared model does, and the engine is not duplicated for `observable()`. Today
   every extra shape (a second field name, a second declared type, an `observable()` family) makes the shared
   write sites polymorphic: `root field` 0.27 µs alone, 0.49 with a second field name, 0.50 after
-  `observable()`, 0.61 with eight declared types (PC1, `MIXED-PROCESS-DESIGN.md`). A node state held in one
+  `observable()`, 0.61 with eight declared types. A node state held in one
   object of one class, with fields addressed by rank, measured 275–310 ns per step whatever the types, fields
   and families in a stand-alone trial (254 alone, 414–652 today), at the price of +37 % on a single-type read.
   To try in the real core after 2.0, behind a measure; it also removes the ~10 ms transient re-optimisation
@@ -422,12 +415,12 @@ the stable release (see "1.9.0 — beta, before the stable release" above).
   (epoch, step), as in Raft: the epoch grows at each revert, pairs compare by epoch then step, a
   higher epoch is the newer branch ((0, 100), revert to the state of step 90, then (1, 91)); and the
   batch format has an optional field for a signed hash of the step and of its parent (HMAC, or a
-  signature per peer) (Daniel, 2026-12-20). Turning it on goes with peer-to-peer, in a later
+  signature per peer) (2026-12-20). Turning it on goes with peer-to-peer, in a later
   release: who signs, key distribution, what a receiver does with a batch whose hash does not
   chain to its parent, and the cost of a hash per step (1–5 µs on a small batch, far more on a
   large one: an option, never the default hot path).
 
-## The link package: synchronisation between nodes (decided by Daniel, 2026-12-21)
+## The link package: synchronisation between nodes (decided on 2026-12-21)
 
 **Distributed synchronisation is not Ravioli's.** A separate package (provisional name `@warfog/link`) carries the
 communication between nodes, whether they share one Node process or sit across a network, over a transport it does
@@ -447,9 +440,9 @@ must expose for the link package to plug in.
 | Question 11 of R3: an instance that follows another | link (the follower role) | Ravioli: a way to mark an instance as follower (actions refused or forwarded), its step number following the source's batches |
 | The optimistic layer (a client's local writes before the server answers, divergence) | link | Crafter: `hold` / `undo` (already), "who opened" (to add) |
 | Signed steps against false branches (HMAC or signature per peer) | link | Crafter: the optional hash field in the batch format |
-| The client connection of the projections milestone (lot L6, Jared's hub, `mobx-jsonpatch` replacement) | link | the projections' patch output |
+| The client connection of the projections milestone (lot L6, a hub that sends patches to clients) | link | the projections' patch output |
 
-### Use cases of the link package (Daniel, 2026-12-21)
+### Use cases of the link package (2026-12-21)
 
 Treated in this package first; redistributed later to the right packages if needed. For each: who is authoritative,
 how batches are ordered, the write policy, and what must be decided before.
@@ -461,8 +454,8 @@ how batches are ordered, the write policy, and what must be decided before.
    origin, per-field ownership, or rejection); how far back a peer may rewind (the buffer of recent steps); the
    clock that dates a batch (logical step, or a shared tick); signed steps (who signs, false branches); whether a
    peer may refuse a remote step. (The old branch `feat/lag-compensation` holds earlier work to read first.)
-2. **The representation split between client and server, the server keeping authority** (in place in Jared;
-   the projections milestone's two stages). Authority: the server. Order: the server's batch numbers; a client
+2. **The representation split between client and server, the server keeping authority** (in place in the
+   main downstream application; the projections milestone's two stages). Authority: the server. Order: the server's batch numbers; a client
    applies them in order, a gap → a new snapshot. Writes: one writer (the server); clients send proposals (actions),
    never writes. To decide: what a client may receive (the server-side projection, stage 1) and what it computes
    itself (stage 2); the snapshot's date and how a client resumes; whether a client keeps an instance of its own
@@ -504,14 +497,14 @@ how batches are ordered, the write policy, and what must be decided before.
    - Also listed by the site without detail: a dual-client game with session-based state (Tic-Tac-Toe on
      Firebase) and a CRUD app with session management on AWS Lambda / DynamoDB.
 
-**To decide before starting**: one writer or several for the first release (Daniel's earlier rule: one writer per
+**To decide before starting**: one writer or several for the first release (the earlier rule: one writer per
 model, the server owns it, peer-to-peer out of scope); the follower semantics of question 11 (refused or forwarded
 actions); where the epoch lives once Crafter carries it (Ravioli's `instance.epoch` today); the shape of "who opened"
 in Crafter; the transport interface (one for in-process and network); and the package's name.
 
 ## Long-running acceptors
 
-**Origin.** Jared's `conception` service holds each information system in a Ravioli container
+**Origin.** A downstream service holds each information system in a Ravioli container
 (spike of 2026-10-22). Accepting some proposals needs a model checker to run on the specs: today
 110–350 ms, but minutes on large specs. The checker and its verdict are, in essence, the
 **condition of an acceptor**: "accept this version only if the checker says the spec still holds".
@@ -557,7 +550,7 @@ What it must guarantee:
 
 ## Several containers on one graph
 
-**Origin.** Jared's lineage module (November 2026) holds a client's whole dependency graph in one
+**Origin.** A downstream lineage module (November 2026) holds a client's whole dependency graph in one
 container: values, results, and "depends on" edges, with each step persisted by an awaited
 reaction. A container takes one step at a time, the write included, so every author of that client
 waits in the same queue. Scaling out means several containers working on the same graph in the
@@ -603,8 +596,8 @@ which says `settled`. Nothing refuses it, the README only warns. Guarantee 3 abo
 
 ## Smaller items found on the way
 
-- **A public view of the step in progress, for "no change by content".** Jared's adapter (spec-validate
-  `src/engine2.mjs`, `stepNotebook` and `settle`) makes 2.0 take no step when a step's writes leave every
+- **A public view of the step in progress, for "no change by content".** A downstream adapter makes 2.0 take no
+  step when a step's writes leave every
   place equal by content to what it held, as 1.10 does; Crafter decides by identity. It reads Crafter's
   internal notebook of the step (`$touched`, `modelsTouched`, `collsTouched`, `beforeView`, `pub`), held by
   a test that breaks if they change. The public JSON patches cannot serve: they are built at commit, after
@@ -617,10 +610,10 @@ which says `settled`. Nothing refuses it, the README only warns. Guarantee 3 abo
   1 000 steps; right after a full collection steps cost about double for some 500 (2 000 nodes) to 900 (50 000)
   steps, so a window measures the collector's aftermath as much as the step. A warm-up after `gc()` (or
   `--single-threaded-gc`) removes it: on "set member (rotating)" at 50 000 nodes the ratio to MobX falls from
-  2.10–2.51 to 1.3–1.65. The historical tables would have to be measured again with the new protocol. Decided by
-  Daniel (2026-12-21): later, not for the alpha.
+  2.10–2.51 to 1.3–1.65. The historical tables would have to be measured again with the new protocol. Decided
+  (2026-12-21): later, not for the alpha.
 - **Reconcile without rewriting whole lists.** The internal reconcile replaces arrays wholesale
-  (2–2.5× the state size in patches on Jared's spike); a keyed reconcile would let observers emit
+  (2–2.5× the state size in patches on a downstream spike); a keyed reconcile would let observers emit
   minimal patches.
 - **A restore which is taken back.** When the awaited reaction which follows a `restore` or a
   `reset` fails, the container stays on the given state: a jump is not a step and nothing of it is
