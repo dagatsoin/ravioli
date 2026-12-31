@@ -1,5 +1,5 @@
 /**
- * The registered actions and the parts they make (GUARDS-CONTRACT.md: G1, G5 to G7, G15; C32).
+ * The registered actions and the parts they make (the guards contract: G1, G5 to G7, G15; C32).
  *
  * A registration is the wrapper of one declaration: factory level data, shared by the factories derived from the one that
  * declared it. A part is a copy of each mutation an action proposes, marked with the registrations it came through, innermost

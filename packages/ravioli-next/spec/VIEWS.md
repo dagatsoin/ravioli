@@ -1,5 +1,13 @@
 # Incremental projections of Ravioli 2.0 (`packages/projections`): contract
 
+> **In 2.0.1.** Views ship in 2.0: `view`, `rowId` and `rowKey` from `@warfog/ravioli-next/views`, built on
+> `@warfog/projections`, both published on npm, with the lint rules in `@warfog/eslint-plugin-ravioli`. This file is
+> the design record of the engine and of the views: the status lines, lots, rulings and questions below are kept as
+> they were written, and a later amendment holds over an earlier text. What ships is the minimum version (`VW15`):
+> `with`, `join`, `where`, `map`, `orderBy`, `count`; `sum` and `groupBy` are refused with a message. The user
+> documentation is the README of `@warfog/projections`; where this file and the published code differ, the code
+> decides.
+
 Status: part "Engine" written 2026-12-20 by the design arbiter for lot L2 of `IVM-2.0-PLAN.md`, **revised the same
 day after Daniel's decisions of about 19:50 and the two that followed** (below). The parts "Output" (L3), "API" (L4)
 and "Safeguards" (L5) are written with their lots. Order of the lot: this contract, then the tests (red) by a test
@@ -6758,7 +6766,8 @@ and Crafter's read (`DV25`, 2).
      declare it either), every package is `private`, and what is used first is the vendored standalone
      bundle, which holds the three. How the three packages name one another (dependencies, peers, or the
      bundle alone) is decided once, when one of them is published; the test covers the line the day it is
-     added.
+     added. *(Settled in 2.0.1: the packages are published, and `@warfog/crafter` is an exact dependency of
+     `@warfog/projections` and of `@warfog/ravioli-next`.)*
 105. *`entry` is a closure of Ravioli's over a result it already holds* (`DV21`). It closes the open point of
      ruling P34 with no test owed for a call from inside `entry`.
 106. *A chain whose transformation failed is not flushed* (`DV26`). The engine holds the changes at no cost;

@@ -93,7 +93,7 @@ export function dateOf(x: unknown): CrafterDate | null {
 
 /**
  * The form of a date in a snapshot, a hydration, a patch and an entry: `{ $custom: DATE_FORM, state: <milliseconds> }`.
- * Provisional reading, awaiting Daniel's confirmation (plan, 2026-12-19): the date is written like any custom object
+ * Provisional reading, awaiting confirmation (2026-12-19): the date is written like any custom object
  * (a marker and a state). The form lives in this constant and in the pair `dateToForm` / `dateFromForm`, and nowhere
  * else: the writer (`leafWire`) and every reader of the marker go through them.
  */

@@ -1,10 +1,14 @@
 {
   "name": "@warfog/projections",
-  "version": "2.0.0",
-  "private": true,
+  "version": "2.0.1",
   "license": "MIT",
   "author": "dagatsoin",
   "description": "Ravioli 2.0: incremental projections (provisional name)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dagatsoin/ravioli.git",
+    "directory": "packages/projections"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -22,10 +26,21 @@
       "owner": ["dist/owner.d.ts"]
     }
   },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "prepublishOnly": "yarn build",
     "build": "yarn --cwd ../crafter build && tsc -p tsconfig.build.json",
     "build:declarations": "yarn build",
     "test": "jest && tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@warfog/crafter": "2.0.1"
   },
   "devDependencies": {
     "@types/jest": "^27.5.1",

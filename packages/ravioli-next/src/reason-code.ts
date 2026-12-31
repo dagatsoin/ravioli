@@ -18,6 +18,6 @@ export const ReasonCode = Object.freeze({
   stepNotUndone: 'STEP_NOT_UNDONE',
   // lot 2.0.0-alpha.2 (A2-P6): a mutation that is not plain data
   notSerialisable: 'NOT_SERIALISABLE',
-  // GUARDS-CONTRACT.md G7, G15 c: in a composition, something that did not come through a registered action
+  // the guards contract, G7, G15 c: in a composition, something that did not come through a registered action
   unregisteredPart: 'UNREGISTERED_PART',
 })

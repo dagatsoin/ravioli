@@ -1,5 +1,8 @@
 # The views entry: `@warfog/ravioli-next/views` (VE1 to VE14)
 
+> **In 2.0.1.** This entry ships in the published `@warfog/ravioli-next`: the rules below are what it does. The status
+> line that follows is kept as it was written, before the entry was merged and released.
+
 Decision of the relay, 2026-12-27; reversible; branch `wip/views-k` only. An app with no view ran about 5 % slower at
 10 000 rows only because the main entry loads `@warfog/projections` (23 modules; mechanism unknown, the step path is
 not the cause). So `view` moves to a second entry, and the main entry loads nothing of the projections. Amends

@@ -66,7 +66,7 @@ const snapMap = (ctx: RCtx, x: ModelNode, occ: ModelNode | null): void => {
 
 /**
  * Is an assigned list matched by identity (each element is its node, found by instance or `$id`) rather than by place?
- * Provisional reading, awaiting Daniel's confirmation (plan, 2026-12-19): a list of entries that name nothing is matched
+ * Provisional reading, awaiting confirmation (2026-12-19): a list of entries that name nothing is matched
  * by position (the node at place i takes the content of element i); `wire` is a list given in its wire form (cells with
  * ids), `model` tells a list of models (a list of primitives has no node to name: it is by position or by cell id). The
  * one predicate behind `rcModelList`, `rcPrimList` and `rcSame`.

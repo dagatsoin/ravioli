@@ -1,5 +1,11 @@
 # Crafter core: public API contract
 
+> **In 2.0.1.** This is the contract of `@warfog/crafter`, published on npm (`npm install @warfog/crafter`), and the
+> design record of each of its rules: the status lines, acceptance rules and "after the alpha" lists below are kept
+> as they were written, and describe how the core was built, not a pre-release state of the published package. The
+> user documentation is the package README and the README of the repository. Where a rule below was amended later
+> in this file, the later text holds; where this file and the published code differ, the code decides.
+
 Status: written by the test author (TDD phase 1) from `CRAFTER-PLAN.md`. The core in `src/index.ts` must
 satisfy this contract; the tests in `test/` are the executable form of it and must not be edited by the
 core author. Where the plan does not decide, the choice is listed in the last section ("Choices made by

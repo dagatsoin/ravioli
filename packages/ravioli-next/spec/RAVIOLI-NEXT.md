@@ -1,5 +1,13 @@
 # Ravioli 2.0 (`packages/ravioli-next`): API decisions and the contract of the nesting rule
 
+> **In 2.0.1.** This is the contract of `@warfog/ravioli-next`, published on npm (`npm install
+> @warfog/ravioli-next`), and the design record of each of its rules: the status lines, lots, questions and "after
+> the alpha" notes below are kept as they were written. A section that says "a contract, no code yet" was a contract
+> when it was written; read the release notes for what each version shipped. The
+> history and time travel are experimental, off by default, and outside what 2.0 promises (`TIME-TRAVEL.md`). The
+> user documentation is the package README, the README of the repository and `MIGRATING-1.x-TO-2.0.md`; where this
+> file and the published code differ, the code decides.
+
 Status: decisions of Daniel, 2026-12-20; contract of the nesting rule by the design arbiter (Fable), same day. The
 tests of the contract come first, by a distinct author; the code comes after the open shape of `observable()`.
 A point marked **(arbiter's choice)** was decided by the arbiter, not by Daniel; the ones a user sees are asked to
