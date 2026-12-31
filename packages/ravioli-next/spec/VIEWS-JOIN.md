@@ -1,5 +1,8 @@
 # The join of the views: contract of the second lot
 
+> **In 2.0.1.** `join`, by `$id` and by key, ships in the published `@warfog/ravioli-next/views`. The status lines
+> below are kept as they were written, before the code.
+
 Status: **written 2026-12-27 by the design arbiter, on Daniel's decision of that day, relayed: « On part sur les
 jointures »** (D16 of `VIEWS.md`). He saw this form, with `prefab` typed `Prefab | undefined`:
 

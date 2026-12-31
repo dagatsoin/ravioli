@@ -1,5 +1,10 @@
 # The lint rule of the views: contract (`packages/eslint-plugin-ravioli`)
 
+> **In 2.0.1.** The plugin is published as `@warfog/eslint-plugin-ravioli`, with the rules
+> `@warfog/ravioli/pure-view-function` and `@warfog/ravioli/unverified-view-function`, the configuration
+> `recommended` and the command `ravioli-lint-views`. The status line below ("design only: nothing run, no test, no
+> code") is kept as it was written, before the code; the package README is the user documentation.
+
 Status: **written 2026-12-27 by the design arbiter, on Daniel's decision D14** (`VIEWS.md`: the functions of a view,
 written in place, are trusted, « avec un contrôle au lint »). Design only: nothing run, no test, no code. Every name
 is provisional (`NM1`). It is the lot V1L of `VIEWS.md` (part "Declaration", "Tests and lots of the amendment"): a
