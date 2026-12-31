@@ -1,10 +1,10 @@
 {
   "name": "@warfog/eslint-plugin-ravioli",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0",
   "private": true,
   "license": "MIT",
   "author": "dagatsoin",
-  "description": "Ravioli 2.0 (beta): the lint rules of the views",
+  "description": "Ravioli 2.0: the lint rules of the views",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {

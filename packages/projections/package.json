@@ -1,10 +1,10 @@
 {
   "name": "@warfog/projections",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0",
   "private": true,
   "license": "MIT",
   "author": "dagatsoin",
-  "description": "Ravioli 2.0 (beta): incremental projections (provisional name)",
+  "description": "Ravioli 2.0: incremental projections (provisional name)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
