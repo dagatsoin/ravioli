@@ -26,6 +26,10 @@ absolument besoin pour Jared. »
   en RC, signale le a la session Ravioli et elle passera en version finale »). Jared's RC runs on 2.0.0-beta.1 with no
   bug found, so 2.0.0 is the beta's code: only versions and notes change (`RELEASE-NOTES-2.0.0.md`). Still nothing
   on npm and `master` untouched: publishing and merging into `master` are Daniel's call.
+- **2.0.1 is the npm release (Daniel, 2026-12-31: « la 2.0, ça, on peut lancer la publication »)**: the code of 2.0.0,
+  with the package fields npm needs (`RELEASE-NOTES-2.0.1.md`). Published in this order: `@warfog/crafter`,
+  `@warfog/projections`, `@warfog/ravioli-next`, `@warfog/eslint-plugin-ravioli`. `@warfog/ravioli` (1.x), its
+  branch `release` and `master` are not touched.
 - **After 2.0**:
   - the history and time travel: in the code, off by default, marked experimental, outside what 2.0 promises;
   - sync between machines: K2 (`present`) is dropped for 2.0;

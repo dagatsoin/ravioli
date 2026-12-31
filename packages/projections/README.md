@@ -1,7 +1,7 @@
 # @warfog/projections (alpha, provisional name)
 
-Incremental views for Ravioli 2.0. The package is private; an app reaches it through Ravioli's views entry. The
-contract is [`VIEWS.md`](../ravioli-next/spec/VIEWS.md).
+Incremental views for Ravioli 2.0. An app does not import this package itself; it reaches it through Ravioli's views
+entry. The contract is [`VIEWS.md`](../ravioli-next/spec/VIEWS.md).
 
 A view is written inside the function of `setRepresentation`, as the value of a key of its result, beside plain
 arrays. It is imported from the views entry, not from the main one:
