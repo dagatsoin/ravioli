@@ -3,9 +3,10 @@
 The first version of Ravioli 2.0 on npm: `@warfog/crafter`, `@warfog/projections`, `@warfog/ravioli-next` and
 `@warfog/eslint-plugin-ravioli`, all `2.0.1`, from the branch `release-2.0`.
 
-**The same code as 2.0.0** (`6f37eda`). The built JavaScript and declarations of `@warfog/crafter`,
-`@warfog/projections` and `@warfog/ravioli-next` are byte for byte those of 2.0.0. The one file that reads its version
-at run time is the eslint plugin's `meta.version`, which now says `2.0.1`.
+**The same code as 2.0.0** (`6f37eda`). Nine source comments of `@warfog/crafter` and `@warfog/ravioli-next` were
+reworded (they named people, a machine, or files that are not in the repository); the build keeps comments, so the
+built JavaScript and declarations differ from those of 2.0.0 in those comments only. The one file that reads its
+version at run time is the eslint plugin's `meta.version`, which now says `2.0.1`.
 
 What changes is only what publishing needs, in the four `package.json`:
 
