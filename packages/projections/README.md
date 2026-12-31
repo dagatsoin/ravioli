@@ -1,28 +1,68 @@
-# @warfog/projections (alpha, provisional name)
+# @warfog/projections
 
-Incremental views for Ravioli 2.0. An app does not import this package itself; it reaches it through Ravioli's views
-entry. The contract is [`VIEWS.md`](../ravioli-next/spec/VIEWS.md).
-
-A view is written inside the function of `setRepresentation`, as the value of a key of its result, beside plain
-arrays. It is imported from the views entry, not from the main one:
-
-```ts
-import { createContainer } from '@warfog/ravioli-next'
-import { view } from '@warfog/ravioli-next/views'
-
-// in the transformation of setRepresentation:
-({ data }) => ({ open: view(data.todos).where(t => !t.done) })
+```bash
+npm install @warfog/ravioli-next   # brings @warfog/projections; an app does not install it alone
 ```
 
-An app that does not import `@warfog/ravioli-next/views` never loads this package
-([`VIEWS-ENTRY.md`](../ravioli-next/spec/VIEWS-ENTRY.md)). `rowId`, `rowKey` and the `View*` types come from the
-same entry. Its functions read their item and what `with` gives, and nothing else: a lint rule checks it
-([`VIEWS-LINT.md`](../ravioli-next/spec/VIEWS-LINT.md)), and nothing checks it at run time. A row that needs an item of
-another collection uses `join` ([`VIEWS-JOIN.md`](../ravioli-next/spec/VIEWS-JOIN.md)), by `$id`. A view stands at a
-key of the root of the result only. A list with no `map` shows its items, which then must hold no reference. A
-function of a view that throws does what a plain array that throws does: nothing of that step is shown, and the error
-is told. The first version is a minimum (`VIEWS.md`, `VW15`): the views of an instance are those of its creation, and
-what it does not do yet it refuses with a message.
+Incremental views for Ravioli 2.0. A view keeps a derived list (filtered, mapped, sorted, joined, counted) by the
+changes of each step, instead of computing the whole list again. An app does not import this package itself: it
+reaches it through the views entry of Ravioli, `@warfog/ravioli-next/views`, which exports `view`, `rowId`, `rowKey`
+and the `View*` types. An app that does not import that entry never loads this package.
+
+(`@warfog/projections` is a provisional name.)
+
+## A first example
+
+A view is written inside the function of `setRepresentation`, as the value of a key of its result, beside plain
+values:
+
+```js
+import { createContainer, model, num, str, list } from '@warfog/ravioli-next'
+import { view } from '@warfog/ravioli-next/views'
+
+const Todo = model('Todo', { title: str, done: num })
+const Todos = model('Todos', { todos: list(Todo) })
+
+const app = createContainer(Todos)
+  .addAcceptor('add', { mutator: (m, { title }) => { m.todos.push({ title, done: 0 }) } })
+  .addAcceptor('finish', { mutator: (m, { title }) => {
+    for (const todo of m.todos) if (todo.title === title) todo.done = 1
+  } })
+  .addActions({ add: 'add', finish: 'finish' })
+  .setRepresentation(({ data }) => ({
+    total: data.todos.length,                                   // a plain value, computed again at each step
+    open: view(data.todos).where(t => t.done === 0).map(t => ({ title: t.title })), // a view, kept by deltas
+  }))
+  .create({ todos: [] })
+
+app.representationContainer.autorun(() => {
+  const { total, open } = app.representation
+  console.log(total, open.toArray().map(row => row.title))
+})
+await app.actions.add({ title: 'milk' })
+await app.actions.add({ title: 'bread' })
+await app.actions.finish({ title: 'milk' })
+// logs:
+// 0 []
+// 1 [ 'milk' ]
+// 2 [ 'milk', 'bread' ]
+// 2 [ 'bread' ]
+```
+
+- A chain starts with `view(collection)`, may take `with(value)` first and `join(name, collection, key, by?)` before
+  its first `where` or `map`, then `where`, `map`, and ends with `orderBy(key, dir?)` or `count()`, or with nothing
+  (the list in the order of its source).
+- What stands at the key is a Crafter `List` of rows (`at`, `length`, `toArray()`, `getById`), or a number for
+  `count()`.
+- A view stands at a key of the root of the result only. A list with no `map` shows its items, which then must hold
+  no reference.
+- The functions of a view read their item and what `with` gives, and nothing else. Nothing checks it at run time:
+  the lint rules of [`@warfog/eslint-plugin-ravioli`](https://www.npmjs.com/package/@warfog/eslint-plugin-ravioli)
+  do. A row that needs an object of another collection uses `join`, by `$id` or by a key.
+- A function of a view that throws does what a transformation that throws does: nothing of that step is shown, and
+  the error is told.
+- This is a first version: the views of an instance are those of its creation, and what it does not do yet (`sum`,
+  `groupBy`) it refuses with a message.
 
 ## When to use a view, and when not
 
@@ -34,15 +74,12 @@ source when the instance is created.
 Between the two, the break-even has not been timed on this engine: the view still won at 2 % (below), older engines
 broke even near 2 to 3 %. Time your own case there. On a short list a view can be slower.
 
-> **Draft.** The figures below are from the engine that ships (`126ed86`, views entry) on the cells of one small
-> measure. The full grid (VIEWS-COST-ARBITRATION §8.2 and §9.5) has not been timed on it yet, and is still owed before
-> this section is published (relay, 2026-12-27).
+The figures below come from one small measure on the engine that ships, not from a full grid.
 
 ### What was timed
 
-The engine as it ships: `126ed86`, merged into `dev` as `32250cc` (lot 1 of the views, joins by `$id`, the views
-entry). One machine: AMD Ryzen 5 2600, Node 22.23.5, `--expose-gc`. Medians per step, alternated with the other
-side, after warm-up: time over 10 passes, in µs; memory over 3 passes.
+The engine as it ships in 2.0. One machine: AMD Ryzen 5 2600, Node 22, `--expose-gc`. Medians per step,
+alternated with the other side, after warm-up: time over 10 passes, in µs; memory over 3 passes.
 
 The list: `n` model items, one in four left out by `where`, each kept item mapped to three fields, sorted by a score.
 The plain side is the same list written as an array: `toArray().filter().map().sort()`, each row with an `$id`, so
@@ -83,20 +120,31 @@ allocates more than the plain array.
 
 ### An app with no view pays nothing
 
-The same app with no view, before the views lot (`d49665e`) and with the engine that ships: time within 0.994 to
-1.020 at n = 10, 10 000 and 50 000, and the same bytes per step (at most +200 B at n = 50 000). The app measured does
-not import the views entry, and the main entry does not load this package; an app that imports the views entry loads
-it.
+The same app with no view, before views existed and with the engine that ships: time within 0.994 to 1.020 at
+n = 10, 10 000 and 50 000, and the same bytes per step (at most +200 B at n = 50 000). The app measured does not
+import the views entry, and the main entry does not load this package; an app that imports the views entry loads it.
 
 ### Earlier figures, older engines
 
-Before the engine shipped, a fuller grid was timed on engines that are not the one above (`4344377`, with an internal
-correction since removed, and older; figures from VIEWS-COST-ARBITRATION). They gave the same picture: break-even
-near 2 to 3 % of the elements changed (2.1 % at n = 1 000, 3.0 % at n = 10 000); at n = 100 the view took up to 1.5
-times as long; when a value every row depends on changes at each step (a moving viewpoint), the view was 2 to 3 times slower (10 000 and 100: 2.79; 50 000
-and 500: 2.05). In that case, write the plain array.
+Before the engine shipped, a fuller grid was timed on older engines. They gave the same picture: break-even near 2
+to 3 % of the elements changed (2.1 % at n = 1 000, 3.0 % at n = 10 000); at n = 100 the view took up to 1.5 times
+as long; when a value every row depends on changes at each step (a moving viewpoint), the view was 2 to 3 times
+slower (10 000 and 100: 2.79; 50 000 and 500: 2.05). In that case, write the plain array.
 
 ### Not measured
 
 The full grid on the engine that ships; other machines, other runtimes (browsers included) and other row shapes (the
 rows here have three simple fields); joins (their index memory).
+
+## Links
+
+- The contract of views:
+  [`VIEWS.md`](https://github.com/dagatsoin/ravioli/blob/2.0.1/packages/ravioli-next/spec/VIEWS.md), the views
+  entry [`VIEWS-ENTRY.md`](https://github.com/dagatsoin/ravioli/blob/2.0.1/packages/ravioli-next/spec/VIEWS-ENTRY.md),
+  joins [`VIEWS-JOIN.md`](https://github.com/dagatsoin/ravioli/blob/2.0.1/packages/ravioli-next/spec/VIEWS-JOIN.md),
+  the lint rules [`VIEWS-LINT.md`](https://github.com/dagatsoin/ravioli/blob/2.0.1/packages/ravioli-next/spec/VIEWS-LINT.md)
+- Ravioli 2.0: [README of the repository](https://github.com/dagatsoin/ravioli/blob/2.0.1/README.md)
+
+## License
+
+MIT
